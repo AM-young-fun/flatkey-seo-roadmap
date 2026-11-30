@@ -90,6 +90,37 @@ test("five US ModelFit blogs and five historical Flatkey rewrites use separate c
   assert.throws(() => assertQuarterContentCapacity(plan, undefined, all, days, now), { code: "quarter_content_duplicate_refresh" });
 });
 
+test("authorized same-week catch-up uses recorded historical vacancies and preserves today's scheduled capacity", () => {
+  const { plan: original, days } = sample();
+  const today = days[1];
+  const current = new Date(`${today}T15:00:00+08:00`);
+  const todayRows = Array.from({ length: 5 }, (_, index) => task(`routine-${index}`, today, { siteDomain: "modelfit.cc" }));
+  fill(original, today, "modelFitBlogs", todayRows);
+  const plan = structuredClone(original);
+  const catchUpRows = [task("catch-up-gpu", today, { business: "GPU" }), task("catch-up-modelfit", today, { siteDomain: "modelfit.cc" })];
+  fill(plan, start, "gpuBlogs", [catchUpRows[0]]);
+  fill(plan, start, "modelFitBlogs", [catchUpRows[1]]);
+  const authorization = { label: "用户授权原空位当天补做", artifact: "/tmp/user-authorization.json", observedAt: current.toISOString() };
+  plan.catchUpDeliveries = catchUpRows.map(row => ({ taskId: row.record.id, originalDate: start, authorization }));
+  const all = [...todayRows, ...catchUpRows, { kind: "plan", record: original }];
+  assert.ok(workflowPlanSchema.safeParse(plan).success);
+  assert.doesNotThrow(() => assertQuarterContentCapacity(plan, original, all, days, current));
+
+  const withoutAuthorization = { ...plan, catchUpDeliveries: undefined };
+  assert.throws(() => assertQuarterContentCapacity(withoutAuthorization, original, all, days, current), { code: "quarter_content_daily_gaps" });
+  const restored = { ...plan, gaps: [...plan.gaps, { ...original.gaps.find(gap => gap.date === start && gap.category === "gpuBlogs"), count: 1 }] };
+  assert.throws(() => assertQuarterContentCapacity(restored, original, all, days, current), { code: "quarter_catch_up_gap" });
+  const overlapping = { ...plan, catchUpDeliveries: [...plan.catchUpDeliveries, plan.catchUpDeliveries[0]] };
+  assert.throws(() => assertQuarterContentCapacity(overlapping, original, all, days, current), { code: "quarter_catch_up_identity" });
+  const badDate = { ...plan, catchUpDeliveries: [...plan.catchUpDeliveries.slice(0, 1), { ...plan.catchUpDeliveries[1], originalDate: today }] };
+  assert.throws(() => assertQuarterContentCapacity(badDate, original, all, days, current), { code: "quarter_catch_up_scope" });
+  assert.throws(() => assertQuarterContentCapacity(plan, original, all, days, new Date(`${today}T18:00:00+08:00`)), { code: "quarter_content_past_slot" });
+
+  const after = all.map(row => row.kind === "plan" ? { kind: "plan", record: plan } : row);
+  assert.doesNotThrow(() => assertQuarterContentCapacity(plan, plan, after, days, new Date(`${days[2]}T09:00:00+08:00`)));
+  assert.throws(() => assertQuarterContentCapacity(withoutAuthorization, plan, after, days, current), { code: "quarter_catch_up_identity" });
+});
+
 test("a plan uses exact frozen hashes, preserves legacy commitments, and does not create new routine optimizations", () => {
   const { plan, days } = sample();
   const date = days[0];

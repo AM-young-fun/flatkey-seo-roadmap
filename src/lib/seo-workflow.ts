@@ -124,6 +124,7 @@ export const workflowPlanSchema = z.object({
     quarterStart: z.iso.date(), quarterEnd: z.iso.date(), historicalBefore: stamp,
     marketPolicy: z.literal("closeout-capacity-v1").optional(),
   }).strict().optional(),
+  catchUpDeliveries: z.array(z.object({ taskId: id, originalDate: z.iso.date(), authorization: evidence.element }).strict()).max(100).optional(),
   taskIds: z.array(id).max(500), owner: z.string().trim().min(1).max(200), preparedAt: stamp, reviewedAt: stamp.nullable(), reviewedBy: z.string().max(200).nullable(),
   targets: z.union([
     z.object({ cadence: z.literal("growth"),
@@ -164,6 +165,9 @@ export const workflowPlanSchema = z.object({
   if (value.status === "scheduled" && (!("cadence" in value.targets) || !value.evidence.length)) ctx.addIssue({ code: "custom", message: "自动排期需要当前四国额度和选题证据" });
   const quarterly = "maintenanceVersion" in value.targets && value.targets.maintenanceVersion === "seo-maintenance-v2";
   if (quarterly !== Boolean(value.quarterlyContent)) ctx.addIssue({ code: "custom", message: "季度制作排期须绑定季度词及历史旧文时间范围" });
+  if (value.catchUpDeliveries?.length && (!quarterly || !["scheduled", "reviewed"].includes(value.status))) {
+    ctx.addIssue({ code: "custom", path: ["catchUpDeliveries"], message: "历史空位补做须写入原正式季度排期" });
+  }
 });
 export const isExecutableWorkflowPlan = (status: string | undefined) => status === "scheduled" || status === "reviewed";
 export function isContentWorkBoardTask(task: Pick<WorkflowTask, "kind">) {
@@ -455,6 +459,7 @@ export type WorkflowWorkBoardPlan = {
     taskIds: string[];
     gaps: Pick<WorkflowPlan["gaps"][number], "category" | "count">[];
     datedGaps?: { date: string; gaps: Pick<WorkflowPlan["gaps"][number], "category" | "count" | "siteDomain">[] }[];
+    catchUpDeliveries?: Pick<NonNullable<WorkflowPlan["catchUpDeliveries"]>[number], "taskId" | "originalDate">[];
   } | null;
 };
 export type WorkflowSnapshot = { weekStart: string; weekEnd: string; plan: WorkflowPlan | null; approvals: WorkflowApproval[]; tasks: WorkflowTask[]; runs: WorkflowRun[]; publications: WorkflowPublication[]; historicalImports: WorkflowHistoricalImport[]; optimizations: WorkflowOptimization[]; issues: WorkflowIssue[]; generatedAt: string; storage: "database" | "local_preview"; workWeek?: WorkflowWorkWeek; workBoardPlan?: WorkflowWorkBoardPlan; summary: { tasks: number; blocked: number; reviewPending: number; pendingApprovalItems: number; pendingApprovals: number; verifiedSourceBlogs: number; verifiedTranslations: number; verifiedLandingPages: number; optimizedPages: number; refreshedPages?: number; openIssues: number; lastRunAt: string | null }; };
