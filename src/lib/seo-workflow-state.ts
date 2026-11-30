@@ -103,6 +103,10 @@ function assertTask(task: WorkflowTask, previous: WorkflowTask | undefined, all:
   } else if (task.weeklyGrowthRevision !== undefined) reject("weekly_growth_identity_invalid", "方向版本须关联上涨加推容量");
   if (previous && previous.kind !== task.kind) reject("task_kind_immutable", "原任务类型保持不变，研究与制作按依赖关联相应原任务，不转换类型绕过资格");
   if (previous?.workClass && previous.workClass !== task.workClass || previous && !previous.workClass && task.workClass && !["planned", "researching"].includes(previous.status)) reject("maintenance_class_immutable", "保留原维护分类，不能将已排或在途交付改类重复占用额度");
+  if (previous && (previous.dueAt !== task.dueAt || previous.weekStart !== task.weekStart)
+    && all.some(row => row.kind === "plan" && (row.record as WorkflowPlan).catchUpDeliveries?.some(entry => entry.taskId === task.id))) {
+    reject("quarter_catch_up_due_immutable", "保留补做任务登记的实际制作时点");
+  }
   if (previous?.maintenance && !same(previous.maintenance, task.maintenance) && ["published", "verified", "observing"].includes(previous.status)) reject("maintenance_plan_immutable", "已上线维护计划和基线不可覆盖");
   const maintenanceProblems = maintenanceTaskProblems(task);
   if (maintenanceProblems.length) reject("maintenance_incomplete", maintenanceProblems.join("；"));
@@ -682,6 +686,7 @@ function workBoardPlan(plans: WorkflowPlan[], tasks: WorkflowTask[], dates: Boar
   return { range, plan: {
     id: plan.id, version: plan.version, taskIds, gaps: Array.from(counts, ([category, count]) => ({ category, count })),
     ...(datedGaps.length ? { datedGaps } : {}),
+    ...(plan.catchUpDeliveries?.length ? { catchUpDeliveries: plan.catchUpDeliveries.map(({ taskId, originalDate }) => ({ taskId, originalDate })) } : {}),
   } };
 }
 

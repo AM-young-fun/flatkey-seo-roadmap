@@ -19,6 +19,13 @@ const satelliteLanding = (task: WorkflowTask) => ["modelfit.cc", "rackrate.org"]
 const inQuarter = (day: string, policy: NonNullable<WorkflowPlan["quarterlyContent"]>) => day >= policy.quarterStart && day <= policy.quarterEnd;
 const committed = (plan: WorkflowPlan) => isExecutableWorkflowPlan(plan.status) ? plan.taskIds : plan.committedTaskIds ?? [];
 
+function catchUpCategory(task: WorkflowTask) {
+  if (flatkeyRefresh(task)) return "contentRefreshPages";
+  if (modelFitBlog(task)) return "modelFitBlogs";
+  if (flatkeyBlog(task) && task.business === "GPU") return "gpuBlogs";
+  if (flatkeyBlog(task) && task.business === "API") return "apiBlogs";
+}
+
 export function quarterContentDailyMix(quarterStart: string, dates: readonly string[]) {
   const first = dates[0];
   let number = 0;
@@ -32,7 +39,7 @@ export function quarterContentDailyMix(quarterStart: string, dates: readonly str
 export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: WorkflowPlan | undefined, all: WorkflowStoredRow[], dates: string[], now: Date) {
   const policy = plan.quarterlyContent, targets = plan.targets;
   if (!policy || !("cadence" in targets) || targets.cadence !== "growth") return;
-  const fail = (code: string, message: string): never => { throw new WorkflowError(code, message); };
+  function fail(code: string, message: string): never { throw new WorkflowError(code, message); }
   if (policy.marketPolicy === CLOSEOUT_MARKET_POLICY && (policy.quarterStart !== CLOSEOUT_START || policy.quarterEnd !== CLOSEOUT_END)) {
     fail("quarter_content_window", "新市场配额须沿用户已确认的季度执行窗口");
   }
@@ -69,8 +76,39 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
   const own = plan.taskIds.flatMap(id => store.get(id) ?? []);
   const routine = own.filter(task => !isSeoExtraCapacity(task.capacityClass));
   const additions = routine.filter(task => !existingIds.has(task.id));
+  const catchUps = new Map((plan.catchUpDeliveries ?? []).map(row => [row.taskId, row]));
+  const originalCatchUps = new Map((previous?.catchUpDeliveries ?? []).map(row => [row.taskId, row]));
+  if (catchUps.size !== (plan.catchUpDeliveries?.length ?? 0) || [...originalCatchUps].some(([id, row]) =>
+    !catchUps.has(id) || workflowHash(row) !== workflowHash(catchUps.get(id)))) {
+    fail("quarter_catch_up_identity", "已登记的补做任务与原名额归属必须保留，每个任务只登记一次");
+  }
+  const countGaps = (saved: WorkflowPlan | undefined, date: string, category: string, siteDomain: string) => (saved?.gaps ?? []).reduce((count, gap) =>
+    count + (gap.date === date && gap.category === category && gap.siteDomain === siteDomain ? gap.count : 0), 0);
+  const today = seoToday(now);
+  const gapCharges = new Map<string, { date: string; category: string; siteDomain: string; count: number }>();
+  for (const row of catchUps.values()) {
+    if (originalCatchUps.has(row.taskId)) continue;
+    const task = additions.find(task => task.id === row.taskId);
+    const category = task && catchUpCategory(task);
+    const authorizationAt = Date.parse(row.authorization.observedAt ?? "");
+    if (!previous || !isExecutableWorkflowPlan(previous.status) || !task || !category || !mix.has(row.originalDate)
+      || row.originalDate >= today || dueDay(task) !== today || !workday(today)
+      || !Number.isFinite(authorizationAt) || authorizationAt > now.getTime() || !(row.authorization.artifact || row.authorization.url)) {
+      fail("quarter_catch_up_scope", "补做须使用原周已过去的真实缺口、当天新任务和可追溯的授权");
+    }
+    const key = JSON.stringify([row.originalDate, category, task.siteDomain]);
+    const current = gapCharges.get(key);
+    if (current) current.count++;
+    else gapCharges.set(key, { date: row.originalDate, category, siteDomain: task.siteDomain, count: 1 });
+  }
+  for (const { date, category, siteDomain, count } of gapCharges.values()) {
+    if (countGaps(previous, date, category, siteDomain) - countGaps(plan, date, category, siteDomain) !== count) {
+      fail("quarter_catch_up_gap", "补做只核销原计划同日、同站、同类的已登记空位");
+    }
+  }
+  const capacityDay = (task: WorkflowTask) => catchUps.get(task.id)?.originalDate ?? dueDay(task);
   const content = [...routine, ...[...existingIds].filter(id => !plan.taskIds.includes(id)).flatMap(id => store.get(id) ?? [])
-    .filter(task => !task.deletedAt && !isSeoExtraCapacity(task.capacityClass) && mix.has(dueDay(task)))];
+    .filter(task => !task.deletedAt && !isSeoExtraCapacity(task.capacityClass) && mix.has(capacityDay(task)))];
   for (const task of additions) {
     if (Date.parse(task.dueAt) <= now.getTime()) fail("quarter_content_past_slot", "新增季度交付须安排尚未过去的制作时点");
     if (!(flatkeyBlog(task) || modelFitBlog(task) || flatkeyRefresh(task) || flatkeyLanding(task) || satelliteLanding(task))) {
@@ -111,7 +149,7 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
     }
   }
   for (const [date, allowed] of mix) {
-    const today = content.filter(task => dueDay(task) === date);
+    const today = content.filter(task => capacityDay(task) === date);
     const blogs = today.filter(flatkeyBlog), apiBlogs = blogs.filter(task => task.business === "API").length;
     const gpuBlogs = blogs.filter(task => task.business === "GPU").length;
     const originalApi = blogs.filter(task => existingIds.has(task.id) && task.business === "API").length;

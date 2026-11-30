@@ -86,10 +86,16 @@ const deliveryGapCategories = new Set(["apiBlogs", "gpuBlogs", "modelFitBlogs", 
 
 function WorkBoardPlan({ range, plan }: WorkflowWorkBoardPlan) {
   const deliveryGaps = (plan?.gaps ?? []).filter(gap => deliveryGapCategories.has(gap.category)).reduce((total, gap) => total + gap.count, 0);
+  const catchUpByDate = new Map<string, number>();
+  for (const { originalDate } of plan?.catchUpDeliveries ?? []) {
+    catchUpByDate.set(originalDate, (catchUpByDate.get(originalDate) ?? 0) + 1);
+  }
   return <aside className={styles.planSummary} aria-label="业务周正式排期">
     <p><strong>{range.start} — {range.end}</strong> · 北京时间</p>
     {plan ? <>
       <p>正式排期 v{plan.version} · 已排 {plan.taskIds.length} 项{deliveryGaps > 0 && <> · {deliveryGaps} 项交付缺口</>}</p>
+      {catchUpByDate.size > 0 && <ul aria-label="历史空位补做">{[...catchUpByDate].sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, count]) => <li key={date}>补做 <time dateTime={date}>{date}</time> 原名额 {count} 项</li>)}</ul>}
       {plan.gaps.length ? <ul aria-label="排期缺口">{plan.gaps.map(gap => <li key={gap.category}>{planGapLabels[gap.category]} {gap.count}</li>)}</ul> : null}
       {plan.datedGaps?.length ? <details className={styles.planDetails}>
         <summary>每日交付缺口</summary>
