@@ -254,6 +254,14 @@ test("published linking rechecks inventory and never replaces a bound target or 
   assert.deepEqual(member.targetUrls, ["https://flatkey.ai/blog/already-bound"]);
 });
 
+test("scoped published linking rejects even an unmapped formal keyword when it is protected", async () => {
+  addMember("keyword-1", { targetUrls: [], mappingStatus: "UNMAPPED", protected: true });
+  const command = payload([auditRow()], { action: "preview", scope: "published-link" });
+  state.inventory.push({ url: command.rows[0].pageUrl, lastSeen: new Date("2026-10-15T09:00:00Z") });
+  await assert.rejects(auditKeywordPages(command), error => error.status === 409 && /受保护/u.test(error.message));
+  assert.equal(state.dataWrites, 0);
+});
+
 test("content action plans persist with audited page associations and reject invented targets", async () => {
   const member = addMember("keyword-1", { protected: true });
   const workPlan = { originalVerdict: "MISMATCH", action: "LINK", pageUrls: ["https://flatkey.ai/blog/verified-api"], previousPageUrl: "https://flatkey.ai/old-page",

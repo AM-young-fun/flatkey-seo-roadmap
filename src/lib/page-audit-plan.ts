@@ -42,6 +42,9 @@ export function planKeywordPageAudit(payload: PageAuditPayload, priorRows: PageA
   const changed = proposed.filter(row => priorByKey.get(row.rowKey)?.snapshotHash !== row.hash);
   if (payload.scope === "published-link") {
     for (const { before, rowKey, snapshot, hash: snapshotHash } of proposed) {
+      if (before.protected) {
+        throw new ImportRequestError(`关键词「${snapshot.keyword}」受保护，请沿原维护入口核对`, 409);
+      }
       if (priorByKey.get(rowKey)?.snapshotHash === snapshotHash) {
         if (before.mappingStatus !== "READY" || before.targetUrls.length !== 1
           || before.targetUrls[0] !== snapshot.pageUrl) {
