@@ -91,6 +91,10 @@ const db = {
     return changed;
   },
   seoSite: { findUnique: async () => ({ domain: "flatkey.ai", active: state.siteActive }) },
+  seoPageInventory: {
+    findMany: async ({ where, select }) => state.inventory.filter(row =>
+      where.url.in.includes(row.url) && row.lastSeen <= where.lastSeen.lte).map(row => selectFields(row, select)),
+  },
   siteKeyword: {
     findMany: async ({ where, select }) => state.memberships.filter(row => matches(row, where)).map(row => selectFields(row, select)),
   },
@@ -156,7 +160,7 @@ beforeEach(() => {
   process.env.RANKING_IMPORT_SECRET = "fictional-page-audit-import-token";
   sessionToken = null;
   queue = Promise.resolve();
-  state = { siteActive: true, memberships: [], sourceRows: [], membershipWrites: [], membershipQueries: [], evidenceQueries: [], dataWrites: 0, failEvidenceWrite: false };
+  state = { siteActive: true, inventory: [], memberships: [], sourceRows: [], membershipWrites: [], membershipQueries: [], evidenceQueries: [], dataWrites: 0, failEvidenceWrite: false };
 });
 
 test("VERIFIED requires HTTP 200, same-page canonical and detailed keyword intent evidence", () => {
@@ -168,6 +172,94 @@ test("VERIFIED requires HTTP 200, same-page canonical and detailed keyword inten
     { reason: "Short reason only" }, { evidence: {} }, { evidence: { title: "Tiny" } },
   ]) assert.equal(pageAuditSchema.safeParse({ ...valid, rows: [auditRow(undefined, patch)] }).success, false, JSON.stringify(patch));
   assert.equal(pageAuditSchema.safeParse({ ...valid, rows: [auditRow(undefined, { pageUrl: "https://flatkey.ai/blog/verified-api/#section" })] }).success, true);
+});
+
+test("published-link input accepts only one verified Flatkey page per term and requires a preview hash on apply", () => {
+  const command = payload([auditRow()], { action: "preview", scope: "published-link" });
+  assert.equal(pageAuditSchema.safeParse(command).success, true);
+  assert.equal(pageAuditSchema.safeParse({ ...command, action: "apply" }).success, false);
+  assert.equal(pageAuditSchema.safeParse({ ...command, targetDomain: "modelfit.cc" }).success, false);
+  assert.equal(pageAuditSchema.safeParse({ ...command, rows: [auditRow(undefined, {
+    verdict: "CONTENT_GAP",
+  })] }).success, false);
+  const extra = "https://flatkey.ai/blog/another-verified-page";
+  assert.equal(pageAuditSchema.safeParse({ ...command, rows: [auditRow(undefined, {
+    additionalPages: [{
+      pageUrl: extra, canonicalUrl: extra, httpStatus: 200, checkedAt: command.rows[0].checkedAt,
+      reason: command.rows[0].reason, evidence: command.rows[0].evidence,
+    }],
+  })] }).success, false);
+  assert.equal(pageAuditSchema.safeParse({ ...command, rows: [auditRow(undefined, {
+    workPlan: {
+      originalVerdict: "MISMATCH", action: "LINK", pageUrls: [command.rows[0].pageUrl], previousPageUrl: null,
+      plannedPageUrl: extra, proposedTitle: "A valid title",
+      requirements: ["Keep the original keyword.", "Check the final canonical.", "Confirm HTTP status 200."],
+      acceptance: ["Use an inventory page.", "Document the page intent."],
+    },
+  })] }).success, false);
+});
+
+test("a signed-in published link preview and apply preserve the formal identity and replay the same binding safely", async () => {
+  sessionToken = await getAuthToken();
+  const member = addMember("keyword-1", { targetUrls: [], mappingStatus: "UNMAPPED" });
+  const command = payload([auditRow()], { action: "preview", scope: "published-link" });
+  const pageUrl = command.rows[0].pageUrl;
+  state.inventory.push({ url: pageUrl, lastSeen: new Date("2026-10-15T09:00:00Z") });
+  const previewResponse = await POST(request(command));
+  assert.equal(previewResponse.status, 200);
+  const preview = await previewResponse.json();
+  assert.equal(preview.scope, "published-link");
+  assert.deepEqual(preview.changes[0].targetUrlsBefore, []);
+  assert.deepEqual(preview.changes[0].targetUrlsAfter, [pageUrl]);
+  assert.equal(state.dataWrites, 0);
+
+  const apply = { ...command, action: "apply", expectedStateHash: preview.stateHash };
+  const appliedResponse = await POST(request(apply));
+  assert.equal(appliedResponse.status, 200);
+  const applied = await appliedResponse.json();
+  assert.equal(applied.scope, "published-link");
+  assert.equal(applied.imported, 1);
+  assert.deepEqual(member.targetUrls, [pageUrl]);
+  assert.equal(member.mappingStatus, "READY");
+  assert.equal(member.reviewStatus, "CONFIRMED");
+  assert.equal(member.pool, "FORMAL");
+  assert.equal(member.topicId, "manual-topic");
+  assert.equal(state.sourceRows.length, 1);
+
+  const writes = state.dataWrites;
+  const replay = await POST(request(apply));
+  assert.equal(replay.status, 200);
+  assert.equal((await replay.json()).duplicate, true);
+  assert.equal(state.dataWrites, writes);
+});
+
+test("published linking rechecks inventory and never replaces a bound target or accepts another scope's preview", async () => {
+  addMember("keyword-1", { targetUrls: [], mappingStatus: "UNMAPPED" });
+  const command = payload([auditRow()], { action: "preview", scope: "published-link" });
+  await assert.rejects(auditKeywordPages(command), error => error.status === 422);
+  const pageUrl = command.rows[0].pageUrl;
+  state.inventory.push({ url: pageUrl, lastSeen: new Date("2026-10-15T09:00:00Z") });
+  const legacyPreview = await auditKeywordPages({ ...command, scope: undefined });
+  await assert.rejects(auditKeywordPages({ ...command, action: "apply", expectedStateHash: legacyPreview.stateHash }), error => error.status === 409);
+  const preview = await auditKeywordPages(command);
+  const apply = { ...command, action: "apply", expectedStateHash: preview.stateHash };
+  state.inventory = [];
+  await assert.rejects(auditKeywordPages(apply), error => error.status === 422);
+  state.inventory.push({ url: pageUrl, lastSeen: new Date("2026-10-15T09:00:00Z") });
+  const [member] = state.memberships;
+  member.targetUrls = ["https://flatkey.ai/blog/already-bound"];
+  member.mappingStatus = "READY";
+  await assert.rejects(auditKeywordPages(apply), error => error.status === 409);
+  assert.equal(state.dataWrites, 0);
+  assert.deepEqual(member.targetUrls, ["https://flatkey.ai/blog/already-bound"]);
+});
+
+test("scoped published linking rejects even an unmapped formal keyword when it is protected", async () => {
+  addMember("keyword-1", { targetUrls: [], mappingStatus: "UNMAPPED", protected: true });
+  const command = payload([auditRow()], { action: "preview", scope: "published-link" });
+  state.inventory.push({ url: command.rows[0].pageUrl, lastSeen: new Date("2026-10-15T09:00:00Z") });
+  await assert.rejects(auditKeywordPages(command), error => error.status === 409 && /受保护/u.test(error.message));
+  assert.equal(state.dataWrites, 0);
 });
 
 test("content action plans persist with audited page associations and reject invented targets", async () => {

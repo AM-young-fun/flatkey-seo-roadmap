@@ -44,6 +44,7 @@ export const keywordWorkPlanSchema = z.object({
 export type KeywordWorkPlan = z.infer<typeof keywordWorkPlanSchema>;
 export const pageAuditSchema = z.object({
   kind: z.literal("page-audit"), requestId: z.string().trim().min(1).max(160).regex(/^[\w.:-]+$/),
+  scope: z.literal("published-link").optional(),
   targetDomain: pageAuditDomainSchema, action: z.enum(["preview", "apply"]),
   expectedStateHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   rows: z.array(z.object({
@@ -57,6 +58,13 @@ export const pageAuditSchema = z.object({
     inventory: z.object({ sourceUrl: localPage, pageCount: z.number().int().positive().max(1000000), checkedAt: z.iso.datetime({ offset: true }) }).strict().optional(),
   }).strict()).min(1).max(30),
 }).strict().superRefine((input, context) => {
+  const publishedLink = input.scope === "published-link";
+  if (publishedLink && input.targetDomain !== "flatkey.ai") {
+    context.addIssue({ code: "custom", path: ["targetDomain"], message: "已上线页面关联只适用于 Flatkey" });
+  }
+  if (publishedLink && input.action === "apply" && !input.expectedStateHash) {
+    context.addIssue({ code: "custom", path: ["expectedStateHash"], message: "请先预览当前批次，再保存页面关联" });
+  }
   const seen = new Set<string>();
   input.rows.forEach((row, index) => {
     const issue = (message: string) => context.addIssue({ code: "custom", path: ["rows", index], message });
@@ -64,6 +72,10 @@ export const pageAuditSchema = z.object({
       ...(row.additionalPages ?? []).flatMap(page => [page.pageUrl, page.canonicalUrl]),
       ...(row.workPlan?.pageUrls ?? []), row.workPlan?.previousPageUrl, row.workPlan?.plannedPageUrl];
     if (urls.some(url => typeof url === "string" && !isAuditPageForSite(url, input.targetDomain))) issue("所有页面、目录及规划地址必须属于本次审核的网站");
+    if (publishedLink && (row.verdict !== "VERIFIED" || row.additionalPages?.length ||
+      (row.workPlan && (row.workPlan.action !== "LINK" || row.workPlan.plannedPageUrl)))) {
+      issue("每个正式词只接受一个已上线页面及 VERIFIED / LINK 核验结果");
+    }
     const keyword = normalizeKeywordText(row.keyword);
     if (seen.has(keyword)) issue("每个关键词每批只能有一个复核结论");
     seen.add(keyword);
@@ -103,6 +115,7 @@ export type PageAuditPayload = z.infer<typeof pageAuditSchema>;
 export type PageAuditVerdict = PageAuditPayload["rows"][number]["verdict"];
 export type PageAuditSummary = { changed: number; unchanged: number; verified: number; missing: number; mismatch: number; review: number; noMatch: number; contentGap: number };
 export type PageAuditResult = { kind: "page-audit"; requestId: string; targetDomain: PageAuditDomain; action: "preview" | "apply";
+  scope?: PageAuditPayload["scope"];
   imported: number; duplicate: boolean; stateHash: string; pageSummary: PageAuditSummary;
   changes: Array<{ keyword: string; verdict: PageAuditPayload["rows"][number]["verdict"]; mappingStatusBefore: string; mappingStatusAfter: string;
     targetUrlsBefore: string[]; targetUrlsAfter: string[]; candidateUrlsBefore: string[]; candidateUrlsAfter: string[]; fields: string[]; reason: string }>;

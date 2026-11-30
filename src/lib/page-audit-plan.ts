@@ -37,9 +37,26 @@ export function planKeywordPageAudit(payload: PageAuditPayload, priorRows: PageA
     return { before, rowKey, snapshot, hash: hash(snapshot) };
   }).sort((a, b) => a.rowKey.localeCompare(b.rowKey));
   if (new Set(proposed.map(row => row.rowKey)).size !== proposed.length) throw new ImportRequestError("每个正式关键词每批只能复核一次", 400);
-  const stateHash = hash({ siteDomain: payload.targetDomain, sourceId: PAGE_AUDIT_SOURCE_ID, proposed: proposed.map(({ snapshot, before, rowKey }) => ({ snapshot, before, previousHash: priorByKey.get(rowKey)?.snapshotHash ?? null })) });
+  const stateHash = hash({ siteDomain: payload.targetDomain, sourceId: PAGE_AUDIT_SOURCE_ID,
+    ...(payload.scope ? { scope: payload.scope } : {}), proposed: proposed.map(({ snapshot, before, rowKey }) => ({ snapshot, before, previousHash: priorByKey.get(rowKey)?.snapshotHash ?? null })) });
   const changed = proposed.filter(row => priorByKey.get(row.rowKey)?.snapshotHash !== row.hash);
+  if (payload.scope === "published-link") {
+    for (const { before, rowKey, snapshot, hash: snapshotHash } of proposed) {
+      if (before.protected) {
+        throw new ImportRequestError(`关键词「${snapshot.keyword}」受保护，请沿原维护入口核对`, 409);
+      }
+      if (priorByKey.get(rowKey)?.snapshotHash === snapshotHash) {
+        if (before.mappingStatus !== "READY" || before.targetUrls.length !== 1
+          || before.targetUrls[0] !== snapshot.pageUrl) {
+          throw new ImportRequestError(`关键词「${snapshot.keyword}」的已保存关联已变化，请核对当前记录`, 409);
+        }
+      } else if (before.mappingStatus !== "UNMAPPED" || before.targetUrls.length) {
+        throw new ImportRequestError(`关键词「${snapshot.keyword}」已有关联或正式处理记录，请沿原记录核对`, 409);
+      }
+    }
+  }
   const result: PageAuditResult = { kind: "page-audit", requestId: payload.requestId, targetDomain: payload.targetDomain, action: payload.action,
+    ...(payload.scope ? { scope: payload.scope } : {}),
     imported: changed.length, duplicate: changed.length === 0, stateHash,
     pageSummary: { changed: changed.length, unchanged: proposed.length - changed.length, verified: 0, missing: 0, mismatch: 0, review: 0, noMatch: 0, contentGap: 0 }, changes: [] };
   // A committed request may be replayed with its original preview hash. Stored

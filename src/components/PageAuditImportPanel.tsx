@@ -1,63 +1,126 @@
 "use client";
+
 import { useRef, useState } from "react";
-import type { PageAuditPayload, PageAuditResult } from "@/lib/page-audit";
 import { dashboardStore } from "@/lib/dashboard-client";
-import { SeoAnchor } from "@/components/SeoAnchor";
+import { normalizeKeywordText } from "@/lib/keyword-relevance";
+import { PAGE_AUDIT_API_PATH, normalizeAuditPageUrl, pageAuditSchema, type PageAuditPayload, type PageAuditResult } from "@/lib/page-audit";
+import { MAX_IMPORT_BYTES } from "@/lib/ranking-import";
 
+function readPublishedLinkBatch(text: string): PageAuditPayload {
+  const input = JSON.parse(text);
+  const site = Array.isArray(input?.sites) && input.sites.length === 1 ? input.sites[0] : input;
+  if (site?.targetDomain !== "flatkey.ai" || (Array.isArray(input?.sites) && input.sites.length !== 1)) {
+    throw new Error("请选择只含 Flatkey 页面核实结果的文件");
+  }
+  const parsed = pageAuditSchema.safeParse({
+    kind: "page-audit", scope: "published-link", action: "preview", targetDomain: site.targetDomain,
+    requestId: site.requestId ?? input.requestId ?? `published-link-${crypto.randomUUID()}`,
+    rows: site.rows,
+  });
+  if (!parsed.success) throw new Error(parsed.error.issues.slice(0, 3).map(issue => issue.message).join("；"));
+  return parsed.data;
+}
 
-type Batch = PageAuditPayload & { preview?: PageAuditResult };
-type SiteAudit = { targetDomain: PageAuditPayload["targetDomain"]; rows: PageAuditPayload["rows"] };
+function verifyPublishedLinkReceipt(result: PageAuditResult, command: PageAuditPayload) {
+  if (result?.kind !== command.kind || result.scope !== command.scope || result.targetDomain !== command.targetDomain
+    || result.requestId !== command.requestId || result.action !== command.action || !/^[a-f0-9]{64}$/u.test(result.stateHash)
+    || !Array.isArray(result.changes) || result.imported !== result.changes.length || result.pageSummary?.verified !== result.imported
+    || result.pageSummary.changed !== result.imported || result.pageSummary.unchanged !== command.rows.length - result.imported
+    || result.duplicate !== (result.imported === 0)) {
+    throw new Error("页面复核回执不完整，请保留原文件重试");
+  }
+  const expected = new Map(command.rows.map(row => [normalizeKeywordText(row.keyword), normalizeAuditPageUrl(row.pageUrl!)]));
+  for (const row of result.changes) {
+    if (row.verdict !== "VERIFIED" || row.mappingStatusAfter !== "READY" || !Array.isArray(row.targetUrlsBefore)
+      || row.targetUrlsBefore.length !== 0 || !Array.isArray(row.targetUrlsAfter) || row.targetUrlsAfter.length !== 1
+      || expected.get(row.keyword) !== row.targetUrlsAfter[0]) {
+      throw new Error("回执中的正式词或目标页面不匹配，请重新核对");
+    }
+    expected.delete(row.keyword);
+  }
+}
 
 export function PageAuditImportPanel() {
-  const input = useRef<HTMLInputElement>(null);
-  const [batches, setBatches] = useState<Batch[]>([]), [fileName, setFileName] = useState("");
-  const [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
-  async function readFile(file: File) {
-    setBatches([]); setNotice(""); setFileName(file.name);
+  const running = useRef(false);
+  const [batch, setBatch] = useState<PageAuditPayload | null>(null);
+  const [preview, setPreview] = useState<PageAuditResult | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [fileName, setFileName] = useState("");
+
+  async function readFile(file?: File) {
+    if (!file || running.current) return;
+    running.current = true;
+    setBusy(true);
+    setBatch(null);
+    setPreview(null);
+    setSaved(false);
+    setNotice("");
+    setFileName(file.name);
     try {
-      const value = JSON.parse(await file.text());
-      const sites: SiteAudit[] = Array.isArray(value.sites) ? value.sites : value.targetDomain && Array.isArray(value.rows) ? [value] : [];
-      if (!sites.length || sites.some(site => !["flatkey.ai", "rackrate.org", "modelfit.cc"].includes(site.targetDomain) || !Array.isArray(site.rows) || !site.rows.length)) throw new Error("请选择包含网站与逐词核实结果的文件。");
-      const session = crypto.randomUUID();
-      setBatches(sites.flatMap(site => Array.from({ length: Math.ceil(site.rows.length / 30) }, (_, index) => ({ kind: "page-audit" as const, requestId: `page-review-${session}-${site.targetDomain.split(".")[0]}-${index}`, targetDomain: site.targetDomain, action: "preview" as const, rows: site.rows.slice(index * 30, index * 30 + 30) }))));
-    } catch (error) { setNotice(error instanceof Error ? error.message : "文件读取失败"); }
+      if (file.size > MAX_IMPORT_BYTES) throw new Error("文件超过 2 MB，请分批导入");
+      setBatch(readPublishedLinkBatch(await file.text()));
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "文件读取失败");
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
   }
-  async function submit(apply: boolean) {
-    setBusy(true); setNotice("");
-    const updated: Batch[] = [];
-    let pagesSaved = false;
+
+  async function submit() {
+    if (!batch || saved || running.current) return;
+    const command: PageAuditPayload = preview
+      ? { ...batch, action: "apply", expectedStateHash: preview.stateHash }
+      : batch;
+    running.current = true;
+    setBusy(true);
+    setNotice("");
     try {
-      for (let index = 0; index < batches.length; index++) {
-        const batch = batches[index];
-        setNotice(`${apply ? "正在保存" : "正在预览"} ${index + 1} / ${batches.length} 批…`);
-        const response = await fetch("/api/keywords/page-audit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...batch, preview: undefined, action: apply ? "apply" : "preview", expectedStateHash: apply ? batch.preview?.stateHash : undefined }) });
-        const result = await response.json();
-        if (!response.ok) throw new Error(`${batch.targetDomain}：${result.message ?? "保存失败"}${result.errors?.length ? `（${result.errors[0].message}）` : result.code && !result.message?.includes(result.code) ? `（${[result.stage, result.code, result.category].filter(Boolean).join(" / ")}）` : ""}`);
-        updated.push({ ...batch, preview: result });
+      const response = await fetch(PAGE_AUDIT_API_PATH, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(command),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        if (response.status === 409) setPreview(null);
+        throw new Error(result?.errors?.[0]?.message ?? result?.message ?? "页面复核失败");
       }
-      if (apply) {
-        pagesSaved = true;
-        for (const siteDomain of [...new Set(batches.filter(batch => batch.rows.some(row => row.workPlan && row.workPlan.action !== "LINK")).map(batch => batch.targetDomain))]) {
-          const preview = await fetch("/api/keywords/okr/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ siteDomain, action: "preview" }) });
-          const planned = await preview.json();
-          if (!preview.ok) throw new Error(`${siteDomain} 页面任务：${planned.message ?? "预览失败"}`);
-          if (planned.conflicts?.length) throw new Error(`${siteDomain} 页面任务：${planned.conflicts.join("；")}`);
-          const response = await fetch("/api/keywords/okr/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ siteDomain, action: "apply", expectedStateHash: planned.stateHash }) });
-          const result = await response.json();
-          if (!response.ok) throw new Error(`${siteDomain} 页面任务：${result.message ?? "保存失败"}`);
-          if (result.status !== "APPLIED") throw new Error(`${siteDomain} 页面任务尚未确认保存，请刷新后核对。`);
-        }
-        setBatches([]); setNotice(`已保存 ${batches.reduce((sum, batch) => sum + batch.rows.length, 0)} 条页面核实结果，并按页面合并任务。未执行排名抓取。`);
-      } else { setBatches(updated); setNotice("预览完成，确认下方结果后保存。"); }
-    } catch (error) { setNotice(`${pagesSaved ? "页面核实已全部保存，任务合并未完成。" : ""}${error instanceof Error ? error.message : "操作失败"}${apply ? "；已成功保存的批次会保留，可重新预览后继续。" : ""}`); }
-    finally { if (apply && updated.length) { dashboardStore.clear(); window.dispatchEvent(new Event("seo-rankings-updated")); } setBusy(false); }
+      verifyPublishedLinkReceipt(result, command);
+      if (command.action === "preview") {
+        setPreview(result);
+        setNotice(`已预览 ${result.imported} 项待保存的页面关联，请核对原词与地址`);
+      } else {
+        setSaved(true);
+        setNotice(result.duplicate ? "已核对原批次的页面关联" : `已保存 ${result.imported} 项页面关联`);
+        dashboardStore.clear();
+        window.dispatchEvent(new Event("seo-rankings-updated"));
+      }
+    } catch (error) {
+      setNotice(error instanceof TypeError ? "连接中断，请保留原批次并重试" : error instanceof Error ? error.message : "页面复核未确认");
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
   }
-  const previewed = batches.length > 0 && batches.every(batch => batch.preview);
-  const counts = batches.flatMap(batch => batch.rows).reduce((total, row) => ({ ...total, [row.verdict]: (total[row.verdict] ?? 0) + 1 }), {} as Record<string, number>);
-  return <div className="pageAuditImport">
-    <p>核实页面后更新关联与建设任务。</p>
-    <div className="pageAuditActions"><SeoAnchor href="/api/keywords/page-audit" download>导出未关联词</SeoAnchor><button disabled={busy} onClick={() => input.current?.click()}>选择核实结果</button><input ref={input} type="file" accept=".json,application/json" hidden onChange={event => { const file = event.target.files?.[0]; if (file) void readFile(file); event.target.value = ""; }} /></div>
-    {batches.length ? <div className="pageAuditPreview"><strong>{fileName}</strong><p>{batches.reduce((sum, batch) => sum + batch.rows.length, 0)} 条网站关键词 · 已有页面 {counts.VERIFIED ?? 0} · 待优化 {counts.CONTENT_GAP ?? 0} · 待建设 {(counts.NO_MATCH ?? 0) + (counts.MISSING ?? 0)}</p><div className="pageAuditActions"><button disabled={busy} onClick={() => void submit(false)}>预览变更</button>{previewed ? <button className="pageAuditSave" disabled={busy} onClick={() => void submit(true)}>保存页面关联与任务</button> : null}</div></div> : null}
-    {notice ? <p className="pageAuditNotice" role="status">{notice}</p> : null}
-  </div>;
+
+  return <section className="dailyPanel" aria-labelledby="published-link-heading">
+    <h2 id="published-link-heading">已有正式词的页面关联</h2>
+    <p>为尚未关联页面的 Flatkey 正式词，确认官网已上线且符合搜索意图的规范页。</p>
+    <label>页面核实 JSON <input type="file" accept="application/json,.json" disabled={busy} onChange={event => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = "";
+      void readFile(file);
+    }} /></label>
+    {batch ? <div className="pageAuditPreview">
+      <strong>{fileName} · {batch.rows.length} 项</strong>
+      <ul>{batch.rows.map(row => <li key={row.keyword}><strong>{row.keyword}</strong> · {row.pageUrl}</li>)}</ul>
+      {!saved ? <button className="ui-button-primary" disabled={busy} onClick={() => void submit()}>
+        {busy ? "正在核对页面…" : preview ? "确认保存页面关联" : "预览页面关联"}
+      </button> : null}
+    </div> : null}
+    {notice ? <p role="status">{notice}</p> : null}
+  </section>;
 }
