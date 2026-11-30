@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import WorkflowRecordImport from "@/components/WorkflowRecordImport";
+import { PageAuditImportPanel } from "@/components/PageAuditImportPanel";
 import { rankingImportSchema, MAX_IMPORT_BYTES, type RankingImportPayload } from "@/lib/ranking-import";
 import { weeklyReportDraftSchema, type WeeklyReportDraftPayload } from "@/lib/weekly-report-draft";
 import { collectorRunSchema,type CollectorRunPayload } from "@/lib/collector-runs";
@@ -124,5 +125,5 @@ export default function CollectorPage() {
         {busy ? "正在核对登记…" : registrationResult ? "确认登记并读回" : "预览登记变更"}
       </button>}
     </div> : payload?<div>{isDailySeoPageGroups(payload)?<PageGroupImportPreview payload={payload}/>:isDailySeo(payload)?<><p>网站：{payload.siteDomain} · 自然搜索日报 · 仅 Organic Search</p><p>{dailyPoints[0]?.date} — {dailyPoints.at(-1)?.date} · {payload.points.length} 天{missingDailyPoints?` · 其中 ${missingDailyPoints} 天待补采`:""}</p><p>批次：{payload.requestId}。日趋势独立保存，原周报快照和历史记录继续保留。</p></>:isDraft(payload)?<><p>网站：{payload.siteDomain} · 周报草稿 {payload.periodStart} — {payload.periodEnd}</p><p>阶段累计 {payload.stageTotals.newUsers} 位新用户、{payload.stageTotals.newRegistrations} 位注册；等长诊断 {payload.comparisonPeriods.current.start} — {payload.comparisonPeriods.current.end}。仅保存草稿，不写入完整周报。</p></>:isReceipt(payload)?<p>Codex 采集回执 · {payload.kind} · {payload.periodStart} · {payload.status} · 核对 {payload.checkedItems} 项</p>:isSource(payload)?<><p>来源：{payload.sourceId} · {payload.rows.length} 行 · 批次：{payload.requestId}</p>{sourcePreview?<><p>新关键词 {sourcePreview.sourceSummary.newKeywords} · 新关联 {sourcePreview.sourceSummary.newMemberships} · 保留冲突 {sourcePreview.sourceSummary.conflicts}</p><details><summary>逐项变更</summary><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify(sourcePreview,null,2)}</pre></details></>:null}</>:<><p>网站：{payload.targetDomain} · 批次：{payload.requestId}</p><p>周报 {payload.traffic.length} 期 · 关键词 {payload.observations.length} 条 · 页面 {payload.pages.length} 条</p></>}<button className="ui-button-primary" disabled={busy} onClick={()=>void apply()}>{busy?"正在导入…":isSource(payload)?sourcePreview?"应用来源变更":"预览来源变更":"保存采集数据"}</button></div>:null}
-    {message?<p role="status">{message}</p>:null}<WorkflowRecordImport onImported={() => setMessage("待审执行记录已保存；可前往页面审批查看。导入不会批准或发布页面。")} /></section></main>;
+    {message?<p role="status">{message}</p>:null}<WorkflowRecordImport onImported={() => setMessage("待审执行记录已保存；可前往页面审批查看。导入不会批准或发布页面。")} /></section><PageAuditImportPanel /></main>;
 }

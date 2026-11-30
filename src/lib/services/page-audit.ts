@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { ImportRequestError } from "@/lib/ranking-import";
 import { normalizeKeywordText } from "@/lib/keyword-relevance";
 import { retryDatabaseRead } from "@/lib/database-read";
-import { PAGE_AUDIT_SOURCE_ID, type PageAuditPayload, type PageAuditResult } from "@/lib/page-audit";
+import { normalizeAuditPageUrl, PAGE_AUDIT_SOURCE_ID, type PageAuditPayload, type PageAuditResult } from "@/lib/page-audit";
 import { planKeywordPageAudit, type PageAuditMembership, type PageAuditSourceState } from "@/lib/page-audit-plan";
 
 const failureStages = new WeakMap<object, string>();
@@ -45,6 +45,17 @@ async function runKeywordPageAudit(payload: PageAuditPayload): Promise<PageAudit
       rowKey: { in: relevant.map(link => `keyword:${link.keywordId}`) } }, select: { rowKey: true, snapshotHash: true, observedAt: true } }) : [];
     stage = "PLAN";
     const plan = planKeywordPageAudit(payload, priorRows, relevant);
+    if (payload.scope === "published-link") {
+      stage = "READ_PUBLISHED_PAGES";
+      const urls = [...new Set(payload.rows.map(row => normalizeAuditPageUrl(row.pageUrl!)))];
+      const inventory = await transaction.seoPageInventory.findMany({
+        where: { url: { in: urls }, lastSeen: { lte: new Date() } },
+        select: { url: true },
+      });
+      const published = new Set(inventory.map(row => row.url));
+      const missing = urls.find(url => !published.has(url));
+      if (missing) throw new ImportRequestError(`生产已上线页面库尚未核实原页 ${missing}`, 422);
+    }
     if (payload.action === "preview" || plan.result.duplicate) return plan.result;
     if (plan.memberships.length) {
       stage = "UPDATE_MEMBERSHIPS";
