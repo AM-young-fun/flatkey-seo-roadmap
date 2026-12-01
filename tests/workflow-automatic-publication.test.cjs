@@ -1,6 +1,6 @@
 const test = require("node:test"), assert = require("node:assert/strict"), fs = require("node:fs"), ts = require("typescript");
 require.extensions[".ts"] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, file);
-const { automaticPageRoute, automaticTaskPolicy, workflowPublicationSchema, approvalItemNeedsHuman } = require("../src/lib/seo-workflow.ts");
+const { automaticPageRoute, automaticTaskPolicy, automaticWebsiteRelease, workflowPublicationSchema, approvalItemNeedsHuman } = require("../src/lib/seo-workflow.ts");
 const { prepareWorkflowMutation, workflowSnapshot } = require("../src/lib/seo-workflow-state.ts");
 const now = new Date("2026-11-12T05:00:00Z"), before="2026-11-12T03:00:00Z", publishedAt="2026-11-12T04:00:00Z", evidence=[{label:"Fixture exact version",artifact:"fixture.json",observedAt:before}];
 const task = (patch={})=>({id:"blog-task",weekStart:"2026-11-09",title:"算力租赁说明",brief:require("./fixtures/chinese-task-brief.cjs")(evidence),siteDomain:"flatkey.ai",kind:"blog",pageType:"blog",pageUrl:"https://flatkey.ai/blog/gpu-rental",country:"US",language:"en",keyword:"gpu rental",business:"GPU",owner:"AI",dueAt:publishedAt,status:"drafting",dependencies:[],contentVersion:"v2",evidence,nextAction:"按原稿版本执行发布",acceptanceCriteria:["核对精确稿件版本"],research:{volume:20,kd:5,businessValue:3,exceptionReason:null,intent:"rental",observedAt:before,evidence},source:"automation",...patch});
@@ -179,3 +179,32 @@ test("explicit human target does not need an additional weekly approval; collect
  for(const patch of [{language:"ja"},{country:"JP"},{kind:"translation"},{pageUrl:"https://modelfit.cc/calculator"}])assert.equal(workflowPublicationSchema.safeParse({...p,...patch}).success,false);
  assert.equal(automaticTaskPolicy(task({siteDomain:"modelfit.cc",pageUrl:url,codeSource:{}})),null);
  });
+
+test("public code releases require exact deploy evidence and preserve Flatkey landing approval", () => {
+  const sha = "a".repeat(40);
+  const codeSource = {repository:"solvea-plg/flatkey",branch:"seo/compute-repair",commitSha:sha};
+  const websiteRelease = {codeSource,mergeSha:"b".repeat(40),deploymentUrl:"https://github.com/solvea-plg/flatkey/actions/runs/42"};
+  const change=task({id:"compute-repair",kind:"technical",pageType:"technical",channel:"website",pageUrl:"https://flatkey.ai/compute",contentVersion:sha,codeSource,artifactUrl:"https://staging-website.flatkey.ai/compute",keyword:null,country:null});
+  const original=save(change);
+  const item={taskId:change.id,pageUrl:change.pageUrl};
+  assert.equal(approvalItemNeedsHuman(item,[original.record]),false);
+  assert.equal(approvalItemNeedsHuman(item,[{...original.record,pageType:"landing"}]),true);
+  for (const patch of [{channel:"product"},{channel:"github"},{pageUrl:"https://flatkey.ai/fr/api/private"},{pageUrl:"https://flatkey.ai/%61dmin"},{siteDomain:"jev-llm.com"},{codeSource:{...codeSource,repository:"other/flatkey"}}]) {
+    const blocked={...change,...patch};
+    assert.equal(automaticWebsiteRelease(blocked),false);
+  }
+  const receipt=pub({taskId:change.id,pageUrl:change.pageUrl,kind:"optimization",country:null,keyword:null,contentVersion:sha,
+    publicationPolicy:"auto_website",automaticWrite:undefined,websiteRelease,status:"verified",verifiedAt:now.toISOString(),
+    liveCheck:{checkedAt:now.toISOString(),httpStatus:200,canonicalUrl:change.pageUrl,language:"en",contentVersion:sha,contentMatched:true,linksChecked:true,sourceReceipt:"deployment 42",evidence}});
+  assert.throws(()=>save({...change,status:"verified"},[original],"save_task",original.record.version),/真实发布记录/);
+  assert.throws(()=>save(receipt,[{...original,record:{...original.record,pageType:"landing"}}],"record_publication"),/准确分支提交/);
+  assert.equal(workflowPublicationSchema.safeParse({...receipt,websiteRelease:undefined}).success,false);
+  const published=save(receipt,[original],"record_publication");
+  assert.equal(save({...change,status:"verified"},[original,published],"save_task",original.record.version).record.status,"verified");
+
+  for (const [siteDomain,repository] of [["rackrate.org","solvea-plg/rackrate"],["modelfit.cc","solvea-plg/modelfit"]]) {
+    const landing={...change,kind:"landing",pageType:"landing",siteDomain,pageUrl:`https://${siteDomain}/models/gpu`,codeSource:{...codeSource,repository}};
+    assert.equal(automaticWebsiteRelease(landing),true);
+    assert.equal(approvalItemNeedsHuman({taskId:landing.id,pageUrl:landing.pageUrl},[landing]),false);
+  }
+});

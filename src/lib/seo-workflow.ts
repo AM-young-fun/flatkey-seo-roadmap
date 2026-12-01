@@ -264,10 +264,35 @@ export function automaticTaskPolicy(task: Pick<WorkflowTask, "siteDomain" | "kin
   if (route === "prompt" && task.kind === "technical" && task.pageType === "other") return "auto_prompt";
   return null;
 }
+const automaticWebsiteRepositories = {
+  "flatkey.ai": "solvea-plg/flatkey",
+  "modelfit.cc": WORKFLOW_CLUSTER_REPOSITORIES["modelfit.cc"],
+  "rackrate.org": WORKFLOW_CLUSTER_REPOSITORIES["rackrate.org"],
+};
+function automaticWebsiteRepository(siteDomain: string, pageUrl: string) {
+  if (!Object.hasOwn(automaticWebsiteRepositories, siteDomain)) return null;
+  const url = new URL(pageUrl);
+  if (url.origin !== `https://${siteDomain}` || url.username || url.password || url.search || url.hash || url.pathname.includes("//")) return null;
+  const parts = decodeURIComponent(url.pathname).toLowerCase().split("/").filter(Boolean);
+  if (siteDomain === "flatkey.ai" && BLOG_LOCALES.has(parts[0])) parts.shift();
+  if (parts.some(part => [".", ".."].includes(part)) ||
+      /^(?:api|admin|console|router|auth|login|sign-in|sign-up|signup|account|dashboard|billing|settings|_next)$/.test(parts[0] ?? "")) return null;
+  return automaticWebsiteRepositories[siteDomain as keyof typeof automaticWebsiteRepositories];
+}
+export function automaticWebsiteRelease(task: Pick<WorkflowTask, "siteDomain" | "kind" | "pageType" | "pageUrl" | "channel" | "codeSource"> | undefined, pageUrl = task?.pageUrl): boolean {
+  if (!task?.codeSource || task.channel && task.channel !== "website" || !pageUrl || task.pageUrl !== pageUrl ||
+      !["landing", "optimization", "cluster", "technical"].includes(task.kind) ||
+      task.siteDomain === "flatkey.ai" && (task.kind === "landing" || task.pageType === "landing")) return false;
+  try {
+    return task.codeSource.repository.toLowerCase() === automaticWebsiteRepository(task.siteDomain, pageUrl)?.toLowerCase();
+  } catch {
+    return false;
+  }
+}
 export function approvalItemNeedsHuman(item: { taskId: string; pageUrl: string; contentVersion?: string }, tasks: WorkflowTask[]): boolean {
   const task = tasks.find(task => task.id === item.taskId);
   if (task?.kind === "research") return false;
-  return !automaticTaskPolicy(task, item.pageUrl);
+  return !automaticTaskPolicy(task, item.pageUrl) && !automaticWebsiteRelease(task, item.pageUrl);
 }
 const automaticWriteReceipt = z.object({
   operation: z.enum(["create", "update"]), sourceId: z.string().trim().min(1).max(300),
@@ -276,9 +301,10 @@ const automaticWriteReceipt = z.object({
 }).strict();
 
 const liveCheck = z.object({ checkedAt: stamp, httpStatus: z.literal(200), canonicalUrl: httpsUrl, language: z.string().min(2).max(20), contentVersion: z.string().min(1).max(200), contentMatched: z.literal(true), linksChecked: z.literal(true), sourceReceipt: z.string().trim().min(1).max(3000), evidence: evidence.min(1) }).strict();
+const websiteReleaseReceipt = z.object({ codeSource: workflowCodeSourceSchema, mergeSha: z.string().regex(/^[a-f0-9]{40}$/), deploymentUrl: httpsUrl }).strict();
 export const workflowPublicationSchema = z.object({
-  id, taskId: id, approvalId: id.nullable(), approvalItemId: id.nullable(), publicationPolicy: z.enum(["auto_blog", "auto_prompt", "cluster_post_review"]).optional(), automaticWrite: automaticWriteReceipt.optional(),
-  clusterRelease: z.object({ codeSource: workflowCodeSourceSchema, mergeSha: z.string().regex(/^[a-f0-9]{40}$/), deploymentUrl: httpsUrl }).strict().optional(), weekStart: workflowWeekSchema, runId: id, siteDomain: site, pageUrl: httpsUrl,
+  id, taskId: id, approvalId: id.nullable(), approvalItemId: id.nullable(), publicationPolicy: z.enum(["auto_blog", "auto_prompt", "auto_website", "cluster_post_review"]).optional(), automaticWrite: automaticWriteReceipt.optional(),
+  clusterRelease: websiteReleaseReceipt.optional(), websiteRelease: websiteReleaseReceipt.optional(), weekStart: workflowWeekSchema, runId: id, siteDomain: site, pageUrl: httpsUrl,
   country: country.nullable(), language: z.string().trim().min(2).max(20), keyword: z.string().trim().min(1).max(300).nullable(),
   contentVersion: z.string().trim().min(1).max(200), title: z.string().trim().min(1).max(500),
   kind: z.enum(["source_blog", "translation", "backfill_translation", "landing", "optimization", "cluster", "prompt"]),
@@ -289,7 +315,17 @@ export const workflowPublicationSchema = z.object({
 }).strict().superRefine((value, ctx) => {
   const fail = (message: string) => ctx.addIssue({ code: "custom", message });
   if (value.clusterRelease && value.publicationPolicy !== "cluster_post_review") fail("正式部署证明仅用于集群站上线后审核");
-  if (value.publicationPolicy === "cluster_post_review") {
+  if (value.websiteRelease && value.publicationPolicy !== "auto_website") fail("自动官网部署证明须对应免人工审批的官网发布");
+  if (value.publicationPolicy === "auto_website") {
+    const release = value.websiteRelease;
+    let repository: string | null = null;
+    try { repository = automaticWebsiteRepository(value.siteDomain, value.pageUrl); } catch { /* Invalid public route. */ }
+    if (!release || !repository || release.codeSource.repository.toLowerCase() !== repository.toLowerCase() ||
+        release.codeSource.commitSha !== value.contentVersion || value.status !== "verified" ||
+        value.approvalId || value.approvalItemId || value.automaticWrite ||
+        !["landing", "optimization", "cluster"].includes(value.kind) ||
+        value.siteDomain === "flatkey.ai" && value.kind === "landing") fail("官网自动发布须提供同站、同版本的正式部署与验收回执");
+  } else if (value.publicationPolicy === "cluster_post_review") {
     if (value.siteDomain === "flatkey.ai" || !value.clusterRelease || value.clusterRelease.codeSource.repository.toLowerCase() !== WORKFLOW_CLUSTER_REPOSITORIES[value.siteDomain].toLowerCase() || value.clusterRelease.codeSource.commitSha !== value.contentVersion || value.status !== "verified" || value.approvalId || value.approvalItemId || value.automaticWrite || !["landing", "optimization", "cluster"].includes(value.kind)) fail("集群站先验收正式部署，再凭真实发布回执送审");
   } else if (value.publicationPolicy) {
     if (value.approvalId !== null || value.approvalItemId !== null) fail("自动发布不伪造人工审批；审批字段必须为空");

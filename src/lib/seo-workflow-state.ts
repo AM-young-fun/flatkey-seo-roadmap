@@ -5,7 +5,7 @@ import { assertGrowthPlan } from "./seo-growth-plan";
 import { taskNeedsChineseBrief, workflowTaskBriefProblems } from "./seo-task-brief";
 import { isSeoWorkday, seoCatchUpDate } from "./seo-workday";
 import { dateInListRange, listDateRange, seoToday, workWeekDateRange, type DateRange, type ListDatePreset } from "./seo-date-range";
-import { approvalReviewReadiness, automaticTaskPolicy, approvalItemNeedsHuman, isContentWorkBoardTask, isExecutableWorkflowPlan, pageBelongsToSite, workflowClusterRollbackCandidates } from "./seo-workflow";
+import { approvalReviewReadiness, automaticTaskPolicy, automaticWebsiteRelease, approvalItemNeedsHuman, isContentWorkBoardTask, isExecutableWorkflowPlan, pageBelongsToSite, workflowClusterRollbackCandidates } from "./seo-workflow";
 import { createHash } from "node:crypto";
 import { ACTION_KIND, WORKFLOW_SCHEMAS, workflowMutationSchema, workflowWeek, shiftWorkflowDay, type WorkflowKind, type WorkflowRecord, type WorkflowTask, type WorkflowPlan, type WorkflowPublication, type WorkflowOptimization, type WorkflowSnapshot, type WorkflowRun, type WorkflowIssue, type WorkflowHistoricalImport, type WorkflowApproval, type WorkflowApprovalCheck, type WorkflowWorkBoardPlan, workflowApprovalEffectiveItemStatus, workflowApprovalItemStatus } from "./seo-workflow";
 import { optimizationComparisonProblems } from "./seo-workflow-comparison";
@@ -204,7 +204,7 @@ function assertTask(task: WorkflowTask, previous: WorkflowTask | undefined, all:
     if (!canonicalApproved && !legacyUnchanged) reject("page_approval_required", "任务标记已批准前必须取得对应版本的逐页审批，旧授权不能代替");
   }
   if (previous && ["published", "verified", "observing"].includes(previous.status) && beforePublication.has(task.status)) reject("published_task_immutable", "已上线任务不得退回草稿；后续修改请创建新任务关联原页面");
-  if (["published", "verified", "observing"].includes(task.status) && contentKinds.has(task.kind)) {
+  if (["published", "verified", "observing"].includes(task.status) && (contentKinds.has(task.kind) || automaticWebsiteRelease(task))) {
     const publications = all.filter(row => row.kind === "publication").map(row => row.record as WorkflowPublication).filter(row => row.taskId === task.id && row.contentVersion === task.contentVersion && !["translation", "backfill_translation"].includes(row.kind));
     if (!publications.some(row => ["published", "verified"].includes(row.status))) reject("publication_missing", "上线状态必须关联真实发布记录");
     if (["verified", "observing"].includes(task.status) && !publications.some(row => row.status === "verified")) reject("verification_missing", "已验收状态需要正式页验收回执");
@@ -480,7 +480,13 @@ function assertPublication(value: WorkflowPublication, previous: WorkflowPublica
       || Boolean(previous && previous.contentVersion === value.contentVersion && task.contentVersion === value.contentVersion))
     && Boolean(deliveryBaseline.automaticWrite?.sourceId)
     && value.automaticWrite.sourceId === deliveryBaseline.automaticWrite?.sourceId;
-  if (automatic === "cluster_post_review") {
+  if (automatic === "auto_website") {
+    if (!automaticWebsiteRelease(task, value.pageUrl) || !same(task.codeSource, value.websiteRelease?.codeSource) ||
+        ["planned", "researching", "blocked", "failed"].includes(task.status) ||
+        task.branchObservation && task.branchObservation.headSha !== value.contentVersion) {
+      reject("website_release_context", "官网自动发布须对应已准备的任务和准确分支提交");
+    }
+  } else if (automatic === "cluster_post_review") {
     if (!value.clusterRelease || !same(task.codeSource, value.clusterRelease.codeSource) || task.channel && task.channel !== "website" || !["landing", "optimization", "cluster", "technical"].includes(task.kind) || ["planned", "researching", "blocked", "failed"].includes(task.status) || (task.branchObservation && task.branchObservation.headSha !== value.contentVersion)) reject("cluster_release_context", "集群站发布必须绑定可执行的逐页任务、独立分支和准确提交");
   } else if (automatic) {
     if (automaticTaskPolicy(task, value.pageUrl) !== automatic) reject("automatic_policy_context", "自动发布必须匹配真实页面模块与任务类型");
@@ -532,7 +538,7 @@ function assertPublication(value: WorkflowPublication, previous: WorkflowPublica
   if (all.some(row => row.kind === "historical_import" && (row.record as WorkflowHistoricalImport).publications.some(item => item.pageUrl === value.pageUrl && item.contentVersion === value.contentVersion))) reject("duplicate_historical_publication", "该页面版本已有历史归档，不能作为本次新增发布重复计数");
   if (previous) {
     if (previous.maintenanceQa && !same(previous.maintenanceQa, value.maintenanceQa)) reject("maintenance_qa_immutable", "实际维护验收证据不可撤写");
-    for (const key of ["taskId", "approvalId", "approvalItemId", "publicationPolicy", "automaticWrite", "clusterRelease", "siteDomain", "pageUrl", "country", "language", "keyword", "contentVersion", "kind", "sourcePublicationId", "publishedAt"] as const) if (!same(previous[key], value[key])) reject("publication_identity_changed", "已有发布身份和真实发布时间不可覆盖");
+    for (const key of ["taskId", "approvalId", "approvalItemId", "publicationPolicy", "automaticWrite", "clusterRelease", "websiteRelease", "siteDomain", "pageUrl", "country", "language", "keyword", "contentVersion", "kind", "sourcePublicationId", "publishedAt"] as const) if (!same(previous[key], value[key])) reject("publication_identity_changed", "已有发布身份和真实发布时间不可覆盖");
     if (previous.status === "verified" && (!same(previous.liveCheck, value.liveCheck) || previous.verifiedAt !== value.verifiedAt || value.status !== "verified")) reject("verification_immutable", "已验收事实不可撤写；新增问题或新版本保留审计历史");
   }
 }
@@ -718,7 +724,7 @@ export function workflowSnapshot(all: WorkflowStoredRow[], options: WorkflowSnap
     else if (original) verifiedTranslations.add(deliveryKey(original));
   }
   const snapshot = { weekStart, weekEnd: shiftWorkflowDay(weekStart, 6), plan: plans[0] ?? null, approvals, tasks, publications, historicalImports, optimizations, issues, runs, storage, generatedAt: now.toISOString(), summary: {
-    tasks: tasks.length, blocked: tasks.filter(task => ["blocked", "failed"].includes(task.status)).length, reviewPending: tasks.filter(task => task.status === "review_pending" && task.kind !== "research" && !automaticTaskPolicy(task)).length,
+    tasks: tasks.length, blocked: tasks.filter(task => ["blocked", "failed"].includes(task.status)).length, reviewPending: tasks.filter(task => task.status === "review_pending" && approvalItemNeedsHuman({taskId:task.id, pageUrl:task.pageUrl ?? ""}, [task])).length,
     pendingApprovalItems: approvals.reduce((sum, row) => sum + row.items.filter(item => workflowApprovalEffectiveItemStatus(row, item.id, allApprovals) === "pending" && approvalItemNeedsHuman(item, approvalTasks) && approvalReviewReadiness(item).ready).length, 0),
     pendingApprovals: approvals.filter(row => row.items.some(item => workflowApprovalEffectiveItemStatus(row, item.id, allApprovals) === "pending" && approvalItemNeedsHuman(item, approvalTasks) && approvalReviewReadiness(item).ready)).length,
     verifiedSourceBlogs: verifiedSources.size, verifiedTranslations: verifiedTranslations.size,
@@ -748,7 +754,7 @@ function operationalWorkflowSnapshot(snapshot: WorkflowSnapshot, all: WorkflowSt
     .filter(row => row.status === "verified" && !["translation", "backfill_translation"].includes(row.kind))
     .map(row => JSON.stringify([row.taskId, row.contentVersion])));
   const tasksWithPendingPostReview = new Set(originalApprovals.flatMap(approval => approval.items
-    .filter(item => item.postPublicationId && workflowApprovalEffectiveItemStatus(approval, item.id, originalApprovals) === "pending")
+    .filter(item => item.postPublicationId && approvalItemNeedsHuman(item, tasks) && workflowApprovalEffectiveItemStatus(approval, item.id, originalApprovals) === "pending")
     .map(item => JSON.stringify([item.taskId, item.contentVersion]))));
   const pendingRollbacks = new Set(workflowClusterRollbackCandidates({
     approvals: originalApprovals,
