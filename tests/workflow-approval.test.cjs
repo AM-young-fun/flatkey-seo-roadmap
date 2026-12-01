@@ -131,7 +131,7 @@ test('an unreviewable legacy ticket can be replaced by the same unchanged versio
  assert.throws(()=>mutate(completed, [taskRow, pending], 'save_approval', 'collector'), /新版本/);
 });
 
-test('cluster review follows a verified production receipt and rejection queues only the exact current release',()=>{
+test('historical cluster review keeps rejection and rollback evidence without re-queuing a pending review',()=>{
  const branch={repository:'solvea-plg/rackrate',branch:'codex/provider-review',commitSha:'a'.repeat(40)};
  const page='https://rackrate.org/providers/flatkey';
  const change={...task,id:'cluster-task',siteDomain:'rackrate.org',business:'CLUSTER',kind:'technical',pageType:'technical',pageUrl:page,codeSource:branch,contentVersion:branch.commitSha,status:'drafting'};
@@ -140,15 +140,14 @@ test('cluster review follows a verified production receipt and rejection queues 
    approvalId:null,approvalItemId:null,publicationPolicy:'cluster_post_review',clusterRelease:{codeSource:branch,mergeSha:'b'.repeat(40),deploymentUrl:'https://github.com/solvea-plg/rackrate/actions/runs/12'},
    status:'verified',verifiedAt:time.toISOString(),liveCheck:{checkedAt:time.toISOString(),httpStatus:200,canonicalUrl:page,language:'en',contentVersion:branch.commitSha,contentMatched:true,linksChecked:true,sourceReceipt:'production deploy 12',evidence}});
  const ticket=approval({id:'cluster-ticket',siteDomain:change.siteDomain,submittedAt:time.toISOString(),items:[item({id:'item-en',taskId:change.id,pageUrl:page,operation:'update',baseContentVersion:'old',beforeSummary:'Old page',codeSource:branch,contentVersion:branch.commitSha,previewUrl:null,previewContentVersion:null,postPublicationId:live.id})]});
- assert.throws(()=>mutate(ticket,[taskRow],'save_approval','collector'),/真实生产发布回执/);
  const liveRow=mutate(live,[taskRow],'record_publication','collector');
- const post=mutate(ticket,[taskRow,liveRow],'save_approval','collector');
- const rows=[taskRow,liveRow,post];
- const accepted=decide(post,rows);
+ assert.throws(()=>mutate(ticket,[taskRow,liveRow],'save_approval','collector'),/不需要提交页面审批/);
+ const post={kind:'approval',record:{...ticket,version:1,recordedAt:time.toISOString()}};
+ const accepted={...post,record:{...post.record,status:'approved',decisions:[decision({decision:'approved'})]}};
  const toSnapshot=approval=>({tasks:[taskRow.record],publications:[liveRow.record],approvals:[approval.record],runs:[]});
  assert.deepEqual(workflowReleaseCandidates(toSnapshot(accepted)),[]);
  assert.deepEqual(workflowClusterRollbackCandidates(toSnapshot(accepted)),[]);
- const declined=decide(post,rows,[decision({decision:'rejected'})]);
+ const declined={...post,record:{...post.record,status:'rejected',decisions:[decision({decision:'rejected'})]}};
  const snapshot=toSnapshot(declined);
  assert.equal(workflowClusterRollbackCandidates(snapshot)[0].release.mergeSha,'b'.repeat(40));
  assert.deepEqual(workflowClusterRollbackCandidates({...snapshot,publications:[...snapshot.publications,{...liveRow.record,id:'newer',publishedAt:'2026-11-10T08:01:00Z'}]}),[]);
@@ -161,10 +160,8 @@ test('cluster review follows a verified production receipt and rejection queues 
  const nextWeek = new Date("2026-11-23T02:15:00Z");
  const legacyWork = review => [taskRow, liveRow, review];
  const legacyReview = workflowSnapshot(legacyWork(post),{operational:true},"database",nextWeek);
- assert.deepEqual(legacyReview.tasks.map(t=>t.id),[change.id]);
- assert.equal(legacyReview.tasks[0].weekStart,'2026-11-09','retain original week instead of rescheduling');
- assert.deepEqual(legacyReview.workWeek.activeApprovalItems[post.record.id],["item-en"]);
- assert.equal(legacyReview.summary.pendingApprovalItems,1);
+ assert.deepEqual(legacyReview.tasks,[]);
+ assert.equal(legacyReview.summary.pendingApprovalItems,0);
  assert.deepEqual(workflowSnapshot(legacyWork(accepted),{operational:true},"database",nextWeek).tasks,[]);
  for (const patch of [{status:'published'},{contentVersion:'other'},{taskId:'other'},{pageUrl:'https://rackrate.org/compare'},{language:'ja'},{id:'other'},{publicationPolicy:undefined}]) {
    const invalid=[taskRow,{...liveRow,record:{...liveRow.record,...patch}},post];
@@ -176,8 +173,8 @@ test('cluster review follows a verified production receipt and rejection queues 
  }
  assert.deepEqual(workflowSnapshot([{...taskRow,record:{...taskRow.record,deletedAt:time.toISOString()}},liveRow,post],{operational:true},"database",nextWeek).tasks,[]);
  const pendingReview = workflowSnapshot(clusterWork(post),{operational:true},"database",nextWeek);
- assert.deepEqual(pendingReview.workWeek.overdueTaskIds,[change.id]);
- assert.deepEqual(pendingReview.workWeek.activeApprovalItems[post.record.id],["item-en"]);
+ assert.deepEqual(pendingReview.tasks,[]);
+ assert.equal(pendingReview.summary.pendingApprovalItems,0);
  const pendingRollback = workflowSnapshot(clusterWork(declined),{operational:true},"database",nextWeek);
  assert.deepEqual(pendingRollback.workWeek.pendingRollbackTaskIds,[change.id]);
  assert.deepEqual(workflowSnapshot(clusterWork(accepted),{operational:true},"database",nextWeek).tasks,[]);
