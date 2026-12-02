@@ -226,3 +226,18 @@ test("verified language correction stays in its unfinished original multilingual
  for(const patch of [{runId:"other-run"},{automaticWrite:{...update.automaticWrite,sourceId:"foreign-cms"}},{automaticWrite:{...update.automaticWrite,baseContentVersion:"stale"}},{pageUrl:"https://flatkey.ai/fr/blog/gpu-rental",language:"fr"}])assert.throws(()=>save({...update,...patch},rows,"record_publication"));
  assert.throws(()=>save(update,[{...live,record:{...live.record,status:"verified"}},...rows.slice(1)],"record_publication"));
 });
+
+
+test("verified source correction requires its exact unfinished original delivery run",()=>{
+ const t=save(task({contentVersion:"v1"}));
+ const page=t.record.pageUrl;
+ const first=pub({id:"source",contentVersion:"v1",automaticWrite:{...pub().automaticWrite,contentVersion:"v1"},status:"verified",verifiedAt:now.toISOString(),liveCheck:{checkedAt:now.toISOString(),httpStatus:200,canonicalUrl:page,language:"en",contentVersion:"v1",contentMatched:true,linksChecked:true,sourceReceipt:"actual-source",evidence}});
+ const source=save(first,[t,plan],"record_publication");
+ const live=save(task({contentVersion:"v1",status:"published"}),[t,plan,source],"save_task",t.record.version);
+ const update=pub({id:"source-link-correction",kind:"optimization",automaticWrite:{...pub().automaticWrite,operation:"update",baseContentVersion:"v1"}});
+ const run={kind:"run",record:{id:first.runId,taskIds:[live.record.id],status:"partial"}};
+ const rows=[live,plan,source,run];
+ assert.equal(save(update,rows,"record_publication").record.kind,"optimization");
+ assert.throws(()=>save(update,[...rows.slice(0,-1),{...run,record:{...run.record,status:"completed"}}],"record_publication"));
+ assert.throws(()=>save({...update,runId:"foreign-run"},rows,"record_publication"));
+});
