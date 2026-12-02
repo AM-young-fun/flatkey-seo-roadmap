@@ -208,3 +208,21 @@ test("public code releases require exact deploy evidence and preserve Flatkey la
     assert.equal(approvalItemNeedsHuman({taskId:landing.id,pageUrl:landing.pageUrl},[landing]),false);
   }
 });
+
+
+test("verified language correction stays in its unfinished original multilingual run",()=>{
+ const t=save(task({contentVersion:"v1"}));
+ const source=save(pub({id:"source",contentVersion:"v1",automaticWrite:{...pub().automaticWrite,contentVersion:"v1"}}),[t,plan],"record_publication");
+ const live=save(task({contentVersion:"v1",status:"published"}),[t,plan,source],"save_task",t.record.version);
+ const page="https://flatkey.ai/ja/blog/gpu-rental";
+ const first=pub({id:"ja-first",kind:"translation",sourcePublicationId:"source",country:null,language:"ja",keyword:null,pageUrl:page,contentVersion:"ja1",automaticWrite:{...pub().automaticWrite,sourceId:"cms-ja",contentVersion:"ja1"},status:"verified",verifiedAt:now.toISOString(),liveCheck:{checkedAt:now.toISOString(),httpStatus:200,canonicalUrl:page,language:"ja",contentVersion:"ja1",contentMatched:true,linksChecked:true,sourceReceipt:"actual-cms-initial",evidence}});
+ const original=save(first,[live,plan,source],"record_publication");
+ const update={...first,id:"ja-link-correction",kind:"optimization",sourcePublicationId:null,contentVersion:"ja2",automaticWrite:{...first.automaticWrite,operation:"update",baseContentVersion:"ja1",contentVersion:"ja2"},liveCheck:{...first.liveCheck,contentVersion:"ja2"}};
+ const run={kind:"run",record:{id:first.runId,taskIds:[live.record.id],status:"partial"}};
+ const rows=[live,plan,source,original,run];
+ assert.equal(save(update,rows,"record_publication").record.contentVersion,"ja2");
+ assert.equal(original.record.contentVersion,"ja1");
+ for(const status of ["completed","blocked","failed"])assert.throws(()=>save(update,[...rows.slice(0,-1),{...run,record:{...run.record,status}}],"record_publication"));
+ for(const patch of [{runId:"other-run"},{automaticWrite:{...update.automaticWrite,sourceId:"foreign-cms"}},{automaticWrite:{...update.automaticWrite,baseContentVersion:"stale"}},{pageUrl:"https://flatkey.ai/fr/blog/gpu-rental",language:"fr"}])assert.throws(()=>save({...update,...patch},rows,"record_publication"));
+ assert.throws(()=>save(update,[{...live,record:{...live.record,status:"verified"}},...rows.slice(1)],"record_publication"));
+});
