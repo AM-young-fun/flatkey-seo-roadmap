@@ -461,24 +461,23 @@ function assertPublication(value: WorkflowPublication, previous: WorkflowPublica
     && ["translation", "backfill_translation"].includes(firstPageReceipt.kind));
   const correctionSource = correctingTranslation ? all.find(row => row.kind === "publication"
     && row.record.id === firstPageReceipt?.sourcePublicationId)?.record as WorkflowPublication | undefined : firstPageReceipt;
-  // Language receipts can be verified before the parent multilingual delivery
+  // Page receipts can be verified before the parent multilingual delivery
   // is complete. Keep corrections in that exact unfinished run; a completed
   // delivery still requires the normal maintenance task and baseline.
-  const unfinishedTranslationDelivery = correctingTranslation
-    && firstPageReceipt?.runId === value.runId
+  const unfinishedDeliveryRun = firstPageReceipt?.runId === value.runId
     && deliveryBaseline?.runId === value.runId
     && all.some(row => row.kind === "run" && row.record.id === value.runId
       && (row.record as WorkflowRun).taskIds.includes(task.id)
       && ["running", "partial"].includes(row.record.status));
   const firstDeliveryCorrection = automatic === "auto_blog" && value.kind === "optimization"
     && task.kind === "blog" && task.status === "published"
-    && (firstPageReceipt?.status === "published" || unfinishedTranslationDelivery && firstPageReceipt?.status === "verified")
+    && (firstPageReceipt?.status === "published" || unfinishedDeliveryRun && firstPageReceipt?.status === "verified")
     && correctionSource?.taskId === task.id && correctionSource.kind === "source_blog"
     && ["published", "verified"].includes(correctionSource.status)
     && correctionSource.siteDomain === task.siteDomain && correctionSource.pageUrl === task.pageUrl
     && correctionSource.country === task.country && correctionSource.language === task.language
     && correctionSource.keyword === task.keyword
-    && deliveryBaseline?.taskId === task.id && (deliveryBaseline.status === "published" || unfinishedTranslationDelivery && deliveryBaseline.status === "verified")
+    && deliveryBaseline?.taskId === task.id && (deliveryBaseline.status === "published" || unfinishedDeliveryRun && deliveryBaseline.status === "verified")
     && deliveryBaseline.siteDomain === task.siteDomain && deliveryBaseline.country === value.country
     && deliveryBaseline.language === value.language && deliveryBaseline.keyword === value.keyword
     && value.sourcePublicationId === null
