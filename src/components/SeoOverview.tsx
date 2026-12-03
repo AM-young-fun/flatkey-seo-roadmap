@@ -11,6 +11,7 @@ import { OverviewKeywordProgress, OverviewGoalSection } from "./OverviewGrowthCh
 import { useOverviewRead } from "./useSeoAnalytics";
 import { TrafficRegistrationSummary, useTrafficSummaryTrend } from "./TrafficRegistrationSummary";
 import { OverviewExecutionProgress } from "./OverviewExecutionProgress";
+import { SeoEarnedAcquisition } from "./SeoEarnedAcquisition";
 import { ClusterTrafficOverview } from "./ClusterTrafficOverview";
 import workspace from "./SeoWorkspace.module.css";
 import styles from "./SeoOverview.module.css";
@@ -66,6 +67,7 @@ export function SeoOverview() {
       <h1 className={styles.title}>流量与 SEO 总览</h1>
       <OverviewGoalSection traffic={goal} growth={growth} />
       <TrafficRegistrationSummary dates={context} read={traffic} />
+      {trafficRange ? <SeoEarnedAcquisition range={trafficRange} /> : null}
       {trafficRange ? <ClusterTrafficOverview range={trafficRange} /> : null}
       <OverviewKeywordProgress growth={growth} ranking={coverageQuery ? scoped : growth} />
       <OverviewTopicNetwork />

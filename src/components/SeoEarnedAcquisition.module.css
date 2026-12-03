@@ -1,0 +1,6 @@
+.scroll { overflow-x: auto; }
+.scroll table { width: 100%; min-width: 545px; border-collapse: collapse; text-align: left; font-size: 13px; color: #344c69; }
+.scroll th, .scroll td { border-bottom: 1px solid #e2e8f0; padding: 10px 12px 10px 0; }
+.scroll td { font-variant-numeric: tabular-nums; }
+.summary { color: #344c69; font-size: 14px; font-weight: 600; }
+.note { margin-bottom: 0; font-size: 12px; color: #526780; }

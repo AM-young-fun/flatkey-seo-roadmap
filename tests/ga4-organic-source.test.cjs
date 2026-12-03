@@ -288,3 +288,34 @@ test("Flatkey omitted dates remain unknown when scalar proof fails, while indepe
   assert.equal(report.quality.siteSessions.complete, false);
   assert.ok(report.quality.siteSessions.reasons.includes("zero_confirmation_unavailable"));
 });
+
+test("SEO acquisition includes earned external links and separates owned referrals from ads and social posts", () => {
+  const { seoAcquisitionFilters } = require("../src/lib/seo-earned-acquisition.ts");
+  const filters = seoAcquisitionFilters("flatkey.ai");
+  function matches(expression, row) {
+    if (expression.notExpression) return !matches(expression.notExpression, row);
+    if (expression.orGroup) return expression.orGroup.expressions.some(child => matches(child, row));
+    if (expression.andGroup) return expression.andGroup.expressions.every(child => matches(child, row));
+    const { fieldName, stringFilter } = expression.filter;
+    const content = row[fieldName] ?? "";
+    return stringFilter.matchType === "EXACT"
+      ? content.toLowerCase() === stringFilter.value.toLowerCase()
+      : new RegExp(stringFilter.value, "i").test(content);
+  }
+  function categories(sessionDefaultChannelGroup, sessionSource, fields = {}) {
+    const row = { sessionDefaultChannelGroup, sessionSource, ...fields };
+    return Object.keys(filters).filter(key => matches(filters[key], row));
+  }
+  assert.deepEqual(categories("Organic Search", "google"), ["organic"]);
+  assert.deepEqual(categories("Referral", "https://blog.example.com/editors-guide"), ["external"]);
+  assert.deepEqual(categories("Referral", "www.modelfit.cc"), ["owned"]);
+  for (const source of ["news.flatkey.ai", "t.co", "mobile.twitter.com", "x.com", "linkedin.com", "(not set)"]) {
+    assert.deepEqual(categories("Referral", source), []);
+  }
+  assert.deepEqual(categories("Referral", "publisher.example.com", { sessionCampaignName: "gpu-sponsored" }), []);
+  assert.deepEqual(categories("Referral", "publisher.example.com", { sessionMedium: "cpc" }), []);
+  assert.deepEqual(categories("Organic Search", "google", { sessionSourcePlatform: "Google Ads" }), []);
+  assert.deepEqual(categories("Paid Search", "google"), []);
+  assert.deepEqual(categories("Organic Social", "independent.example.com"), []);
+  assert.deepEqual(categories("Direct", "(direct)"), []);
+});
