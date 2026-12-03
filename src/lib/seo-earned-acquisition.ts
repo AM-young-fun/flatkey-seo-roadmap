@@ -14,6 +14,11 @@ export const seoAcquisitionDaySchema = z.object({
   organic: z.number().int().nonnegative(),
   external: z.number().int().nonnegative(),
   owned: z.number().int().nonnegative(),
+  organicRegistration: z.object({
+    observedAt: z.iso.datetime(),
+    visitors: z.number().int().nonnegative(),
+    registered: z.number().int().nonnegative(),
+  }).strict().refine(row => row.registered <= row.visitors).optional(),
 }).strict();
 
 export type SeoAcquisitionDay = z.infer<typeof seoAcquisitionDaySchema>;

@@ -1,30 +1,30 @@
 "use client";
 
 import type { DateRange } from "@/lib/seo-date-range";
-import type { SeoAcquisitionDay } from "@/lib/seo-earned-acquisition";
-import { ChartPanel, chartNumber } from "./OverviewCharts";
+import { acquisitionReferrals, type SeoAcquisitionRead } from "@/lib/seo-acquisition-overview";
+import { chartNumber } from "./OverviewCharts";
 import { useOverviewRead } from "./useSeoAnalytics";
 import styles from "./SeoEarnedAcquisition.module.css";
 
-type Acquisition = DateRange & {
-  sites: { domain: string; name: string; timezone: string; daily: SeoAcquisitionDay[] }[];
-};
+export function useEarnedAcquisition(range: DateRange | null) {
+  return useOverviewRead<SeoAcquisitionRead>(range
+    ? "/api/seo/earned-acquisition?" + new URLSearchParams({ start: range.start, end: range.end }) : null);
+}
 
-export function SeoEarnedAcquisition({ range }: { range: DateRange }) {
-  const { data, error, pending, retry } = useOverviewRead<Acquisition>(
-    "/api/seo/earned-acquisition?" + new URLSearchParams({ start: range.start, end: range.end }),
-  );
+export function SeoEarnedAcquisition({ range, read }: { range: DateRange; read: ReturnType<typeof useEarnedAcquisition> }) {
+  const { data, pending } = read;
   const days = (Date.parse(range.end) - Date.parse(range.start)) / 86_400_000 + 1;
   const rows = data?.sites.map(site => ({
     ...site,
     organic: site.daily.reduce((total, day) => total + day.organic, 0),
     external: site.daily.reduce((total, day) => total + day.external, 0),
     owned: site.daily.reduce((total, day) => total + day.owned, 0),
+    referrals: site.daily.reduce((total, day) => total + acquisitionReferrals(day), 0),
   }));
   const complete = rows?.every(row => row.daily.length === days);
-  const total = rows?.reduce((sum, row) => sum + row.organic + row.external, 0);
-  return <ChartPanel title="SEO 成果会话" note="主站与子站 · 自然搜索和非广告外链 · 排除 X 等社媒帖子和付费广告">
-    {error ? <div className="loadError" role="alert"><span>{error}</span><button type="button" onClick={retry} disabled={pending}>重新加载</button></div> : null}
+  const total = rows?.reduce((sum, row) => sum + row.organic + row.referrals, 0);
+  return <details className={styles.details}>
+    <summary>查看主站与集群站点明细</summary>
     {!data && pending ? <p role="status">正在读取来源会话…</p> : null}
     {rows && <div aria-busy={pending || undefined}>
       <p className={styles.summary}>
@@ -42,7 +42,7 @@ export function SeoEarnedAcquisition({ range }: { range: DateRange }) {
           </tr>)}</tbody>
         </table>
       </div>
-      <p className={styles.note}>自有站互引单列，集群小计避免重复归因。各站按 GA4 属性时区统计。</p>
+      <p className={styles.note}>集群站跳转按到达站的引荐会话计入。各站按 GA4 属性时区统计。</p>
     </div>}
-  </ChartPanel>;
+  </details>;
 }

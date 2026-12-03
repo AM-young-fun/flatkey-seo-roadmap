@@ -47,3 +47,5 @@
 .keywordProgress h4 { margin: 12px 0 7px; }
 .keywordProgress .note { margin: 5px 0 10px; color: #526781; }
 @container (max-width: 850px) { .keywordProgress { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
+
+.line[data-right-axis] .lineCanvas { max-width: 1120px; margin-inline: auto; }

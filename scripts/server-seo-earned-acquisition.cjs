@@ -39,7 +39,9 @@ async function archive(site, range, days, token) {
   const stored = (await readback.json()).sites?.[0]?.daily;
   if (!Array.isArray(stored) || days.some(day => !stored.some(row =>
     row.date === day.date && (row.observedAt > day.observedAt || row.observedAt === day.observedAt &&
-      row.organic === day.organic && row.external === day.external && row.owned === day.owned)))) {
+      row.organic === day.organic && row.external === day.external && row.owned === day.owned &&
+      (!day.organicRegistration || (row.organicRegistration?.visitors === day.organicRegistration.visitors &&
+        row.organicRegistration?.registered === day.organicRegistration.registered)))))) {
     throw attemptedError ?? new Error("readback_mismatch");
   }
 }
@@ -68,7 +70,7 @@ async function main() {
   }));
   if (out) fs.writeFileSync(out, JSON.stringify(results, null, 2) + "\n", { mode: 0o600 });
   for (const { days, ...status } of results) console.log(JSON.stringify({
-    ...status, measuredDays: days.length, totals: days.length ? days.reduce((total, row) => ({
+    ...status, measuredDays: days.length, organicRegistrationDays: days.filter(row => row.organicRegistration).length, totals: days.length ? days.reduce((total, row) => ({
       organic: total.organic + row.organic, external: total.external + row.external, owned: total.owned + row.owned,
     }), { organic: 0, external: 0, owned: 0 }) : null,
   }));
