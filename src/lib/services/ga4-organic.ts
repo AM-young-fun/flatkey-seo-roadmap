@@ -4,6 +4,7 @@ import { GA4_HOST_SCOPE, GA4_REGISTRATION_METRIC, ga4RegistrationFilter, FLATKEY
 import { getGoogleReadAccessToken, GoogleReadError } from "../google-read-auth";
 import { propertyToday, shiftDay, validRange, type DateRange } from "../seo-date-range";
 import type { SearchRegionCode } from "../seo";
+import { seoAcquisitionFilters, type SeoAcquisitionDay } from "../seo-earned-acquisition";
 import { createHash } from "node:crypto";
 import { reportDayStart } from "../seo-report-time.cjs";
 import { growthExactTrafficSchema, type GrowthExactTrafficEvidence } from "../growth-exact-traffic";
@@ -167,6 +168,65 @@ function metric(row: Row, index: number): number {
     throw new GoogleReadError("invalid_response", "GA4 返回了无效计数。");
   }
   return count;
+}
+
+
+/** Measure mutually exclusive acquisition categories without grouping by hostname or campaign. */
+export async function fetchGa4SeoAcquisition(
+  site: { domain: string; ga4: string; ga4TimeZone: string; hosts: readonly string[] },
+  range: DateRange,
+): Promise<SeoAcquisitionDay[]> {
+  const { ga4, ga4TimeZone, hosts } = site;
+  if (!validRange(range) || range.end >= propertyToday(ga4TimeZone)) {
+    throw new GoogleReadError("source_window_open", "SEO 来源统计需要已结束的 GA4 日期。");
+  }
+  const token = await accessToken();
+  const scope = ga4HostFilter(hosts);
+  const filters = seoAcquisitionFilters(site.domain);
+  const read = async (dimensionFilter: unknown) => {
+    const report = await requestReport(ga4, token, "runReport", {
+      dimensions: [{ name: "date" }],
+      metrics: [{ name: "sessions" }],
+      dateRanges: [{ startDate: range.start, endDate: range.end }],
+      dimensionFilter,
+      limit: "366",
+    });
+    if (report.metadata?.timeZone !== ga4TimeZone || qualityReasons(report).length
+      || (report.rowCount ?? 0) !== (report.rows?.length ?? 0)) {
+      throw new GoogleReadError("source_quality_incomplete", "GA4 来源或报表覆盖需要复查。");
+    }
+    const days = new Map<string, number>();
+    for (const row of report.rows ?? []) {
+      const raw = row.dimensionValues?.[0]?.value;
+      const day = /^\d{8}$/.test(raw ?? "") ? raw!.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3") : "";
+      if (day < range.start || day > range.end || days.has(day)) {
+        throw new GoogleReadError("invalid_response", "GA4 返回了无效或重复的来源日。");
+      }
+      days.set(day, metric(row, 0));
+    }
+    return days;
+  };
+  // The unrestricted report establishes whether GA4 has observed a site-day.
+  // A missing filtered row is zero only on those observed days.
+  const [baseline, organic, external, owned] = await Promise.all([
+    read(scope),
+    ...([filters.organic, filters.external, filters.owned].map(filter =>
+      read({ andGroup: { expressions: [scope, filter] } }))),
+  ]);
+  for (const source of [organic, external, owned]) {
+    if ([...source.keys()].some(date => !baseline.has(date))) {
+      throw new GoogleReadError("invalid_response", "GA4 来源日期缺少同口径会话基线。");
+    }
+  }
+  const observedAt = new Date().toISOString();
+  return [...baseline.entries()].sort(([a], [b]) => a.localeCompare(b)).flatMap(([date, sessions]) => {
+    if (sessions === 0) return [];
+    const day = { date, observedAt, organic: organic.get(date) ?? 0, external: external.get(date) ?? 0, owned: owned.get(date) ?? 0 };
+    if (day.organic + day.external + day.owned > sessions) {
+      throw new GoogleReadError("invalid_response", "GA4 来源分项超过同日会话数。");
+    }
+    return [day];
+  });
 }
 
 async function coreReport(
