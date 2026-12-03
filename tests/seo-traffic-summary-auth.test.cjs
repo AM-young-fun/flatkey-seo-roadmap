@@ -21,6 +21,7 @@ function mockLoad(name, parent, ...args) {
 }
 Module._load = mockLoad;
 const route = require("../src/app/api/seo/traffic-summary/route.ts");
+const acquisition = require("../src/app/api/seo/earned-acquisition/route.ts");
 const { NextRequest } = require("next/server");
 const { proxy } = require("../src/proxy.ts");
 Module._load = original;
@@ -69,4 +70,19 @@ test("the core keyword archive POST reaches the handler only with a verified col
   } finally {
     Module._load = original;
   }
+});
+
+test("the exact SEO acquisition route delegates to the existing collector and session guards", async () => {
+  const endpoint = "https://example.com/api/seo/earned-acquisition?start=2026-11-19&end=2026-12-02";
+  const collector = { authorization: "Bearer verified-collector" };
+  for (const method of ["GET", "POST"]) {
+    assert.equal((await proxy(new NextRequest(endpoint, { method, headers: collector }))).headers.get("x-middleware-next"), "1");
+  }
+  assert.equal((await proxy(new NextRequest(endpoint, { method: "DELETE", headers: collector }))).status, 401);
+  assert.equal((await proxy(new NextRequest(endpoint.replace("earned-acquisition", "earned-acquisition/other"), { headers: collector }))).status, 401);
+  assert.equal((await acquisition.GET(new Request(endpoint))).status, 401);
+  assert.equal((await acquisition.GET(new Request(endpoint, { headers: collector }))).status, 200);
+  assert.equal((await acquisition.GET(new Request(endpoint, { headers: { cookie: "test=verified-user" } }))).status, 200);
+  assert.equal((await acquisition.POST(new Request(endpoint, { method: "POST", headers: { ...collector, origin: "https://other.test" } }))).status, 403);
+  assert.equal((await acquisition.POST(new Request(endpoint, { method: "POST", headers: { cookie: "test=verified-user" } }))).status, 403);
 });
