@@ -12,6 +12,8 @@ import { loadWorkflowSnapshot } from "./seo-workflow";
 import { loadGrowthDashboardHistory, loadGrowthDashboardWorkspace, loadGrowthWorkspace } from "./growth-workspace";
 import { growthPageContributionDirections } from "../growth-report-attribution";
 import { assertGrowthDirectionScope, emptyGrowthStrategy, evaluateGrowthGoals, GROWTH_QUARTER_ID, GROWTH_STRATEGY_KIND, GROWTH_STRATEGY_KEY, GROWTH_TRAFFIC_SITES, GROWTH_EXECUTION_SITES, GROWTH_DEADLINE_CUTOFF, GROWTH_FINAL_TRAFFIC_PERIOD, growthDaysRemaining, growthHash, growthBaselineIdentityReview, growthReportDirections, growthStrategyCommandSchema, growthStrategyStoredSchema, growthWorkspaceIdentity, GrowthStrategyError, prepareGrowthStrategyMutation, type GrowthDashboardView, type GrowthStrategy, type GrowthReportSnapshot, type GrowthTrafficEvidence } from "../growth-strategy";
+import { completeAcquisitionTotal, FLATKEY_SEO_SITE } from "../seo-acquisition-overview";
+import { seoAcquisitionDaySchema, seoAcquisitionKind } from "../seo-earned-acquisition";
 import { closeoutTrafficMilestones } from "../seo-quarter-targets";
 import type { OverviewTrafficGoal } from "../overview-summary";
 import type { GrowthWorkspace } from "../growth-types";
@@ -214,25 +216,34 @@ function lastSavedRollingTraffic(state: GrowthStrategy, before: string, now: Dat
 export async function loadOverviewTrafficGoal(localPreview = false, now = new Date()): Promise<OverviewTrafficGoal> {
   const final = now.getTime() > Date.parse(GROWTH_DEADLINE_CUTOFF);
   const period = final ? GROWTH_FINAL_TRAFFIC_PERIOD : latestClosedLa7DayRange(now);
-  const previous = { start: shiftDay(period.start, -1), end: shiftDay(period.end, -1) };
-  const state = await loadGrowthStrategy(localPreview);
-  const options = { wholeIntervalScalarOnly: !final };
-  const [traffic, prior] = localPreview ? [[], []] : await Promise.all([
-    loadGrowthTraffic(period, now, state, options),
-    final ? Promise.resolve([]) : loadGrowthTraffic(previous, now, state, options),
+  const [state, archive] = await Promise.all([
+    loadGrowthStrategy(localPreview),
+    localPreview ? [] : prisma.seoAnalyticsDay.findMany({
+      where: { kind: seoAcquisitionKind(FLATKEY_SEO_SITE), date: { lte: period.end }, complete: true },
+      orderBy: { date: "desc" },
+      select: { date: true, payload: true },
+    }),
   ]);
-  const flatkeySessions = (rows: GrowthTrafficEvidence[]) =>
-    rows.find(row => row.site === "flatkey.ai" && row.complete && row.timezone === "America/Los_Angeles")?.sessions ?? null;
-  const sessions = flatkeySessions(traffic), priorSessions = flatkeySessions(prior);
-  const fallback = final || sessions !== null ? null
-    : priorSessions !== null ? { ...previous, sessions: priorSessions } : lastSavedRollingTraffic(state, period.end, now);
-  const saved = state.trafficEvidence.filter(row => row.site === "flatkey.ai" && growthTrafficHasCompleteHostScope(row)
-    && Date.parse(row.observedAt) <= now.getTime()).sort((a, b) => b.observedAt.localeCompare(a.observedAt));
+  const byDay = new Map(archive.flatMap(row => {
+    const parsed = seoAcquisitionDaySchema.safeParse(row.payload);
+    return parsed.success && parsed.data.date === row.date ? [[row.date, parsed.data] as const] : [];
+  }));
+  const sessions = completeAcquisitionTotal(period, byDay)?.sessions ?? null;
+  let fallback: OverviewTrafficGoal["fallback"] = null;
+  if (!final && sessions === null) {
+    for (const end of byDay.keys()) {
+      if (end >= period.end) continue;
+      const start = shiftDay(end, -6);
+      const prior = completeAcquisitionTotal({ start, end }, byDay);
+      if (prior) {
+        fallback = { start, end, sessions: prior.sessions };
+        break;
+      }
+    }
+  }
   const milestones = closeoutTrafficMilestones.map(week => {
-    const exact = week.start === period.start && week.end === period.end ? sessions : null;
-    const archived = saved.find(row => row.start === week.start && row.end === week.end && row.method === "whole_interval_scalar");
-    const total = exact ?? archived?.sessions ?? null;
-    return { ...week, actual: total === null ? null : total / 7 };
+    const total = week.end <= period.end ? completeAcquisitionTotal(week, byDay) : null;
+    return { ...week, actual: total ? total.sessions / 7 : null };
   });
   const reference = final ? period.end : shiftDay(period.end, 1);
   const activeMilestoneEnd = milestones.find(week => week.start <= reference && week.end >= reference)?.end;

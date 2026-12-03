@@ -183,10 +183,10 @@ export async function fetchGa4SeoAcquisition(
   const token = await accessToken();
   const scope = ga4HostFilter(hosts);
   const filters = seoAcquisitionFilters(site.domain);
-  const read = async (dimensionFilter: unknown) => {
+  const read = async (dimensionFilter: unknown, metricName = "sessions") => {
     const report = await requestReport(ga4, token, "runReport", {
       dimensions: [{ name: "date" }],
-      metrics: [{ name: "sessions" }],
+      metrics: [{ name: metricName }],
       dateRanges: [{ startDate: range.start, endDate: range.end }],
       dimensionFilter,
       limit: "366",
@@ -206,6 +206,13 @@ export async function fetchGa4SeoAcquisition(
     }
     return days;
   };
+  const firstOrganic = exact("firstUserPrimaryChannelGroup", "Organic Search");
+  // The conversion denominator is the same first-user cohort and daily unique
+  // user metric as the signup numerator, scoped to the Flatkey GA4 property.
+  const registration = site.domain === "flatkey.ai" ? Promise.all([
+    read(firstOrganic, "totalUsers"),
+    read({ andGroup: { expressions: [firstOrganic, exact("eventName", "sign_up_success")] } }, "totalUsers"),
+  ]).catch(() => null) : null;
   // The unrestricted report establishes whether GA4 has observed a site-day.
   // Verify omitted baseline dates with the same exact-scope scalar check used for organic traffic.
   const [baseline, organic, external, owned] = await Promise.all([
@@ -223,10 +230,14 @@ export async function fetchGa4SeoAcquisition(
     dimensionFilter: scope,
     quality: { complete: true, reasons: [] },
   }, token);
+  const cohort = await registration;
   return verified.daily.flatMap(({ date, sessions }) => {
     if (sessions === null) return [];
     const observedAt = verified.fetchedAt;
-    const day = { date, observedAt, organic: organic.get(date) ?? 0, external: external.get(date) ?? 0, owned: owned.get(date) ?? 0 };
+    const visitors = cohort?.[0].get(date), registered = cohort?.[1].get(date);
+    const organicRegistration = visitors !== undefined && registered !== undefined && registered <= visitors
+      ? { observedAt, visitors, registered } : undefined;
+    const day = { date, observedAt, organic: organic.get(date) ?? 0, external: external.get(date) ?? 0, owned: owned.get(date) ?? 0, organicRegistration };
     if (day.organic + day.external + day.owned > sessions) {
       throw new GoogleReadError("invalid_response", "GA4 来源分项超过同日会话数。");
     }

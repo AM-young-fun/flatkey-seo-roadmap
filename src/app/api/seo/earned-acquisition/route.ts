@@ -52,7 +52,9 @@ export async function POST(request: Request) {
     const calendar = new Intl.DateTimeFormat("en-CA", { timeZone: site.ga4TimeZone });
     if (input.days.some(day => {
       const observed = new Date(day.observedAt);
-      return observed.getTime() > now || day.date >= calendar.format(observed);
+      const cohortObserved = day.organicRegistration ? new Date(day.organicRegistration.observedAt) : null;
+      return observed.getTime() > now || day.date >= calendar.format(observed) ||
+        Boolean(cohortObserved && (cohortObserved > observed || day.date >= calendar.format(cohortObserved)));
     })) return json({ message: "来源日期未闭合或观测时间无效" }, 422);
     const kind = seoAcquisitionKind(site.domain);
     const stored = await prisma.$transaction(async tx => {
@@ -61,10 +63,16 @@ export async function POST(request: Request) {
       for (const day of input.days) {
         const key = { kind, date: day.date };
         const where = { kind_date: key };
-        const before = await tx.seoAnalyticsDay.findUnique({ where, select: { observedAt: true } });
+        const before = await tx.seoAnalyticsDay.findUnique({ where, select: { observedAt: true, payload: true } });
         const observedAt = new Date(day.observedAt);
         if (before && before.observedAt >= observedAt) continue;
-        const data = { payload: day, complete: true, observedAt };
+        const previous = seoAcquisitionDaySchema.safeParse(before?.payload);
+        const retainedRegistration = previous.success ? previous.data.organicRegistration : undefined;
+        const incomingRegistration = day.organicRegistration;
+        const organicRegistration = incomingRegistration && (!retainedRegistration ||
+          incomingRegistration.observedAt > retainedRegistration.observedAt) ? incomingRegistration : retainedRegistration;
+        const payload = organicRegistration ? { ...day, organicRegistration } : day;
+        const data = { payload, complete: true, observedAt };
         await tx.seoAnalyticsDay.upsert({ where, create: { ...key, ...data }, update: data });
         updated++;
       }

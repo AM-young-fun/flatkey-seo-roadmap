@@ -38,18 +38,31 @@ export function BarPlot({ rows, unit, denominator, empty = "暂无可核实数�
     </div><strong>{row.value === null ? "—" : `${signed && row.value > 0 ? "+" : ""}${chartNumber(row.value)}`}{row.suffix ? <small>{row.suffix}</small> : null}</strong>{row.tooltip ? <div role="tooltip" id={`${tooltipPrefix}-${index}`} className={styles.barTooltip}>{row.tooltip}</div> : null}{row.details ? <div className={styles.barDetails}>{row.details}</div> : null}</div>)}
   </figure>;
 }
-export type LineDatum = { label: string; value: number | null; prior?: number | null };
+export type LineDatum = { label: string; value: number | null; prior?: number | null; right?: number | null };
+type LineSeriesKey = "value" | "prior" | "right";
 /** Gaps remain gaps. Previous observations align by ordinal day and retain their own dates in labels. */
-export function LinePlot({ rows, unit, priorLabel, series, detailUnit = unit, interval = "日" }: {
+export function LinePlot({ rows, unit, priorLabel, series, detailUnit = unit, interval = "日", rightAxis }: {
   rows: LineDatum[]; unit: string; priorLabel?: string; series?: readonly [string] | readonly [string, string]; detailUnit?: string; interval?: "日" | "周";
+  rightAxis?: { label: string; unit: string };
 }) {
   const [selected, select] = useState<number | null>(null);
   const values = rows.flatMap(row => [row.value, row.prior]).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
-  if (!values.length) return <EmptyPlot reason="所选周期暂无已归档的有效数据，缺口未记为0" />;
+  const rateValues = rightAxis ? rows.flatMap(row => row.right == null ? [] : [row.right]) : [];
+  if (!values.length && !rateValues.length) return <EmptyPlot reason="所选周期暂无已归档的有效数据，缺口未记为0" />;
+  const secondary = series ? "#087e76" : "#b7c8e0";
+  const lines: { key: LineSeriesKey; label: string; unit: string; color: string; dash?: string }[] = [];
+  if (series) {
+    lines.push({ key: "value", label: series[0], unit: detailUnit, color: "#3478ca" });
+    if (rightAxis) lines.push({ key: "right", ...rightAxis, color: "#8351a4", dash: "2 4" });
+    if (series[1]) lines.push({ key: "prior", label: series[1], unit: detailUnit, color: secondary, dash: "5 4" });
+  }
+  const labels = lines.map(line => line.label);
+  const rightMax = Math.max(10, Math.ceil(Math.max(0, ...rateValues) * 1.1 / 10) * 10);
+  const left = 42, right = rightAxis ? 531 : 558;
   const peak = Math.max(1, ...values);
   const max = interval === "周" ? Math.ceil(peak * 1.05 / 100) * 100 : peak * 1.12;
-  const x = (index: number) => rows.length === 1 ? 300 : 42 + index / (rows.length - 1) * 516;
-  const y = (value: number) => 182 - value / max * 150;
+  const x = (index: number) => rows.length === 1 ? (left + right) / 2 : left + index / (rows.length - 1) * (right - left);
+  const y = (value: number, key?: LineSeriesKey) => 182 - value / (key === "right" ? rightMax : max) * 150;
   const active = selected === null ? undefined : rows[selected];
   const activeX = active && selected !== null ? x(selected) : null;
   const onNavigate = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -65,25 +78,31 @@ export function LinePlot({ rows, unit, priorLabel, series, detailUnit = unit, in
     }
     event.preventDefault();
   };
-  const path = (key: "value" | "prior") => rows.map((row, i) => row[key] == null ? "" : `${i && rows[i - 1][key] != null ? "L" : "M"}${x(i)},${y(row[key]!)}`).join(" ");
-  const secondary = series ? "#087e76" : "#b7c8e0";
-  return <figure className={styles.line}>
+  const path = (key: LineSeriesKey) => rows.map((row, i) => row[key] == null ? "" : `${i && rows[i - 1][key] != null ? "L" : "M"}${x(i)},${y(row[key]!, key)}`).join(" ");
+  return <figure className={styles.line} data-right-axis={Boolean(rightAxis) || undefined}>
     <div className={styles.axis}>
-      {series ? <span className={styles.lineLegend}>{series.map(label => <span key={label}><i />{label}</span>)}<span>单位：{unit}</span></span>
+      {series ? <span className={styles.lineLegend}>{lines.map(line =>
+        <span key={line.key}><i style={{ borderColor: line.color, borderTopStyle: line.dash ? "dashed" : "solid" }} />{line.label}</span>)}
+        <span>{rightAxis ? "左轴 " + unit + " · 右轴 " + rightAxis.unit : "单位：" + unit}</span></span>
         : <>单位：{unit} · 深色：本期{priorLabel ? ` 浅色虚线：${priorLabel}` : ""}</>}
     </div>
     <div className={styles.lineCanvas} role={series ? "group" : undefined} tabIndex={series ? 0 : undefined}
-      aria-label={series ? `${series.join("与")}每${interval}明细，使用左右方向键切换日期` : undefined}
+      aria-label={series ? `${labels.join("与")}每${interval}明细，使用左右方向键切换日期` : undefined}
       onFocus={series ? () => select(index => index ?? 0) : undefined}
       onBlur={series ? () => select(null) : undefined} onKeyDown={series ? onNavigate : undefined}>
-      <svg viewBox="0 0 580 222" role="img" aria-label={`${series ? series.join("、") + " · " : ""}${unit}逐${interval}趋势，缺失日期保留断点`}>
+      <svg viewBox="0 0 580 222" role="img" aria-label={`${series ? labels.join("、") + " · " : ""}${unit}逐${interval}趋势，缺失日期保留断点`}>
         {[0, .5, 1].map(ratio => <g key={ratio}>
-          <path d={`M42 ${y(max * ratio)}H558`} stroke="#e6ebf2" strokeDasharray="3 4" />
+          <path d={`M${left} ${y(max * ratio)}H${right}`} stroke="#e6ebf2" strokeDasharray="3 4" />
           <text x="35" y={y(max * ratio) + 4} textAnchor="end" fill="#718096" fontSize="11">{chartNumber(max * ratio)}</text>
+          {rightAxis ? <text x={right + 8} y={y(max * ratio) + 4} fill="#8351a4" fontSize="11">{chartNumber(rightMax * ratio)}{rightAxis.unit}</text> : null}
         </g>)}
         {series && activeX !== null ? <line x1={activeX} x2={activeX} y1="24" y2="182" stroke="#a5b6cc" strokeDasharray="3 3" /> : null}
         <path d={path("prior")} fill="none" stroke={secondary} strokeWidth="2" strokeDasharray="5 4" />
         <path d={path("value")} fill="none" stroke="#3478ca" strokeWidth="2.5" />
+        {rightAxis ? <path d={path("right")} fill="none" stroke="#8351a4" strokeWidth="2" strokeDasharray="2 4" /> : null}
+        {rightAxis ? rows.map((row, i) => row.right == null ? null : <circle key={row.label} cx={x(i)} cy={y(row.right, "right")} r="3" fill="#8351a4">
+          <title>{row.label + "：" + rightAxis.label + " " + chartNumber(row.right) + rightAxis.unit}</title>
+        </circle>) : null}
         {rows.map((row, i) => row.value == null ? null : <circle key={row.label} cx={x(i)} cy={y(row.value)} r="3" fill="#3478ca">
           <title>{`${row.label}：${series ? series[0] + " " : ""}${chartNumber(row.value)} ${unit}${!series && row.prior != null ? `；对比日 ${chartNumber(row.prior)} ${unit}` : ""}`}</title>
         </circle>)}
@@ -96,7 +115,7 @@ export function LinePlot({ rows, unit, priorLabel, series, detailUnit = unit, in
         {series ? <g aria-hidden="true" onPointerLeave={event => { if (event.pointerType !== "touch") select(null); }}>
           {rows.map((row, index) => {
             const start = index === 0 ? 35 : (x(index - 1) + x(index)) / 2;
-            const end = index === rows.length - 1 ? 565 : (x(index) + x(index + 1)) / 2;
+            const end = index === rows.length - 1 ? right + 7 : (x(index) + x(index + 1)) / 2;
             return <rect key={row.label} data-chart-date={row.label} x={start} y="24" width={end - start} height="174" fill="transparent"
               onPointerEnter={() => select(index)} onPointerDown={() => select(index)} />;
           })}
@@ -106,11 +125,11 @@ export function LinePlot({ rows, unit, priorLabel, series, detailUnit = unit, in
         {active && activeX !== null ? <div className={styles.lineTooltip}
           style={{ left: `clamp(6px, calc(${activeX / 580 * 100}% - 96px), calc(100% - 206px))` }}>
           <strong>{active.label}</strong>
-          <dl>{series.map((label, index) => {
-            const value = index === 0 ? active.value : active.prior;
-            return <div className={styles.lineTooltipMetric} key={label} data-secondary={index === 1 || undefined}>
-              <dt><i aria-hidden="true" />{label}</dt>
-              <dd>{value == null ? "暂无数据" : `${chartNumber(value)} ${detailUnit}`}</dd>
+          <dl>{lines.map(line => {
+            const value = active[line.key];
+            return <div className={styles.lineTooltipMetric} key={line.key}>
+              <dt><i aria-hidden="true" style={{ background: line.color }} />{line.label}</dt>
+              <dd>{value == null ? "暂无数据" : chartNumber(value) + (line.unit === "%" ? "%" : " " + line.unit)}</dd>
             </div>;
           })}</dl>
         </div> : null}

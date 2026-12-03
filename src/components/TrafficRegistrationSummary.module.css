@@ -4,27 +4,11 @@
 .groupHeader p { margin: 4px 0 0; color: #64748b; }
 .shares { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--overview-border, #e5e9f0); }
 .shares h3 { margin: 0 0 10px; font-size: 15px; font-weight: 650; }
-@media (max-width: 600px) {
-  .group { padding: 14px; }
-  .panels .panel { padding: 12px; }
-}
-.panels { display: grid; gap: 16px; min-width: 0; }
-@container (min-width: 970px) { .panels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .group { padding: 14px; } .panel { padding: 12px; } }
 .panel { min-width: 0; padding: 18px 20px; border: 1px solid var(--overview-border, #e5e9f0); background: #fff; border-radius: 8px; }
-.header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
-.header h3 { margin: 0; font-size: 15px; font-weight: 650; }
-.header p { margin: 4px 0 0; color: #64748b; }
 .note { margin: 8px 0 0; color: #64748b; font-size: 12px; }
-
-.periodGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;margin-bottom:14px}
-@media(max-width:480px){.periodGrid{grid-template-columns:1fr}}
-.periodTotal{color:#5d6f87;margin:0;font-size:12px}
-.periodNumbers{display:flex;gap:8px 12px;align-items:baseline;flex-wrap:wrap}
-.periodNumbers strong{color:#203653;font-size:23px;font-weight:650;margin-inline:3px}
-.periodTotal p{margin:3px 0 0;line-height:1.6}
-.periodChange{padding:2px 6px;border-radius:4px;background:#f0f4f8;color:#526780;font-weight:600;white-space:nowrap}
-.periodChange[data-direction=up]{background:#ecf8f3;color:#147254}
-.periodChange[data-direction=down]{background:#fdf1ef;color:#9b4340}
+.total { margin: 0 0 14px; color: #526780; }
+.total strong { margin-inline: 4px; font-size: 23px; color: #203653; }
 
 .group[data-initial-loading] .panel { min-height: 245px; }
 .group[data-initial-loading] .shares { min-height: 155px; }

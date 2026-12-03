@@ -39,7 +39,7 @@ export function OverviewGoalCharts({ traffic, keywords, trafficStatus, keywordSt
   return <ChartPanel title="2026 收官季目标进度" note={note} className={closeout.panel}>
     <div className={closeout.summary}>
       <section className={closeout.traffic} aria-labelledby="closeout-traffic">
-        <h3 id="closeout-traffic">Flatkey 日均自然搜索会话</h3>
+        <h3 id="closeout-traffic">Flatkey 日均 SEO 成果会话</h3>
         <dl className={closeout.trafficStats}>
           <div><dt>{traffic?.mode === "final" ? "季末实绩" : fallback ? "上次归档 7 日实际" : "最近 7 日实际"}</dt>
             <dd className={closeout.primaryValue}>{daily === null ? <small>待采集</small> : <>{chartNumber(daily)} <small>次/天</small></>}</dd></div>
@@ -55,6 +55,7 @@ export function OverviewGoalCharts({ traffic, keywords, trafficStatus, keywordSt
         </div>}
         {rollingPending ? <p className={closeout.context}>洛杉矶 {shortDay(traffic.period.end)} 截止窗口待采{fallback && `，当前显示 ${shortRange(fallback.start, fallback.end)} 日均`}。</p>
           : trafficDay && window && <p className={closeout.context}>洛杉矶 {shortRange(window.start, window.end)} · 7 个完整自然日</p>}
+        <p className={closeout.context}>自然搜索会话 + 非广告外链会话（含集群站跳转）</p>
         {trafficStatus}
       </section>
       <section className={closeout.ranking} aria-labelledby="closeout-ranking">

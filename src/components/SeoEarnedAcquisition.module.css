@@ -4,3 +4,6 @@
 .scroll td { font-variant-numeric: tabular-nums; }
 .summary { color: #344c69; font-size: 14px; font-weight: 600; }
 .note { margin-bottom: 0; font-size: 12px; color: #526780; }
+
+.details { margin-top: 14px; color: #526780; }
+.details summary { width: fit-content; color: #306cad; cursor: pointer; font-size: 13px; }
