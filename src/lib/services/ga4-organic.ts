@@ -207,7 +207,7 @@ export async function fetchGa4SeoAcquisition(
     return days;
   };
   // The unrestricted report establishes whether GA4 has observed a site-day.
-  // A missing filtered row is zero only on those observed days.
+  // Verify omitted baseline dates with the same exact-scope scalar check used for organic traffic.
   const [baseline, organic, external, owned] = await Promise.all([
     read(scope),
     ...([filters.organic, filters.external, filters.owned].map(filter =>
@@ -218,9 +218,14 @@ export async function fetchGa4SeoAcquisition(
       throw new GoogleReadError("invalid_response", "GA4 来源日期缺少同口径会话基线。");
     }
   }
-  const observedAt = new Date().toISOString();
-  return [...baseline.entries()].sort(([a], [b]) => a.localeCompare(b)).flatMap(([date, sessions]) => {
-    if (sessions === 0) return [];
+  const verified = await verifiedSessionDates(range, ga4, ga4TimeZone, {
+    values: new Map([...baseline].map(([date, sessions]) => [date, [sessions]])),
+    dimensionFilter: scope,
+    quality: { complete: true, reasons: [] },
+  }, token);
+  return verified.daily.flatMap(({ date, sessions }) => {
+    if (sessions === null) return [];
+    const observedAt = verified.fetchedAt;
     const day = { date, observedAt, organic: organic.get(date) ?? 0, external: external.get(date) ?? 0, owned: owned.get(date) ?? 0 };
     if (day.organic + day.external + day.owned > sessions) {
       throw new GoogleReadError("invalid_response", "GA4 来源分项超过同日会话数。");
@@ -391,7 +396,13 @@ export async function fetchGa4SiteSessions(range: DateRange, property: string, t
   return verifiedSessionDates(range, property, timezone, report, token);
 }
 
-async function verifiedSessionDates(range: DateRange, property: string, timezone: string, report: Awaited<ReturnType<typeof coreReport>>, token: string) {
+async function verifiedSessionDates(
+  range: DateRange,
+  property: string,
+  timezone: string,
+  report: Pick<Awaited<ReturnType<typeof coreReport>>, "values" | "dimensionFilter" | "quality">,
+  token: string,
+) {
   const dates: string[] = [];
   for (let date = range.start; date <= range.end; date = shiftDay(date, 1)) dates.push(date);
   const missing = dates.filter(date => !report.values.has(date));
