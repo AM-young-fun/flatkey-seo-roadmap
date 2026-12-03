@@ -12,7 +12,7 @@ type Acquisition = DateRange & {
 
 export function SeoEarnedAcquisition({ range }: { range: DateRange }) {
   const { data, error, pending, retry } = useOverviewRead<Acquisition>(
-    "/api/seo/earned-acquisition?" + new URLSearchParams(range),
+    "/api/seo/earned-acquisition?" + new URLSearchParams({ start: range.start, end: range.end }),
   );
   const days = (Date.parse(range.end) - Date.parse(range.start)) / 86_400_000 + 1;
   const rows = data?.sites.map(site => ({
