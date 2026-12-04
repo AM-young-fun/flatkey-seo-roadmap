@@ -207,9 +207,9 @@ test("the closeout shows seven-day total and the latest full month daily average
   assert.match(html,/<dt>月度日均<\/dt><dd[^>]*>230\.2 <small>次\/天<\/small><\/dd><p>10月1日–10月31日<\/p>/);
   assert.match(html,/自然搜索 1,600 次 · 非广告外链 69 次/);
   assert.match(html,/<dt>季度日均目标<\/dt><dd>1,075 <small>次\/天<\/small>/);
-  assert.match(html,/<dt>本周日均目标<\/dt><dd>275 /);
-  assert.match(html,/季度目标达成率 <b>22\.2%<\/b>/);
-  assert.match(html,/距目标 836\.6 次\/天/);
+  assert.doesNotMatch(html,/本周日均目标|最后一周日均目标/);
+  assert.match(html,/季度目标达成率 <b>21\.4%<\/b>（按月度日均）/);
+  assert.match(html,/距目标 844\.8 次\/天/);
   assert.doesNotMatch(html,/预估周目标与实际|各周日均流量目标与实际|核心关键词排名目标|核心关键词明细|全部关键词前100覆盖|已获排名关键词中前50|>0 %</);
   const detail = render(React.createElement(OverviewKeywordProgress, { growth: {}, ranking: {} }));
   assert.equal((detail.match(/<tr/g) || []).length, 12);
@@ -257,6 +257,7 @@ test("the overview displays the verified prior whole window while the latest win
   assert.match(initial,/流量截至 11月24日/);
   assert.match(initial,/1,603 <small>次<\/small>/);
   assert.match(initial,/<dt>月度日均<\/dt><dd[^>]*><small>待采集<\/small>/);
+  assert.doesNotMatch(initial,/季度目标达成率/);
   assert.match(initial,/自然搜索 1,550 次 · 非广告外链 53 次/);
   assert.match(initial,/洛杉矶 11月25日 截止窗口待采，当前显示 11月18日–11月24日 合计/);
   traffic.fallback.sessions=0;

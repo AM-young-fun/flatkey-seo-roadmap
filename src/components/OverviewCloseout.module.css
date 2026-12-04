@@ -36,7 +36,7 @@
   margin: 17px 0;
 }
 
-.trafficStats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.trafficStats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 .trafficStats dt,
 .rankStats dt {
