@@ -7,3 +7,19 @@
 
 .details { margin-top: 14px; color: #526780; }
 .details summary { width: fit-content; color: #306cad; cursor: pointer; font-size: 13px; }
+
+.comparisons { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; margin-top: 12px; }
+.comparison { min-width: 0; padding: 14px; border: 1px solid #e2e8f0; border-radius: 8px; }
+.comparison h4 { margin: 0; color: #203653; font-size: 14px; }
+.period { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0; font-size: 12px; }
+.period b { font-weight: 600; }
+.scroll .comparisonTable { min-width: 370px; }
+.comparisonTable th:not(:first-child), .comparisonTable td { text-align: right; }
+.comparisonTable th:last-child, .comparisonTable td:last-child { padding-right: 0; }
+.comparisonTable small { display: block; margin-top: 3px; color: #64748b; }
+.comparisonTotal { color: #203653; font-weight: 650; }
+.siteDivider th { color: #526780; font-size: 12px; }
+@media (max-width: 600px) {
+  .scroll .comparisonTable { min-width: 285px; font-size: 12px; }
+  .comparisonTable th, .comparisonTable td { padding-right: 6px; }
+}

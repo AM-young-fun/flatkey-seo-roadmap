@@ -28,7 +28,7 @@ export function SeoEarnedAcquisition({ range, read }: { range: DateRange; read: 
     {!data && pending ? <p role="status">正在读取来源会话…</p> : null}
     {rows && <div aria-busy={pending || undefined}>
       <p className={styles.summary}>
-        {range.start} — {range.end} · {complete ? "集群会话" : "已核小计"} {rows.some(row => row.daily.length) ? chartNumber(total ?? null) + " 次" : "待采集"}
+        {range.start} — {range.end} · {complete ? "全站点会话" : "已核小计"} {rows.some(row => row.daily.length) ? chartNumber(total ?? null) + " 次" : "待采集"}
       </p>
       <div className={styles.scroll} tabIndex={0} role="region" aria-label="按站点查看 SEO 来源会话">
         <table>
