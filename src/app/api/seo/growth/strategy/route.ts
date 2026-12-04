@@ -51,7 +51,7 @@ export async function POST(request: Request) {
           const { admitApprovedWeeklyGrowthDirection } = await import("@/lib/services/growth-weekly-admission");
           weeklyGrowthAdmission = await admitApprovedWeeklyGrowthDirection(direction.id, direction.revision, auth.actor, auth.localPreview);
         } catch {
-          weeklyGrowthAdmission = { status: "pending", reason: "方向决定已保存。原周报和排期暂未完成生产读回，可沿此方向版本重试。" };
+          weeklyGrowthAdmission = { status: "pending", reason: "方向决定已保存。原增长证据和排期暂未完成生产读回，可沿此方向版本重试。" };
         }
       } else {
         try { const { admitApprovedGrowthDirection } = await import("@/lib/services/growth-hotspot-admission"); hotspotAdmission = await admitApprovedGrowthDirection(command.directionId, command.revision, auth.actor, auth.localPreview); }

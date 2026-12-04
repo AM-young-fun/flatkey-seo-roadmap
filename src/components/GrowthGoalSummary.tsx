@@ -130,7 +130,11 @@ export function GrowthDirectionReview() {
       <p>范围：{direction.scope.map(scope => `${scope.site}/${scope.topicId}/${scope.country}/${scope.language} ${scope.kinds.join("、")} 最多${scope.maxTasks}项，有效至${scope.validUntil}`).join("；")}</p>
       <p>原始证据：{direction.evidence.map(item => `${item.source} ${item.reference}（${item.observedAt}）${item.supports}`).join("；")}</p>
       <p>当前决定：{direction.decision?.decision ?? "待审核"}</p>
-      {direction.weeklyGrowth ? <p>周报上涨加推 · {direction.weeklyGrowth.reportId}</p> : null}
+      {direction.weeklyGrowth ? (
+        "reviewRunId" in direction.weeklyGrowth
+          ? <p>周四复盘加推 · {direction.weeklyGrowth.reviewRunId} v{direction.weeklyGrowth.reviewVersion}</p>
+          : <p>周报上涨加推 · {direction.weeklyGrowth.reportId}</p>
+      ) : null}
       <div className={styles.actions}>
         {([["approve", "批准当前范围"], ["hold", "继续观察"], ["reject", "不采纳"]] as const).map(([decision, label]) => (
           <FeedbackButton key={decision} pending={busy} pendingLabel="正在保存…" disabled={Boolean(direction.decision)} onClick={() => void mutate({

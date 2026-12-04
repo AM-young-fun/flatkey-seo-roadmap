@@ -257,3 +257,61 @@ test("only new topics from the weekly first-workday capture can enter the automa
   assert.deepEqual(view.items.map(item => item.keyword), [research.keyword]);
   assert.equal(view.items[0].admission.status, "needs_plan_append");
 });
+
+test("settled Thursday review supplies growth proof independently of archived reports", () => {
+  const { growthHash } = require("../src/lib/growth-strategy.ts");
+  const { workflowRunSchema } = require("../src/lib/seo-workflow.ts");
+  const { weeklyGrowthReviewWindow } = require("../src/lib/weekly-growth-review.ts");
+  const { weeklyGrowthDeliveryWeek, weeklyGrowthTaskProblem } = require("../src/lib/growth-weekly-admission.ts");
+  const context = fixture(), direction = context.strategy.directions[0];
+  const clock = new Date("2026-12-04T07:00:00Z"), pageUrl = "https://flatkey.ai/blog/gpu-rental";
+  const review = {
+    siteDomain: "flatkey.ai", currentEnd: "2026-11-25",
+    coverage: [{
+      source: "GSC", observedAt: "2026-12-04T06:10:00Z", sha256: "a".repeat(64), artifact: "/tmp/gsc-full-weeks.json",
+      days: Array.from({ length: 14 }, (_, i) => "2026-11-" + (12 + i)),
+    }],
+    pages: [{ url: pageUrl, topicId: "gpu", country: "US", language: "en", source: "GSC", metric: "clicks", previous: 5, current: 9 }],
+  };
+  const record = {
+    id: "WEEKLY_GROWTH_REVIEW:2026-12-03T06:20:00.000Z", weekStart: "2026-11-30", stage: "WEEKLY_GROWTH_REVIEW",
+    scheduledFor: "2026-12-03T06:20:00.000Z", startedAt: "2026-12-04T06:00:00Z", completedAt: "2026-12-04T06:15:00Z",
+    owner: "test-collector", status: "partial", taskIds: [], inputVersion: "plan:1",
+    evidence: [{ label: "Verified source", artifact: "/tmp/gsc-full-weeks.json", observedAt: "2026-12-04T06:10:00Z" }],
+    failureReason: "Historical 90-day coverage is incomplete.", nextAction: "", checkedItems: 2, completedItems: 1,
+    costMicros: 0, coverage: "partial", sourceDates: {}, weeklyGrowthReview: review,
+  };
+  const run = { ...workflowRunSchema.parse(record), version: 2, recordedAt: record.completedAt, updatedAt: record.completedAt };
+  const evidence = { kind: "review", run };
+  assert.deepEqual(weeklyGrowthDeliveryWeek(evidence), { start: "2026-12-04", end: "2026-12-10" });
+  const scope = { ...direction.scope[0], kinds: ["optimization", "blog"], validUntil: "2026-12-11T00:00:00Z" };
+  Object.assign(direction, {
+    weeklyGrowth: { reviewRunId: run.id, reviewVersion: run.version, reviewHash: growthHash(run) },
+    drivers: [{ ...review.pages[0], window: weeklyGrowthReviewWindow(review) }], taskIds: ["boost"],
+    evidence: [{ source: "demand", observedAt: "2026-12-04T06:10:00Z" }],
+    scope: [scope], expiresAt: scope.validUntil, decision: { ...direction.decision, scope: [scope] },
+  });
+  const boost = task("boost", { kind: "optimization", pageUrl, dueAt: "2026-12-07T02:30:00Z", capacityClass: "authorized_weekly_growth_extra", weeklyGrowthRevision: 2 });
+  const check = (patch = {}, source = evidence) => weeklyGrowthTaskProblem(context.strategy, { ...boost, ...patch }, source, clock);
+  assert.equal(check(), null);
+  assert.match(check({ dueAt: "2026-12-11T01:00:00Z" }), /周四复盘后/);
+  assert.match(check({ topicId: "other" }), /范围|话题/);
+  assert.match(check({}, { ...evidence, run: { ...run, version: 1 } }), /真实已保存增长复盘/);
+  assert.match(check({}, null), /生产增长复盘/);
+  const [driver] = direction.drivers;
+  direction.drivers = [{ ...driver, current: 10 }];
+  assert.match(check(), /实际上涨/);
+  direction.drivers = [{ ...driver, language: "ja" }];
+  assert.match(check(), /实际上涨/);
+  direction.drivers = [driver];
+  direction.evidence = [];
+  assert.match(check(), /持续性证据/);
+
+  const parse = patch => workflowRunSchema.safeParse({ ...record, weeklyGrowthReview: { ...review, ...patch } }).success;
+  assert.equal(parse({ coverage: [{ ...review.coverage[0], days: review.coverage[0].days.slice(1) }] }), false);
+  assert.equal(parse({ currentEnd: "2026-12-02" }), false);
+  assert.equal(parse({ pages: [{ ...review.pages[0], url: "https://other.example/blog/gpu-rental" }] }), false);
+  assert.equal(parse({ pages: [{ ...review.pages[0], metric: "sessions" }] }), false);
+  assert.equal(parse({ pages: [review.pages[0], review.pages[0]] }), false);
+  assert.equal(workflowRunSchema.safeParse({ ...record, stage: "OTHER" }).success, false);
+});
