@@ -46,7 +46,8 @@ Module._load = function(name, parent, ...rest) {
 };
 for(const extension of [".ts",".tsx"]) require.extensions[extension]=(module,file)=>module._compile(ts.transpileModule(fs.readFileSync(file,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,file);
 const { keywordCircleLayout } = require("../src/components/growth-network-layout.ts");
-const { acquisitionComparisonPeriod, acquisitionComparisonRanges, acquisitionTrend, clusterAcquisitionDays, completeAcquisitionTotal } = require("../src/lib/seo-acquisition-overview.ts");
+const { acquisitionComparisonPeriod, acquisitionTrend, clusterAcquisitionDays, completeAcquisitionTotal } = require("../src/lib/seo-acquisition-overview.ts");
+const { acquisitionComparisonRanges } = require("../src/lib/seo-date-range.ts");
 const { seoAcquisitionSites } = require("../src/lib/seo-earned-acquisition.ts");
 const { GoalPlot, LinePlot } = require("../src/components/OverviewCharts.tsx");
 const { OverviewGoalCharts, OverviewKeywordProgress } = require("../src/components/OverviewGrowthCharts.tsx");
@@ -328,6 +329,14 @@ test("weekly and monthly tabs show exactly one period across the chart, comparis
   const comparisonRange = { start: "2026-09-01", end: "2026-11-18" };
   overviewReads.set("/api/seo/earned-acquisition?" + new URLSearchParams(comparisonRange),
     { data: { ...comparisonRange, sites } });
+  for (const [start, end, registrations] of [
+    ["2026-11-05", "2026-11-11", 12], ["2026-11-12", "2026-11-18", 18],
+    ["2026-09-01", "2026-09-30", 100], ["2026-10-01", "2026-10-31", 130],
+  ]) {
+    const query = new URLSearchParams({ view: "period", start, end });
+    overviewReads.set("/api/seo/traffic-summary?" + query,
+      { data: { period: { organicRegistrations: { value: registrations } } } });
+  }
   overviewReads.set("/api/seo/analytics?view=traffic-overview&start=2026-10-01&end=2026-10-31",
     { data: { modules: { sessions: { blog: 100, home: 100 }, complete: true }, moduleDays: [] } });
   try {
@@ -343,6 +352,7 @@ test("weekly and monthly tabs show exactly one period across the chart, comparis
     assert.match(html, /role="tab"[^>]*aria-selected="false"[^>]*>月环比/);
     assert.match(html, /<h3>周度环比<\/h3>[\s\S]*?各站 SEO 成果会话/);
     assert.doesNotMatch(html, /<h3>月度环比<\/h3>/);
+    assert.match(html, /Flatkey 自然搜索注册（人）<\/th><td>12<\/td><td>18<\/td><td>\+6<\/td><td>\+50%/);
     assert.match(html, /Flatkey SEO成果会话/);
     assert.match(html, /博客 · 2026-11-12—2026-11-18/);
     assert.match(html, /2026 收官季目标进度[\s\S]*SEO 总成果流量趋势[\s\S]*关键词覆盖与排名[\s\S]*核心关键词排名目标[\s\S]*核心关键词明细/);
@@ -366,6 +376,7 @@ test("weekly and monthly tabs show exactly one period across the chart, comparis
     assert.match(monthly, /SEO 成果会话 <strong>3,100<\/strong> 次/);
     assert.match(monthly, /<h3>月度环比<\/h3>[\s\S]*本期 2026-10-01—2026-10-31/);
     assert.match(monthly, /已归属入口会话 200/);
+    assert.match(monthly, /Flatkey 自然搜索注册（人）<\/th><td>100<\/td><td>130<\/td><td>\+30<\/td><td>\+30%/);
     assert.doesNotMatch(monthly, /<h3>周度环比<\/h3>|本期 2026-11-12—2026-11-18/);
   } finally { overviewTrafficPeriod = "week"; overviewReads.clear(); }
 });

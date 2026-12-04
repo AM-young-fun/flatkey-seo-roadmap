@@ -1,10 +1,11 @@
 "use client";
 
 import { Fragment, useId, useRef, useState } from "react";
-import { acquisitionComparisonPeriod, acquisitionComparisonRanges, acquisitionTrend, clusterAcquisitionDays, completeAcquisitionTotal, FLATKEY_SEO_SITE } from "@/lib/seo-acquisition-overview";
+import { acquisitionComparisonPeriod, acquisitionTrend, clusterAcquisitionDays, completeAcquisitionTotal, FLATKEY_SEO_SITE } from "@/lib/seo-acquisition-overview";
 import { rangeDays } from "@/lib/seo-analytics";
-import type { DateRange } from "@/lib/seo-date-range";
+import { acquisitionComparisonRanges, type DateRange } from "@/lib/seo-date-range";
 import { OVERVIEW_PAGE_MODULES } from "@/lib/seo-overview-scope";
+import type { TrafficSummaryPeriod } from "@/lib/seo-traffic-summary";
 import type { TrafficOverview } from "@/lib/seo-traffic-overview";
 import { BarPlot, chartNumber, LinePlot } from "./OverviewCharts";
 import { useSeoRead } from "./useSeoAnalytics";
@@ -33,10 +34,19 @@ function ComparisonRow({ label, previous, current, strong = false, coverage }: {
   </tr>;
 }
 
+function usePeriodRegistrations(range: DateRange) {
+  const query = new URLSearchParams({ view: "period", ...range });
+  return useSeoRead<{ period: TrafficSummaryPeriod | null }>("/api/seo/traffic-summary?" + query, { showFeedback: false });
+}
+
 function ComparisonTable({ title, dates, previous, current }: {
   title: string; dates: ReturnType<typeof acquisitionComparisonRanges>["week"];
   previous: Period; current: Period;
 }) {
+  const baseline = usePeriodRegistrations(dates.previous);
+  const latest = usePeriodRegistrations(dates.current);
+  const previousRegistrations = baseline.data?.period?.organicRegistrations?.value ?? null;
+  const currentRegistrations = latest.data?.period?.organicRegistrations?.value ?? null;
   const daysLabel = (which: "previous" | "current", days: number) => {
     const { start, end } = dates[which];
     return `${start} — ${end}（${days} 天）`;
@@ -53,6 +63,8 @@ function ComparisonTable({ title, dates, previous, current }: {
         <tbody>
           {metrics.map(([key, label]) => <ComparisonRow key={key} label={label} strong={key === "sessions"}
             previous={previous.total?.[key] ?? null} current={current.total?.[key] ?? null} />)}
+          <ComparisonRow label="Flatkey 自然搜索注册（人）"
+            previous={previousRegistrations} current={currentRegistrations} />
           {current.days !== previous.days && <ComparisonRow label="日均 SEO 成果"
             previous={previous.total ? previous.total.sessions / previous.days : null}
             current={current.total ? current.total.sessions / current.days : null} />}
@@ -65,7 +77,11 @@ function ComparisonTable({ title, dates, previous, current }: {
         </tbody>
       </table>
     </div>
-    <p className={styles.note}>各站按 GA4 属性时区归集同名日期。</p>
+    {baseline.error || latest.error ? <div className="loadError" role="alert"><span>{baseline.error ?? latest.error}</span>
+      <button type="button" onClick={() => { if (baseline.error) baseline.retry(); if (latest.error) latest.retry(); }}>重试注册数据</button></div>
+      : baseline.pending || latest.pending ? <p className={styles.note} role="status">正在读取去重注册数据…</p>
+      : (previousRegistrations === null || currentRegistrations === null) && <p className={styles.note}>两期整段注册数据待归档齐全。</p>}
+    <p className={styles.note}>会话按各站 GA4 时区统计。注册为 Flatkey 首次自然搜索获客后成功注册的整段去重人数。</p>
   </section>;
 }
 
