@@ -239,6 +239,11 @@ test("overview prioritizes comparable effects over newer pages awaiting data", (
   assert.deepEqual([effects.total, effects.comparable, effects.comparableVisits], [10, 1, 1]);
   assert.deepEqual(effects.pages.slice(0, 2), [search, sessions]);
   assert.equal(effects.pages.length, 8);
+
+  const searchOnly = pages.map(page => ({ ...page, before: search.before, latest: search.latest }));
+  const withBoth = { ...sessions, url: "https://flatkey.ai/blog/both", before: search.before, latest: search.latest };
+  assert.equal(overviewRecentEffects([...searchOnly, sessions], "2026-11-03", "2026-12-02").pages.at(-1), sessions);
+  assert.equal(overviewRecentEffects([...searchOnly, withBoth], "2026-11-03", "2026-12-02").pages[0], withBoth);
 });
 
 test("coverage counts the union of published, quarter and core words", () => {
