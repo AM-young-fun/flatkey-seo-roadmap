@@ -4,6 +4,7 @@ const Module = require("node:module");
 require("./register-ui-modules.cjs");
 const original = Module._load;
 function mockLoad(name, parent, ...args) {
+  if (name === "server-only") return {};
   if (name === "@/lib/auth") return { AUTH_COOKIE_NAME: "test-auth", isAuthEnabled: () => true, isValidAuthToken: async () => false };
   if (name === "@/lib/services/import-tokens") return {
     authenticateImportToken: async request => request.headers.get("authorization") === "Bearer verified-collector",
