@@ -34,7 +34,16 @@ export function overviewTaskProgress(workflow: Pick<WorkflowSnapshot, "tasks" | 
   };
 }
 
+export function overviewRecentEffects(pages: RecentPublishedPage[], start: string, end: string) {
+  const hasSearchPair = (page: RecentPublishedPage) => Boolean(page.before && page.latest);
+  const hasSessionPair = (page: RecentPublishedPage) => Boolean(page.beforeVisits && page.latestVisits);
+  const priority = (page: RecentPublishedPage) => Number(hasSearchPair(page) || hasSessionPair(page));
+  const sorted = [...pages].sort((a, b) => priority(b) - priority(a) || b.day.localeCompare(a.day) || a.url.localeCompare(b.url));
+  return { start, end, total: pages.length, comparable: pages.filter(hasSearchPair).length,
+    comparableVisits: pages.filter(hasSessionPair).length, pages: sorted.slice(0, 8) };
+}
+
 export type OverviewProgress = {
   work: ReturnType<typeof overviewTaskProgress> | null;
-  effects: { start: string; end: string; total: number; comparable: number; pages: RecentPublishedPage[] } | null;
+  effects: ReturnType<typeof overviewRecentEffects> | null;
 };

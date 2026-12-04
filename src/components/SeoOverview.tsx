@@ -11,7 +11,6 @@ import { OverviewKeywordProgress, OverviewGoalSection } from "./OverviewGrowthCh
 import { useOverviewRead } from "./useSeoAnalytics";
 import { TrafficRegistrationSummary, useTrafficSummaryTrend } from "./TrafficRegistrationSummary";
 import { OverviewExecutionProgress } from "./OverviewExecutionProgress";
-import { ClusterTrafficOverview } from "./ClusterTrafficOverview";
 import workspace from "./SeoWorkspace.module.css";
 import styles from "./SeoOverview.module.css";
 
@@ -44,7 +43,6 @@ export function SeoOverview() {
   const growth = useOverviewRead<OverviewKeywordSummary>(keywordSummaryUrl);
   const scoped = useOverviewRead<OverviewKeywordSummary>(coverageQuery ? keywordSummaryUrl + "&" + coverageQuery : null);
   const traffic = useTrafficSummaryTrend(context);
-  const trafficRange = traffic.data ?? traffic.previousData;
   useEffect(() => {
     const read = () => {
       const params = new URLSearchParams(location.search);
@@ -66,7 +64,6 @@ export function SeoOverview() {
       <h1 className={styles.title}>流量与 SEO 总览</h1>
       <OverviewGoalSection traffic={goal} />
       <TrafficRegistrationSummary dates={context} read={traffic} />
-      {trafficRange ? <ClusterTrafficOverview range={trafficRange} /> : null}
       <OverviewKeywordProgress growth={growth} ranking={coverageQuery ? scoped : growth} />
       <OverviewTopicNetwork />
       <OverviewExecutionProgress />

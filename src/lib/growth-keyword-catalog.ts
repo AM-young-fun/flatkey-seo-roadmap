@@ -57,6 +57,21 @@ export function buildGrowthKeywordCatalog(quarter: QuarterCalendarDisplay | null
   return words;
 }
 
+export function catalogPublishedCoverage(quarter: QuarterCalendarDisplay, workspace: GrowthWorkspace,
+  ranked: ApprovedCaptureRankedWord[], core: readonly { keyword: string; hasPublishedPage: boolean }[]) {
+  const catalog = buildGrowthKeywordCatalog(quarter, [], workspace, ranked);
+  const planned = new Set<string>();
+  const published = new Set<string>();
+  for (const [word, entry] of catalog) {
+    if (entry.categories.includes("quarter") || entry.categories.includes("satellite")) planned.add(word);
+    if (entry.categories.includes("published")) published.add(word);
+  }
+  const coreWords = new Set(core.map(row => growthWordKey(row.keyword)));
+  for (const row of core) if (row.hasPublishedPage) published.add(growthWordKey(row.keyword));
+  const total = new Set([...published, ...planned, ...coreWords]).size;
+  return { total, published: published.size, planned: planned.size, core: coreWords.size };
+}
+
 export function growthKeywordCatalog(quarter: QuarterCalendarDisplay | null, hotspots: GrowthHotspotItem[], workspace: GrowthWorkspace,
   ranked: ApprovedCaptureRankedWord[], query: string, page: number) {
   const words = buildGrowthKeywordCatalog(quarter, hotspots, workspace, ranked);

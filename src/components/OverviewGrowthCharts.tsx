@@ -1,10 +1,10 @@
 "use client";
 import type { OverviewKeywordSummary, OverviewTrafficGoal } from "@/lib/overview-summary";
 import type { SeoReadState } from "./useSeoAnalytics";
-import { BarPlot, ChartPanel, GoalPlot, chartNumber } from "./OverviewCharts";
+import { BarPlot, ChartPanel, chartNumber } from "./OverviewCharts";
 import styles from "./OverviewCharts.module.css";
 import closeout from "./OverviewCloseout.module.css";
-import { CLOSEOUT_CORE_BASELINE, CLOSEOUT_TRAFFIC_TARGET, ORDINARY_COVERAGE_GOAL, closeoutCoreGoals, closeoutCoreKeywords } from "@/lib/seo-quarter-targets";
+import { CLOSEOUT_CORE_BASELINE, CLOSEOUT_TRAFFIC_TARGET, closeoutCoreGoals, closeoutCoreKeywords } from "@/lib/seo-quarter-targets";
 import { SeoAnchor } from "./SeoAnchor";
 
 const shortDay = (day: string) => `${Number(day.slice(5, 7))}月${Number(day.slice(8, 10))}日`;
@@ -58,10 +58,11 @@ export function OverviewGoalCharts({ traffic, trafficStatus }: {
 }
 
 function OverviewCoreKeywordDetails({ core }: { core: CoreKeywords }) {
+  const checkedThrough = core.find(word => word.queryCheckedThrough)?.queryCheckedThrough;
   return <section className={closeout.keywords} aria-labelledby="closeout-keywords">
     <header>
       <h3 id="closeout-keywords">核心关键词明细</h3>
-      <p>每列上方是实际表现，下方是季度目标。展示、点击和 CTR 取同市场原词及承接页近 28 日的 GSC 数据。</p>
+      <p>展示、点击和 CTR 取同市场原词及承接页近 28 日的 GSC 数据{checkedThrough ? `，已查至 ${shortDay(checkedThrough)}` : ""}。排名采用同市场实查记录。</p>
     </header>
     <p className={closeout.scrollHint}>横向滑动可查看全部指标。</p>
     <div className={closeout.tableWrap} tabIndex={0} role="region" aria-label="核心关键词明细表">
@@ -124,21 +125,25 @@ export function OverviewKeywordProgress({ growth, ranking }: {
   growth: SeoReadState<OverviewKeywordSummary>;
   ranking: SeoReadState<OverviewKeywordSummary>;
 }) {
-  const ordinary = growth.data?.ordinary;
+  const coverage = growth.data?.publishedCoverage;
   const effective = ranking.data?.coverage;
   const core = growth.data?.core ?? defaultCoreKeywords;
   const measured = core.filter(word => word.rank !== null).length;
   const reached = core.filter(word => word.rank !== null && word.rank <= word.rankTarget).length;
-  const value = ordinary?.due ? ordinary.covered / ordinary.due * 100 : null;
+  const value = coverage?.total ? coverage.published / coverage.total * 100 : null;
   return <ChartPanel title="关键词覆盖与排名" className={closeout.panel}>
     <div className={styles.keywordProgress}>
-      <section aria-labelledby="overview-ordinary-keywords">
-        <h3 id="overview-ordinary-keywords">普通关键词覆盖</h3>
-        {ordinary ? <><p className={styles.note}>{`截至 ${ordinary.through} · 统计正式排期已到期的普通主词`}</p>
-          <GoalPlot label="已由正式上线页覆盖" value={value} goal={ORDINARY_COVERAGE_GOAL} unit="%"
-            empty="暂无到期主词" denominator={`${ordinary.covered} / ${ordinary.due} 个到期主词`} /></>
-          : growth.error ? <KeywordReadError error={growth.error} retry={growth.retry} />
-          : <p className={styles.note} role="status">{growth.loading ? "正在读取正式排期和上线回执…" : "覆盖证据待核。"}</p>}
+      <section aria-labelledby="overview-published-keywords">
+        <h3 id="overview-published-keywords">关键词覆盖</h3>
+        {coverage && value !== null ? <>
+          <p className={styles.note}>已有上线页关联词 {chartNumber(coverage.published)} · 季度规划词 {chartNumber(coverage.planned)} · 核心词 {chartNumber(coverage.core)}</p>
+          <div className={closeout.progress}>
+            <div><span>已由上线页覆盖</span><b>{chartNumber(value)}%</b></div>
+            <progress aria-label="已由上线页覆盖的关键词" max={coverage.total} value={coverage.published} />
+          </div>
+          <p className={styles.note}>{chartNumber(coverage.published)} / {chartNumber(coverage.total)} 个去重关键词</p>
+        </> : growth.error ? <KeywordReadError error={growth.error} retry={growth.retry} />
+          : <p className={styles.note} role="status">{growth.loading ? "正在读取季度规划和上线证据…" : "关键词覆盖数据待核。"}</p>}
       </section>
       <section aria-labelledby="overview-effective-keywords">
         <h3 id="overview-effective-keywords">当前有效关键词排名</h3>
