@@ -75,6 +75,20 @@ export function dateInListRange(value: string | null | undefined, range: DateRan
 }
 export function previousRange(r: DateRange) { const n = (Date.parse(r.end) - Date.parse(r.start)) / 86400000 + 1; return { start: shiftDay(r.start, -n), end: shiftDay(r.start, -1) }; }
 
+export function acquisitionComparisonRanges(end: string) {
+  const nextDay = shiftDay(end, 1);
+  const daysSinceWednesday = (new Date(end + "T00:00:00Z").getUTCDay() + 7 - 3) % 7;
+  const weekEnd = shiftDay(end, -daysSinceWednesday);
+  const week = { start: shiftDay(weekEnd, -6), end: weekEnd };
+  const monthEnd = shiftDay(nextDay.slice(0, 7) + "-01", -1);
+  const month = { start: monthEnd.slice(0, 7) + "-01", end: monthEnd };
+  const previousMonthEnd = shiftDay(month.start, -1);
+  return {
+    week: { current: week, previous: previousRange(week) },
+    month: { current: month, previous: { start: previousMonthEnd.slice(0, 7) + "-01", end: previousMonthEnd } },
+  };
+}
+
 export function yearAgoRange(range: DateRange): DateRange {
   const previousYear = (date: string) => {
     const [year, month, day] = date.split("-").map(Number);

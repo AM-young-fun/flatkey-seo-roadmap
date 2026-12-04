@@ -47,7 +47,7 @@ export function useSeoRange(timeZone = SEO_REPORT_TIME_ZONE) {
   return { range, comparison, update, reset, today, timeZone, ready, isDefault };
 }
 
-export function SeoDateControl({ value, showComparison = true, pending = false, completeWeek = false }: { value: ReturnType<typeof useSeoRange>; showComparison?: boolean; pending?: boolean; completeWeek?: boolean }) {
+export function SeoDateControl({ value, showComparison = true, pending = false, completeWeek = false, cutoffOnly = false }: { value: ReturnType<typeof useSeoRange>; showComparison?: boolean; pending?: boolean; completeWeek?: boolean; cutoffOnly?: boolean }) {
   const { range, comparison, update, today, timeZone } = value;
   const [open, setOpen] = useState(false), root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
   const [start, setStart] = useState(range.start), [end, setEnd] = useState(range.end);
@@ -89,17 +89,22 @@ export function SeoDateControl({ value, showComparison = true, pending = false, 
   };
   const days = (Date.parse(range.end) - Date.parse(range.start)) / 86400000 + 1;
   const recentLabel = completeWeek && value.isDefault && days === 7 ? "近 7 天 · " : range.end === latest && [7,30,90].includes(days) ? `近 ${days} 天 · ` : "";
+  const applyDates = () => {
+    if (cutoffOnly && !end) { setError("请选择统计截止日期。"); return; }
+    apply({ start: cutoffOnly ? shiftDay(end, -6) : start, end });
+  };
   return <div className={styles.root} ref={root}>
-    <button ref={trigger} type="button" className={styles.trigger} aria-label="选择时间" aria-busy={pending || undefined} aria-expanded={open} onClick={() => setOpen(!open)}>{recentLabel}{range.start} — {range.end}{pending ? <LoaderCircle size={14} className="feedback-spinner" aria-hidden="true" /> : <span aria-hidden="true">⌄</span>}</button>
+    <button ref={trigger} type="button" className={styles.trigger} aria-label={cutoffOnly ? "选择统计截止日期" : "选择时间"} aria-busy={pending || undefined} aria-expanded={open} onClick={() => setOpen(!open)}>{cutoffOnly ? `统计截至 ${range.end}` : `${recentLabel}${range.start} — ${range.end}`}{pending ? <LoaderCircle size={14} className="feedback-spinner" aria-hidden="true" /> : <span aria-hidden="true">⌄</span>}</button>
     {open ? <section className={styles.menu} aria-label="时间选择">
-      <div className={styles.quick}>{[7,30,90].map(days => <button type="button" key={days} onClick={() => recent(days)}>{completeWeek && days === 7 ? "最近完整 7 天" : `近 ${days} 天`}</button>)}
+      {cutoffOnly ? <div className={styles.quick}><button type="button" onClick={() => recent(7)}>最新完整周期</button></div>
+        : <div className={styles.quick}>{[7,30,90].map(days => <button type="button" key={days} onClick={() => recent(days)}>{completeWeek && days === 7 ? "最近完整 7 天" : `近 ${days} 天`}</button>)}
         {([['yesterday','昨天'],['week','本周'],['lastWeek','上周'],['month','本月']] as const).map(([key,label]) => <button type="button" key={key} onClick={() => { const next = closedPreset(key, today); if (next) apply(next); else setError("该周期尚无已结束日"); }}>{label}</button>)}
-      </div>
-      <div className={styles.dates}><label>开始日期<input type="date" aria-label="开始日期" value={start} max={latest} onInput={e => setStart(e.currentTarget.value)} onChange={e => setStart(e.target.value)} /></label><label>结束日期<input type="date" aria-label="结束日期" value={end} max={latest} onInput={e => setEnd(e.currentTarget.value)} onChange={e => setEnd(e.target.value)} /></label></div>
+      </div>}
+      <div className={styles.dates}>{!cutoffOnly && <label>开始日期<input type="date" aria-label="开始日期" value={start} max={latest} onInput={e => setStart(e.currentTarget.value)} onChange={e => setStart(e.target.value)} /></label>}<label>{cutoffOnly ? "统计截止日期" : "结束日期"}<input type="date" aria-label={cutoffOnly ? "统计截止日期" : "结束日期"} value={end} max={latest} onInput={e => setEnd(e.currentTarget.value)} onChange={e => setEnd(e.target.value)} /></label></div>
       {showComparison ? <label className={styles.compare}>对比<UiSelect className={styles.compareSelect} aria-label="对比方式" value={mode} onChange={setMode} getPopupContainer={node => root.current ?? node.parentElement!} options={[{ value: "previous", label: "上一等长周期" }, { value: "none", label: "不对比" }, { value: "year", label: "去年同期" }, { value: "custom", label: "自定义区间" }]} /></label> : null}
       {showComparison && mode === "custom" ? <div className={styles.dates}><label>对比开始<input aria-label="对比开始" type="date" value={compareStart} onInput={e => setCompareStart(e.currentTarget.value)} onChange={e => setCompareStart(e.target.value)} /></label><label>对比结束<input aria-label="对比结束" type="date" value={compareEnd} onInput={e => setCompareEnd(e.currentTarget.value)} onChange={e => setCompareEnd(e.target.value)} /></label></div> : null}
-      {error ? <p role="alert" className={styles.error}>{error}</p> : <p className={styles.note}>{timeZone === "Asia/Shanghai" ? "按北京时间选择已结束日" : "按洛杉矶时间统计已结束日"}</p>}
-      <button type="button" className={styles.apply} onClick={() => apply({start,end})}>应用日期</button>
+      {error ? <p role="alert" className={styles.error}>{error}</p> : <p className={styles.note}>{cutoffOnly ? "按洛杉矶时间选择截止日，匹配最近完整周期。" : timeZone === "Asia/Shanghai" ? "按北京时间选择已结束日" : "按洛杉矶时间统计已结束日"}</p>}
+      <button type="button" className={styles.apply} onClick={applyDates}>应用日期</button>
     </section> : null}
   </div>;
 }

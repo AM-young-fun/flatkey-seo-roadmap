@@ -11,33 +11,6 @@ import styles from "./OverviewExecutionProgress.module.css";
 
 const progressUrl = "/api/seo/overview-progress";
 
-function RecentWork({ work }: { work: NonNullable<OverviewProgress["work"]> }) {
-  const query = new URLSearchParams({ range: "custom", rangeStart: work.start, rangeEnd: work.end, status: "all" });
-  return <>
-    <div className={styles.summary}>
-      <dl>
-        <div><dt>到期任务</dt><dd>{chartNumber(work.due)}</dd></div>
-        <div><dt>已完成</dt><dd>{chartNumber(work.complete)}</dd></div>
-        <div><dt>处理中</dt><dd>{chartNumber(work.inProgress)}</dd></div>
-        <div><dt>待开始</dt><dd>{chartNumber(work.scheduled)}</dd></div>
-        <div><dt>阻塞</dt><dd>{chartNumber(work.blocked)}</dd></div>
-      </dl>
-      <Link href={`/work?${query}`}>查看工作任务</Link>
-    </div>
-    {work.due > 0 && <>
-      <progress aria-label="已完成的到期任务" value={work.complete} max={work.due} />
-      <div className={styles.scroll}>
-        <table aria-label="近七天任务逐日进度">
-          <thead><tr><th scope="col">交付日</th><th scope="col">到期</th><th scope="col">完成</th><th scope="col">未完成</th></tr></thead>
-          <tbody>{work.rows.map(day => <tr key={day.date}><th scope="row"><time dateTime={day.date}>{day.date.slice(5)}</time></th>
-            <td>{day.due}</td><td>{day.complete}</td><td>{day.due - day.complete}</td></tr>)}</tbody>
-        </table>
-      </div>
-    </>}
-    <p className={styles.note}>按北京时间 {work.start} 至 {work.end} 的已到期正式制作和优化任务统计，完成以验收为准。</p>
-  </>;
-}
-
 function EffectComparison({ before, after }: { before?: number; after?: number }) {
   if (before == null || after == null) return <span className={styles.note}>待对比</span>;
   const delta = after - before;
@@ -86,9 +59,6 @@ export function OverviewExecutionProgress() {
     <div className="loadError" role="alert"><span>{message}</span><button type="button" onClick={retry}>重新加载</button></div> :
     <p className={styles.note} role={loading ? "status" : undefined}>正在读取生产记录…</p>;
   return <div ref={section} className={styles.stack}>
-    <ChartPanel title="近七天任务完成进度" className={styles.panel}>
-      {data?.work ? <RecentWork work={data.work} /> : unavailable("任务进度暂时无法读取。")}
-    </ChartPanel>
     {visible ? <SeoIndexing404 title="GSC 404 修复进度" /> : <ChartPanel title="GSC 404 修复进度"><p className={styles.note}>正在读取巡检记录…</p></ChartPanel>}
     <ChartPanel title="近期优化效果" className={styles.panel}>
       {data?.effects ? <RecentEffects effects={data.effects} /> : unavailable("优化效果暂时无法读取。")}

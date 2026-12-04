@@ -10,9 +10,14 @@ let activeRange = overviewRange;
 let listQuery = "";
 let listRead;
 let lastTrafficUrl;
+let overviewTrafficPeriod = "week";
 let applyListRange;
 let nextWeekClick;
 Module._load = function(name, parent, ...rest) {
+  if (name === "react" && parent?.filename.endsWith("/SeoTrafficPeriods.tsx")) {
+    const react = originalLoad.call(this, name, parent, ...rest);
+    return { ...react, useState: initial => react.useState(initial === "week" ? overviewTrafficPeriod : initial) };
+  }
   if (name === "react/jsx-runtime" && parent?.filename.endsWith("/SeoWorkWorkspace.tsx")) {
     const runtime = originalLoad.call(this, name, parent, ...rest);
     return { ...runtime, jsx(type, props, key) {
@@ -23,7 +28,8 @@ Module._load = function(name, parent, ...rest) {
   if (name === "./AppLink" || name === "@/components/AppLink") return { __esModule:true, default:({ children,prefetch,...props }) => React.createElement("a",props,children) };
   if (name === "./PageHeader" || name === "./UiSelect" || name === "./FeedbackButton") return { PageHeader:()=>React.createElement("nav",{ "aria-label":"主导航" }), UiSelect:()=>null, FeedbackButton:()=>null };
   if (name === "./SeoDateControl") return { useSeoRange:()=>({ range:activeRange, comparison:null, ready:rangeReady, isDefault:automaticRange }),
-    SeoDateControl:({pending,value})=>React.createElement("button",{"aria-label":"选择时间", "aria-busy":pending||undefined}, value.range.start + " — " + value.range.end),
+    SeoDateControl:({pending,value,cutoffOnly})=>React.createElement("button",{"aria-label":cutoffOnly ? "选择统计截止日期" : "选择时间", "aria-busy":pending||undefined},
+      cutoffOnly ? "统计截至 " + value.range.end : value.range.start + " — " + value.range.end),
     useSeoListDateRange:()=>({ preset:new URLSearchParams(listQuery).get("range") ?? "week", range:activeRange, apply:applyListRange }),
     SeoListDateControl:({pending})=>React.createElement("button",{"aria-label":"筛选日期", "aria-busy":pending||undefined}) };
   if (name === "next/navigation") return { useSearchParams:()=>new URLSearchParams(listQuery) };
@@ -40,7 +46,8 @@ Module._load = function(name, parent, ...rest) {
 };
 for(const extension of [".ts",".tsx"]) require.extensions[extension]=(module,file)=>module._compile(ts.transpileModule(fs.readFileSync(file,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,file);
 const { keywordCircleLayout } = require("../src/components/growth-network-layout.ts");
-const { acquisitionComparisonPeriod, acquisitionComparisonRanges, acquisitionTrend, clusterAcquisitionDays, completeAcquisitionTotal } = require("../src/lib/seo-acquisition-overview.ts");
+const { acquisitionComparisonPeriod, acquisitionTrend, clusterAcquisitionDays, completeAcquisitionTotal } = require("../src/lib/seo-acquisition-overview.ts");
+const { acquisitionComparisonRanges } = require("../src/lib/seo-date-range.ts");
 const { seoAcquisitionSites } = require("../src/lib/seo-earned-acquisition.ts");
 const { GoalPlot, LinePlot } = require("../src/components/OverviewCharts.tsx");
 const { OverviewGoalCharts, OverviewKeywordProgress } = require("../src/components/OverviewGrowthCharts.tsx");
@@ -84,7 +91,7 @@ test("traffic reads stay in their own panel and goal failures have independent r
   }
 });
 
-test("the trends and the module chart follow their shared date control",()=>{
+test("the selected comparison period follows the date cutoff without showing stale data under a new date",()=>{
   rangeReady=false;
   try {
     const initial=render(React.createElement(SeoOverview));
@@ -93,24 +100,25 @@ test("the trends and the module chart follow their shared date control",()=>{
     assert.match(initial,/正在读取流量与注册归档/);
     rangeReady=true;
     automaticRange=false;
-    activeRange={start:"2026-11-19",end:"2026-11-20"};
+    activeRange={start:"2026-11-21",end:"2026-11-27"};
     const previous={...overviewRange,automatic:true,completeWeekEnd:overviewRange.end,
       daily:[{date:"2026-11-23",site:{totalSessions:1094,organicSessions:317,totalRegistrations:70,organicRegistrations:20}}],
       modules:{sessions:{blog:40,models:60},complete:true},moduleDays:[{date:"2026-11-23",sessions:{blog:40,models:60}}]};
     const currentUrl=`/api/seo/analytics?view=traffic-overview&start=${activeRange.start}&end=${activeRange.end}`;
     overviewReads.set(currentUrl,{previousData:previous,loading:true,pending:true,hasSettled:true});
+    overviewReads.set("/api/seo/analytics?view=traffic-overview&start=2026-11-12&end=2026-11-18",{data:previous});
     const pending=render(React.createElement(SeoOverview));
     assert.doesNotMatch(pending,/data-page-loading|\sinert=/);
-    assert.match(pending,/aria-label="选择时间" aria-busy="true">2026-11-17 — 2026-11-23/);
-    assert.equal((pending.match(/本期 2026-11-17—2026-11-23/g)||[]).length,1);
-    for (const title of ["SEO 总成果流量趋势","SEO 成果会话","自然注册率","周度与月度环比"]) assert.ok(pending.includes(title));
+    assert.match(pending,/aria-label="选择统计截止日期" aria-busy="true">统计截至 2026-11-23/);
+    assert.equal((pending.match(/本期 2026-11-12—2026-11-18/g)||[]).length,1);
+    for (const title of ["SEO 总成果流量趋势","SEO 成果会话","自然注册率","周环比","月环比"]) assert.ok(pending.includes(title));
     assert.match(pending,/博客[\s\S]*?40\.0%/);
-    assert.doesNotMatch(pending,/100\.0%|2026-11-19—2026-11-20/);
+    assert.doesNotMatch(pending,/100\.0%|2026-11-19—2026-11-25/);
     overviewReads.set(currentUrl,{data:{...previous,...activeRange,automatic:false,
       daily:[{date:"2026-11-19",site:{totalSessions:null,organicSessions:null,totalRegistrations:null,organicRegistrations:null}}],
       modules:{sessions:{blog:35},complete:false},moduleDays:[]}});
     const partial=render(React.createElement(SeoOverview));
-    assert.equal((partial.match(/本期 2026-11-19—2026-11-20/g)||[]).length,1);
+    assert.equal((partial.match(/本期 2026-11-19—2026-11-25/g)||[]).length,1);
     assert.match(partial,/所选周期暂无已归档的有效数据/);
     assert.match(partial,/页面入口数据尚未归档齐全/);
     assert.doesNotMatch(partial,/40\.0%|100\.0%/);
@@ -227,10 +235,10 @@ test("the overview merges ordinary coverage and effective rankings without the d
   assert.match(html,/<h2>关键词覆盖与排名<\/h2>[\s\S]*?普通关键词覆盖[\s\S]*?当前有效关键词排名[\s\S]*?247[\s\S]*?189[\s\S]*?核心关键词排名目标[\s\S]*?核心关键词明细/);
   assert.doesNotMatch(html,/各站点与市场的交付进度|Flatkey 季度市场配额与待排名额/);
 });
-test("execution progress is appended below the retained overview, without the historical rank chart",()=>{
+test("indexing and effect panels remain below the overview without the task progress block",()=>{
   const html=render(React.createElement(SeoOverview));
-  assert.match(html,/关键词覆盖与排名[\s\S]*?话题关系图[\s\S]*?近七天任务完成进度[\s\S]*?GSC 404 修复进度[\s\S]*?近期优化效果/);
-  assert.doesNotMatch(html,/历史目标词监控趋势|排名页面模块/);
+  assert.match(html,/关键词覆盖与排名[\s\S]*?话题关系图[\s\S]*?GSC 404 修复进度[\s\S]*?近期优化效果/);
+  assert.doesNotMatch(html,/历史目标词监控趋势|排名页面模块|近七天任务完成进度|近七天任务逐日进度/);
 });
 test("seven-day task progress counts unique due production tasks and uses the verified delivery status",()=>{
   const { overviewTaskProgress } = require("../src/lib/seo-overview-progress.ts");
@@ -297,57 +305,80 @@ test("hotspot topics open the saved original terms, evidence and task links with
   } finally { fixtures.clear(); }
 });
 
-test("the SEO outcome chart uses a second percent axis and includes owned-site referrals", () => {
+test("weekly and monthly tabs show exactly one period across the chart, comparison and module shares", () => {
   const trafficUrl = "/api/seo/analytics?view=traffic-overview";
-  const range = { start: "2026-11-17", end: "2026-11-19" };
-  const acquisitionUrl = "/api/seo/earned-acquisition?" + new URLSearchParams(range);
+  const range = { start: "2026-11-12", end: "2026-11-18" };
   const observedAt = "2026-11-20T20:00:00Z";
   const daily = [
-    { date: "2026-11-17", observedAt, organic: 9, external: 2, owned: 1,
+    ...[12, 13, 14, 15].map(day => ({ date: "2026-11-" + day, observedAt, organic: 0, external: 0, owned: 0 })),
+    { date: "2026-11-16", observedAt, organic: 9, external: 2, owned: 1,
       organicRegistration: { observedAt, visitors: 50, registered: 3 } },
-    { date: "2026-11-18", observedAt, organic: 0, external: 4, owned: 0,
+    { date: "2026-11-17", observedAt, organic: 0, external: 4, owned: 0,
       organicRegistration: { observedAt, visitors: 10, registered: 0 } },
-    { date: "2026-11-19", observedAt, organic: 5, external: 3, owned: 2 },
+    { date: "2026-11-18", observedAt, organic: 5, external: 3, owned: 2 },
   ];
   overviewReads.set(trafficUrl, { data: { ...range, automatic: true, completeWeekEnd: range.end, daily,
     modules: { sessions: { blog: 9 }, complete: true }, moduleDays: [{ date: range.start, sessions: { blog: 9 } }] } });
   const sites = seoAcquisitionSites.map((site, index) => ({
     domain: site.domain, name: site.name, timezone: site.ga4TimeZone,
-    daily: index === 0 ? daily : daily.map(({ date }) => ({ date, observedAt, organic: 1, external: 1, owned: 1 })),
+    daily: [...Array.from({ length: 31 }, (_, day) => ({ date: "2026-10-" + String(day + 1).padStart(2, "0"),
+      observedAt, organic: index === 0 ? 100 : 0, external: 0, owned: 0 })),
+      ...(index === 0 ? daily : daily.map(({ date }, day) => ({ date, observedAt,
+        organic: day < 4 ? 0 : 1, external: day < 4 ? 0 : 1, owned: day < 4 ? 0 : 1 })))],
   }));
-  overviewReads.set(acquisitionUrl, { data: { ...range, sites } });
   const comparisonRange = { start: "2026-09-01", end: "2026-11-18" };
   overviewReads.set("/api/seo/earned-acquisition?" + new URLSearchParams(comparisonRange),
     { data: { ...comparisonRange, sites } });
+  for (const [start, end, registrations] of [
+    ["2026-11-05", "2026-11-11", 12], ["2026-11-12", "2026-11-18", 18],
+    ["2026-09-01", "2026-09-30", 100], ["2026-10-01", "2026-10-31", 130],
+  ]) {
+    const query = new URLSearchParams({ view: "period", start, end });
+    overviewReads.set("/api/seo/traffic-summary?" + query,
+      { data: { period: { organicRegistrations: { value: registrations } } } });
+  }
+  overviewReads.set("/api/seo/analytics?view=traffic-overview&start=2026-10-01&end=2026-10-31",
+    { data: { modules: { sessions: { blog: 100, home: 100 }, complete: true }, moduleDays: [] } });
   try {
     const html = render(React.createElement(SeoOverview));
     assert.match(html, /tabindex="0" aria-label="自然流量与Flatkey 自然注册率与外链每日明细/);
     for (const { date } of daily) assert.equal(html.split('data-chart-date="' + date + '"').length - 1, 1);
     assert.match(html, /SEO 成果会话 <strong>71<\/strong> 次/);
-    assert.match(html, /2026-11-17：Flatkey 自然注册率 6%/);
-    assert.match(html, /2026-11-18：Flatkey 自然注册率 0%/);
-    assert.match(html, /2026-11-17：外链 13 次会话/);
+    assert.match(html, /2026-11-16：Flatkey 自然注册率 6%/);
+    assert.match(html, /2026-11-17：Flatkey 自然注册率 0%/);
+    assert.match(html, /2026-11-16：外链 13 次会话/);
     assert.doesNotMatch(html, /查看主站与集群站点明细|按站点查看 SEO 来源会话|查看周度与月度环比/);
-    assert.match(html, /<h3 id="seo-acquisition-comparisons">周度与月度环比<\/h3>/);
-    assert.match(html, /<h4>周度环比<\/h4>[\s\S]*?各站 SEO 成果会话[\s\S]*?<h4>月度环比<\/h4>[\s\S]*?各站 SEO 成果会话/);
+    assert.match(html, /role="tab"[^>]*aria-selected="true"[^>]*>周环比/);
+    assert.match(html, /role="tab"[^>]*aria-selected="false"[^>]*>月环比/);
+    assert.match(html, /<h3>周度环比<\/h3>[\s\S]*?各站 SEO 成果会话/);
+    assert.doesNotMatch(html, /<h3>月度环比<\/h3>/);
+    assert.match(html, /Flatkey 自然搜索注册（人）<\/th><td>12<\/td><td>18<\/td><td>\+6<\/td><td>\+50%/);
     assert.match(html, /Flatkey SEO成果会话/);
-    assert.match(html, /博客 · 2026-11-17—2026-11-19/);
+    assert.match(html, /博客 · 2026-11-12—2026-11-18/);
     assert.match(html, /2026 收官季目标进度[\s\S]*SEO 总成果流量趋势[\s\S]*关键词覆盖与排名[\s\S]*核心关键词排名目标[\s\S]*核心关键词明细/);
-    assert.doesNotMatch(html, /2026-11-19：Flatkey 自然注册率|搜索词未归因/);
+    assert.doesNotMatch(html, /2026-11-18：Flatkey 自然注册率|搜索词未归因/);
     const cluster = clusterAcquisitionDays(sites);
     assert.deepEqual(completeAcquisitionTotal(range, cluster),
       { organic: 29, external: 24, owned: 18, referrals: 42, sessions: 71 });
-    assert.deepEqual(acquisitionTrend([range.start, range.end, "2026-11-20"], cluster, daily),
-      [{ label: range.start, value: 14, prior: 13, right: 6 },
+    assert.deepEqual(acquisitionTrend(["2026-11-16", range.end, "2026-11-20"], cluster, daily),
+      [{ label: "2026-11-16", value: 14, prior: 13, right: 6 },
         { label: range.end, value: 10, prior: 15, right: null },
         { label: "2026-11-20", value: null, prior: null, right: null }]);
-    const partialSites = sites.map(site => site.domain === "rougecue.org" ? { ...site, daily: site.daily.slice(0, 2) } : site);
+    const partialSites = sites.map(site => site.domain === "rougecue.org" ? { ...site, daily: site.daily.filter(day => day.date !== range.end) } : site);
     const partial = acquisitionComparisonPeriod(range, partialSites, clusterAcquisitionDays(partialSites));
     assert.equal(partial.total, null);
     assert.equal(partial.coverage.at(-1).sessions, null);
-    assert.equal(partial.coverage.at(-1).covered, 2);
+    assert.equal(partial.coverage.at(-1).covered, 6);
     assert.equal(partial.coverage[0].sessions, 26);
-  } finally { overviewReads.clear(); }
+    overviewTrafficPeriod = "month";
+    const monthly = render(React.createElement(SeoOverview));
+    assert.match(monthly, /role="tab"[^>]*aria-selected="true"[^>]*>月环比/);
+    assert.match(monthly, /SEO 成果会话 <strong>3,100<\/strong> 次/);
+    assert.match(monthly, /<h3>月度环比<\/h3>[\s\S]*本期 2026-10-01—2026-10-31/);
+    assert.match(monthly, /已归属入口会话 200/);
+    assert.match(monthly, /Flatkey 自然搜索注册（人）<\/th><td>100<\/td><td>130<\/td><td>\+30<\/td><td>\+30%/);
+    assert.doesNotMatch(monthly, /<h3>周度环比<\/h3>|本期 2026-11-12—2026-11-18/);
+  } finally { overviewTrafficPeriod = "week"; overviewReads.clear(); }
 });
 
 test("acquisition comparisons use full Thursday-to-Wednesday weeks and natural months", () => {

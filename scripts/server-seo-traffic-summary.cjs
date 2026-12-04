@@ -45,11 +45,15 @@ function trafficPeriodJobs(range, entryHosts) {
 }
 
 async function collectPeriods({ date, output, importing, api, readEvidence, entryHosts, refresh }) {
-  const { previousRange, shiftDay } = require("../src/lib/seo-date-range.ts");
+  const { acquisitionComparisonRanges, previousRange, shiftDay } = require("../src/lib/seo-date-range.ts");
   const { mergeTrafficSummaryPeriod, trafficSummaryPeriodEvidence, trafficSummaryPeriodSchema, TRAFFIC_SUMMARY_PERIOD } = require("../src/lib/seo-traffic-summary.ts");
   const current = { start: shiftDay(date, -6), end: date };
+  const { week, month } = acquisitionComparisonRanges(date);
+  const targets = new Map([week.previous, week.current, month.previous, month.current].map(range =>
+    [range.start + "--" + range.end, { range, refresh: refresh && range.end >= shiftDay(date, -2) }]));
+  for (const range of [previousRange(current), current]) targets.set(range.start + "--" + range.end, { range, refresh });
   const receipts = [];
-  for (const range of [previousRange(current), current]) {
+  for (const { range, refresh } of targets.values()) {
     const directory = path.join(output, "periods", range.start + "--" + range.end);
     await fs.mkdir(directory, { recursive: true, mode: 0o700 });
     const query = "?" + new URLSearchParams({ view: "period", ...range });
