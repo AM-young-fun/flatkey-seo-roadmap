@@ -37,10 +37,16 @@ export function overviewTaskProgress(workflow: Pick<WorkflowSnapshot, "tasks" | 
 export function overviewRecentEffects(pages: RecentPublishedPage[], start: string, end: string) {
   const hasSearchPair = (page: RecentPublishedPage) => Boolean(page.before && page.latest);
   const hasSessionPair = (page: RecentPublishedPage) => Boolean(page.beforeVisits && page.latestVisits);
-  const priority = (page: RecentPublishedPage) => Number(hasSearchPair(page) || hasSessionPair(page));
-  const sorted = [...pages].sort((a, b) => priority(b) - priority(a) || b.day.localeCompare(a.day) || a.url.localeCompare(b.url));
+  const pairCount = (page: RecentPublishedPage) => Number(hasSearchPair(page)) + Number(hasSessionPair(page));
+  const sorted = [...pages].sort((a, b) => pairCount(b) - pairCount(a) || b.day.localeCompare(a.day) || a.url.localeCompare(b.url));
+  const shown = sorted.slice(0, 8);
+  for (const hasPair of [hasSearchPair, hasSessionPair]) {
+    if (shown.some(hasPair)) continue;
+    const replacement = sorted.find(hasPair);
+    if (replacement) shown[shown.length - 1] = replacement;
+  }
   return { start, end, total: pages.length, comparable: pages.filter(hasSearchPair).length,
-    comparableVisits: pages.filter(hasSessionPair).length, pages: sorted.slice(0, 8) };
+    comparableVisits: pages.filter(hasSessionPair).length, pages: shown };
 }
 
 export type OverviewProgress = {
