@@ -43,7 +43,7 @@ const { keywordCircleLayout } = require("../src/components/growth-network-layout
 const { acquisitionComparisonPeriod, acquisitionComparisonRanges, acquisitionTrend, clusterAcquisitionDays, completeAcquisitionTotal } = require("../src/lib/seo-acquisition-overview.ts");
 const { seoAcquisitionSites } = require("../src/lib/seo-earned-acquisition.ts");
 const { GoalPlot, LinePlot } = require("../src/components/OverviewCharts.tsx");
-const { OverviewCoreKeywordDetails, OverviewGoalCharts, OverviewKeywordProgress } = require("../src/components/OverviewGrowthCharts.tsx");
+const { OverviewGoalCharts, OverviewKeywordProgress } = require("../src/components/OverviewGrowthCharts.tsx");
 const { GrowthTopicWorkspace } = require("../src/components/GrowthTopicWorkspace.tsx");
 const { SeoOverview } = require("../src/components/SeoOverview.tsx");
 const { SeoWorkWorkspace } = require("../src/components/SeoWorkWorkspace.tsx");
@@ -199,7 +199,7 @@ test("goal cards omit scale-zero captions while preserving a verified zero",()=>
 });
 test("the closeout shows seven-day sessions and sources without the weekly projection",()=>{
   const traffic={mode:"rolling",daysRemaining:71,period:{start:"2026-11-19",end:"2026-11-25"},sessions:1669,sources:{organic:1600,referrals:69},fallback:null};
-  const html=render(React.createElement(OverviewGoalCharts,{traffic,keywords:null}));
+  const html=render(React.createElement(OverviewGoalCharts,{traffic}));
   assert.match(html,/流量截至 11月25日/);
   assert.match(html,/Flatkey SEO成果会话/);
   assert.match(html,/<dt>最近 7 日合计<\/dt><dd[^>]*>1,669 <small>次<\/small>/);
@@ -208,8 +208,8 @@ test("the closeout shows seven-day sessions and sources without the weekly proje
   assert.match(html,/<dt>本周日均目标<\/dt><dd>275 /);
   assert.match(html,/季度目标达成率 <b>22\.2%<\/b>/);
   assert.match(html,/距目标 836\.6 次\/天/);
-  assert.doesNotMatch(html,/预估周目标与实际|各周日均流量目标与实际|核心关键词明细|全部关键词前100覆盖|已获排名关键词中前50|>0 %</);
-  const detail = render(React.createElement(OverviewCoreKeywordDetails, { keywords: null }));
+  assert.doesNotMatch(html,/预估周目标与实际|各周日均流量目标与实际|核心关键词排名目标|核心关键词明细|全部关键词前100覆盖|已获排名关键词中前50|>0 %</);
+  const detail = render(React.createElement(OverviewKeywordProgress, { growth: {}, ranking: {} }));
   assert.equal((detail.match(/<tr/g) || []).length, 12);
   assert.match(detail,/待实查<\/strong><small[^>]*>目标前 5/);
   assert.match(detail,/暂无数据<\/strong><small[^>]*>目标 69/);
@@ -222,7 +222,7 @@ test("the overview merges ordinary coverage and effective rankings without the d
   const growth={data:{ordinary:{through:"2026-12-03",due:1,covered:0,groups:[]},
     coverage:{total:247,top50:189,markets:[{label:"美国 · 英语",count:237,share:237/247}],bands:[]}}};
   const html=render(React.createElement(OverviewKeywordProgress,{growth,ranking:growth}));
-  assert.match(html,/<h2>关键词覆盖与排名<\/h2>[\s\S]*?普通关键词覆盖[\s\S]*?当前有效关键词排名[\s\S]*?247[\s\S]*?189/);
+  assert.match(html,/<h2>关键词覆盖与排名<\/h2>[\s\S]*?普通关键词覆盖[\s\S]*?当前有效关键词排名[\s\S]*?247[\s\S]*?189[\s\S]*?核心关键词排名目标[\s\S]*?核心关键词明细/);
   assert.doesNotMatch(html,/各站点与市场的交付进度|Flatkey 季度市场配额与待排名额/);
 });
 test("execution progress is appended below the retained overview, without the historical rank chart",()=>{
@@ -250,7 +250,7 @@ test("seven-day task progress counts unique due production tasks and uses the ve
 test("the overview displays the verified prior whole window while the latest window is pending",()=>{
   const traffic={mode:"rolling",daysRemaining:70,period:{start:"2026-11-19",end:"2026-11-25"},sessions:null,
     fallback:{start:"2026-11-18",end:"2026-11-24",sessions:1603,sources:{organic:1550,referrals:53}}};
-  const overview=()=>render(React.createElement(OverviewGoalCharts,{traffic,keywords:null}));
+  const overview=()=>render(React.createElement(OverviewGoalCharts,{traffic}));
   const initial=overview();
   assert.match(initial,/流量截至 11月24日/);
   assert.match(initial,/1,603 <small>次<\/small>/);
@@ -322,7 +322,7 @@ test("the SEO outcome chart uses a second percent axis and includes owned-site r
     assert.match(html, /<details[^>]*open=""[^>]*><summary>查看周度与月度环比/);
     assert.match(html, /Flatkey SEO成果会话/);
     assert.match(html, /博客 · 2026-11-17—2026-11-19/);
-    assert.match(html, /2026 收官季目标进度[\s\S]*SEO 总成果流量趋势[\s\S]*核心关键词明细/);
+    assert.match(html, /2026 收官季目标进度[\s\S]*SEO 总成果流量趋势[\s\S]*关键词覆盖与排名[\s\S]*核心关键词排名目标[\s\S]*核心关键词明细/);
     assert.doesNotMatch(html, /2026-11-19：Flatkey 自然注册率|搜索词未归因/);
     const cluster = clusterAcquisitionDays(sites);
     assert.deepEqual(completeAcquisitionTotal(range, cluster),

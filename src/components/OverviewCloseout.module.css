@@ -11,12 +11,6 @@
 .context { color: var(--closeout-muted); }
 .context { margin: 0; font-size: 12px; line-height: 1.65; }
 
-.summary {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 3fr);
-  gap: 14px;
-}
-
 .traffic,
 .ranking {
   min-width: 0;
@@ -26,7 +20,7 @@
 }
 
 .traffic { background: #f2f7ff; border-color: #deebfc; }
-.ranking { background: #f8fafc; }
+.ranking { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 30px; background: #f8fafc; }
 
 .panel h3 {
   margin: 0;
@@ -89,16 +83,15 @@
 .progress progress::-webkit-progress-value { border-radius: 4px; background: #3579ca; }
 .progress progress::-moz-progress-bar { border-radius: 4px; background: #3579ca; }
 
-.rankHeadline { margin-top: 17px; color: var(--closeout-muted); font-size: 13px; }
+.rankHeadline { margin-top: 7px; color: var(--closeout-muted); font-size: 13px; }
 .rankHeadline strong { color: var(--closeout-ink); font-size: 25px; line-height: 1.15; }
 .rankStats {
   grid-template-columns: repeat(2, max-content);
   gap: 10px 25px;
-  margin: 12px 0;
+  margin: 0;
 }
 .rankStats dd { margin: 2px 0 0; color: var(--closeout-ink); font-weight: 650; }
-.jump { display: inline-block; margin-top: 9px; color: var(--closeout-blue); font-size: 12px; text-decoration: none; }
-.jump:hover { text-decoration: underline; }
+.coreKeywords { display: grid; gap: 16px; margin-top: 16px; }
 
 .coreTable {
   width: 100%;
@@ -114,7 +107,7 @@
 .pending { color: var(--closeout-muted); font-weight: 400; }
 
 .keywords > p { margin: 4px 0 9px; }
-.keywords h2 { scroll-margin-top: 75px; }
+.keywords h3 { scroll-margin-top: 75px; }
 .keywords > header { margin-bottom: 10px; }
 .tableWrap {
   overflow-x: auto;
@@ -157,9 +150,6 @@
 
 @container (max-width: 760px) {
   .scrollHint { display: block; }
-}
-@container (max-width: 690px) {
-  .summary { grid-template-columns: minmax(0, 1fr); }
 }
 @container (max-width: 440px) {
   .panel { padding: 13px; }

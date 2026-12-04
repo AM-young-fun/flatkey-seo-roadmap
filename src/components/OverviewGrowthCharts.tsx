@@ -10,17 +10,17 @@ import { shiftDay } from "@/lib/seo-date-range";
 
 const shortDay = (day: string) => `${Number(day.slice(5, 7))}月${Number(day.slice(8, 10))}日`;
 
-const defaultCoreKeywords = closeoutCoreKeywords.map(word => ({
+type CoreKeywords = NonNullable<OverviewKeywordSummary["core"]>;
+
+const defaultCoreKeywords: CoreKeywords = closeoutCoreKeywords.map(word => ({
   keyword: word.keyword, country: word.country, language: word.language, url: "https://flatkey.ai" + word.path,
   rank: null, rankObservedAt: null, rankTarget: word.rankTarget, goal: closeoutCoreGoals(word), metrics: null, otherPages: [], queryCheckedThrough: null,
   baseline: "baseline" in word ? word.baseline : null,
 }));
 
-export function OverviewGoalCharts({ traffic, keywords, trafficStatus, keywordStatus }: {
+export function OverviewGoalCharts({ traffic, trafficStatus }: {
   traffic: OverviewTrafficGoal | null;
-  keywords: OverviewKeywordSummary | null;
   trafficStatus?: React.ReactNode;
-  keywordStatus?: React.ReactNode;
 }) {
   const rollingPending = traffic?.mode === "rolling" && traffic.sessions === null;
   const fallback = rollingPending ? traffic.fallback : null;
@@ -33,55 +33,38 @@ export function OverviewGoalCharts({ traffic, keywords, trafficStatus, keywordSt
   const referenceDay = traffic?.mode === "rolling" ? shiftDay(traffic.period.end, 1) : traffic?.period.end;
   const currentWeek = milestones.find(week => week.end === traffic?.activeMilestoneEnd)
     ?? (referenceDay ? milestones.find(week => week.start <= referenceDay && week.end >= referenceDay) : undefined);
-  const core = keywords?.core ?? defaultCoreKeywords;
-  const measured = core.filter(word => word.rank !== null).length;
-  const reached = core.filter(word => word.rank !== null && word.rank <= word.rankTarget).length;
   const progress = daily === null ? null : daily / CLOSEOUT_TRAFFIC_TARGET * 100;
   const note = [traffic ? `剩余 ${traffic.daysRemaining} 天` : null, trafficDay ? `流量截至 ${shortDay(trafficDay)}` : null].filter(Boolean).join(" · ");
 
   return <ChartPanel title="2026 收官季目标进度" note={note} className={closeout.panel}>
-    <div className={closeout.summary}>
-      <section className={closeout.traffic} aria-labelledby="closeout-traffic">
-        <h3 id="closeout-traffic">Flatkey SEO成果会话</h3>
-        <dl className={closeout.trafficStats}>
-          <div><dt>{traffic?.mode === "final" ? "季末实绩" : fallback ? "上次归档 7 日合计" : "最近 7 日合计"}</dt>
-            <dd className={closeout.primaryValue}>{sessions === null ? <small>待采集</small> : <>{chartNumber(sessions)} <small>次</small></>}</dd></div>
-          <div><dt>{traffic?.mode === "final" ? "最后一周日均目标" : "本周日均目标"}</dt>
-            <dd>{currentWeek ? <>{chartNumber(currentWeek.target)} <small>次/天</small></> : <small>待进入统计周</small>}</dd>
-            {currentWeek && <p>{shortRange(currentWeek.start, currentWeek.end)}</p>}</div>
-          <div><dt>季度日均目标</dt><dd>{chartNumber(CLOSEOUT_TRAFFIC_TARGET)} <small>次/天</small></dd></div>
-        </dl>
-        {progress != null && daily != null && <div className={closeout.progress}>
-          <div><span>季度目标达成率 <b>{chartNumber(progress)}%</b></span>
-            <span>{daily >= CLOSEOUT_TRAFFIC_TARGET ? "已达季度目标" : `距目标 ${chartNumber(CLOSEOUT_TRAFFIC_TARGET - daily)} 次/天`}</span></div>
-          <progress aria-label="季度流量目标达成率" max={CLOSEOUT_TRAFFIC_TARGET} value={Math.min(daily, CLOSEOUT_TRAFFIC_TARGET)} />
-        </div>}
-        {rollingPending ? <p className={closeout.context}>洛杉矶 {shortDay(traffic.period.end)} 截止窗口待采{fallback && `，当前显示 ${shortRange(fallback.start, fallback.end)} 合计`}。</p>
-          : trafficDay && window && <p className={closeout.context}>洛杉矶 {shortRange(window.start, window.end)} · 7 个完整自然日</p>}
-        {sources && <p className={closeout.context}>自然搜索 {chartNumber(sources.organic)} 次 · 非广告外链 {chartNumber(sources.referrals)} 次</p>}
-        <p className={closeout.context}>Flatkey 与全部集群站点，非广告外链含集群站跳转。</p>
-        {trafficStatus}
-      </section>
-      <section className={closeout.ranking} aria-labelledby="closeout-ranking">
-        <h3 id="closeout-ranking">核心关键词排名目标</h3>
-        <div className={closeout.rankHeadline}><strong>{measured ? chartNumber(reached) : core.length}</strong>
-          <span>{measured ? ` / ${core.length} 词已达标` : " 词排名待核验"}</span></div>
-        {measured > 0 && <dl className={closeout.rankStats}>
-          <div><dt>已核排名</dt><dd>{measured} 词</dd></div>
-          <div><dt>待核排名</dt><dd>{core.length - measured} 词</dd></div>
-        </dl>}
-        <SeoAnchor className={closeout.jump} href="#closeout-keywords">查看 {core.length} 个核心词明细 <span aria-hidden="true">↓</span></SeoAnchor>
-        {keywordStatus}
-      </section>
-    </div>
+    <section className={closeout.traffic} aria-labelledby="closeout-traffic">
+      <h3 id="closeout-traffic">Flatkey SEO成果会话</h3>
+      <dl className={closeout.trafficStats}>
+        <div><dt>{traffic?.mode === "final" ? "季末实绩" : fallback ? "上次归档 7 日合计" : "最近 7 日合计"}</dt>
+          <dd className={closeout.primaryValue}>{sessions === null ? <small>待采集</small> : <>{chartNumber(sessions)} <small>次</small></>}</dd></div>
+        <div><dt>{traffic?.mode === "final" ? "最后一周日均目标" : "本周日均目标"}</dt>
+          <dd>{currentWeek ? <>{chartNumber(currentWeek.target)} <small>次/天</small></> : <small>待进入统计周</small>}</dd>
+          {currentWeek && <p>{shortRange(currentWeek.start, currentWeek.end)}</p>}</div>
+        <div><dt>季度日均目标</dt><dd>{chartNumber(CLOSEOUT_TRAFFIC_TARGET)} <small>次/天</small></dd></div>
+      </dl>
+      {progress != null && daily != null && <div className={closeout.progress}>
+        <div><span>季度目标达成率 <b>{chartNumber(progress)}%</b></span>
+          <span>{daily >= CLOSEOUT_TRAFFIC_TARGET ? "已达季度目标" : `距目标 ${chartNumber(CLOSEOUT_TRAFFIC_TARGET - daily)} 次/天`}</span></div>
+        <progress aria-label="季度流量目标达成率" max={CLOSEOUT_TRAFFIC_TARGET} value={Math.min(daily, CLOSEOUT_TRAFFIC_TARGET)} />
+      </div>}
+      {rollingPending ? <p className={closeout.context}>洛杉矶 {shortDay(traffic.period.end)} 截止窗口待采{fallback && `，当前显示 ${shortRange(fallback.start, fallback.end)} 合计`}。</p>
+        : trafficDay && window && <p className={closeout.context}>洛杉矶 {shortRange(window.start, window.end)} · 7 个完整自然日</p>}
+      {sources && <p className={closeout.context}>自然搜索 {chartNumber(sources.organic)} 次 · 非广告外链 {chartNumber(sources.referrals)} 次</p>}
+      <p className={closeout.context}>Flatkey 与全部集群站点，非广告外链含集群站跳转。</p>
+      {trafficStatus}
+    </section>
   </ChartPanel>;
 }
 
-export function OverviewCoreKeywordDetails({ keywords }: { keywords: OverviewKeywordSummary | null }) {
-  const core = keywords?.core ?? defaultCoreKeywords;
-  return <section className={`${styles.panel} ${closeout.panel} ${closeout.keywords}`} aria-labelledby="closeout-keywords">
+function OverviewCoreKeywordDetails({ core }: { core: CoreKeywords }) {
+  return <section className={closeout.keywords} aria-labelledby="closeout-keywords">
     <header>
-      <h2 id="closeout-keywords">核心关键词明细</h2>
+      <h3 id="closeout-keywords">核心关键词明细</h3>
       <p>每列上方是实际表现，下方是季度目标。展示、点击和 CTR 取同市场原词及承接页近 28 日的 GSC 数据。</p>
     </header>
     <p className={closeout.scrollHint}>横向滑动可查看全部指标。</p>
@@ -131,14 +114,10 @@ export function OverviewReadFailure({ title, error, retry }: { title: string; er
   </ChartPanel>;
 }
 
-export function OverviewGoalSection({ traffic, growth }: {
-  traffic: SeoReadState<OverviewTrafficGoal>;
-  growth: SeoReadState<OverviewKeywordSummary>;
-}) {
-  return <OverviewGoalCharts traffic={traffic.data} keywords={growth.data}
+export function OverviewGoalSection({ traffic }: { traffic: SeoReadState<OverviewTrafficGoal> }) {
+  return <OverviewGoalCharts traffic={traffic.data}
     trafficStatus={traffic.error ? <div className="loadError" role="alert"><span>{traffic.error}</span><button type="button" onClick={traffic.retry}>重新加载</button></div>
-      : traffic.loading ? <p role="status">正在读取季度流量目标…</p> : undefined}
-    keywordStatus={growth.error ? <div className="loadError" role="alert"><span>{growth.error}</span><button type="button" onClick={growth.retry}>重新加载</button></div> : undefined} />;
+      : traffic.loading ? <p role="status">正在读取季度流量目标…</p> : undefined} />;
 }
 
 function KeywordReadError({ error, retry }: { error: string; retry: () => void }) {
@@ -151,8 +130,11 @@ export function OverviewKeywordProgress({ growth, ranking }: {
 }) {
   const ordinary = growth.data?.ordinary;
   const effective = ranking.data?.coverage;
+  const core = growth.data?.core ?? defaultCoreKeywords;
+  const measured = core.filter(word => word.rank !== null).length;
+  const reached = core.filter(word => word.rank !== null && word.rank <= word.rankTarget).length;
   const value = ordinary?.due ? ordinary.covered / ordinary.due * 100 : null;
-  return <ChartPanel title="关键词覆盖与排名">
+  return <ChartPanel title="关键词覆盖与排名" className={closeout.panel}>
     <div className={styles.keywordProgress}>
       <section aria-labelledby="overview-ordinary-keywords">
         <h3 id="overview-ordinary-keywords">普通关键词覆盖</h3>
@@ -184,6 +166,20 @@ export function OverviewKeywordProgress({ growth, ranking }: {
         </> : ranking.error ? <KeywordReadError error={ranking.error} retry={ranking.retry} />
           : <p className={styles.note} role="status">{ranking.loading ? "正在读取有效排名…" : "暂无可核验的近期排名。"}</p>}
       </section>
+    </div>
+    <div className={closeout.coreKeywords}>
+      <section className={closeout.ranking} aria-labelledby="closeout-ranking">
+        <div>
+          <h3 id="closeout-ranking">核心关键词排名目标</h3>
+          <div className={closeout.rankHeadline}><strong>{measured ? chartNumber(reached) : core.length}</strong>
+            <span>{measured ? ` / ${core.length} 词已达标` : " 词排名待核验"}</span></div>
+        </div>
+        {measured > 0 && <dl className={closeout.rankStats}>
+          <div><dt>已核排名</dt><dd>{measured} 词</dd></div>
+          <div><dt>待核排名</dt><dd>{core.length - measured} 词</dd></div>
+        </dl>}
+      </section>
+      <OverviewCoreKeywordDetails core={core} />
     </div>
   </ChartPanel>;
 }

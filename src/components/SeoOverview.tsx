@@ -7,7 +7,7 @@ import { GROWTH_SITES } from "@/lib/growth-workspace";
 import { PageHeader } from "./PageHeader";
 import { useSeoRange } from "./SeoDateControl";
 import { ChartPanel } from "./OverviewCharts";
-import { OverviewCoreKeywordDetails, OverviewKeywordProgress, OverviewGoalSection } from "./OverviewGrowthCharts";
+import { OverviewKeywordProgress, OverviewGoalSection } from "./OverviewGrowthCharts";
 import { useOverviewRead } from "./useSeoAnalytics";
 import { TrafficRegistrationSummary, useTrafficSummaryTrend } from "./TrafficRegistrationSummary";
 import { OverviewExecutionProgress } from "./OverviewExecutionProgress";
@@ -64,9 +64,8 @@ export function SeoOverview() {
     <PageHeader active="overview" />
     <div className={styles.content}>
       <h1 className={styles.title}>流量与 SEO 总览</h1>
-      <OverviewGoalSection traffic={goal} growth={growth} />
+      <OverviewGoalSection traffic={goal} />
       <TrafficRegistrationSummary dates={context} read={traffic} />
-      <OverviewCoreKeywordDetails keywords={growth.data} />
       {trafficRange ? <ClusterTrafficOverview range={trafficRange} /> : null}
       <OverviewKeywordProgress growth={growth} ranking={coverageQuery ? scoped : growth} />
       <OverviewTopicNetwork />
