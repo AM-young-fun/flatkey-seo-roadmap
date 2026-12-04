@@ -7,7 +7,7 @@ import { OVERVIEW_PAGE_MODULES } from "@/lib/seo-overview-scope";
 import { BarPlot, chartNumber, LinePlot } from "./OverviewCharts";
 import { SeoDateControl, type useSeoRange } from "./SeoDateControl";
 import { useSeoRead } from "./useSeoAnalytics";
-import { SeoEarnedAcquisition, useEarnedAcquisition } from "./SeoEarnedAcquisition";
+import { useEarnedAcquisition } from "./useEarnedAcquisition";
 import { SeoAcquisitionComparisons } from "./SeoAcquisitionComparisons";
 import styles from "./TrafficRegistrationSummary.module.css";
 
@@ -60,7 +60,6 @@ export function TrafficRegistrationSummary({ dates, read }: {
         <p className={styles.note}>Flatkey 自然注册率按日计算，为首次获客渠道是自然搜索的去重注册人数除以同渠道当天去重访客数。</p>
         <p className={styles.note}>外链含非广告站外引荐和集群站跳转，排除 X 等社媒帖子及可识别的付费广告。</p>
         {outcomes.error && <div className="loadError" role="alert"><span>{outcomes.error}</span><button type="button" onClick={outcomes.retry}>重试会话数据</button></div>}
-        <SeoEarnedAcquisition range={data} read={outcomes} />
         <SeoAcquisitionComparisons end={data.end} />
       </> : null}
     </section>

@@ -1,10 +1,9 @@
 "use client";
 
-import { useState } from "react";
 import { acquisitionComparisonPeriod, acquisitionComparisonRanges, clusterAcquisitionDays } from "@/lib/seo-acquisition-overview";
 import { chartNumber } from "./OverviewCharts";
-import { useEarnedAcquisition } from "./SeoEarnedAcquisition";
-import styles from "./SeoEarnedAcquisition.module.css";
+import { useEarnedAcquisition } from "./useEarnedAcquisition";
+import styles from "./SeoAcquisitionComparisons.module.css";
 
 type Period = ReturnType<typeof acquisitionComparisonPeriod>;
 const metrics = [
@@ -64,12 +63,11 @@ function ComparisonTable({ title, dates, previous, current }: {
 }
 
 export function SeoAcquisitionComparisons({ end }: { end: string }) {
-  const [open, setOpen] = useState(true);
   const ranges = acquisitionComparisonRanges(end);
-  const read = useEarnedAcquisition(open ? {
+  const read = useEarnedAcquisition({
     start: ranges.month.previous.start,
     end: [ranges.week.current.end, ranges.month.current.end].sort().at(-1)!,
-  } : null);
+  });
   const sites = read.data?.sites;
   const cluster = sites ? clusterAcquisitionDays(sites) : null;
   const tables = sites && cluster ? ([
@@ -79,17 +77,15 @@ export function SeoAcquisitionComparisons({ end }: { end: string }) {
     previous={acquisitionComparisonPeriod(dates.previous, sites, cluster)}
     current={acquisitionComparisonPeriod(dates.current, sites, cluster)} />) : null;
 
-  return <details className={styles.details} open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>查看周度与月度环比</summary>
-    {open && <div aria-busy={read.pending || undefined}>
-      {read.pending && !read.data && <p className={styles.note} role="status">正在读取环比数据…</p>}
-      {read.error && <div className="loadError" role="alert"><span>{read.error}</span>
-        <button type="button" onClick={read.retry}>重试环比数据</button></div>}
-      {tables && <>
-        <p className={styles.note}>截至所选结束日，比较最近两个完整统计周和自然月。周为周四至周三，各站按 GA4 属性时区归集同名日期。</p>
-        <div className={styles.comparisons}>{tables}</div>
-        <p className={styles.note}>上期为 0 时仅显示增减量。站点缺失的统计日保留为空。</p>
-      </>}
-    </div>}
-  </details>;
+  return <section className={styles.comparisonSection} aria-labelledby="seo-acquisition-comparisons" aria-busy={read.pending || undefined}>
+    <h3 id="seo-acquisition-comparisons">周度与月度环比</h3>
+    {read.pending && !read.data && <p className={styles.note} role="status">正在读取环比数据…</p>}
+    {read.error && <div className="loadError" role="alert"><span>{read.error}</span>
+      <button type="button" onClick={read.retry}>重试环比数据</button></div>}
+    {tables && <>
+      <p className={styles.note}>截至所选结束日，比较最近两个完整统计周和自然月。周为周四至周三，各站按 GA4 属性时区归集同名日期。</p>
+      <div className={styles.comparisons}>{tables}</div>
+      <p className={styles.note}>上期为 0 时仅显示增减量。站点缺失的统计日保留为空。</p>
+    </>}
+  </section>;
 }

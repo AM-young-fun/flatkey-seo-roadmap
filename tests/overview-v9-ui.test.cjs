@@ -103,7 +103,7 @@ test("the trends and the module chart follow their shared date control",()=>{
     assert.doesNotMatch(pending,/data-page-loading|\sinert=/);
     assert.match(pending,/aria-label="选择时间" aria-busy="true">2026-11-17 — 2026-11-23/);
     assert.equal((pending.match(/本期 2026-11-17—2026-11-23/g)||[]).length,1);
-    for (const title of ["SEO 总成果流量趋势","SEO 成果会话","自然注册率","查看主站与集群站点明细"]) assert.ok(pending.includes(title));
+    for (const title of ["SEO 总成果流量趋势","SEO 成果会话","自然注册率","周度与月度环比"]) assert.ok(pending.includes(title));
     assert.match(pending,/博客[\s\S]*?40\.0%/);
     assert.doesNotMatch(pending,/100\.0%|2026-11-19—2026-11-20/);
     overviewReads.set(currentUrl,{data:{...previous,...activeRange,automatic:false,
@@ -197,17 +197,19 @@ test("goal cards omit scale-zero captions while preserving a verified zero",()=>
   assert.match(zero,/<strong>0<small>次<\/small><\/strong>/);
   assert.doesNotMatch(zero,/>0 次</);
 });
-test("the closeout shows seven-day sessions and sources without the weekly projection",()=>{
-  const traffic={mode:"rolling",daysRemaining:71,period:{start:"2026-11-19",end:"2026-11-25"},sessions:1669,sources:{organic:1600,referrals:69},fallback:null};
+test("the closeout shows seven-day total and the latest full month daily average",()=>{
+  const traffic={mode:"rolling",daysRemaining:71,period:{start:"2026-11-19",end:"2026-11-25"},sessions:1669,sources:{organic:1600,referrals:69},
+    monthly:{start:"2026-10-01",end:"2026-10-31",dailySessions:7137/31},fallback:null};
   const html=render(React.createElement(OverviewGoalCharts,{traffic}));
   assert.match(html,/流量截至 11月25日/);
   assert.match(html,/Flatkey SEO成果会话/);
   assert.match(html,/<dt>最近 7 日合计<\/dt><dd[^>]*>1,669 <small>次<\/small>/);
+  assert.match(html,/<dt>月度日均<\/dt><dd[^>]*>230\.2 <small>次\/天<\/small><\/dd><p>10月1日–10月31日<\/p>/);
   assert.match(html,/自然搜索 1,600 次 · 非广告外链 69 次/);
   assert.match(html,/<dt>季度日均目标<\/dt><dd>1,075 <small>次\/天<\/small>/);
-  assert.match(html,/<dt>本周日均目标<\/dt><dd>275 /);
-  assert.match(html,/季度目标达成率 <b>22\.2%<\/b>/);
-  assert.match(html,/距目标 836\.6 次\/天/);
+  assert.doesNotMatch(html,/本周日均目标|最后一周日均目标/);
+  assert.match(html,/季度目标达成率 <b>21\.4%<\/b>（按月度日均）/);
+  assert.match(html,/距目标 844\.8 次\/天/);
   assert.doesNotMatch(html,/预估周目标与实际|各周日均流量目标与实际|核心关键词排名目标|核心关键词明细|全部关键词前100覆盖|已获排名关键词中前50|>0 %</);
   const detail = render(React.createElement(OverviewKeywordProgress, { growth: {}, ranking: {} }));
   assert.equal((detail.match(/<tr/g) || []).length, 12);
@@ -254,11 +256,15 @@ test("the overview displays the verified prior whole window while the latest win
   const initial=overview();
   assert.match(initial,/流量截至 11月24日/);
   assert.match(initial,/1,603 <small>次<\/small>/);
+  assert.match(initial,/<dt>月度日均<\/dt><dd[^>]*><small>待采集<\/small>/);
+  assert.doesNotMatch(initial,/季度目标达成率/);
   assert.match(initial,/自然搜索 1,550 次 · 非广告外链 53 次/);
   assert.match(initial,/洛杉矶 11月25日 截止窗口待采，当前显示 11月18日–11月24日 合计/);
   traffic.fallback.sessions=0;
   traffic.fallback.sources={organic:0,referrals:0};
   assert.match(overview(),/<dt>上次归档 7 日合计<\/dt><dd[^>]*>0 <small>次/);
+  traffic.monthly={start:"2026-10-01",end:"2026-10-31",dailySessions:0};
+  assert.match(overview(),/<dt>月度日均<\/dt><dd[^>]*>0 <small>次\/天/);
   assert.match(overview(),/<progress[^>]*value="0"/);
   traffic.fallback=null;
   assert.match(overview(),/窗口待采/);
@@ -310,6 +316,9 @@ test("the SEO outcome chart uses a second percent axis and includes owned-site r
     daily: index === 0 ? daily : daily.map(({ date }) => ({ date, observedAt, organic: 1, external: 1, owned: 1 })),
   }));
   overviewReads.set(acquisitionUrl, { data: { ...range, sites } });
+  const comparisonRange = { start: "2026-09-01", end: "2026-11-18" };
+  overviewReads.set("/api/seo/earned-acquisition?" + new URLSearchParams(comparisonRange),
+    { data: { ...comparisonRange, sites } });
   try {
     const html = render(React.createElement(SeoOverview));
     assert.match(html, /tabindex="0" aria-label="自然流量与Flatkey 自然注册率与外链每日明细/);
@@ -318,8 +327,9 @@ test("the SEO outcome chart uses a second percent axis and includes owned-site r
     assert.match(html, /2026-11-17：Flatkey 自然注册率 6%/);
     assert.match(html, /2026-11-18：Flatkey 自然注册率 0%/);
     assert.match(html, /2026-11-17：外链 13 次会话/);
-    assert.match(html, /查看主站与集群站点明细/);
-    assert.match(html, /<details[^>]*open=""[^>]*><summary>查看周度与月度环比/);
+    assert.doesNotMatch(html, /查看主站与集群站点明细|按站点查看 SEO 来源会话|查看周度与月度环比/);
+    assert.match(html, /<h3 id="seo-acquisition-comparisons">周度与月度环比<\/h3>/);
+    assert.match(html, /<h4>周度环比<\/h4>[\s\S]*?各站 SEO 成果会话[\s\S]*?<h4>月度环比<\/h4>[\s\S]*?各站 SEO 成果会话/);
     assert.match(html, /Flatkey SEO成果会话/);
     assert.match(html, /博客 · 2026-11-17—2026-11-19/);
     assert.match(html, /2026 收官季目标进度[\s\S]*SEO 总成果流量趋势[\s\S]*关键词覆盖与排名[\s\S]*核心关键词排名目标[\s\S]*核心关键词明细/);

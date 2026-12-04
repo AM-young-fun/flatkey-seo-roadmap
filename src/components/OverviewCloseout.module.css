@@ -32,10 +32,11 @@
 .trafficStats,
 .rankStats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin: 17px 0;
 }
+
+.trafficStats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 .trafficStats dt,
 .rankStats dt {
@@ -150,6 +151,9 @@
 
 @container (max-width: 760px) {
   .scrollHint { display: block; }
+}
+@container (max-width: 600px) {
+  .trafficStats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container (max-width: 440px) {
   .panel { padding: 13px; }
