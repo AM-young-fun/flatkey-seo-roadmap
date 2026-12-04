@@ -103,7 +103,7 @@ test("the trends and the module chart follow their shared date control",()=>{
     assert.doesNotMatch(pending,/data-page-loading|\sinert=/);
     assert.match(pending,/aria-label="选择时间" aria-busy="true">2026-11-17 — 2026-11-23/);
     assert.equal((pending.match(/本期 2026-11-17—2026-11-23/g)||[]).length,1);
-    for (const title of ["SEO 总成果流量趋势","SEO 成果会话","自然注册率","查看主站与集群站点明细"]) assert.ok(pending.includes(title));
+    for (const title of ["SEO 总成果流量趋势","SEO 成果会话","自然注册率","周度与月度环比"]) assert.ok(pending.includes(title));
     assert.match(pending,/博客[\s\S]*?40\.0%/);
     assert.doesNotMatch(pending,/100\.0%|2026-11-19—2026-11-20/);
     overviewReads.set(currentUrl,{data:{...previous,...activeRange,automatic:false,
@@ -310,6 +310,9 @@ test("the SEO outcome chart uses a second percent axis and includes owned-site r
     daily: index === 0 ? daily : daily.map(({ date }) => ({ date, observedAt, organic: 1, external: 1, owned: 1 })),
   }));
   overviewReads.set(acquisitionUrl, { data: { ...range, sites } });
+  const comparisonRange = { start: "2026-09-01", end: "2026-11-18" };
+  overviewReads.set("/api/seo/earned-acquisition?" + new URLSearchParams(comparisonRange),
+    { data: { ...comparisonRange, sites } });
   try {
     const html = render(React.createElement(SeoOverview));
     assert.match(html, /tabindex="0" aria-label="自然流量与Flatkey 自然注册率与外链每日明细/);
@@ -318,8 +321,9 @@ test("the SEO outcome chart uses a second percent axis and includes owned-site r
     assert.match(html, /2026-11-17：Flatkey 自然注册率 6%/);
     assert.match(html, /2026-11-18：Flatkey 自然注册率 0%/);
     assert.match(html, /2026-11-17：外链 13 次会话/);
-    assert.match(html, /查看主站与集群站点明细/);
-    assert.match(html, /<details[^>]*open=""[^>]*><summary>查看周度与月度环比/);
+    assert.doesNotMatch(html, /查看主站与集群站点明细|按站点查看 SEO 来源会话|查看周度与月度环比/);
+    assert.match(html, /<h3 id="seo-acquisition-comparisons">周度与月度环比<\/h3>/);
+    assert.match(html, /<h4>周度环比<\/h4>[\s\S]*?各站 SEO 成果会话[\s\S]*?<h4>月度环比<\/h4>[\s\S]*?各站 SEO 成果会话/);
     assert.match(html, /Flatkey SEO成果会话/);
     assert.match(html, /博客 · 2026-11-17—2026-11-19/);
     assert.match(html, /2026 收官季目标进度[\s\S]*SEO 总成果流量趋势[\s\S]*关键词覆盖与排名[\s\S]*核心关键词排名目标[\s\S]*核心关键词明细/);
