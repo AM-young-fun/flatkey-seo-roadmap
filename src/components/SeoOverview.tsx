@@ -64,7 +64,7 @@ export function SeoOverview() {
     <PageHeader active="overview" />
     <div className={styles.content}>
       <h1 className={styles.title}>流量与 SEO 总览</h1>
-      <OverviewGoalSection traffic={goal} growth={growth} />
+      <OverviewGoalSection traffic={goal} />
       <TrafficRegistrationSummary dates={context} read={traffic} />
       {trafficRange ? <ClusterTrafficOverview range={trafficRange} /> : null}
       <OverviewKeywordProgress growth={growth} ranking={coverageQuery ? scoped : growth} />

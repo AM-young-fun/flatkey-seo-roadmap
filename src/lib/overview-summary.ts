@@ -16,12 +16,15 @@ export type OverviewKeywordSummary = {
   ordinary?: ReturnType<typeof import("./services/seo-closeout-overview").ordinaryKeywordCoverage>;
 };
 
+type SeoTrafficSources = { organic: number; referrals: number };
+
 export type OverviewTrafficGoal = {
   daysRemaining: number;
   mode: "rolling" | "final";
   period: { start: string; end: string };
   sessions: number | null;
-  fallback: { start: string; end: string; sessions: number } | null;
+  sources?: SeoTrafficSources | null;
+  fallback: { start: string; end: string; sessions: number; sources?: SeoTrafficSources } | null;
   activeMilestoneEnd?: string;
   milestones?: { start: string; end: string; target: number; actual: number | null }[];
 };

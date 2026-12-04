@@ -64,7 +64,7 @@ function ComparisonTable({ title, dates, previous, current }: {
 }
 
 export function SeoAcquisitionComparisons({ end }: { end: string }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const ranges = acquisitionComparisonRanges(end);
   const read = useEarnedAcquisition(open ? {
     start: ranges.month.previous.start,
@@ -79,7 +79,7 @@ export function SeoAcquisitionComparisons({ end }: { end: string }) {
     previous={acquisitionComparisonPeriod(dates.previous, sites, cluster)}
     current={acquisitionComparisonPeriod(dates.current, sites, cluster)} />) : null;
 
-  return <details className={styles.details} onToggle={event => setOpen(event.currentTarget.open)}>
+  return <details className={styles.details} open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>查看周度与月度环比</summary>
     {open && <div aria-busy={read.pending || undefined}>
       {read.pending && !read.data && <p className={styles.note} role="status">正在读取环比数据…</p>}

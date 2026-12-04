@@ -221,7 +221,8 @@ export async function loadOverviewTrafficGoal(localPreview = false, now = new Da
     localPreview ? [] : readSeoAcquisitionSites({ end: period.end }),
   ]);
   const byDay = clusterAcquisitionDays(sites);
-  const sessions = completeAcquisitionTotal(period, byDay)?.sessions ?? null;
+  const total = completeAcquisitionTotal(period, byDay);
+  const sessions = total?.sessions ?? null;
   let fallback: OverviewTrafficGoal["fallback"] = null;
   if (!final && sessions === null) {
     for (const end of [...byDay.keys()].sort().reverse()) {
@@ -229,7 +230,7 @@ export async function loadOverviewTrafficGoal(localPreview = false, now = new Da
       const start = shiftDay(end, -6);
       const prior = completeAcquisitionTotal({ start, end }, byDay);
       if (prior) {
-        fallback = { start, end, sessions: prior.sessions };
+        fallback = { start, end, sessions: prior.sessions, sources: { organic: prior.organic, referrals: prior.referrals } };
         break;
       }
     }
@@ -241,7 +242,7 @@ export async function loadOverviewTrafficGoal(localPreview = false, now = new Da
   const reference = final ? period.end : shiftDay(period.end, 1);
   const activeMilestoneEnd = milestones.find(week => week.start <= reference && week.end >= reference)?.end;
   return { daysRemaining: growthDaysRemaining(state.deadline, now), mode: final ? "final" : "rolling",
-    period, sessions, fallback, milestones, activeMilestoneEnd };
+    period, sessions, sources: total && { organic: total.organic, referrals: total.referrals }, fallback, milestones, activeMilestoneEnd };
 }
 
 export async function loadGrowthStrategyDashboard(localPreview = false, now = new Date()): Promise<GrowthDashboardView> {
