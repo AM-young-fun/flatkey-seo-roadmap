@@ -1,27 +1,43 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
-import { flatkeyBlogSourceUrl, weeklyGrowthDeliveryWeek, weeklyGrowthTaskProblem, type WeeklyGrowthReport } from "../growth-weekly-admission";
+import { flatkeyBlogSourceUrl, weeklyGrowthDeliveryWeek, weeklyGrowthTaskProblem, type WeeklyGrowthEvidence, type WeeklyGrowthReport } from "../growth-weekly-admission";
 import { hotspotPlanMutation, preservedHotspotPlan, rawWorkflowRecord } from "../growth-hotspot-admission";
 import { growthWebsitePageUrl } from "../growth-live-page";
 import { growthWordKey } from "../growth-workspace";
 import type { GrowthDirection } from "../growth-strategy";
 import { WEEKLY_GROWTH_EXTRA } from "../seo-extra-capacity";
-import { isExecutableWorkflowPlan, type WorkflowHistoricalImport, type WorkflowPlan, type WorkflowPublication, type WorkflowTask } from "../seo-workflow";
+import { isExecutableWorkflowPlan, workflowRunSchema, type WorkflowHistoricalImport, type WorkflowPlan, type WorkflowPublication, type WorkflowTask } from "../seo-workflow";
 import { workflowHash, WorkflowError, type WorkflowActor, type WorkflowStoredRow } from "../seo-workflow-state";
 import { readGrowthStrategy } from "./growth-strategy";
 import { saveWorkflowMutation } from "./seo-workflow";
 import { assertPublishedMaintenanceTasks } from "./seo-published-maintenance";
+import type { WeeklyGrowthReview } from "../weekly-growth-review";
+import { isGrowthTopicPlaceholder } from "../seo-growth-markets";
 
-type ReportReader = Pick<Prisma.TransactionClient, "seoReportVersion">;
-export async function readWeeklyGrowthReport(db: ReportReader, reportId?: string): Promise<WeeklyGrowthReport | null> {
-  if (!reportId) return null;
-  const row = await db.seoReportVersion.findUnique({ where: { id: reportId }, select: { kind: true, payload: true, siteDomain: true } });
-  return row?.kind === "SEO_DIGEST" && row.siteDomain === "flatkey.ai" ? row.payload as unknown as WeeklyGrowthReport : null;
+type EvidenceReader = Pick<Prisma.TransactionClient, "seoReportVersion" | "seoWorkflowEvent" | "seoWorkflowLease">;
+async function readWeeklyGrowthEvidence(db: EvidenceReader, reference: GrowthDirection["weeklyGrowth"]): Promise<WeeklyGrowthEvidence | null> {
+  if (!reference) return null;
+  if ("reportId" in reference) {
+    const row = await db.seoReportVersion.findUnique({ where: { id: reference.reportId }, select: { kind: true, payload: true, siteDomain: true } });
+    return row?.kind === "SEO_DIGEST" && row.siteDomain === "flatkey.ai" ? row.payload as unknown as WeeklyGrowthReport : null;
+  }
+  const [event, lease] = await Promise.all([
+    db.seoWorkflowEvent.findUnique({ where: { recordKey_version: { recordKey: `run:${reference.reviewRunId}`, version: reference.reviewVersion } }, select: { payload: true, kind: true } }),
+    db.seoWorkflowLease.findUnique({ where: { runId: reference.reviewRunId }, select: { stage: true, scheduledFor: true, status: true } }),
+  ]);
+  if (event?.kind !== "run" || !event.payload || typeof event.payload !== "object" || Array.isArray(event.payload)
+    || !lease || !["completed", "partial"].includes(lease.status)) return null;
+  const { version, recordedAt, updatedAt, ...record } = event.payload;
+  const parsed = workflowRunSchema.safeParse(record);
+  if (!parsed.success || !parsed.data.weeklyGrowthReview || version !== reference.reviewVersion
+    || parsed.data.stage !== lease.stage || Date.parse(parsed.data.scheduledFor) !== lease.scheduledFor.getTime()
+    || typeof recordedAt !== "string" || typeof updatedAt !== "string") return null;
+  return { kind: "review", run: { ...parsed.data, version, recordedAt, updatedAt } };
 }
 
-function plansForWeek(plans: WorkflowPlan[], report: WeeklyGrowthReport) {
-  const range = weeklyGrowthDeliveryWeek(report);
+function plansForWeek(plans: WorkflowPlan[], evidence: WeeklyGrowthEvidence) {
+  const range = weeklyGrowthDeliveryWeek(evidence);
   return plans.filter(plan => isExecutableWorkflowPlan(plan.status) && "executionRange" in plan.targets
     && plan.targets.executionRange.start === range.start && plan.targets.executionRange.end === range.end);
 }
@@ -33,8 +49,8 @@ export async function confirmWeeklyGrowthBlogKeyword(db: Prisma.TransactionClien
   const word = task.keyword;
   if (!word || !task.topicId) throw new WorkflowError("weekly_growth_blog_identity", "新增加推须有原词和既有话题", 422);
   const state = await readGrowthStrategy(db), direction = state.directions.find(row => row.id === task.directionId);
-  const report = await readWeeklyGrowthReport(db, direction?.weeklyGrowth?.reportId);
-  const problem = weeklyGrowthTaskProblem(state, task, report, now, await publishedArticleAnchors(db, task, direction));
+  const evidence = await readWeeklyGrowthEvidence(db, direction?.weeklyGrowth);
+  const problem = weeklyGrowthTaskProblem(state, task, evidence, now, evidence?.kind === "weekly" ? await publishedArticleAnchors(db, task, direction) : []);
   if (problem) throw new WorkflowError("weekly_growth_evidence_required", problem, 422);
   await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`seo-import:${task.siteDomain}`}))`;
   const matches = await db.keyword.findMany({ where: { text: { equals: word, mode: "insensitive" } },
@@ -65,6 +81,29 @@ function pageVariants(url: string) {
   const www = new URL(url);
   www.hostname = "www." + www.hostname;
   return [url, url + "/", www.href, www.href + "/"];
+}
+
+export async function assertWeeklyGrowthReviewPages(db: Pick<Prisma.TransactionClient, "siteKeyword" | "topic">, review: WeeklyGrowthReview) {
+  if (!review.pages.length) return;
+  const topicIds = [...new Set(review.pages.map(page => page.topicId))];
+  const pages = [...new Set(review.pages.flatMap(page => pageVariants(page.url)))];
+  const [topics, members] = await Promise.all([
+    db.topic.findMany({
+      where: { id: { in: topicIds }, active: true, type: "MAIN", sites: { some: { siteDomain: review.siteDomain } } },
+      select: { id: true, text: true },
+    }),
+    db.siteKeyword.findMany({
+      where: { siteDomain: review.siteDomain, active: true, pool: "FORMAL", keyword: { active: true }, targetUrls: { hasSome: pages } },
+      select: { topicId: true, topicAssignments: { select: { topicId: true } }, targetUrls: true },
+    }),
+  ]);
+  const activeTopics = new Set(topics.filter(topic => !isGrowthTopicPlaceholder(topic.text)).map(topic => topic.id));
+  const identity = (topicId: string | null, url: string | null) => JSON.stringify([topicId, url]);
+  const registered = new Set(members.flatMap(member => [member.topicId, ...member.topicAssignments.map(row => row.topicId)]
+    .flatMap(topicId => member.targetUrls.map(url => identity(topicId, growthWebsitePageUrl(url, review.siteDomain))))));
+  if (review.pages.some(page => !activeTopics.has(page.topicId) || !registered.has(identity(page.topicId, page.url)))) {
+    throw new WorkflowError("weekly_growth_review_page_unbound", "增长复盘贡献页须关联已登记规范页和本站原主话题", 422);
+  }
 }
 
 async function publishedArticleAnchors(db: Pick<Prisma.TransactionClient, "siteKeyword">, task: WorkflowTask, direction?: GrowthDirection) {
@@ -116,13 +155,13 @@ export async function assertWeeklyGrowthAdmission(db: Prisma.TransactionClient, 
   const plans = rows.filter(row => row.kind === "plan").map(row => row.record as WorkflowPlan);
   for (const task of tasks) {
     const direction = state.directions.find(row => row.id === task.directionId);
-    const report = await readWeeklyGrowthReport(db, direction?.weeklyGrowth?.reportId);
-    const anchors = await publishedArticleAnchors(db, task, direction);
-    const problem = weeklyGrowthTaskProblem(state, task, report, now, anchors);
+    const evidence = await readWeeklyGrowthEvidence(db, direction?.weeklyGrowth);
+    const anchors = evidence?.kind === "weekly" ? await publishedArticleAnchors(db, task, direction) : [];
+    const problem = weeklyGrowthTaskProblem(state, task, evidence, now, anchors);
     if (problem) throw new WorkflowError("weekly_growth_evidence_required", problem, 422);
     if (task.kind === "blog") await assertUniqueGrowthBlog(db, task, rows);
-    if (plan && report) {
-      const candidates = plansForWeek(plans, report);
+    if (plan && evidence) {
+      const candidates = plansForWeek(plans, evidence);
       if (candidates.length !== 1 || candidates[0].id !== plan.id || !preservedHotspotPlan(candidates[0], plan, task.id)) {
         throw new WorkflowError("weekly_growth_original_plan_required", "上涨加推须追加到该周唯一正式原计划并保留原目标、任务及已承诺交付", 422);
       }
@@ -132,12 +171,12 @@ export async function assertWeeklyGrowthAdmission(db: Prisma.TransactionClient, 
 
 export async function admitApprovedWeeklyGrowthDirection(directionId: string, revision: number, actor: WorkflowActor, localPreview = false) {
   if (actor !== "human") throw new WorkflowError("weekly_growth_human_required", "上涨加推须经原人审方向入口确认", 403);
-  if (localPreview) return { status: "pending", reason: "此预览缺少生产周报与原计划" };
+  if (localPreview) return { status: "pending", reason: "此预览缺少生产增长证据与原计划" };
   const state = await readGrowthStrategy(), direction = state.directions.find(row => row.id === directionId && row.revision === revision);
   if (!direction?.weeklyGrowth || direction.decision?.actor !== "human" || direction.decision.decision !== "approve" || direction.decision.revision !== revision)
     return { status: "not_applicable", reason: "原方向或该版本的明确加推决定不可用" };
-  const report = await readWeeklyGrowthReport(prisma, direction.weeklyGrowth.reportId);
-  if (!report) return { status: "pending", reason: "缺少方向指向的生产周报" };
+  const evidence = await readWeeklyGrowthEvidence(prisma, direction.weeklyGrowth);
+  if (!evidence) return { status: "pending", reason: "缺少方向指向的确切归档增长证据" };
   const taskIds = direction.taskIds;
   const results: { taskId: string; status: "scheduled" | "reused" | "pending"; reason?: string; planId?: string }[] = [];
   const readPlans = async () => (await prisma.seoWorkflowRecord.findMany({
@@ -156,13 +195,13 @@ export async function admitApprovedWeeklyGrowthDirection(directionId: string, re
       }
       const existing = originalPlans.find(plan => plan.taskIds.includes(taskId));
       if (existing) { results.push({ taskId, status: "reused", planId: existing.id }); continue; }
-      const candidates = plansForWeek(originalPlans, report);
-      if (candidates.length !== 1) { pending("周报对应业务周缺少唯一可追加的正式原计划"); continue; }
+      const candidates = plansForWeek(originalPlans, evidence);
+      if (candidates.length !== 1) { pending("增长证据对应业务周缺少唯一可追加的正式原计划"); continue; }
       if (task.status !== "ready" && !(task.kind === "blog" && ["planned", "researching"].includes(task.status))) {
         pending("原任务尚未完成研究并进入可执行状态"); continue;
       }
       const extra = { ...task, status: "ready", capacityClass: WEEKLY_GROWTH_EXTRA, weeklyGrowthRevision: revision } as const;
-      const problem = weeklyGrowthTaskProblem(state, extra, report, new Date(), await publishedArticleAnchors(prisma, extra, direction));
+      const problem = weeklyGrowthTaskProblem(state, extra, evidence, new Date(), evidence.kind === "weekly" ? await publishedArticleAnchors(prisma, extra, direction) : []);
       if (problem) { pending(problem); continue; }
       const record = rawWorkflowRecord(extra);
       if (task.capacityClass !== WEEKLY_GROWTH_EXTRA) {
@@ -188,5 +227,6 @@ export async function admitApprovedWeeklyGrowthDirection(directionId: string, re
       pending("生产读回或原任务保存暂未完成，可沿原方向版本重试");
     }
   }
-  return { status: results.some(row => row.status === "pending") || !results.length ? "pending" : "registered", reportId: report.id, revision, results };
+  const source = evidence.kind === "review" ? { reviewRunId: evidence.run.id, reviewVersion: evidence.run.version } : { reportId: evidence.id };
+  return { status: results.some(row => row.status === "pending") || !results.length ? "pending" : "registered", ...source, revision, results };
 }

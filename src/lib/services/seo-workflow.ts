@@ -178,9 +178,13 @@ export async function saveWorkflowMutation(input: unknown, actor: WorkflowActor,
     if (request.claim && (request.action === "record_run" && rawRecord?.id !== request.claim.runId || request.action === "record_publication" && rawRecord?.runId !== request.claim.runId)) throw new WorkflowError("claim_record_mismatch", "回执记录与阶段租约编号不一致");
     if (typeof associatedRun === "string") {
       const lease = await tx.seoWorkflowLease.findUnique({ where: { runId: associatedRun } });
-      if (lease || request.claim) {
+      if (lease || request.claim || request.action === "record_run" && rawRecord?.weeklyGrowthReview) {
         const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT CURRENT_TIMESTAMP AS now`;
         if (!request.claim || !lease || lease.status !== "running" || lease.owner !== request.claim.owner || lease.fencingToken !== request.claim.fencingToken || lease.leaseUntil <= clock.now) throw new WorkflowError("lease_lost", "当前阶段租约无效；不能由旧执行器覆盖新回执");
+        if (request.action === "record_run" && rawRecord?.weeklyGrowthReview
+          && (lease.stage !== rawRecord.stage || lease.owner !== rawRecord.owner || lease.scheduledFor.getTime() !== Date.parse(String(rawRecord.scheduledFor)))) {
+          throw new WorkflowError("review_claim_mismatch", "增长证据须绑定同阶段、原计划时刻和原会话租约", 409);
+        }
         if (request.action === "save_task" && typeof rawRecord?.id === "string" && rawRecord.id.startsWith("seo-hotspot:")) {
           const hash = createHash("sha256").update(rawRecord.id).digest("hex").slice(0, 24);
           if (lease.runId === `task-claim:${hash}` && lease.stage === `TASK_${hash.toUpperCase()}`) {
@@ -196,6 +200,14 @@ export async function saveWorkflowMutation(input: unknown, actor: WorkflowActor,
       && new Date(leaseTask.recordedAt).getTime() === articleLease.scheduledFor.getTime() ? leaseTask.id : undefined;
     const now = new Date();
     let operation = request;
+    if (request.action === "record_run" && rawRecord?.weeklyGrowthReview) {
+      const run = WORKFLOW_SCHEMAS.run.parse(rawRecord);
+      if (!run.completedAt || Date.parse(run.completedAt) > now.getTime()) {
+        throw new WorkflowError("weekly_growth_review_future", "增长复盘完成时间须为已发生的时刻", 422);
+      }
+      const { assertWeeklyGrowthReviewPages } = await import("./growth-weekly-admission");
+      await assertWeeklyGrowthReviewPages(tx, run.weeklyGrowthReview!);
+    }
     if (request.admitQuarterKeyword) {
       const task = workflowTaskSchema.parse(rawRecord);
       const { readGrowthStrategy } = await import("./growth-strategy");

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { weeklyGrowthReviewProblem, weeklyGrowthReviewSchema } from "./weekly-growth-review";
 import { GROWTH_COUNTRIES, GROWTH_LANGUAGES, GROWTH_MARKET_LANGUAGES } from "./seo-growth-markets";
 import { planStrategyAllocationSchema } from "./growth-quarter-planning";
 import { maintenanceWorkClassSchema, maintenancePlanSchema, maintenanceQaSchema } from "./seo-maintenance";
@@ -406,7 +407,16 @@ export const workflowRunSchema = z.object({
   inputVersion: z.string().min(1).max(200), evidence, failureReason: z.string().max(3000).nullable(), nextAction: z.string().max(3000),
   checkedItems: z.number().int().nonnegative(), completedItems: z.number().int().nonnegative(), costMicros: z.number().int().nonnegative().nullable(),
   coverage: z.enum(["full", "partial", "unknown"]), sourceDates: z.record(z.string().max(100), z.iso.date().nullable()),
-}).strict().superRefine((value, ctx) => { if (value.completedItems > value.checkedItems) ctx.addIssue({ code: "custom", message: "完成数量不能超过核查数量" }); if (value.status === "completed" && (!value.completedAt || !value.evidence.length || value.coverage !== "full")) ctx.addIssue({ code: "custom", message: "完成回执需要时间、完整覆盖和证据" }); if (["blocked", "failed", "partial"].includes(value.status) && !value.failureReason) ctx.addIssue({ code: "custom", message: "异常需要原因" }); });
+  weeklyGrowthReview: weeklyGrowthReviewSchema.optional(),
+}).strict().superRefine((value, ctx) => {
+  if (value.completedItems > value.checkedItems) ctx.addIssue({ code: "custom", message: "完成数量不能超过核查数量" });
+  if (value.status === "completed" && (!value.completedAt || !value.evidence.length || value.coverage !== "full")) ctx.addIssue({ code: "custom", message: "完成回执需要时间、完整覆盖和证据" });
+  if (["blocked", "failed", "partial"].includes(value.status) && !value.failureReason) ctx.addIssue({ code: "custom", message: "异常需要原因" });
+  if (value.weeklyGrowthReview) {
+    const problem = weeklyGrowthReviewProblem(value, value.weeklyGrowthReview);
+    if (problem) ctx.addIssue({ code: "custom", path: ["weeklyGrowthReview"], message: problem });
+  }
+});
 
 // Legacy evidence is an immutable archive, deliberately not an executable task
 // or publication authorization. Unreviewed markets/keywords remain null.
