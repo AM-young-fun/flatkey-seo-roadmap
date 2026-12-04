@@ -4,7 +4,7 @@ import { loadGrowthDashboardWorkspace, loadGrowthKeywordWorkspace, loadGrowthQua
 import { GROWTH_SITES } from "@/lib/growth-workspace";
 import { growthDashboardProjection, growthOverviewWorkspace } from "@/lib/growth-overview-workspace";
 import { growthQuarterPage } from "@/lib/growth-quarter-page";
-import { catalogWorkspace } from "@/lib/growth-keyword-catalog";
+import { catalogPublishedCoverage, catalogWorkspace } from "@/lib/growth-keyword-catalog";
 import { publishedRankFilters, type PublishedRankFilter } from "@/lib/published-keyword-rank";
 import { growthKeywordInventoryPage, publishedKeywordWords } from "@/lib/growth-keyword-inventory";
 import type { PublishedKeywordRank } from "@/lib/published-keyword-rank";
@@ -35,6 +35,17 @@ function loadSnapshot(view: keyof typeof snapshotLoaders, local: boolean) {
     else current.expiresAt = Date.now() + 30_000;
   }, discard);
   return result;
+}
+
+async function readKeywordQuarter(local: boolean, workspace: Promise<GrowthWorkspace>) {
+  const [{ loadGrowthStrategy }, { quarterCalendarDisplay }, { loadQuarterCommittedDeliveries }] = await Promise.all([
+    import("@/lib/services/growth-strategy"), import("@/lib/growth-quarter-display"), import("@/lib/services/growth-quarter-deliveries"),
+  ]);
+  const state = await loadGrowthStrategy(local);
+  const plan = state.quarterPlanning?.plan;
+  if (!plan?.calendar) return null;
+  const [data, deliveries] = await Promise.all([workspace, loadQuarterCommittedDeliveries(local, plan)]);
+  return quarterCalendarDisplay(state, data.targets, deliveries);
 }
 
 /** GET only: projections of already-authorized saved evidence, with read-only auth. */
@@ -77,11 +88,13 @@ export async function GET(request: Request) {
       ]);
       const closeout = view === "overview-summary" && !site && !params.has("country") && !params.has("language")
         ? import("@/lib/services/seo-closeout-overview") : null;
-      const [workspace, capture, hotspots, closeoutData] = await Promise.all([
-        loadSnapshot("quarter", local),
+      const workspaceRead = loadSnapshot("quarter", local);
+      const [workspace, capture, hotspots, closeoutData, keywordQuarter] = await Promise.all([
+        workspaceRead,
         local ? null : loadNovemberSecondKeywordCapture(),
         loadGrowthHotspotView(local).catch(() => null),
         closeout?.then(service => service.loadCloseoutOverview(local)).catch(() => null),
+        closeout ? readKeywordQuarter(local, workspaceRead).catch(() => null) : null,
       ]);
       if (!local && !capture?.complete) return Response.json({ message: "排名采集回执暂未读齐" }, { status: 503, headers: privateAnalyticsHeaders });
       const ranked = capture?.complete ? approvedCaptureRankedWords(capture) : [];
@@ -93,6 +106,8 @@ export async function GET(request: Request) {
           const service = await closeout;
           summary.core = service.closeoutCoreRead(catalog, closeoutData.metrics, closeoutData.baselines, closeoutData.otherPages, closeoutData.queryCheckedThrough);
           summary.ordinary = service.ordinaryKeywordCoverage(closeoutData.plans, closeoutData.tasks, closeoutData.publications, new Date());
+          if (keywordQuarter) summary.publishedCoverage = catalogPublishedCoverage(keywordQuarter, workspace, ranked,
+            summary.core.map(row => ({ keyword: row.keyword, hasPublishedPage: Boolean(row.metrics) })));
         }
         return Response.json(summary, { headers: { ...privateAnalyticsHeaders, "Server-Timing": `overview-keywords;dur=${(performance.now() - started).toFixed(1)}` } });
       }
@@ -117,18 +132,15 @@ export async function GET(request: Request) {
       return Response.json(data, { headers });
     }
     if (library === "keywords") {
-      const [{ loadGrowthStrategy }, { quarterCalendarDisplay }, { loadGrowthHotspotView },
-        { loadNovemberSecondKeywordCapture }, { approvedCaptureRankedWords }, { growthKeywordCatalog }] = await Promise.all([
-        import("@/lib/services/growth-strategy"), import("@/lib/growth-quarter-display"), import("@/lib/services/growth-hotspots"),
-        import("@/lib/services/approved-weekly-keyword-capture"), import("@/lib/approved-weekly-keyword-capture"), import("@/lib/growth-keyword-catalog"),
+      const [{ loadGrowthHotspotView }, { loadNovemberSecondKeywordCapture }, { approvedCaptureRankedWords }, { growthKeywordCatalog }] = await Promise.all([
+        import("@/lib/services/growth-hotspots"), import("@/lib/services/approved-weekly-keyword-capture"),
+        import("@/lib/approved-weekly-keyword-capture"), import("@/lib/growth-keyword-catalog"),
       ]);
-      const [state, workspace, hotspots, capture] = await Promise.all([
-        loadGrowthStrategy(local), loadSnapshot("quarter", local), loadGrowthHotspotView(local), local ? null : loadNovemberSecondKeywordCapture(),
+      const workspaceRead = loadSnapshot("quarter", local);
+      const [keywordQuarter, workspace, hotspots, capture] = await Promise.all([
+        readKeywordQuarter(local, workspaceRead), workspaceRead, loadGrowthHotspotView(local), local ? null : loadNovemberSecondKeywordCapture(),
       ]);
-      const calendar = state.quarterPlanning?.plan.calendar
-        ? await (await import("@/lib/services/growth-quarter-deliveries")).loadQuarterCommittedDeliveries(local, state.quarterPlanning.plan)
-        : [];
-      return Response.json(growthKeywordCatalog(quarterCalendarDisplay(state, workspace.targets, calendar), hotspots.items, workspace,
+      return Response.json(growthKeywordCatalog(keywordQuarter, hotspots.items, workspace,
         capture?.complete ? approvedCaptureRankedWords(capture) : [], params.get("q") ?? "", page), { headers: privateAnalyticsHeaders });
     }
     if (library === "published") {

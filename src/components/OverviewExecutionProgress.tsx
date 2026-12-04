@@ -12,7 +12,9 @@ import styles from "./OverviewExecutionProgress.module.css";
 const progressUrl = "/api/seo/overview-progress";
 
 function EffectComparison({ before, after }: { before?: number; after?: number }) {
-  if (before == null || after == null) return <span className={styles.note}>待对比</span>;
+  if (before == null && after == null) return <span className={styles.note}>待归档</span>;
+  if (after == null) return <><span>上线前 {chartNumber(before)}</span><small>上线后待归档</small></>;
+  if (before == null) return <><span>上线后 {chartNumber(after)}</span><small>上线前缺记录</small></>;
   const delta = after - before;
   return <><span>{chartNumber(before)} → {chartNumber(after)}</span><small data-direction={delta > 0 ? "up" : delta < 0 ? "down" : undefined}>
     {delta ? delta.toLocaleString("zh-CN", { signDisplay: "always" }) : "持平"}</small></>;
@@ -20,7 +22,7 @@ function EffectComparison({ before, after }: { before?: number; after?: number }
 
 function RecentEffects({ effects }: { effects: NonNullable<OverviewProgress["effects"]> }) {
   return <>
-    <div className={styles.summary}><p>{effects.total} 个已验收页面 · {effects.comparable} 个有可对比的搜索数据</p>
+    <div className={styles.summary}><p>{effects.total} 个已验收页面 · {effects.comparable} 个可对比搜索数据 · {effects.comparableVisits} 个可对比自然搜索会话</p>
       <Link href="/optimization-effects">查看全部优化效果</Link></div>
     {effects.pages.length > 0 && <div className={styles.scroll}>
       <table aria-label="近期优化页面效果">
@@ -34,7 +36,7 @@ function RecentEffects({ effects }: { effects: NonNullable<OverviewProgress["eff
         </tr>)}</tbody>
       </table>
     </div>}
-    <p className={styles.note}>上线范围为洛杉矶时间 {effects.start} 至 {effects.end}。前后各取最近已归档的可比日。</p>
+    <p className={styles.note}>上线范围为洛杉矶时间 {effects.start} 至 {effects.end}。优先显示有上线前后数据的最近页面。前后各取最近已归档的可比日。</p>
   </>;
 }
 

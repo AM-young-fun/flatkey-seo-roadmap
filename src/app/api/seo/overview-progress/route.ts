@@ -5,7 +5,7 @@ import { type WorkflowApproval, type WorkflowPlan, type WorkflowPublication, typ
 import { latestClosedLa7DayRange, shiftDay } from "@/lib/seo-date-range";
 import { monthlyOptimizationChanges, recentPublishedPages } from "@/lib/seo-digest-recent-pages";
 import { loadMonthlyPageArchive } from "@/lib/services/monthly-page-archive";
-import { overviewTaskProgress, type OverviewProgress } from "@/lib/seo-overview-progress";
+import { overviewRecentEffects, overviewTaskProgress, type OverviewProgress } from "@/lib/seo-overview-progress";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
 
 export const dynamic = "force-dynamic";
@@ -40,8 +40,7 @@ async function effectSummary(workflow: Awaited<ReturnType<typeof readWork>>["wor
     return parsed.success ? scopedAnalytics([parsed.data]) : [];
   });
   const pages = recentPublishedPages(workflow, source, end, now, true, window, true);
-  const sorted = pages.sort((a, b) => b.day.localeCompare(a.day) || a.url.localeCompare(b.url));
-  return { start, end, total: sorted.length, comparable: sorted.filter(row => row.before && row.latest).length, pages: sorted.slice(0, 8) };
+  return overviewRecentEffects(pages, start, end);
 }
 
 export async function GET(request: Request) {

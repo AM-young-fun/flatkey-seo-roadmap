@@ -126,24 +126,10 @@ test("the selected comparison period follows the date cutoff without showing sta
   } finally {rangeReady=true;automaticRange=true;activeRange=overviewRange;overviewReads.clear();}
 });
 
-test("overview places per-site GA4 comparisons and a daily trend below Flatkey traffic", () => {
-  const trafficUrl = "/api/seo/analytics?view=traffic-overview";
-  const clusterUrl = `/api/seo/analytics?view=cluster-traffic&start=${overviewRange.start}&end=${overviewRange.end}`;
-  fixtures.set(trafficUrl, { ...overviewRange, automatic: true, completeWeekEnd: overviewRange.end,
-    daily: [], modules: { sessions: {}, complete: false }, moduleDays: [] });
-  overviewReads.set(clusterUrl, { data: { ...overviewRange, previous: { start: "2026-11-10", end: "2026-11-16" }, sites: [
-    { domain: "rackrate.org", name: "RackRate", timezone: "Asia/Shanghai",
-      current: { total: 15, recordedDays: 7 }, previous: { total: 10, recordedDays: 7 }, daily: [{ date: overviewRange.start, sessions: 2 }] },
-    { domain: "rougecue.org", name: "RougeCue", timezone: "America/Los_Angeles",
-      current: { total: null, recordedDays: 0 }, previous: { total: null, recordedDays: 0 }, daily: [{ date: overviewRange.start, sessions: null }] },
-  ] } });
-  try {
-    const html = render(React.createElement(SeoOverview));
-    assert.match(html, /页面模块入口会话占比[\s\S]*集群站点流量趋势[\s\S]*普通关键词覆盖/);
-    assert.match(html, /aria-pressed="true"[^>]*><span[^>]*>RackRate[\s\S]*较上期 \+5 次 · \+50\.0%/);
-    assert.match(html, /RougeCue[\s\S]*已归档 0\/1 天/);
-    assert.match(html, /RackRate 逐日趋势[\s\S]*北京时间[\s\S]*aria-label="自然搜索会话每日明细/);
-  } finally { fixtures.delete(trafficUrl); overviewReads.delete(clusterUrl); }
+test("overview omits the standalone cluster breakdown", () => {
+  const html = render(React.createElement(SeoOverview));
+  assert.match(html, /SEO 总成果流量趋势[\s\S]*关键词覆盖与排名/);
+  assert.doesNotMatch(html, /集群站点流量趋势/);
 });
 
 test("work date filtering keeps the filters interactive and only retains stale rows while the list loads",()=>{
@@ -229,10 +215,10 @@ test("the closeout shows seven-day total and the latest full month daily average
   assert.match(detail,/gemini模型价格/);
 });
 test("the overview merges ordinary coverage and effective rankings without the delivery breakdown",()=>{
-  const growth={data:{ordinary:{through:"2026-12-03",due:1,covered:0,groups:[]},
+  const growth={data:{publishedCoverage:{total:120, published:75, planned:50, core:11},
     coverage:{total:247,top50:189,markets:[{label:"美国 · 英语",count:237,share:237/247}],bands:[]}}};
   const html=render(React.createElement(OverviewKeywordProgress,{growth,ranking:growth}));
-  assert.match(html,/<h2>关键词覆盖与排名<\/h2>[\s\S]*?普通关键词覆盖[\s\S]*?当前有效关键词排名[\s\S]*?247[\s\S]*?189[\s\S]*?核心关键词排名目标[\s\S]*?核心关键词明细/);
+  assert.match(html,/<h2>关键词覆盖与排名<\/h2>[\s\S]*?关键词覆盖<\/h3>[\s\S]*?62\.5%[\s\S]*?75 \/ 120 个去重关键词[\s\S]*?当前有效关键词排名[\s\S]*?247[\s\S]*?189[\s\S]*?核心关键词排名目标[\s\S]*?核心关键词明细/);
   assert.doesNotMatch(html,/各站点与市场的交付进度|Flatkey 季度市场配额与待排名额/);
 });
 test("indexing and effect panels remain below the overview without the task progress block",()=>{
@@ -240,6 +226,35 @@ test("indexing and effect panels remain below the overview without the task prog
   assert.match(html,/关键词覆盖与排名[\s\S]*?话题关系图[\s\S]*?GSC 404 修复进度[\s\S]*?近期优化效果/);
   assert.doesNotMatch(html,/历史目标词监控趋势|排名页面模块|近七天任务完成进度|近七天任务逐日进度/);
 });
+test("overview prioritizes comparable effects over newer pages awaiting data", () => {
+  const { overviewRecentEffects } = require("../src/lib/seo-overview-progress.ts");
+  const pages = Array.from({ length: 8 }, (_, index) => ({
+    url: `https://flatkey.ai/blog/new-${index}`, day: "2026-12-02", before: null, latest: null,
+  }));
+  const search = { url: "https://flatkey.ai/blog/search", day: "2026-11-26",
+    before: { clicks: 0, impressions: 4 }, latest: { clicks: 1, impressions: 10 } };
+  const sessions = { url: "https://flatkey.ai/blog/sessions", day: "2026-11-25",
+    beforeVisits: { visits: 0 }, latestVisits: { visits: 3 } };
+  const effects = overviewRecentEffects([...pages, sessions, search], "2026-11-03", "2026-12-02");
+  assert.deepEqual([effects.total, effects.comparable, effects.comparableVisits], [10, 1, 1]);
+  assert.deepEqual(effects.pages.slice(0, 2), [search, sessions]);
+  assert.equal(effects.pages.length, 8);
+});
+
+test("coverage counts the union of published, quarter and core words", () => {
+  const { catalogPublishedCoverage } = require("../src/lib/growth-keyword-catalog.ts");
+  const workspace = { topics: [], generatedAt: "2026-12-04T00:00:00Z", targets: [
+    { keyword: "API pricing", site: "flatkey.ai", country: "US", language: "en", pageState: "published", publishedUrls: ["https://flatkey.ai/blog/api-pricing"] },
+    { keyword: "draft only", site: "flatkey.ai", country: "US", language: "en", pageState: "planned", publishedUrls: [] },
+  ] };
+  const quarter = { rows: [{ keyword: "api pricing" }, { keyword: "quarter only" }],
+    satellite: { rows: [{ keyword: "cluster only" }] }, scheduled: [{ keyword: "scheduled word", site: "flatkey.ai" }] };
+  const core = [{ keyword: " ＡＰＩ  PRICING ", hasPublishedPage: true }, { keyword: "core with evidence", hasPublishedPage: true },
+    { keyword: "core uncovered", hasPublishedPage: false }];
+  const ranked = [{ keyword: "existing only", country: "US", language: "en", pages: [{ url: "https://flatkey.ai/blog/existing" }] }];
+  assert.deepEqual(catalogPublishedCoverage(quarter, workspace, ranked, core), { total: 7, published: 3, planned: 4, core: 3 });
+});
+
 test("seven-day task progress counts unique due production tasks and uses the verified delivery status",()=>{
   const { overviewTaskProgress } = require("../src/lib/seo-overview-progress.ts");
   const task=(id,kind,status,dueAt)=>({id,kind,status,dueAt,siteDomain:"flatkey.ai",contentVersion:"v1"});
