@@ -12,8 +12,8 @@ import { loadWorkflowSnapshot } from "./seo-workflow";
 import { loadGrowthDashboardHistory, loadGrowthDashboardWorkspace, loadGrowthWorkspace } from "./growth-workspace";
 import { growthPageContributionDirections } from "../growth-report-attribution";
 import { assertGrowthDirectionScope, emptyGrowthStrategy, evaluateGrowthGoals, GROWTH_QUARTER_ID, GROWTH_STRATEGY_KIND, GROWTH_STRATEGY_KEY, GROWTH_TRAFFIC_SITES, GROWTH_EXECUTION_SITES, GROWTH_DEADLINE_CUTOFF, GROWTH_FINAL_TRAFFIC_PERIOD, growthDaysRemaining, growthHash, growthBaselineIdentityReview, growthReportDirections, growthStrategyCommandSchema, growthStrategyStoredSchema, growthWorkspaceIdentity, GrowthStrategyError, prepareGrowthStrategyMutation, type GrowthDashboardView, type GrowthStrategy, type GrowthReportSnapshot, type GrowthTrafficEvidence } from "../growth-strategy";
-import { completeAcquisitionTotal, FLATKEY_SEO_SITE } from "../seo-acquisition-overview";
-import { seoAcquisitionDaySchema, seoAcquisitionKind } from "../seo-earned-acquisition";
+import { clusterAcquisitionDays, completeAcquisitionTotal } from "../seo-acquisition-overview";
+import { readSeoAcquisitionSites } from "./seo-earned-acquisition";
 import { closeoutTrafficMilestones } from "../seo-quarter-targets";
 import type { OverviewTrafficGoal } from "../overview-summary";
 import type { GrowthWorkspace } from "../growth-types";
@@ -216,22 +216,15 @@ function lastSavedRollingTraffic(state: GrowthStrategy, before: string, now: Dat
 export async function loadOverviewTrafficGoal(localPreview = false, now = new Date()): Promise<OverviewTrafficGoal> {
   const final = now.getTime() > Date.parse(GROWTH_DEADLINE_CUTOFF);
   const period = final ? GROWTH_FINAL_TRAFFIC_PERIOD : latestClosedLa7DayRange(now);
-  const [state, archive] = await Promise.all([
+  const [state, sites] = await Promise.all([
     loadGrowthStrategy(localPreview),
-    localPreview ? [] : prisma.seoAnalyticsDay.findMany({
-      where: { kind: seoAcquisitionKind(FLATKEY_SEO_SITE), date: { lte: period.end }, complete: true },
-      orderBy: { date: "desc" },
-      select: { date: true, payload: true },
-    }),
+    localPreview ? [] : readSeoAcquisitionSites({ end: period.end }),
   ]);
-  const byDay = new Map(archive.flatMap(row => {
-    const parsed = seoAcquisitionDaySchema.safeParse(row.payload);
-    return parsed.success && parsed.data.date === row.date ? [[row.date, parsed.data] as const] : [];
-  }));
+  const byDay = clusterAcquisitionDays(sites);
   const sessions = completeAcquisitionTotal(period, byDay)?.sessions ?? null;
   let fallback: OverviewTrafficGoal["fallback"] = null;
   if (!final && sessions === null) {
-    for (const end of byDay.keys()) {
+    for (const end of [...byDay.keys()].sort().reverse()) {
       if (end >= period.end) continue;
       const start = shiftDay(end, -6);
       const prior = completeAcquisitionTotal({ start, end }, byDay);

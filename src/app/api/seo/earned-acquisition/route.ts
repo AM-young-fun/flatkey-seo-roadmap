@@ -4,6 +4,7 @@ import { authorizeAnalyticsRead, privateAnalyticsHeaders as headers } from "@/li
 import { shiftDay, validRange } from "@/lib/seo-date-range";
 import { seoAcquisitionDaySchema, seoAcquisitionKind, seoAcquisitionSites } from "@/lib/seo-earned-acquisition";
 import { readWorkflowBody, workflowErrorResponse } from "@/lib/seo-workflow-http";
+import { readSeoAcquisitionSites } from "@/lib/services/seo-earned-acquisition";
 import { authenticateImportToken } from "@/lib/services/import-tokens";
 
 export const dynamic = "force-dynamic";
@@ -21,21 +22,7 @@ export async function GET(request: Request) {
     const requested = params.get("site");
     const sites = seoAcquisitionSites.filter(site => !requested || requested === site.domain);
     if (!sites.length) return json({ message: "没有对应的站点" }, 400);
-    const rows = await prisma.seoAnalyticsDay.findMany({
-      where: { kind: { in: sites.map(site => seoAcquisitionKind(site.domain)) }, date: { gte: range.start, lte: range.end }, complete: true },
-      orderBy: { date: "asc" },
-      select: { kind: true, date: true, payload: true },
-    });
-    return json({ ...range, sites: sites.map(site => ({
-      domain: site.domain,
-      name: site.name,
-      timezone: site.ga4TimeZone,
-      daily: rows.flatMap(row => {
-        if (row.kind !== seoAcquisitionKind(site.domain)) return [];
-        const parsed = seoAcquisitionDaySchema.safeParse(row.payload);
-        return parsed.success && parsed.data.date === row.date ? [parsed.data] : [];
-      }),
-    })) });
+    return json({ ...range, sites: await readSeoAcquisitionSites(range, sites) });
   } catch (error) {
     return workflowErrorResponse(error);
   }

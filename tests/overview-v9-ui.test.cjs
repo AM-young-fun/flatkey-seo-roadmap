@@ -40,7 +40,8 @@ Module._load = function(name, parent, ...rest) {
 };
 for(const extension of [".ts",".tsx"]) require.extensions[extension]=(module,file)=>module._compile(ts.transpileModule(fs.readFileSync(file,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,file);
 const { keywordCircleLayout } = require("../src/components/growth-network-layout.ts");
-const { acquisitionTrend, completeAcquisitionTotal } = require("../src/lib/seo-acquisition-overview.ts");
+const { acquisitionComparisonPeriod, acquisitionComparisonRanges, acquisitionTrend, clusterAcquisitionDays, completeAcquisitionTotal } = require("../src/lib/seo-acquisition-overview.ts");
+const { seoAcquisitionSites } = require("../src/lib/seo-earned-acquisition.ts");
 const { GoalPlot, LinePlot } = require("../src/components/OverviewCharts.tsx");
 const { OverviewGoalCharts, OverviewKeywordProgress } = require("../src/components/OverviewGrowthCharts.tsx");
 const { GrowthTopicWorkspace } = require("../src/components/GrowthTopicWorkspace.tsx");
@@ -301,26 +302,48 @@ test("the SEO outcome chart uses a second percent axis and includes owned-site r
   ];
   overviewReads.set(trafficUrl, { data: { ...range, automatic: true, completeWeekEnd: range.end, daily,
     modules: { sessions: { blog: 9 }, complete: true }, moduleDays: [{ date: range.start, sessions: { blog: 9 } }] } });
-  overviewReads.set(acquisitionUrl, { data: { ...range, sites: [{ domain: "flatkey.ai", name: "Flatkey",
-    timezone: "America/Los_Angeles", daily }] } });
+  const sites = seoAcquisitionSites.map((site, index) => ({
+    domain: site.domain, name: site.name, timezone: site.ga4TimeZone,
+    daily: index === 0 ? daily : daily.map(({ date }) => ({ date, observedAt, organic: 1, external: 1, owned: 1 })),
+  }));
+  overviewReads.set(acquisitionUrl, { data: { ...range, sites } });
   try {
     const html = render(React.createElement(SeoOverview));
-    assert.match(html, /tabindex="0" aria-label="自然流量与自然注册率与外链每日明细/);
+    assert.match(html, /tabindex="0" aria-label="自然流量与Flatkey 自然注册率与外链每日明细/);
     for (const { date } of daily) assert.equal(html.split('data-chart-date="' + date + '"').length - 1, 1);
-    assert.match(html, /SEO 成果会话 <strong>26<\/strong> 次/);
-    assert.match(html, /2026-11-17：自然注册率 6%/);
-    assert.match(html, /2026-11-18：自然注册率 0%/);
-    assert.match(html, /2026-11-17：外链 3 次会话/);
+    assert.match(html, /SEO 成果会话 <strong>71<\/strong> 次/);
+    assert.match(html, /2026-11-17：Flatkey 自然注册率 6%/);
+    assert.match(html, /2026-11-18：Flatkey 自然注册率 0%/);
+    assert.match(html, /2026-11-17：外链 13 次会话/);
     assert.match(html, /查看主站与集群站点明细/);
+    assert.match(html, /查看周度与月度环比/);
+    assert.match(html, /全站点日均 SEO 成果会话/);
     assert.match(html, /博客 · 2026-11-17—2026-11-19/);
     assert.ok(html.indexOf("2026 收官季目标进度") < html.indexOf("SEO 总成果流量趋势"));
-    assert.doesNotMatch(html, /2026-11-19：自然注册率|搜索词未归因/);
-    assert.deepEqual(completeAcquisitionTotal(range, new Map(daily.map(day => [day.date, day]))),
-      { organic: 14, referrals: 12, sessions: 26 });
-    assert.equal(completeAcquisitionTotal(range, new Map(daily.slice(0, -1).map(day => [day.date, day]))), null);
-    assert.deepEqual(acquisitionTrend([range.start, range.end, "2026-11-20"], daily),
-      [{ label: range.start, value: 9, prior: 3, right: 6 },
-        { label: range.end, value: 5, prior: 5, right: null },
+    assert.doesNotMatch(html, /2026-11-19：Flatkey 自然注册率|搜索词未归因/);
+    const cluster = clusterAcquisitionDays(sites);
+    assert.deepEqual(completeAcquisitionTotal(range, cluster),
+      { organic: 29, external: 24, owned: 18, referrals: 42, sessions: 71 });
+    assert.deepEqual(acquisitionTrend([range.start, range.end, "2026-11-20"], cluster, daily),
+      [{ label: range.start, value: 14, prior: 13, right: 6 },
+        { label: range.end, value: 10, prior: 15, right: null },
         { label: "2026-11-20", value: null, prior: null, right: null }]);
+    const partialSites = sites.map(site => site.domain === "rougecue.org" ? { ...site, daily: site.daily.slice(0, 2) } : site);
+    const partial = acquisitionComparisonPeriod(range, partialSites, clusterAcquisitionDays(partialSites));
+    assert.equal(partial.total, null);
+    assert.equal(partial.coverage.at(-1).sessions, null);
+    assert.equal(partial.coverage.at(-1).covered, 2);
+    assert.equal(partial.coverage[0].sessions, 26);
   } finally { overviewReads.clear(); }
+});
+
+test("acquisition comparisons use full Thursday-to-Wednesday weeks and natural months", () => {
+  assert.deepEqual(acquisitionComparisonRanges("2026-12-02"), {
+    week: { current: { start: "2026-11-26", end: "2026-12-02" }, previous: { start: "2026-11-19", end: "2026-11-25" } },
+    month: { current: { start: "2026-11-01", end: "2026-11-30" }, previous: { start: "2026-10-01", end: "2026-10-31" } },
+  });
+  const leap = acquisitionComparisonRanges("2024-02-29");
+  assert.deepEqual(leap.week.current, { start: "2024-02-22", end: "2024-02-28" });
+  assert.deepEqual(leap.month.current, { start: "2024-02-01", end: "2024-02-29" });
+  assert.deepEqual(acquisitionComparisonRanges("2026-01-01").month.current, { start: "2025-12-01", end: "2025-12-31" });
 });
