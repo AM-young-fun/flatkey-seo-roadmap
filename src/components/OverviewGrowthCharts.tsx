@@ -28,6 +28,7 @@ export function OverviewGoalCharts({ traffic, trafficStatus }: {
   const sessions = traffic?.sessions ?? fallback?.sessions ?? null;
   const sources = fallback?.sources ?? traffic?.sources;
   const daily = sessions === null ? null : sessions / 7;
+  const monthly = traffic?.monthly;
   const trafficDay = daily !== null ? window?.end : null;
   const milestones = traffic?.milestones ?? closeoutTrafficMilestones;
   const referenceDay = traffic?.mode === "rolling" ? shiftDay(traffic.period.end, 1) : traffic?.period.end;
@@ -42,13 +43,16 @@ export function OverviewGoalCharts({ traffic, trafficStatus }: {
       <dl className={closeout.trafficStats}>
         <div><dt>{traffic?.mode === "final" ? "季末实绩" : fallback ? "上次归档 7 日合计" : "最近 7 日合计"}</dt>
           <dd className={closeout.primaryValue}>{sessions === null ? <small>待采集</small> : <>{chartNumber(sessions)} <small>次</small></>}</dd></div>
+        <div><dt>月度日均</dt>
+          <dd className={closeout.primaryValue}>{monthly?.dailySessions == null ? <small>待采集</small> : <>{chartNumber(monthly.dailySessions)} <small>次/天</small></>}</dd>
+          {monthly && <p>{shortRange(monthly.start, monthly.end)}</p>}</div>
         <div><dt>{traffic?.mode === "final" ? "最后一周日均目标" : "本周日均目标"}</dt>
           <dd>{currentWeek ? <>{chartNumber(currentWeek.target)} <small>次/天</small></> : <small>待进入统计周</small>}</dd>
           {currentWeek && <p>{shortRange(currentWeek.start, currentWeek.end)}</p>}</div>
         <div><dt>季度日均目标</dt><dd>{chartNumber(CLOSEOUT_TRAFFIC_TARGET)} <small>次/天</small></dd></div>
       </dl>
       {progress != null && daily != null && <div className={closeout.progress}>
-        <div><span>季度目标达成率 <b>{chartNumber(progress)}%</b></span>
+        <div><span>季度目标达成率 <b>{chartNumber(progress)}%</b>（按 7 天日均）</span>
           <span>{daily >= CLOSEOUT_TRAFFIC_TARGET ? "已达季度目标" : `距目标 ${chartNumber(CLOSEOUT_TRAFFIC_TARGET - daily)} 次/天`}</span></div>
         <progress aria-label="季度流量目标达成率" max={CLOSEOUT_TRAFFIC_TARGET} value={Math.min(daily, CLOSEOUT_TRAFFIC_TARGET)} />
       </div>}

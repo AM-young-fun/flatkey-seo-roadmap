@@ -12,7 +12,7 @@ import { loadWorkflowSnapshot } from "./seo-workflow";
 import { loadGrowthDashboardHistory, loadGrowthDashboardWorkspace, loadGrowthWorkspace } from "./growth-workspace";
 import { growthPageContributionDirections } from "../growth-report-attribution";
 import { assertGrowthDirectionScope, emptyGrowthStrategy, evaluateGrowthGoals, GROWTH_QUARTER_ID, GROWTH_STRATEGY_KIND, GROWTH_STRATEGY_KEY, GROWTH_TRAFFIC_SITES, GROWTH_EXECUTION_SITES, GROWTH_DEADLINE_CUTOFF, GROWTH_FINAL_TRAFFIC_PERIOD, growthDaysRemaining, growthHash, growthBaselineIdentityReview, growthReportDirections, growthStrategyCommandSchema, growthStrategyStoredSchema, growthWorkspaceIdentity, GrowthStrategyError, prepareGrowthStrategyMutation, type GrowthDashboardView, type GrowthStrategy, type GrowthReportSnapshot, type GrowthTrafficEvidence } from "../growth-strategy";
-import { clusterAcquisitionDays, completeAcquisitionTotal } from "../seo-acquisition-overview";
+import { acquisitionComparisonRanges, clusterAcquisitionDays, completeAcquisitionTotal } from "../seo-acquisition-overview";
 import { readSeoAcquisitionSites } from "./seo-earned-acquisition";
 import { closeoutTrafficMilestones } from "../seo-quarter-targets";
 import type { OverviewTrafficGoal } from "../overview-summary";
@@ -223,6 +223,9 @@ export async function loadOverviewTrafficGoal(localPreview = false, now = new Da
   const byDay = clusterAcquisitionDays(sites);
   const total = completeAcquisitionTotal(period, byDay);
   const sessions = total?.sessions ?? null;
+  const month = acquisitionComparisonRanges(period.end).month.current;
+  const monthTotal = completeAcquisitionTotal(month, byDay);
+  const monthly = { ...month, dailySessions: monthTotal ? monthTotal.sessions / Number(month.end.slice(8)) : null };
   let fallback: OverviewTrafficGoal["fallback"] = null;
   if (!final && sessions === null) {
     for (const end of [...byDay.keys()].sort().reverse()) {
@@ -242,7 +245,8 @@ export async function loadOverviewTrafficGoal(localPreview = false, now = new Da
   const reference = final ? period.end : shiftDay(period.end, 1);
   const activeMilestoneEnd = milestones.find(week => week.start <= reference && week.end >= reference)?.end;
   return { daysRemaining: growthDaysRemaining(state.deadline, now), mode: final ? "final" : "rolling",
-    period, sessions, sources: total && { organic: total.organic, referrals: total.referrals }, fallback, milestones, activeMilestoneEnd };
+    period, sessions, sources: total && { organic: total.organic, referrals: total.referrals },
+    monthly, fallback, milestones, activeMilestoneEnd };
 }
 
 export async function loadGrowthStrategyDashboard(localPreview = false, now = new Date()): Promise<GrowthDashboardView> {

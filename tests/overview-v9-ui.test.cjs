@@ -197,12 +197,14 @@ test("goal cards omit scale-zero captions while preserving a verified zero",()=>
   assert.match(zero,/<strong>0<small>次<\/small><\/strong>/);
   assert.doesNotMatch(zero,/>0 次</);
 });
-test("the closeout shows seven-day sessions and sources without the weekly projection",()=>{
-  const traffic={mode:"rolling",daysRemaining:71,period:{start:"2026-11-19",end:"2026-11-25"},sessions:1669,sources:{organic:1600,referrals:69},fallback:null};
+test("the closeout shows seven-day total and the latest full month daily average",()=>{
+  const traffic={mode:"rolling",daysRemaining:71,period:{start:"2026-11-19",end:"2026-11-25"},sessions:1669,sources:{organic:1600,referrals:69},
+    monthly:{start:"2026-10-01",end:"2026-10-31",dailySessions:7137/31},fallback:null};
   const html=render(React.createElement(OverviewGoalCharts,{traffic}));
   assert.match(html,/流量截至 11月25日/);
   assert.match(html,/Flatkey SEO成果会话/);
   assert.match(html,/<dt>最近 7 日合计<\/dt><dd[^>]*>1,669 <small>次<\/small>/);
+  assert.match(html,/<dt>月度日均<\/dt><dd[^>]*>230\.2 <small>次\/天<\/small><\/dd><p>10月1日–10月31日<\/p>/);
   assert.match(html,/自然搜索 1,600 次 · 非广告外链 69 次/);
   assert.match(html,/<dt>季度日均目标<\/dt><dd>1,075 <small>次\/天<\/small>/);
   assert.match(html,/<dt>本周日均目标<\/dt><dd>275 /);
@@ -254,11 +256,14 @@ test("the overview displays the verified prior whole window while the latest win
   const initial=overview();
   assert.match(initial,/流量截至 11月24日/);
   assert.match(initial,/1,603 <small>次<\/small>/);
+  assert.match(initial,/<dt>月度日均<\/dt><dd[^>]*><small>待采集<\/small>/);
   assert.match(initial,/自然搜索 1,550 次 · 非广告外链 53 次/);
   assert.match(initial,/洛杉矶 11月25日 截止窗口待采，当前显示 11月18日–11月24日 合计/);
   traffic.fallback.sessions=0;
   traffic.fallback.sources={organic:0,referrals:0};
   assert.match(overview(),/<dt>上次归档 7 日合计<\/dt><dd[^>]*>0 <small>次/);
+  traffic.monthly={start:"2026-10-01",end:"2026-10-31",dailySessions:0};
+  assert.match(overview(),/<dt>月度日均<\/dt><dd[^>]*>0 <small>次\/天/);
   assert.match(overview(),/<progress[^>]*value="0"/);
   traffic.fallback=null;
   assert.match(overview(),/窗口待采/);

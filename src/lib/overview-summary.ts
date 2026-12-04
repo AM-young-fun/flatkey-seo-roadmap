@@ -24,6 +24,7 @@ export type OverviewTrafficGoal = {
   period: { start: string; end: string };
   sessions: number | null;
   sources?: SeoTrafficSources | null;
+  monthly?: { start: string; end: string; dailySessions: number | null };
   fallback: { start: string; end: string; sessions: number; sources?: SeoTrafficSources } | null;
   activeMilestoneEnd?: string;
   milestones?: { start: string; end: string; target: number; actual: number | null }[];
