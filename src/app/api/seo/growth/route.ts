@@ -105,6 +105,7 @@ export async function GET(request: Request) {
         if (closeout && closeoutData) {
           const service = await closeout;
           summary.core = service.closeoutCoreRead(catalog, closeoutData.metrics, closeoutData.baselines, closeoutData.otherPages, closeoutData.queryCheckedThrough);
+          summary.marketKeywords = service.closeoutMarketKeywordRead(catalog, closeoutData.metrics);
           summary.ordinary = service.ordinaryKeywordCoverage(closeoutData.plans, closeoutData.tasks, closeoutData.publications, new Date());
           if (keywordQuarter) summary.publishedCoverage = catalogPublishedCoverage(keywordQuarter, workspace, ranked,
             summary.core.map(row => ({ keyword: row.keyword, hasPublishedPage: Boolean(row.metrics) })));

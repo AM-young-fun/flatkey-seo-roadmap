@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type { OverviewKeywordSummary, OverviewTrafficGoal } from "@/lib/overview-summary";
-import { GROWTH_SITES } from "@/lib/growth-workspace";
 import { PageHeader } from "./PageHeader";
 import { useSeoRange } from "./SeoDateControl";
 import { ChartPanel } from "./OverviewCharts";
@@ -38,33 +37,16 @@ function OverviewTopicNetwork() {
 
 export function SeoOverview() {
   const context = useSeoRange("America/Los_Angeles");
-  const [coverageQuery, setCoverageQuery] = useState("");
   const goal = useOverviewRead<OverviewTrafficGoal>("/api/seo/growth/strategy?view=overview-goal");
   const growth = useOverviewRead<OverviewKeywordSummary>(keywordSummaryUrl);
-  const scoped = useOverviewRead<OverviewKeywordSummary>(coverageQuery ? keywordSummaryUrl + "&" + coverageQuery : null);
   const traffic = useTrafficSummaryTrend(context);
-  useEffect(() => {
-    const read = () => {
-      const params = new URLSearchParams(location.search);
-      const coverage = new URLSearchParams();
-      const site = params.get("site");
-      if (site && GROWTH_SITES.some(value => value.domain === site)) coverage.set("site", site);
-      for (const key of ["country", "language"]) {
-        const value = params.get(key);
-        if (value && value.toLowerCase() !== "all") coverage.set(key, value);
-      }
-      setCoverageQuery(coverage.toString());
-    };
-    read(); addEventListener("popstate", read);
-    return () => removeEventListener("popstate", read);
-  }, []);
   return <main className={workspace.shell}>
     <PageHeader active="overview" />
     <div className={styles.content}>
       <h1 className={styles.title}>流量与 SEO 总览</h1>
       <OverviewGoalSection traffic={goal} />
       <TrafficRegistrationSummary dates={context} read={traffic} />
-      <OverviewKeywordProgress growth={growth} ranking={coverageQuery ? scoped : growth} />
+      <OverviewKeywordProgress growth={growth} />
       <OverviewTopicNetwork />
       <OverviewExecutionProgress />
     </div>

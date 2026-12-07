@@ -13,6 +13,7 @@ export type OverviewKeywordSummary = {
   coverage: { total: number; top50: number; markets: RankShare[]; bands: RankShare[] } | null;
   partial: boolean;
   core?: ReturnType<typeof import("./services/seo-closeout-overview").closeoutCoreRead>;
+  marketKeywords?: ReturnType<typeof import("./services/seo-closeout-overview").closeoutMarketKeywordRead>;
   publishedCoverage?: ReturnType<typeof import("./growth-keyword-catalog").catalogPublishedCoverage>;
   ordinary?: ReturnType<typeof import("./services/seo-closeout-overview").ordinaryKeywordCoverage>;
 };

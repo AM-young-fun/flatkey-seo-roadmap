@@ -148,21 +148,15 @@ test("all current ranking observations cross the three pools once and keep backg
   assert.equal(growthRankingEvidence(workspace, { ...defaultGrowthScope, site: "rackrate.org" }, "all").ranked.length, 0);
 });
 
-test("overview counts original words once and uses the same denominator for both charts", () => {
+test("the overview summary deduplicates original words and excludes background ranking evidence", () => {
   const summary = summarizeOverviewKeywords(coverageData());
-  const html = renderToStaticMarkup(React.createElement(OverviewKeywordProgress, { growth: { data: summary }, ranking: { data: summary } }));
-  assert.match(html, /前 100 关键词/); assert.match(html, /2<\/strong>/);
-  assert.match(html, /其中前 50/);
-  assert.equal((html.match(/2 个已确认前 100 原词/g) ?? []).length, 2);
-  assert.match(html, /同一个词只计一次/); assert.match(html, /50\.0%/); assert.doesNotMatch(html, /66\.7%|33\.3%/);
-  assert.doesNotMatch(html, /汇总时点|个当前有效原词，|统计采用 14 天/);
-  assert.doesNotMatch(html, /去重关键词最佳排名|原始有效实测来源|背景证据：/);
-  assert.doesNotMatch(html, /排名统计范围|其中正式目标词|正式目标实测/);
-  assert.doesNotMatch(html, /查看话题与关键词/);
-  assert.doesNotMatch(html, /目标关键词<\/span>|当前正式目标记录 R\/N/);
-  readData = null;
+  assert.equal(summary.coverage.total, 2);
+  assert.equal(summary.coverage.top50, 1);
+  assert.deepEqual(summary.coverage.markets.map(market => market.share), [0.5, 0.5]);
+  const html = renderToStaticMarkup(React.createElement(OverviewKeywordProgress, { growth: { data: summary } }));
+  assert.match(html, /上榜关键词数趋势/);
+  assert.doesNotMatch(html, /当前有效关键词排名|查看市场和排名区间分布/);
 });
-
 
 test("quarter execution contains the exact approved TopicMap list and never displays discovery queues or graph", () => {
  const workspace = data([target("quarter-a"), target("alias", {keyword:"GPU RENTAL"}), target("not-selected", {keyword:"unselected formal"}), target("outside", {keyword:"discovered phrase",membership:"opportunity"}), target("review", {keyword:"unconfirmed phrase",membership:"review"})]);
