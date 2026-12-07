@@ -61,6 +61,7 @@ export async function buildDisplayTrends(site: string, range: ReturnType<typeof 
           ? await loadNovemberSecondKeywordCapture(now) : null;
         const fixedCapture: FixedCaptureTrendPoint | undefined = capture?.complete ? {
           ...fixedCaptureCounts(capture), periodKey: NOVEMBER_SECOND_CAPTURE_PERIOD.key, periodLabel: NOVEMBER_SECOND_CAPTURE_PERIOD.label, latestCheckedAt: capture.latestCheckedAt,
+          rankBuckets: capture.rankBuckets,
           countries: capture.countries.map(country => ({ country: country.country, ...fixedCaptureCounts(country) })),
         } : undefined;
 

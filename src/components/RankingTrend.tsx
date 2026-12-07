@@ -33,7 +33,7 @@ function isTrendResult(data: MultiRegionTrendResult) {
       (market.status === "ERROR" && market.points === null || market.status === "READY" && Array.isArray(market.points) && market.points.every(point => point.languageProjection?.version === "native-word-single-country-v1"))));
 }
 
-export function RankingTrend({region = "all", module = "all", historicalScope = false, chartsOnly = false}:{region?:"all" | SearchRegionCode; module?: OverviewPageModule; historicalScope?: boolean; chartsOnly?: boolean}) {
+export function RankingTrend({region = "all", module = "all", historicalScope = false, chartsOnly = false, overview = false}:{region?:"all" | SearchRegionCode; module?: OverviewPageModule; historicalScope?: boolean; chartsOnly?: boolean; overview?: boolean}) {
   const [range, setRange] = useState(() => serpTrendRange());
   const key = `serp-markets-v5:${SERP_TRENDS_DISPLAY_VERSION}:${module}:${dashboardStore.revision()}:${range.start}:${range.end}`;
   const moduleLabel = OVERVIEW_PAGE_MODULES.find(([value]) => value === module)?.[1];
@@ -49,7 +49,7 @@ export function RankingTrend({region = "all", module = "all", historicalScope = 
   const periods = useMemo(() => rankingTrendDisplayPeriods(points ?? []), [points]);
   const latest = periods.at(-1);
   const failed = markets?.filter(market => market.status === "ERROR" && (region === "all" || market.region === region)) ?? [];
-  const fixedCapture = historicalScope && result?.key === key ? result.fixedCapture : undefined;
+  const fixedCapture = (historicalScope || overview) && result?.key === key ? result.fixedCapture : undefined;
   const fixedCounts = region === "all" ? fixedCapture : fixedCapture?.countries.find(row => row.country === region);
   const fixedPeriod = fixedCounts ? fixedCapture : undefined;
   const hasCaptureStatus = historicalScope && periods.some(period => period.status !== null && period.key !== fixedPeriod?.periodKey);
@@ -134,6 +134,31 @@ export function RankingTrend({region = "all", module = "all", historicalScope = 
         lineStyle: { width: 2.5, color: comparable ? "#3473bd" : "#647fa5", type: comparable ? "solid" : "dashed" },
         connectNulls: false, showSymbol: false, data: dates.map(key => data[periodIndexes.get(key) ?? -1] ?? null), z: 2 })),
     ];
+    const fixedBuckets = region === "all" ? fixedPeriod?.rankBuckets : undefined;
+    const fixedBucketCounts = fixedBuckets
+      ? [fixedBuckets.top10, fixedBuckets.rank11to30, fixedBuckets.rank31to50, fixedBuckets.rank51to100] : [];
+    const bucketName = (index: number) => rankBuckets[index].range + " 名";
+    const latestCounts = new Map<string, number>();
+    if (overview) {
+      const valuesByLine = [
+        { name: SERIES, color: "#23395c", values: dates.map(key =>
+          key === fixedPeriod?.periodKey ? fixedCounts?.rankedKeywords ?? null : byPeriod.get(key)?.chartValue ?? null) },
+        ...rankBuckets.map((bucket, index) => ({ name: bucketName(index), color: bucket.color, values: dates.map(key => {
+          if (key === fixedPeriod?.periodKey) return fixedBucketCounts[index] ?? null;
+          const period = byPeriod.get(key);
+          return period?.chartValue == null ? null : period.point.counts[index] ?? null;
+        }) })),
+      ];
+      const latestIndex = valuesByLine[0].values.reduce((latest, value, index) => value === null ? latest : index, -1);
+      for (const { name, values } of valuesByLine) {
+        const value = values[latestIndex];
+        if (value != null) latestCounts.set(name, value);
+      }
+      series.splice(0, series.length, ...valuesByLine.map<echarts.SeriesOption>(({ name, color, values }) => ({
+        name, type: "line", symbol: "circle", symbolSize: 6, connectNulls: false,
+        itemStyle: { color }, lineStyle: { color, width: 2, type: "dashed" }, data: values,
+      })));
+    }
     if (hasCaptureStatus) series.push({ name: CAPTURE_STATUS, type: "scatter", xAxisIndex: 1, yAxisIndex: 1, symbol: "diamond", symbolSize: 11,
       itemStyle: { color: "#a96514" },
       label: { show: true, position: "bottom", color: "#88510e", fontSize: 11, lineHeight: 14,
@@ -156,6 +181,7 @@ export function RankingTrend({region = "all", module = "all", historicalScope = 
           fixedPeriod.periodLabel, FIXED_CAPTURE_SERIES,
           `已采集 ${fixedCounts.capturedKeywords.toLocaleString()} 词 · 已确认前100 ${fixedCounts.rankedKeywords.toLocaleString()} 词`,
           `已核实前100外 ${fixedCounts.verifiedOutsideTop100.toLocaleString()} 词 · 排名未确认 ${fixedCounts.unresolvedKeywords.toLocaleString()} 词`,
+          ...(overview ? fixedBucketCounts.map((count, index) => bucketName(index) + "：" + count + " 词") : []),
           `采集截至 ${new Date(fixedPeriod.latestCheckedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}`,
         ].join("\n");
         const period = byPeriod.get(key);
@@ -169,7 +195,9 @@ export function RankingTrend({region = "all", module = "all", historicalScope = 
           marketTrendComparabilityNote(point),
           `实际采集：${captureTime(point)}`].join("\n");
       } },
-      grid: [{ left: 44, right: 12, top: 24, bottom: hasCaptureStatus ? 84 : 32 },
+      legend: overview ? { top: 2, left: 12, right: 12, data: [SERIES, ...rankBuckets.map((_, index) => bucketName(index))],
+        formatter: name => latestCounts.has(name) ? name + " " + latestCounts.get(name)?.toLocaleString("zh-CN") : name } : undefined,
+      grid: [{ left: 44, right: 12, top: overview ? 76 : 24, bottom: hasCaptureStatus ? 84 : 32 },
         ...(hasCaptureStatus ? [{ left: 44, right: 12, height: 16, bottom: 39 }] : [])],
       xAxis: [xAxis, ...(hasCaptureStatus ? [{ type: "category" as const, gridIndex: 1, data: dates, boundaryGap: true, show: false }] : [])],
       yAxis: [yAxis, ...(hasCaptureStatus ? [{ type: "category" as const, gridIndex: 1, data: [CAPTURE_STATUS], show: false }] : [])],
@@ -181,7 +209,7 @@ export function RankingTrend({region = "all", module = "all", historicalScope = 
       observer = new ResizeObserver(() => chart?.resize()); observer.observe(target);
     });
     return () => { disposed = true; observer?.disconnect(); chart?.dispose(); };
-  }, [periods, segments, fixedPeriod, fixedCounts, hasCaptureStatus, hasPoints, historicalScope]);
+  }, [periods, segments, fixedPeriod, fixedCounts, hasCaptureStatus, hasPoints, historicalScope, overview, region]);
   return <section className="dailyPanel trendPanel">
     <div className="dailyHeading"><div><h2>{historicalScope ? "历史目标词监控趋势" : "上榜关键词数趋势"}</h2><p className="chartNote">{region === "all" ? "原词语种匹配 · 同词只计一次" : REGIONS[region].label} · {moduleLabel}{historicalScope ? " · 各期采集范围可能不同" : ""}</p></div></div>
     {module !== "all" ? <p className="chartNote">按当前登记目标页筛选历史实测；不代表当时的模块归属。</p> : null}
@@ -209,7 +237,7 @@ export function RankingTrend({region = "all", module = "all", historicalScope = 
       {hasCaptureStatus ? <span><i className={styles.marker} aria-hidden="true" />已开始采集</span> : null}
     </div> : null}
     {!markets ? error ? null : <ReportLoading label="正在读取排名趋势" compact /> : !hasPoints ? <p className="muted">{failed.length ? "部分国家数据暂时无法读取，请重试。" : periods.length ? "已有历史采集记录，上榜证据待齐。" : "暂无有效排名采集记录。"}</p> : <div ref={element} className="rankingTrend" role="img" aria-label={`${region === "all" ? "原词语种匹配 · 同词只计一次" : REGIONS[region].label}历史排名折线图${hasCaptureStatus ? "，待核验采集状态单独标记" : ""}`} />}
-    {!historicalScope ? <p className="chartNote">每个点是当期已确认的上榜词数，同词跨国家、跨站只计一次。相邻两期经核定目标范围一致且均采集完整后才连线。</p> : null}
+    {overview ? <p className="chartNote">每个点为该批次已确认的实测词数。各批次覆盖范围可能不同，缺少数据时保留断点。</p> : !historicalScope ? <p className="chartNote">每个点是当期已确认的上榜词数，同词跨国家、跨站只计一次。相邻两期经核定目标范围一致且均采集完整后才连线。</p> : null}
     {!chartsOnly ? <GrowthHistoricalReview points={points ?? []} /> : null}
   </section>;
 }

@@ -11,9 +11,22 @@ let listQuery = "";
 let listRead;
 let lastTrafficUrl;
 let overviewTrafficPeriod = "week";
+let overviewMarket = "br";
+let selectEnglish;
 let applyListRange;
 let nextWeekClick;
 Module._load = function(name, parent, ...rest) {
+  if (name === "react" && parent?.filename.endsWith("/OverviewMarketKeywordPlan.tsx")) {
+    const react = originalLoad.call(this, name, parent, ...rest);
+    return { ...react, useState: () => [react.useState(overviewMarket)[0], value => { overviewMarket = value; }] };
+  }
+  if (name === "react/jsx-runtime" && parent?.filename.endsWith("/OverviewMarketKeywordPlan.tsx")) {
+    const runtime = originalLoad.call(this, name, parent, ...rest);
+    return { ...runtime, jsxs(type, props, key) {
+      if (type === "button" && key === "us") selectEnglish = props.onClick;
+      return runtime.jsxs(type, props, key);
+    } };
+  }
   if (name === "react" && parent?.filename.endsWith("/SeoTrafficPeriods.tsx")) {
     const react = originalLoad.call(this, name, parent, ...rest);
     return { ...react, useState: initial => react.useState(initial === "week" ? overviewTrafficPeriod : initial) };
@@ -36,7 +49,7 @@ Module._load = function(name, parent, ...rest) {
   if (name === "next/link") return { useLinkStatus:()=>({pending:false}) };
   if (name === "./useFeedbackRouter") return { useFeedbackRouter:()=>({}) };
   if (name === "./useSeoCountry") return { useSeoCountry:()=>["all"] };
-  if (name === "./RankingTrend") return { RankingTrend:()=>null };
+  if (name === "./RankingTrend") return { RankingTrend:({ chartsOnly, overview }) => overview && chartsOnly ? React.createElement("h2", null, "上榜关键词数趋势") : null };
   if (name === "./useSeoAnalytics") return { useSeoRead:(url,_options) => {
     if (parent?.filename.endsWith("/TrafficRegistrationSummary.tsx") ) lastTrafficUrl=url;
     return { data:fixtures.get(url) ?? null, error:null, loading:false, retry() {}, ...(url?.includes("workList=1") ? listRead : overviewReads.get(url)) };
@@ -128,7 +141,7 @@ test("the selected comparison period follows the date cutoff without showing sta
 
 test("overview omits the standalone cluster breakdown", () => {
   const html = render(React.createElement(SeoOverview));
-  assert.match(html, /SEO 总成果流量趋势[\s\S]*关键词覆盖与排名/);
+  assert.match(html, /SEO 总成果流量趋势[\s\S]*上榜关键词数趋势/);
   assert.doesNotMatch(html, /集群站点流量趋势/);
 });
 
@@ -205,39 +218,49 @@ test("the closeout shows seven-day total and the latest full month daily average
   assert.match(html,/季度目标达成率 <b>21\.4%<\/b>（按月度日均）/);
   assert.match(html,/距目标 844\.8 次\/天/);
   assert.doesNotMatch(html,/预估周目标与实际|各周日均流量目标与实际|核心关键词排名目标|核心关键词明细|全部关键词前100覆盖|已获排名关键词中前50|>0 %</);
-  const detail = render(React.createElement(OverviewKeywordProgress, { growth: {}, ranking: {} }));
-  const quarterlyTable = detail.match(/<table[^>]+aria-label="核心关键词季度目标"[^>]*>[\s\S]*?<\/table>/)[0];
-  assert.equal((quarterlyTable.match(/<tr/g) || []).length, 12);
-  assert.match(detail,/待实查<\/strong><small[^>]*>目标前 5/);
-  assert.match(detail,/暂无数据<\/strong><small[^>]*>目标 69/);
-  assert.match(detail,/暂无数据<\/strong><small[^>]*>目标待定/);
-  assert.match(detail,/api gemini preço/);
-  assert.match(detail,/google gemini api free tier rate limits 2026/);
-  assert.match(detail,/gemini模型价格/);
 });
-test("the overview shows twenty market keywords with three breakthroughs per market", () => {
-  const html = render(React.createElement(OverviewKeywordProgress, { growth: {}, ranking: {} }));
-  assert.match(html, /核心关键词攻坚[\s\S]*?20 个词 · 6 个重点突破 · 14 个先做内容/);
-  for (const [market, label] of [["br", "巴西葡语"], ["us", "美国英语"]]) {
-    assert.match(html, new RegExp(label + " · 10 个词"));
-    const table = html.match(new RegExp('<table[^>]+aria-labelledby="market-keyword-plan-' + market + '"[^>]*>[\\s\\S]*?<\\/table>'))[0];
-    assert.equal((table.match(/data-priority="breakthrough"/g) || []).length, 3);
-    assert.equal((table.match(/data-priority="content"/g) || []).length, 7);
-  }
-  assert.match(html, /href="https:\/\/staging-website\.flatkey\.ai\/pt\/tools\/google-search-api"[^>]*>官方测试页 · 待发布审批/);
-  assert.match(html, /href="https:\/\/flatkey\.ai\/gateway"[^>]*>ai gateway</);
+
+test("market tabs combine plan and measured keywords by exact market, original term and page", () => {
+  const growth = { data: { core: [
+    { country: "BR", language: "pt-BR", keyword: "api gemini preço", url: "https://flatkey.ai/pt/blog/gemini-api-pricing",
+      rank: 5, metrics: { impressions: 38, clicks: 1, ctr: 100 / 38, end: "2026-12-05" }, otherPages: [] },
+    { country: "BR", language: "pt-BR", keyword: "aluguel gpu", url: "https://flatkey.ai/pt/compute",
+      rank: 10, metrics: { impressions: 1, clicks: 0, ctr: 0, end: "2026-12-05" }, otherPages: [] },
+    { country: "US", language: "en", keyword: "h100 rental", url: "https://flatkey.ai/compute",
+      rank: 78, metrics: { impressions: 987, clicks: 21, ctr: 2.1, end: "2026-12-05" }, otherPages: [] },
+  ], marketKeywords: [
+    { country: "US", language: "en", keyword: "h100 rental", url: "https://flatkey.ai/compute/gpus/h100",
+      rank: 14, metrics: { impressions: 53, clicks: 5, ctr: 9.4, end: "2026-12-05" } },
+  ] } };
+  const renderKeywords = () => render(React.createElement(OverviewKeywordProgress, { growth }));
+  const getRow = (html, word) => [...html.matchAll(/<tr>.*?<\/tr>/g)].map(row => row[0]).find(row => row.includes(">" + word + "</th>"));
+  try {
+    const portuguese = renderKeywords();
+    assert.match(portuguese, /role="tablist" aria-label="核心关键词市场"/);
+    assert.match(portuguese, /aria-selected="true"[^>]*>巴西葡语/);
+    assert.match(portuguese, /优先级.*预估声量.*排名.*绑定页面.*展示.*点击.*CTR/);
+    assert.doesNotMatch(portuguese, /本轮动作|关键词覆盖|当前有效关键词排名/);
+    assert.equal((portuguese.match(/>api gemini preço<\/th>/g) || []).length, 1);
+    assert.match(getRow(portuguese, "api gemini preço"), /重点突破.*100.*>5<.*\/pt\/blog\/gemini-api-pricing.*>38<.*>1<.*>2.6%/);
+    assert.match(getRow(portuguese, "aluguel gpu"), />0<.*>0%/);
+    assert.match(getRow(portuguese, "aluguel de gpu"), /待实查.*暂无数据/);
+    assert.match(getRow(portuguese, "api de busca do google"), /staging-website.*仅测试页 · 待发布审批/);
+    assert.ok(!getRow(portuguese, "h100 rental"));
+
+    selectEnglish();
+    const english = renderKeywords();
+    assert.match(english, /aria-selected="true"[^>]*>美国英语/);
+    assert.ok(!getRow(english, "api gemini preço"));
+    const h100 = getRow(english, "h100 rental");
+    assert.match(h100, />14<.*\/compute\/gpus\/h100.*季度目标页.*>53<.*>5<.*>9.4%/);
+    assert.doesNotMatch(h100, />78<|>987</);
+  } finally { overviewMarket = "br"; }
 });
-test("the overview merges ordinary coverage and effective rankings without the delivery breakdown",()=>{
-  const growth={data:{publishedCoverage:{total:120, published:75, planned:50, core:11},
-    coverage:{total:247,top50:189,markets:[{label:"美国 · 英语",count:237,share:237/247}],bands:[]}}};
-  const html=render(React.createElement(OverviewKeywordProgress,{growth,ranking:growth}));
-  assert.match(html,/<h2>关键词覆盖与排名<\/h2>[\s\S]*?关键词覆盖<\/h3>[\s\S]*?62\.5%[\s\S]*?75 \/ 120 个去重关键词[\s\S]*?当前有效关键词排名[\s\S]*?247[\s\S]*?189[\s\S]*?核心关键词排名目标[\s\S]*?核心关键词明细/);
-  assert.doesNotMatch(html,/各站点与市场的交付进度|Flatkey 季度市场配额与待排名额/);
-});
-test("indexing and effect panels remain below the overview without the task progress block",()=>{
-  const html=render(React.createElement(SeoOverview));
-  assert.match(html,/关键词覆盖与排名[\s\S]*?话题关系图[\s\S]*?GSC 404 修复进度[\s\S]*?近期优化效果/);
-  assert.doesNotMatch(html,/历史目标词监控趋势|排名页面模块|近七天任务完成进度|近七天任务逐日进度/);
+
+test("the overview keeps the ranking trend, topic network and indexing without the retired panels", () => {
+  const html = render(React.createElement(SeoOverview));
+  assert.match(html, /上榜关键词数趋势[\s\S]*?核心关键词明细[\s\S]*?话题关系图[\s\S]*?GSC 404 修复进度/);
+  assert.doesNotMatch(html, /历史目标词监控趋势|排名页面模块|近七天任务完成进度|近七天任务逐日进度|近期优化效果|查看全部优化效果/);
 });
 test("overview prioritizes comparable effects over newer pages awaiting data", () => {
   const { overviewRecentEffects } = require("../src/lib/seo-overview-progress.ts");
@@ -388,7 +411,7 @@ test("weekly and monthly tabs show exactly one period across the chart, comparis
     assert.match(html, /Flatkey 自然搜索注册（人）<\/th><td>12<\/td><td>18<\/td><td>\+6<\/td><td>\+50%/);
     assert.match(html, /Flatkey SEO成果会话/);
     assert.match(html, /博客 · 2026-11-12—2026-11-18/);
-    assert.match(html, /2026 收官季目标进度[\s\S]*SEO 总成果流量趋势[\s\S]*关键词覆盖与排名[\s\S]*核心关键词排名目标[\s\S]*核心关键词明细/);
+    assert.match(html, /2026 收官季目标进度[\s\S]*SEO 总成果流量趋势[\s\S]*上榜关键词数趋势[\s\S]*核心关键词明细/);
     assert.doesNotMatch(html, /2026-11-18：Flatkey 自然注册率|搜索词未归因/);
     const cluster = clusterAcquisitionDays(sites);
     assert.deepEqual(completeAcquisitionTotal(range, cluster),
