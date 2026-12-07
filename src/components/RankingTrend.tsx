@@ -149,7 +149,7 @@ export function RankingTrend({region = "all", module = "all", historicalScope = 
           return period?.chartValue == null ? null : period.point.counts[index] ?? null;
         }) })),
       ];
-      const latestIndex = valuesByLine[0].values.reduce((latest, value, index) => value === null ? latest : index, -1);
+      const latestIndex = valuesByLine[0].values.reduce<number>((latest, value, index) => value === null ? latest : index, -1);
       for (const { name, values } of valuesByLine) {
         const value = values[latestIndex];
         if (value != null) latestCounts.set(name, value);
