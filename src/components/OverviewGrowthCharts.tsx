@@ -6,6 +6,7 @@ import styles from "./OverviewCharts.module.css";
 import closeout from "./OverviewCloseout.module.css";
 import { CLOSEOUT_CORE_BASELINE, CLOSEOUT_TRAFFIC_TARGET, closeoutCoreGoals, closeoutCoreKeywords } from "@/lib/seo-quarter-targets";
 import { SeoAnchor } from "./SeoAnchor";
+import { OverviewMarketKeywordPlan } from "./OverviewMarketKeywordPlan";
 
 const shortDay = (day: string) => `${Number(day.slice(5, 7))}月${Number(day.slice(8, 10))}日`;
 
@@ -169,6 +170,7 @@ export function OverviewKeywordProgress({ growth, ranking }: {
       </section>
     </div>
     <div className={closeout.coreKeywords}>
+      <OverviewMarketKeywordPlan />
       <section className={closeout.ranking} aria-labelledby="closeout-ranking">
         <div>
           <h3 id="closeout-ranking">核心关键词排名目标</h3>
