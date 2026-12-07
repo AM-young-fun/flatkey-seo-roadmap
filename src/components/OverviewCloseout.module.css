@@ -94,6 +94,25 @@
 .rankStats dd { margin: 2px 0 0; color: var(--closeout-ink); font-weight: 650; }
 .coreKeywords { display: grid; gap: 16px; margin-top: 16px; }
 
+.marketPlan { min-width: 0; display: grid; gap: 14px; }
+.marketPlan h3 { scroll-margin-top: 75px; }
+.marketPlan h4 { margin: 0 0 6px; color: var(--closeout-ink); font-size: 13px; }
+.marketPlan > section { min-width: 0; }
+.marketPlan .marketPlanTable { min-width: 620px; }
+.marketPlanTable th:first-child { width: 27%; }
+.marketPlanTable th:nth-child(2),
+.marketPlanTable th:nth-child(3) { white-space: nowrap; }
+.planPriority {
+  display: inline-block;
+  border-radius: 4px;
+  padding: 2px 6px;
+  background: #f0f4f9;
+  color: var(--closeout-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.planPriority[data-priority="breakthrough"] { background: #e5effd; color: var(--closeout-blue); font-weight: 650; }
+
 .coreTable {
   width: 100%;
   border-collapse: collapse;

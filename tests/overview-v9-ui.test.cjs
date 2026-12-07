@@ -206,13 +206,26 @@ test("the closeout shows seven-day total and the latest full month daily average
   assert.match(html,/距目标 844\.8 次\/天/);
   assert.doesNotMatch(html,/预估周目标与实际|各周日均流量目标与实际|核心关键词排名目标|核心关键词明细|全部关键词前100覆盖|已获排名关键词中前50|>0 %</);
   const detail = render(React.createElement(OverviewKeywordProgress, { growth: {}, ranking: {} }));
-  assert.equal((detail.match(/<tr/g) || []).length, 12);
+  const quarterlyTable = detail.match(/<table[^>]+aria-label="核心关键词季度目标"[^>]*>[\s\S]*?<\/table>/)[0];
+  assert.equal((quarterlyTable.match(/<tr/g) || []).length, 12);
   assert.match(detail,/待实查<\/strong><small[^>]*>目标前 5/);
   assert.match(detail,/暂无数据<\/strong><small[^>]*>目标 69/);
   assert.match(detail,/暂无数据<\/strong><small[^>]*>目标待定/);
   assert.match(detail,/api gemini preço/);
   assert.match(detail,/google gemini api free tier rate limits 2026/);
   assert.match(detail,/gemini模型价格/);
+});
+test("the overview shows twenty market keywords with three breakthroughs per market", () => {
+  const html = render(React.createElement(OverviewKeywordProgress, { growth: {}, ranking: {} }));
+  assert.match(html, /核心关键词攻坚[\s\S]*?20 个词 · 6 个重点突破 · 14 个先做内容/);
+  for (const [market, label] of [["br", "巴西葡语"], ["us", "美国英语"]]) {
+    assert.match(html, new RegExp(label + " · 10 个词"));
+    const table = html.match(new RegExp('<table[^>]+aria-labelledby="market-keyword-plan-' + market + '"[^>]*>[\\s\\S]*?<\\/table>'))[0];
+    assert.equal((table.match(/data-priority="breakthrough"/g) || []).length, 3);
+    assert.equal((table.match(/data-priority="content"/g) || []).length, 7);
+  }
+  assert.match(html, /href="https:\/\/staging-website\.flatkey\.ai\/pt\/tools\/google-search-api"[^>]*>官方测试页 · 待发布审批/);
+  assert.match(html, /href="https:\/\/flatkey\.ai\/gateway"[^>]*>ai gateway</);
 });
 test("the overview merges ordinary coverage and effective rankings without the delivery breakdown",()=>{
   const growth={data:{publishedCoverage:{total:120, published:75, planned:50, core:11},
