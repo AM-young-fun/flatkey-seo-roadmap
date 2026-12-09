@@ -142,3 +142,5 @@ test('exact-period collector requests reach their own authentication without ope
  for(const headers of [{},{authorization:'Bearer wrong'},{authorization:'Bearer fixture',origin:'https://flatkey.test'}])assert.equal((await route.POST(new Request(url,{method:'POST',headers,body:'{}'}))).status,403);
  assert.equal((await route.POST(new Request(url,{method:'POST',headers:{authorization:'Bearer fixture'},body:'{}'}))).status,400);
 });
+
+test('zero-charge due preparation delegates only the exact POST to its own auth',async()=>{const u='https://flatkey.test/api/seo/growth/collection/due';assert.equal((await proxy(new NextRequest(u,{method:'POST'}))).headers.get('x-middleware-next'),'1');for(const p of [u,u+'/admin',u+'-private'])assert.equal((await proxy(new NextRequest(p))).status,401);assert.equal((await proxy(new NextRequest(u+'/admin',{method:'POST'}))).status,401)});

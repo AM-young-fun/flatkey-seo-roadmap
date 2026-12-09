@@ -42,9 +42,12 @@ async function handleCron(request: Request, scheduled = false) {
   try {
   const {runGrowthCollectionCron}=await import("@/lib/services/growth-collection");
   const {runGrowthDiscoveryCron}=await import("@/lib/services/growth-discovery");
+  const {prepareDueGrowthPeriod,advanceCompletedGrowthPeriod}=await import("@/lib/services/growth-cadence");
+  const dueReview=await prepareDueGrowthPeriod();
   // Domain discovery is auxiliary and requires its own reviewed paid manifest.
   // Never make current-page SERP monitoring wait for four Labs jobs.
   const [growth, auxiliary, serp, sourceHealth] = await Promise.allSettled([runGrowthCollectionCron({deadline:startedAt+225000}),runGrowthDiscoveryCron({deadline:startedAt+210000}),runSerpMonitorCron({ allowStart: false, allowSubmit: false, maxDurationMs: Math.max(0, 240000-(Date.now()-startedAt)) }), loadSourceSyncHealth()]);
+  const cadence=await advanceCompletedGrowthPeriod();
   const discovery=auxiliary.status==="fulfilled"?auxiliary.value:{status:"NEEDS_REVIEW",paidRequests:0};
   const needsReview = growth.status === "rejected" || auxiliary.status === "rejected" || discovery.status==="NEEDS_REVIEW" || serp.status === "rejected" || (growth.status === "fulfilled" && ["UNKNOWN","NEEDS_REVIEW"].includes(growth.value.status)) || (serp.status === "fulfilled" && serp.value.status === "NEEDS_REVIEW");
   await prisma.schedulerCheck.update({ where: { id: checkId }, data: { completedAt: new Date(), status: needsReview ? "NEEDS_REVIEW" : "COMPLETED", discoveryStatus: discovery.status,
@@ -54,7 +57,7 @@ async function handleCron(request: Request, scheduled = false) {
     await syncDisplaySourceVersion();
     await refreshDisplayViews(startedAt + 285000);
   } catch { console.error("Display refresh deferred to next coordinator"); }
-  return NextResponse.json({ status: growth.status === "fulfilled" ? growth.value.status : "NEEDS_REVIEW", discovery, growth: growth.status === "fulfilled" ? growth.value : {status:"NEEDS_REVIEW",paidRequests:0}, serp: serp.value,
+  return NextResponse.json({ status: growth.status === "fulfilled" ? growth.value.status : "NEEDS_REVIEW", dueReview, cadence, discovery, growth: growth.status === "fulfilled" ? growth.value : {status:"NEEDS_REVIEW",paidRequests:0}, serp: serp.value,
     // This is an honest baseline check, not a claim that the three protected
     // DingTalk tables have been pulled by the server.
     sourceSync: sourceHealth.status === "fulfilled" ? { ...sourceHealth.value, executed: false } : { status: "HEALTH_UNAVAILABLE", executed: false } },
