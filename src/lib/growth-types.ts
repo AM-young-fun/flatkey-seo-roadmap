@@ -54,6 +54,7 @@ export type GrowthWorkspace = {
   /** Original normal QA/liveCheck receipts; inventory itself grants no paid eligibility. */
   pageLiveChecks?: import("./growth-live-page").GrowthLivePageCheck[];
   pageLiveEvidenceComplete?: boolean;
+  publishedCollection?: ReturnType<typeof import("./growth-published-collection").publishedCollectionTargets>;
   reconciliation: {
     formalCount: number; opportunityCount: number; reviewCount: number; totalCount: number;
     /** Raw word-text union across sites; not the formal target denominator. */

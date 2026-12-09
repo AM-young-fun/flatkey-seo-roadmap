@@ -14,7 +14,7 @@ export type GrowthDiscoveryManifest={periodKey?:string;id:string;site:string;cou
 export type GrowthDiscoveryState={id:string;version:number;manifest:GrowthDiscoveryManifest;approval:{actor:"human";hash:string;maxCostMicros:number;approvedAt:string}|null;pages:{index:number;runId:string;offset:number;status:"CLAIMED"|"SAVED"|"UNKNOWN";rawHash:string|null;returned:number|null;total:number|null;truncated:boolean|null;collectedAt:string|null;actualCostMicros:number|null}[];nextPage:number;complete:boolean;reason:string};
 export function buildGrowthDiscoveryManifest(input:Extract<z.infer<typeof growthDiscoveryCommandSchema>,{action:"prepare"}>,connectionVersion:number,now=new Date()):GrowthDiscoveryManifest{
   const market=GROWTH_COLLECTION_MARKETS[input.country as keyof typeof GROWTH_COLLECTION_MARKETS];
-  if(!market||market.language!==input.language)throw new GrowthCollectionError("discovery_market","原国家与语言不一致或未支持，禁止回落市场");
+  if(!market||input.country==="CN"||market.language!==input.language)throw new GrowthCollectionError("discovery_market","原国家与语言不一致或未支持，禁止回落市场");
   if(input.periodKey){
     serpPeriodFromKey(input.periodKey);
     if(input.site!=="flatkey.ai"||!["US","JP","ES","BR"].includes(input.country)||input.limit!==1000||input.maxPages!==1||input.id!==`period_${input.periodKey}_${input.country}`)throw new GrowthCollectionError("discovery_period_scope","原期次仅沿Flatkey原四国、原ID、首批1000条和offset0，不扩页或换站");

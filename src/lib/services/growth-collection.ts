@@ -33,6 +33,7 @@ export async function saveGrowthCollection(raw:unknown,actor:"human"|"collector"
   const command=growthCollectionCommandSchema.parse(raw),eventId=`growth-collection:${command.requestId}`,requestHash=collectionHash({actor,command});
   const [workspace,config,connection]=await Promise.all([loadGrowthCollectionWorkspace(false,now),prisma.serpMonitorConfig.findUnique({where:{id:SERP_CONFIG_ID}}),prisma.dataForSeoConnection.findUnique({where:{siteDomain:"flatkey.ai"}})]);
   if(!workspace.reconciliation.sources.some(source=>source.name.startsWith("全部已存SERP")&&source.available))throw new GrowthCollectionError("saved_results_unavailable","已存SERP尚未读齐，不能丢弃已有结果重新付费",503);
+  if(!workspace.publishedCollection||workspace.reconciliation.sources.some(source=>!source.available&&["已存域名发现","已存逐页搜索观测","现有逐页上线验收"].some(name=>source.name.startsWith(name))))throw new GrowthCollectionError("published_sources_unavailable","全部已建页所需历史来源尚未读齐；保留原清单，不静默缩小收费范围",503);
   if(!config||!connection)throw new GrowthCollectionError("connection_missing","真实预算配置或供应商连接未就绪，未提交任何请求");
   const proposal=buildGrowthCollectionManifest(workspace,command.periodKey,{revision:config.revision,connectionVersion:connection.connectionVersion},now);
   return prisma.$transaction(async tx=>{
