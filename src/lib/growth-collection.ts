@@ -8,7 +8,7 @@ import { nextSerpPeriodKey, serpPeriodFromKey } from "./serp-periods";
 
 export const GROWTH_COLLECTION_KIND = "growth-collection";
 export const GROWTH_COLLECTION_SCOPE = "GROWTH_APPROVED";
-export const GROWTH_COLLECTION_POLICY = "all-published-markets-v2";
+export const GROWTH_COLLECTION_POLICY = "all-published-target-markets-v3";
 export const GROWTH_COLLECTION_MARKETS = {
   US: { language: "en", languageCode: "en", locationCode: 2840, searchDomain: "google.com" },
   JP: { language: "ja", languageCode: "ja", locationCode: 2392, searchDomain: "google.co.jp" },
