@@ -365,3 +365,12 @@ test("acquisition comparisons use full Thursday-to-Wednesday weeks and natural m
   assert.deepEqual(leap.month.current, { start: "2024-02-01", end: "2024-02-29" });
   assert.deepEqual(acquisitionComparisonRanges("2026-01-01").month.current, { start: "2025-12-01", end: "2025-12-31" });
 });
+
+test("selected cutoff remains visible while the older module archive loads",()=>{
+ const { TrafficRegistrationSummary }=require("../src/components/TrafficRegistrationSummary.tsx");
+ const selected={...overviewRange,end:"2026-11-27"};
+ const html=render(React.createElement(TrafficRegistrationSummary,{dates:{range:selected,isDefault:false},read:{data:{...overviewRange,automatic:true,completeWeekEnd:overviewRange.end,modules:{complete:false,sessions:{}},moduleDays:[]},pending:true,hasSettled:true}}));
+ assert.match(html,/统计截至 2026-11-27/);
+ assert.match(html,/2026-11-21 — 2026-11-27/);
+ assert.doesNotMatch(html,/统计截至 2026-11-23/);
+});
