@@ -64,7 +64,7 @@ export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === "/api/seo/ranking-notice") return NextResponse.next();
   // The handler accepts collector credentials and rejects unauthenticated reads/writes.
   if (request.nextUrl.pathname === "/api/traffic/registrations") return NextResponse.next();
-  if (["/api/seo/traffic-summary", "/api/seo/earned-acquisition"].includes(request.nextUrl.pathname)
+  if (["/api/seo/traffic-summary", "/api/seo/earned-acquisition", "/api/seo/acquisition-period"].includes(request.nextUrl.pathname)
     && ["GET", "POST"].includes(request.method)) return NextResponse.next();
   // These endpoints check their own dedicated credentials, even when page
   // login is disabled. Those credentials cannot access management routes.
