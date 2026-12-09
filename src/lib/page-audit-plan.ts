@@ -55,6 +55,9 @@ export function planKeywordPageAudit(payload: PageAuditPayload, priorRows: PageA
       }
     }
   }
+  if (payload.scope === "live-recheck") for (const {before,snapshot} of proposed) {
+    if(before.mappingStatus!=="READY"||before.targetUrls.length!==1||normalizeAuditPageUrl(before.targetUrls[0])!==snapshot.pageUrl)throw new ImportRequestError(`关键词「${snapshot.keyword}」原关联不再是同一READY单页；只复核原页，不修改人工映射`,409);
+  }
   const result: PageAuditResult = { kind: "page-audit", requestId: payload.requestId, targetDomain: payload.targetDomain, action: payload.action,
     ...(payload.scope ? { scope: payload.scope } : {}),
     imported: changed.length, duplicate: changed.length === 0, stateHash,
@@ -70,7 +73,7 @@ export function planKeywordPageAudit(payload: PageAuditPayload, priorRows: PageA
     if ((previous?.observedAt && checkedAt <= previous.observedAt.getTime()) || (row.before.curatedAt && checkedAt < row.before.curatedAt.getTime())) throw new ImportRequestError(`关键词 ${row.snapshot.keyword} 的页面证据早于已有审核，请重新核验`, 409);
     const { before, snapshot } = row;
     const after = { mappingStatus: before.mappingStatus, targetUrls: [...before.targetUrls], candidateUrls: [...before.candidateUrls], auditReason: before.auditReason };
-    if (snapshot.verdict !== "REVIEW") {
+    if (snapshot.verdict !== "REVIEW" && payload.scope !== "live-recheck") {
       after.mappingStatus = snapshot.verdict === "VERIFIED" ? "READY" : ["MISSING", "NO_MATCH"].includes(snapshot.verdict) ? "NEEDS_BUILD" : snapshot.verdict === "CONTENT_GAP" ? "NEEDS_EXPANSION" : "NEEDS_REMAP";
       after.targetUrls = snapshot.verdict === "VERIFIED" ? [snapshot.pageUrl!, ...(snapshot.additionalPages ?? []).map(page => page.pageUrl)] : [];
       after.candidateUrls = [...new Set([...before.candidateUrls, ...before.targetUrls, ...(snapshot.verdict !== "VERIFIED" && snapshot.pageUrl ? [snapshot.pageUrl] : [])])].filter(url => !after.targetUrls.includes(url));

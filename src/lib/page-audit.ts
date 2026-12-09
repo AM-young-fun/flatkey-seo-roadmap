@@ -44,7 +44,7 @@ export const keywordWorkPlanSchema = z.object({
 export type KeywordWorkPlan = z.infer<typeof keywordWorkPlanSchema>;
 export const pageAuditSchema = z.object({
   kind: z.literal("page-audit"), requestId: z.string().trim().min(1).max(160).regex(/^[\w.:-]+$/),
-  scope: z.literal("published-link").optional(),
+  scope: z.enum(["published-link", "live-recheck"]).optional(),
   targetDomain: pageAuditDomainSchema, action: z.enum(["preview", "apply"]),
   expectedStateHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   rows: z.array(z.object({
@@ -58,11 +58,11 @@ export const pageAuditSchema = z.object({
     inventory: z.object({ sourceUrl: localPage, pageCount: z.number().int().positive().max(1000000), checkedAt: z.iso.datetime({ offset: true }) }).strict().optional(),
   }).strict()).min(1).max(30),
 }).strict().superRefine((input, context) => {
-  const publishedLink = input.scope === "published-link";
+  const publishedLink = input.scope === "published-link", liveRecheck = input.scope === "live-recheck";
   if (publishedLink && input.targetDomain !== "flatkey.ai") {
     context.addIssue({ code: "custom", path: ["targetDomain"], message: "已上线页面关联只适用于 Flatkey" });
   }
-  if (publishedLink && input.action === "apply" && !input.expectedStateHash) {
+  if ((publishedLink || liveRecheck) && input.action === "apply" && !input.expectedStateHash) {
     context.addIssue({ code: "custom", path: ["expectedStateHash"], message: "请先预览当前批次，再保存页面关联" });
   }
   const seen = new Set<string>();
@@ -72,7 +72,7 @@ export const pageAuditSchema = z.object({
       ...(row.additionalPages ?? []).flatMap(page => [page.pageUrl, page.canonicalUrl]),
       ...(row.workPlan?.pageUrls ?? []), row.workPlan?.previousPageUrl, row.workPlan?.plannedPageUrl];
     if (urls.some(url => typeof url === "string" && !isAuditPageForSite(url, input.targetDomain))) issue("所有页面、目录及规划地址必须属于本次审核的网站");
-    if (publishedLink && (row.verdict !== "VERIFIED" || row.additionalPages?.length ||
+    if ((publishedLink || liveRecheck) && (row.verdict !== "VERIFIED" || row.additionalPages?.length ||
       (row.workPlan && (row.workPlan.action !== "LINK" || row.workPlan.plannedPageUrl)))) {
       issue("每个正式词只接受一个已上线页面及 VERIFIED / LINK 核验结果");
     }

@@ -858,3 +858,17 @@ test("apply failures report only safe operation diagnostics and never retry a mu
   assert.ok(!JSON.stringify(diagnostic).includes("private-host"));
   assert.equal(state.dataWrites, 0);
 });
+
+
+test("live-recheck preserves every manual member field and writes only fresh same-page QA evidence", async () => {
+ const original=addMember('keyword-1',{mappingStatus:'READY',targetUrls:['https://flatkey.ai/blog/verified-api'],protected:true});const before=structuredClone(original);
+ const command=payload([auditRow()],{action:'preview',scope:'live-recheck'});
+ const preview=await auditKeywordPages(command);assert.equal(preview.imported,1);assert.deepEqual(preview.changes[0].fields,[]);
+ const saved=await auditKeywordPages({...command,action:'apply',expectedStateHash:preview.stateHash});assert.equal(saved.imported,1);assert.equal(state.sourceRows.length,1);assert.deepEqual(state.memberships[0],before);assert.equal(state.membershipWrites.length,0);
+ const mismatched=payload([auditRow(undefined,{pageUrl:'https://flatkey.ai/different',canonicalUrl:'https://flatkey.ai/different'})],{action:'preview',scope:'live-recheck'});
+ await assert.rejects(auditKeywordPages(mismatched),/原关联/);
+ original.targetUrls.push('https://flatkey.ai/second');await assert.rejects(auditKeywordPages(command),/原关联/);original.targetUrls.pop();
+ original.mappingStatus='REVIEW';await assert.rejects(auditKeywordPages(command),/原关联/);
+ assert.equal(pageAuditSchema.safeParse({...command,action:'apply'}).success,false);
+ const unauthorized=await POST(request(command,'Bearer fictional-page-audit-import-token'));assert.equal(unauthorized.status,401);
+});

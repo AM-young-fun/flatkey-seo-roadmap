@@ -9,11 +9,12 @@ import { MAX_IMPORT_BYTES } from "@/lib/ranking-import";
 function readPublishedLinkBatch(text: string): PageAuditPayload {
   const input = JSON.parse(text);
   const site = Array.isArray(input?.sites) && input.sites.length === 1 ? input.sites[0] : input;
-  if (site?.targetDomain !== "flatkey.ai" || (Array.isArray(input?.sites) && input.sites.length !== 1)) {
+  const recheck = site?.scope === "live-recheck";
+  if ((!recheck && site?.targetDomain !== "flatkey.ai") || (Array.isArray(input?.sites) && input.sites.length !== 1)) {
     throw new Error("请选择只含 Flatkey 页面核实结果的文件");
   }
   const parsed = pageAuditSchema.safeParse({
-    kind: "page-audit", scope: "published-link", action: "preview", targetDomain: site.targetDomain,
+    kind: "page-audit", scope: recheck ? "live-recheck" : "published-link", action: "preview", targetDomain: site.targetDomain,
     requestId: site.requestId ?? input.requestId ?? `published-link-${crypto.randomUUID()}`,
     rows: site.rows,
   });
@@ -32,7 +33,7 @@ function verifyPublishedLinkReceipt(result: PageAuditResult, command: PageAuditP
   const expected = new Map(command.rows.map(row => [normalizeKeywordText(row.keyword), normalizeAuditPageUrl(row.pageUrl!)]));
   for (const row of result.changes) {
     if (row.verdict !== "VERIFIED" || row.mappingStatusAfter !== "READY" || !Array.isArray(row.targetUrlsBefore)
-      || row.targetUrlsBefore.length !== 0 || !Array.isArray(row.targetUrlsAfter) || row.targetUrlsAfter.length !== 1
+      || (command.scope === "live-recheck" ? row.mappingStatusBefore !== "READY" || JSON.stringify(row.targetUrlsBefore) !== JSON.stringify(row.targetUrlsAfter) || row.fields.length !== 0 : row.targetUrlsBefore.length !== 0) || !Array.isArray(row.targetUrlsAfter) || row.targetUrlsAfter.length !== 1
       || expected.get(row.keyword) !== row.targetUrlsAfter[0]) {
       throw new Error("回执中的正式词或目标页面不匹配，请重新核对");
     }
@@ -107,8 +108,8 @@ export function PageAuditImportPanel() {
   }
 
   return <section className="dailyPanel" aria-labelledby="published-link-heading">
-    <h2 id="published-link-heading">已有正式词的页面关联</h2>
-    <p>为尚未关联页面的 Flatkey 正式词，确认官网已上线且符合搜索意图的规范页。</p>
+    <h2 id="published-link-heading">正式词页面关联与原页复核</h2>
+    <p>为尚未关联页面的 Flatkey 正式词确认规范页；live-recheck 文件只更新三站已有同一页面的实测证据，保留原人工关联。</p>
     <label>页面核实 JSON <input type="file" accept="application/json,.json" disabled={busy} onChange={event => {
       const file = event.currentTarget.files?.[0];
       event.currentTarget.value = "";
