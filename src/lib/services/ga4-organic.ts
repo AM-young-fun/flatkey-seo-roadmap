@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import "server-only";
 import { GA4_HOST_SCOPE, GA4_REGISTRATION_METRIC, ga4RegistrationFilter, FLATKEY_ENTRY_HOSTS, ga4HostFilter } from "../ga4-host-scope";
 
@@ -590,4 +592,74 @@ export async function fetchGa4RollingOrganicWeek(
     intervalStart: new Date(from).toISOString(), intervalEnd: new Date(to).toISOString(), method: "whole_interval_scalar",
     wholeIntervalScalar: { version: "ga4-whole-interval-v1", queryHash, observedAt, reference },
   });
+}
+
+/** Scalar requests preserve whole-period distinct users; hour FILTERS align foreign properties to LA without summing users. */
+export async function fetchGa4AcquisitionPeriod(site: { domain: string; ga4: string; ga4TimeZone: string; hosts: readonly string[] }, range: DateRange, now = new Date(), previous?: import("../seo-acquisition-period").AcquisitionPeriod) {
+  if (!validRange(range)) throw new GoogleReadError("invalid_response", "Invalid period");
+  const from = Date.parse(reportDayStart(range.start)), to = Date.parse(reportDayStart(shiftDay(range.end, 1)));
+  if (to > now.getTime()) throw new GoogleReadError("source_window_open", "LA period is open");
+  const native = site.ga4TimeZone === "America/Los_Angeles";
+  const formatter = new Intl.DateTimeFormat("en-CA", { timeZone: site.ga4TimeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" });
+  const localHour = (instant: number) => { const x = Object.fromEntries(formatter.formatToParts(new Date(instant)).map(part => [part.type, part.value])); return `${x.year}${x.month}${x.day}${x.hour}`; };
+  const buckets = Array.from({ length: (to - from) / 3600000 }, (_, index) => localHour(from + index * 3600000));
+  if (!native && new Set(buckets).size !== buckets.length) throw new GoogleReadError("source_hour_ambiguous", "Ambiguous source hours");
+  const sourceDate = (hour: string) => `${hour.slice(0, 4)}-${hour.slice(4, 6)}-${hour.slice(6, 8)}`;
+  const sourceRange = native ? range : { start: sourceDate(buckets[0]), end: sourceDate(buckets.at(-1)!) };
+  const boundary = native ? [] : [{ filter: { fieldName: "dateHour", inListFilter: { values: buckets, caseSensitive: true } } }];
+  const filters = seoAcquisitionFilters(site.domain), token = await accessToken(), references: string[] = [];
+  const retain = async (query: ReportQuery, report: Report) => {
+    if (!process.env.SEO_ACQUISITION_SOURCE_DIR) return;
+    const hash = createHash("sha256").update(JSON.stringify(query)).digest("hex"), directory = process.env.SEO_ACQUISITION_SOURCE_DIR;
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    await writeFile(join(directory, `${site.domain}-${range.start}-${range.end}-${hash}.json`), JSON.stringify({ observedAt: new Date().toISOString(), property: site.ga4, query, report }, null, 2) + "\n", { mode: 0o600 });
+  };
+  const read = async (filter: unknown, name = "sessions", hostScoped = true) => {
+    const query: ReportQuery = { dateRanges: [{ startDate: sourceRange.start, endDate: sourceRange.end }], metrics: [{ name }],
+      dimensionFilter: { andGroup: { expressions: [...(hostScoped ? [ga4HostFilter(site.hosts)] : []), ...boundary, filter] } }, keepEmptyRows: true, limit: "1" };
+    const report = await requestReport(site.ga4, token, "runReport", query);
+    await retain(query, report);
+    if (report.metadata?.timeZone !== site.ga4TimeZone || qualityReasons(report).length || report.rows?.length !== 1 || report.rowCount !== 1 || (report.rows[0].dimensionValues?.length ?? 0) !== 0) throw new GoogleReadError("source_quality_incomplete", "Exact period scalar unavailable");
+    references.push(`https://analyticsdata.googleapis.com/v1beta/properties/${site.ga4}:runReport#sha256=${createHash("sha256").update(JSON.stringify(query)).digest("hex")}`);
+    return metric(report.rows[0], 0);
+  };
+  const [organic, external, owned] = previous ? [previous.organic, previous.external, previous.owned] : await Promise.all([read(filters.organic), read(filters.external), read(filters.owned)]);
+  const seo = { orGroup: { expressions: [filters.organic, filters.external, filters.owned] } };
+  const optional = async (filter: unknown, name: string, hostScoped = true) => read(filter, name, hostScoped).catch(() => null);
+  const [users, registrations, organicRegistrations] = await Promise.all([
+    previous ? previous.users : optional(seo, "totalUsers"),
+    previous?.registrationScope === "property-distinct-first-user-v1" ? previous.registrations : optional(exact("eventName", "sign_up_success"), "totalUsers", false),
+    previous?.registrationScope === "property-distinct-first-user-v1" ? previous.organicRegistrations : optional({ andGroup: { expressions: [exact("eventName", "sign_up_success"), exact("firstUserPrimaryChannelGroup", "Organic Search")] } }, "totalUsers", false),
+  ]);
+  // Sessions can be displayed per LA day only when source buckets reconcile to the scalar.
+  // Never use bucketed users or registrations for interval distinct counts.
+  const dailyDates = Array.from({ length: (Date.parse(range.end) - Date.parse(range.start)) / 86400000 + 1 }, (_, i) => shiftDay(range.start, i));
+  const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" });
+  const hourDay = new Map(buckets.map((bucket, index) => [bucket, dayFormat.format(new Date(from + index * 3600000))]));
+  const dailyRows = new Map(dailyDates.map(date => [date, { date, organic: 0, external: 0, owned: 0 }]));
+  let daily: Array<{ date: string; organic: number; external: number; owned: number }> | undefined = previous?.daily;
+  try {
+    if (previous?.daily) throw Error("reuse_daily");
+    for (const [key, expected] of [["organic", organic], ["external", external], ["owned", owned]] as const) {
+      const query: ReportQuery = { dateRanges: [{ startDate: sourceRange.start, endDate: sourceRange.end }], dimensions: [{ name: native ? "date" : "dateHour" }], metrics: [{ name: "sessions" }],
+        dimensionFilter: { andGroup: { expressions: [ga4HostFilter(site.hosts), ...boundary, filters[key]] } }, keepEmptyRows: true, limit: "10000" };
+      const report = await requestReport(site.ga4, token, "runReport", query);
+    await retain(query, report);
+      if (report.metadata?.timeZone !== site.ga4TimeZone || qualityReasons(report).length || (report.rowCount ?? 0) !== (report.rows?.length ?? 0)) throw Error("daily_quality");
+      const seen = new Set<string>(); let total = 0;
+      for (const row of report.rows ?? []) {
+        const raw = row.dimensionValues?.[0]?.value ?? "";
+        const day = native ? `${raw.slice(0,4)}-${raw.slice(4,6)}-${raw.slice(6,8)}` : hourDay.get(raw);
+        if (!day || !dailyRows.has(day) || seen.has(raw)) throw Error("daily_boundary");
+        seen.add(raw); const value = metric(row, 0); total += value; dailyRows.get(day)![key] += value;
+      }
+      if (!native && total !== expected) throw Error("daily_scalar_mismatch");
+      references.push(`https://analyticsdata.googleapis.com/v1beta/properties/${site.ga4}:runReport#sha256=${createHash("sha256").update(JSON.stringify(query)).digest("hex")}`);
+    }
+    daily = [...dailyRows.values()];
+  } catch { /* Preserve exact scalar evidence; daily chart remains explicitly incomplete. */ }
+  return { site: site.domain, property: site.ga4, sourceTimezone: site.ga4TimeZone, timezone: "America/Los_Angeles" as const, ...range,
+    intervalStart: new Date(from).toISOString(), intervalEnd: new Date(to).toISOString(), observedAt: new Date().toISOString(),
+    scope: "seo-earned-sessions-v2" as const, registrationScope: "property-distinct-first-user-v1" as const, method: native ? "native_scalar" as const : "source_hour_filter_scalar" as const,
+    organic, external, owned, users, registrations, organicRegistrations, ...(daily ? { daily } : {}), references: [...(previous?.references ?? []), ...references], complete: true as const };
 }

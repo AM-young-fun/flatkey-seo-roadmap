@@ -1,18 +1,19 @@
 "use client";
 
 import { Fragment, useId, useRef, useState } from "react";
-import { acquisitionComparisonPeriod, acquisitionTrend, clusterAcquisitionDays, completeAcquisitionTotal, FLATKEY_SEO_SITE } from "@/lib/seo-acquisition-overview";
+import { seoAcquisitionSites } from "@/lib/seo-earned-acquisition";
 import { rangeDays } from "@/lib/seo-analytics";
-import { acquisitionComparisonRanges, type DateRange } from "@/lib/seo-date-range";
+import { rollingAcquisitionRanges as acquisitionComparisonRanges, latestClosedLa7DayRange, type DateRange } from "@/lib/seo-date-range";
 import { OVERVIEW_PAGE_MODULES } from "@/lib/seo-overview-scope";
-import type { TrafficSummaryPeriod } from "@/lib/seo-traffic-summary";
 import type { TrafficOverview } from "@/lib/seo-traffic-overview";
 import { BarPlot, chartNumber, LinePlot } from "./OverviewCharts";
 import { useSeoRead } from "./useSeoAnalytics";
-import { useEarnedAcquisition } from "./useEarnedAcquisition";
 import styles from "./SeoTrafficPeriods.module.css";
 
-type Period = ReturnType<typeof acquisitionComparisonPeriod>;
+type ExactPeriodRead = { sites: import("@/lib/seo-acquisition-period").AcquisitionPeriod[]; total: ReturnType<typeof import("@/lib/seo-acquisition-period").acquisitionPeriodTotal>; missingSites: string[] };
+function useExactPeriod(range: DateRange) {
+  return useSeoRead<ExactPeriodRead>("/api/seo/acquisition-period?" + new URLSearchParams(range), { showFeedback: false });
+}
 const metrics = [
   ["sessions", "SEO 成果会话"],
   ["organic", "自然搜索"],
@@ -34,54 +35,50 @@ function ComparisonRow({ label, previous, current, strong = false, coverage }: {
   </tr>;
 }
 
-function usePeriodRegistrations(range: DateRange) {
-  const query = new URLSearchParams({ view: "period", ...range });
-  return useSeoRead<{ period: TrafficSummaryPeriod | null }>("/api/seo/traffic-summary?" + query, { showFeedback: false });
-}
 
-function ComparisonTable({ title, dates, previous, current }: {
+function ComparisonTable({ title, dates }: {
   title: string; dates: ReturnType<typeof acquisitionComparisonRanges>["week"];
-  previous: Period; current: Period;
 }) {
-  const baseline = usePeriodRegistrations(dates.previous);
-  const latest = usePeriodRegistrations(dates.current);
-  const previousRegistrations = baseline.data?.period?.organicRegistrations?.value ?? null;
-  const currentRegistrations = latest.data?.period?.organicRegistrations?.value ?? null;
+  const prior = useExactPeriod(dates.previous);
+  const present = useExactPeriod(dates.current);
+
+
+  const previousRegistrations = prior.data?.sites.find(row => row.site === "flatkey.ai")?.organicRegistrations ?? null;
+  const currentRegistrations = present.data?.sites.find(row => row.site === "flatkey.ai")?.organicRegistrations ?? null;
   const daysLabel = (which: "previous" | "current", days: number) => {
     const { start, end } = dates[which];
     return `${start} — ${end}（${days} 天）`;
   };
   return <section className={styles.comparison}>
     <h3>{title}</h3>
-    <p className={styles.period}><span><b>上期</b> {daysLabel("previous", previous.days)}</span>
-      <span><b>本期</b> {daysLabel("current", current.days)}</span></p>
-    {(!previous.total || !current.total) && <p className={styles.period}>全站点合计需覆盖每站的完整统计日。</p>}
+    <p className={styles.period}><span><b>上期</b> {daysLabel("previous", rangeDays(dates.previous).length)}</span>
+      <span><b>本期</b> {daysLabel("current", rangeDays(dates.current).length)}</span></p>
+    {(!prior.data?.total || !present.data?.total) && <p className={styles.period}>全站点合计需覆盖每站的完整统计日。</p>}
     <div className={styles.scroll} tabIndex={0} role="region" aria-label={`${title}会话明细`}>
       <table className={styles.comparisonTable}>
         <thead><tr><th scope="col">指标</th><th scope="col">上期</th><th scope="col">本期</th>
           <th scope="col">增减</th><th scope="col" title="上期大于 0 且两期数据齐全时计算">环比</th></tr></thead>
         <tbody>
           {metrics.map(([key, label]) => <ComparisonRow key={key} label={label} strong={key === "sessions"}
-            previous={previous.total?.[key] ?? null} current={current.total?.[key] ?? null} />)}
+            previous={prior.data?.total?.[key] ?? null} current={present.data?.total?.[key] ?? null} />)}
           <ComparisonRow label="Flatkey 自然搜索注册（人）"
             previous={previousRegistrations} current={currentRegistrations} />
-          {current.days !== previous.days && <ComparisonRow label="日均 SEO 成果"
-            previous={previous.total ? previous.total.sessions / previous.days : null}
-            current={current.total ? current.total.sessions / current.days : null} />}
+
         </tbody>
         <tbody>
           <tr className={styles.siteDivider}><th colSpan={5} scope="rowgroup">各站 SEO 成果会话</th></tr>
-          {current.coverage.map((site, index) => <ComparisonRow key={site.domain} label={site.name}
-            previous={previous.coverage[index].sessions} current={site.sessions}
-            coverage={[`${previous.coverage[index].covered}/${previous.days} 天`, `${site.covered}/${current.days} 天`]} />)}
+          {seoAcquisitionSites.map(site => <ComparisonRow key={site.domain} label={site.name}
+            previous={(() => { const row = prior.data?.sites.find(row => row.site === site.domain); return row ? row.organic + row.external + row.owned : null; })()} current={(() => { const row = present.data?.sites.find(row => row.site === site.domain); return row ? row.organic + row.external + row.owned : null; })()}
+            coverage={["同窗整段来源待齐", "同窗整段来源待齐"]} />)}
         </tbody>
       </table>
     </div>
-    {baseline.error || latest.error ? <div className="loadError" role="alert"><span>{baseline.error ?? latest.error}</span>
-      <button type="button" onClick={() => { if (baseline.error) baseline.retry(); if (latest.error) latest.retry(); }}>重试注册数据</button></div>
-      : baseline.pending || latest.pending ? <p className={styles.note} role="status">正在读取去重注册数据…</p>
+    {prior.error || present.error ? <div className="loadError" role="alert"><span>{prior.error ?? present.error}</span>
+      <button type="button" onClick={() => { if (prior.error) prior.retry(); if (present.error) present.retry(); }}>重试同窗数据</button></div>
+      : prior.pending || present.pending ? <p className={styles.note} role="status">正在读取去重注册数据…</p>
       : (previousRegistrations === null || currentRegistrations === null) && <p className={styles.note}>两期整段注册数据待归档齐全。</p>}
-    <p className={styles.note}>会话按各站 GA4 时区统计。注册为 Flatkey 首次自然搜索获客后成功注册的整段去重人数。</p>
+    <p className={styles.note}>{present.data?.sites.map(site => `${site.site} · ${site.sourceTimezone} · ${site.observedAt}`).join("；")}</p>
+    <p className={styles.note}>会话统一按洛杉矶边界，保留各属性来源时区；注册为 Flatkey 首次自然搜索获客后成功注册的整段去重人数，不累计逐日人数。</p>
   </section>;
 }
 
@@ -120,8 +117,8 @@ function ModuleShares({ range, overview }: { range: DateRange; overview: Traffic
 }
 
 const periods = [
-  { key: "week", tab: "周环比", title: "周度环比", note: "完整统计周 · 周四至周三" },
-  { key: "month", tab: "月环比", title: "月度环比", note: "完整自然月" },
+  { key: "week", tab: "近 7 天", title: "滚动 7 天环比", note: "洛杉矶完整日 · 六站 SEO 成果" },
+  { key: "month", tab: "近 30 天", title: "滚动 30 天环比", note: "洛杉矶完整日 · 六站 SEO 成果" },
 ] as const;
 
 type TrafficPeriod = typeof periods[number]["key"];
@@ -130,17 +127,16 @@ export function SeoTrafficPeriods({ overview }: { overview: TrafficOverview }) {
   const [selected, setSelected] = useState<TrafficPeriod>("week");
   const tabsId = useId();
   const tabRefs = useRef<Partial<Record<TrafficPeriod, HTMLButtonElement | null>>>({});
-  const ranges = acquisitionComparisonRanges(overview.end);
-  const read = useEarnedAcquisition({
-    start: ranges.month.previous.start,
-    end: [ranges.week.current.end, ranges.month.current.end].sort().at(-1)!,
-  });
-  const sites = read.data?.sites ?? [];
-  const cluster = clusterAcquisitionDays(sites);
-  const flatkeyDaily = sites.find(site => site.domain === FLATKEY_SEO_SITE)?.daily ?? [];
+  const [asOf] = useState(() => latestClosedLa7DayRange().end);
+  const ranges = acquisitionComparisonRanges(asOf);
   const dates = ranges[selected];
-  const totals = completeAcquisitionTotal(dates.current, cluster);
-  const trend = acquisitionTrend(rangeDays(dates.current), cluster, flatkeyDaily);
+  const exact = useExactPeriod(dates.current);
+  const totals = exact.data?.total ?? null;
+  const trend = rangeDays(dates.current).map(label => {
+    const rows = exact.data?.sites.map(site => site.daily?.find(day => day.date === label));
+    const complete = rows?.length === 6 && rows.every(Boolean);
+    return { label, value: complete ? rows.reduce((n, row) => n + row!.organic, 0) : null, prior: complete ? rows.reduce((n, row) => n + row!.external + row!.owned, 0) : null };
+  });
 
   return <>
     <div className={styles.tabs} role="tablist" aria-label="流量环比周期">
@@ -159,24 +155,22 @@ export function SeoTrafficPeriods({ overview }: { overview: TrafficOverview }) {
     {periods.map(({ key, title, note }) => <div key={key} id={`${tabsId}-${key}-panel`} role="tabpanel"
       aria-labelledby={`${tabsId}-${key}`} hidden={key !== selected}>
       {key === selected && <>
-        <section className={styles.trend} aria-label="全站点 SEO 成果" aria-busy={read.pending || undefined}>
+        <section className={styles.trend} aria-label="全站点 SEO 成果" aria-busy={exact.pending || undefined}>
           <div className={styles.trendSummary}>
             <p className={styles.total}>SEO 成果会话 <strong>{chartNumber(totals?.sessions)}</strong>{totals ? " 次" : null}</p>
             <p className={styles.note}>{dates.current.start} — {dates.current.end} · {note}</p>
           </div>
-          {read.error ? <div className="loadError" role="alert"><span>{read.error}</span>
-            <button type="button" onClick={read.retry}>重试会话数据</button></div>
-            : read.pending && !read.data ? <p className={styles.note} role="status">正在读取会话数据…</p>
-              : totals === null ? <p className={styles.note}>本期全站点会话数据待归档齐全。</p> : null}
+          {exact.error ? <div className="loadError" role="alert"><span>{exact.error}</span>
+            <button type="button" onClick={exact.retry}>重试会话数据</button></div>
+            : exact.pending && !exact.data ? <p className={styles.note} role="status">正在读取会话数据…</p>
+              : totals === null ? <p className={styles.note}>本期六站同窗来源待齐：{exact.data?.missingSites.join("、") ?? "正在读取"}。</p> : null}
           <LinePlot rows={trend} unit="次会话" detailUnit="次" series={["自然流量", "外链"]}
-            rightAxis={{ label: "Flatkey 自然注册率", unit: "%" }} />
-          <p className={styles.note}>Flatkey 自然注册率按日计算，为首次获客渠道是自然搜索的去重注册人数除以同渠道当天去重访客数。</p>
+ />
+          <p className={styles.note}>逐日曲线仅合计同一洛杉矶日期的六站实测来源；缺站日留空。跨日会话使逐日和可能不同于整段 GA4，会话卡片与环比使用整段实测值。注册按整段去重。</p>
           <p className={styles.note}>外链含非广告站外引荐和集群站跳转，排除 X 等社媒帖子及可识别的付费广告。</p>
         </section>
         <div className={styles.periodLayout}>
-          {read.data && <ComparisonTable title={title} dates={dates}
-            previous={acquisitionComparisonPeriod(dates.previous, sites, cluster)}
-            current={acquisitionComparisonPeriod(dates.current, sites, cluster)} />}
+          <ComparisonTable title={title} dates={dates} />
           <ModuleShares range={dates.current} overview={overview} />
         </div>
       </>}

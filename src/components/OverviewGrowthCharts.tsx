@@ -34,24 +34,24 @@ export function OverviewGoalCharts({ traffic, trafficStatus }: {
 
   return <ChartPanel title="2026 收官季目标进度" note={note} className={closeout.panel}>
     <section className={closeout.traffic} aria-labelledby="closeout-traffic">
-      <h3 id="closeout-traffic">Flatkey SEO成果会话</h3>
+      <h3 id="closeout-traffic">六站 SEO 成果会话</h3>
       <dl className={closeout.trafficStats}>
         <div><dt>{traffic?.mode === "final" ? "季末实绩" : fallback ? "上次归档 7 日合计" : "最近 7 日合计"}</dt>
           <dd className={closeout.primaryValue}>{sessions === null ? <small>待采集</small> : <>{chartNumber(sessions)} <small>次</small></>}</dd></div>
-        <div><dt>月度日均</dt>
+        <div><dt>近 30 日日均</dt>
           <dd className={closeout.primaryValue}>{monthlyDaily === null ? <small>待采集</small> : <>{chartNumber(monthlyDaily)} <small>次/天</small></>}</dd>
           {monthly && <p>{shortRange(monthly.start, monthly.end)}</p>}</div>
         <div><dt>季度日均目标</dt><dd>{chartNumber(CLOSEOUT_TRAFFIC_TARGET)} <small>次/天</small></dd></div>
       </dl>
       {progress !== null && monthlyDaily !== null && <div className={closeout.progress}>
-        <div><span>季度目标达成率 <b>{chartNumber(progress)}%</b>（按月度日均）</span>
+        <div><span>季度目标达成率 <b>{chartNumber(progress)}%</b>（按近 30 日日均）</span>
           <span>{monthlyDaily >= CLOSEOUT_TRAFFIC_TARGET ? "已达季度目标" : `距目标 ${chartNumber(CLOSEOUT_TRAFFIC_TARGET - monthlyDaily)} 次/天`}</span></div>
         <progress aria-label="季度流量目标达成率" max={CLOSEOUT_TRAFFIC_TARGET} value={Math.min(monthlyDaily, CLOSEOUT_TRAFFIC_TARGET)} />
       </div>}
       {rollingPending ? <p className={closeout.context}>洛杉矶 {shortDay(traffic.period.end)} 截止窗口待采{fallback && `，当前显示 ${shortRange(fallback.start, fallback.end)} 合计`}。</p>
         : trafficDay && window && <p className={closeout.context}>洛杉矶 {shortRange(window.start, window.end)} · 7 个完整自然日</p>}
       {sources && <p className={closeout.context}>自然搜索 {chartNumber(sources.organic)} 次 · 非广告外链 {chartNumber(sources.referrals)} 次</p>}
-      <p className={closeout.context}>Flatkey 与全部集群站点，非广告外链含集群站跳转。</p>
+      <p className={closeout.context}>六站统一按洛杉矶完整日统计。非广告外链含集群站跳转；缺少任一站同窗来源时保留待采集。</p>
       {trafficStatus}
     </section>
   </ChartPanel>;
