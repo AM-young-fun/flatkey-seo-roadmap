@@ -4,7 +4,7 @@ import { privateAnalyticsHeaders,authorizeAnalyticsRead } from "@/lib/seo-analyt
 import { authorizeSavedRankingCoverage } from "@/lib/services/ranking-coverage-access";
 import { readImportJson } from "@/lib/ranking-import";
 import { GROWTH_COLLECTION_KIND,GrowthCollectionError,growthCollectionCommandSchema } from "@/lib/growth-collection";
-import { loadGrowthCollection,saveGrowthCollection } from "@/lib/services/growth-collection";
+import { loadGrowthCollection,loadGrowthCollectionScopeGaps,saveGrowthCollection } from "@/lib/services/growth-collection";
 import { resumeGrowthCollectionRun } from "@/lib/services/serp-monitor";
 
 export const dynamic="force-dynamic";
@@ -13,7 +13,7 @@ export const maxDuration=300;
 const response=(value:unknown,status=200)=>Response.json(value,{status,headers:privateAnalyticsHeaders});
 async function humanCookie(){return isAuthEnabled()&&await isValidAuthToken((await cookies()).get(AUTH_COOKIE_NAME)?.value);}
 function failure(error:unknown){return error instanceof GrowthCollectionError?response({code:error.code,message:error.message},error.status):response({code:`${GROWTH_COLLECTION_KIND}-unavailable`,message:"采集清单操作未完成，请读取原版本/账本后重试；不要重复提交采集"},503);}
-export async function GET(request:Request){try{if(!await authorizeAnalyticsRead(request)&&!await authorizeSavedRankingCoverage(request))return response({message:"请先登录或使用只读采集凭据"},401);return response(await loadGrowthCollection(new URL(request.url).searchParams.get("periodKey")??undefined));}catch(error){return failure(error);}}
+export async function GET(request:Request){try{if(!await authorizeAnalyticsRead(request)&&!await authorizeSavedRankingCoverage(request))return response({message:"请先登录或使用只读采集凭据"},401);const params=new URL(request.url).searchParams;return response(await (params.get("scopeGaps")==="1"?loadGrowthCollectionScopeGaps:loadGrowthCollection)(params.get("periodKey")??undefined));}catch(error){return failure(error);}}
 export async function POST(request:Request){try{
   const cookie=await humanCookie(),origin=request.headers.get("origin"),sameOrigin=origin===new URL(request.url).origin;
   const collector=!cookie&&await authorizeSavedRankingCoverage(request);
