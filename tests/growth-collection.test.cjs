@@ -95,7 +95,7 @@ test('prepare/approve/reserve write exact JSON+normal task ledgers with CAS/idem
   serpMonitorTask:{createMany:async({data})=>{tasks.push(...structuredClone(data));return{count:data.length}}},
  };
  db.$transaction=async fn=>fn(db);
- const load=Module._load;Module._load=function(name,parent,isMain){if(name==='server-only')return{};if(name==='@/lib/prisma')return{prisma:db};if(name==='./growth-workspace'&&parent.filename.endsWith('/services/growth-collection.ts'))return{loadGrowthWorkspace:async()=>workspace()};if(name==='@/lib/dataforseo-credentials')return{decryptDataForSeoCredentials:()=>{calls.push('decrypt');return{apiLogin:'fixture',apiPassword:'fixture'}}};return load.call(this,name,parent,isMain)};
+ const load=Module._load;Module._load=function(name,parent,isMain){if(name==='server-only')return{};if(name==='@/lib/prisma')return{prisma:db};if(name==='./growth-workspace'&&parent.filename.endsWith('/services/growth-collection.ts'))return{loadGrowthCollectionWorkspace:async()=>workspace()};if(name==='@/lib/dataforseo-credentials')return{decryptDataForSeoCredentials:()=>{calls.push('decrypt');return{apiLogin:'fixture',apiPassword:'fixture'}}};return load.call(this,name,parent,isMain)};
  const priorFetch=global.fetch;global.fetch=async()=>{throw Error('Unexpected provider/network request')};
  try{
   const {saveGrowthCollection}=require('../src/lib/services/growth-collection.ts');
