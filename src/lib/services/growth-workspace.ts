@@ -204,6 +204,23 @@ export function loadGrowthDashboardWorkspace(localPreview = false, now = new Dat
   return readGrowthWorkspace(localPreview, now, selectedSite, { view: "dashboard", transaction });
 }
 
+/** Paid manifests need exact task/publication/QA and all saved SERP evidence,
+ * not report bodies, archived run receipts or supplier discovery snapshots. */
+export function loadGrowthCollectionWorkspace(localPreview = false, now = new Date()) {
+  return readGrowthWorkspace(localPreview, now, undefined, { view: "collection" });
+}
+async function loadGrowthCollectionHistory(localPreview: boolean): Promise<DashboardHistory> {
+  if (localPreview) return loadWorkflowSnapshot({ allHistory: true }, true);
+  const rows = await prisma.seoWorkflowRecord.findMany({
+    where: { kind: { in: ["task", "publication"] } },
+    select: { kind: true, payload: true }, orderBy: { updatedAt: "desc" },
+  });
+  return {
+    tasks: rows.flatMap(row => row.kind === "task" && !object(row.payload).deletedAt ? [row.payload as unknown as DashboardHistory["tasks"][number]] : []),
+    publications: rows.flatMap(row => row.kind === "publication" && ["published", "verified"].includes(String(object(row.payload).status)) ? [row.payload as unknown as DashboardHistory["publications"][number]] : []),
+  };
+}
+
 /** Keep all saved rank sources and original page/task links for the catalog. */
 export function loadGrowthKeywordWorkspace(localPreview = false, now = new Date()) {
   return readGrowthWorkspace(localPreview, now, undefined, { view: "catalog" });
@@ -280,11 +297,11 @@ async function readGrowthCore(db: Prisma.TransactionClient, sites: string[]): Pr
   return rows;
 }
 
-async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSite: string | undefined, { view = "full", transaction }: { view?: "dashboard" | "catalog" | "full"; transaction?: { db: Prisma.TransactionClient; workflow: WorkflowSnapshot } }): Promise<GrowthWorkspace> {
+async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSite: string | undefined, { view = "full", transaction }: { view?: "dashboard" | "catalog" | "collection" | "full"; transaction?: { db: Prisma.TransactionClient; workflow: WorkflowSnapshot } }): Promise<GrowthWorkspace> {
   if (!process.env.DATABASE_URL) throw new Error("GROWTH_DATABASE_UNAVAILABLE");
   const db = transaction?.db ?? prisma;
   const goalSites = GROWTH_SITES.filter(site => site.keywordGoals).map(site => site.domain);
-  const dashboard = view === "dashboard";
+  const dashboard = view === "dashboard", collection = view === "collection";
   const keywordCore = view === "full"
     ? Promise.all([
         db.topic.findMany({ select: { id: true, text: true, active: true, parentId: true, childEdges: { select: { parentId: true } }, sites: { select: { siteDomain: true } } } }),
@@ -296,15 +313,15 @@ async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSit
     keywordCore,
     db.keywordSourceRow.findMany({ where: { siteDomain: { in: goalSites }, sourceId: MARKET_ASSIGNMENT_SOURCE_ID }, select: { siteDomain: true, rowKey: true, snapshot: true } }),
     db.seoPageInventory.findMany({ select: { url: true, lastSeen: true } }),
-    transaction?.workflow ?? timedRead("workflow", () => view === "full" ? loadWorkflowSnapshot({ allHistory: true }, localPreview) : loadGrowthDashboardHistory(localPreview)),
+    transaction?.workflow ?? timedRead("workflow", () => collection ? loadGrowthCollectionHistory(localPreview) : view === "full" ? loadWorkflowSnapshot({ allHistory: true }, localPreview) : loadGrowthDashboardHistory(localPreview)),
     db.seoSite.findMany({ select: { domain: true, active: true, ga4PropertyId: true } }),
     db.seoWorkflowRecord.findMany({where:{kind:"plan",status:{in:["scheduled","reviewed"]}},select:{recordId:true,status:true,payload:true}}),
     db.seoWorkflowRecord.findUnique({ where: { key: "growth-strategy:2026-close" }, select: { payload: true } }),
     db.keywordCurationAudit.findFirst({ where: { status: QUARTER_MEMBERSHIP_STATUS }, orderBy: { appliedAt: "desc" },
       select: { id: true, siteDomain: true, status: true, payloadHash: true, before: true, after: true, summary: true, appliedAt: true, restoredAt: true } }),
     Promise.allSettled([timedRead("saved-serp", () => savedSerpEvidence(db, dashboard ? now : undefined)),
-      dashboard ? Promise.resolve([]) : timedRead("saved-discovery", () => view === "catalog" ? projectedDiscoveryEvidence(goalSites) : savedDiscoveryEvidence(db)),
-      dashboard ? Promise.resolve([]) : timedRead("saved-page-observations", () => db.keywordPageObservation.findMany({ where: { siteDomain: { in: goalSites }, rank: { gte: 1, lte: 100 } }, select: { keywordId: true, keyword: { select: { text: true } }, siteDomain: true, region: true, source: true, rank: true, url: true, dataUpdatedAt: true } }))]),
+      dashboard || collection ? Promise.resolve([]) : timedRead("saved-discovery", () => view === "catalog" ? projectedDiscoveryEvidence(goalSites) : savedDiscoveryEvidence(db)),
+      dashboard || collection ? Promise.resolve([]) : timedRead("saved-page-observations", () => db.keywordPageObservation.findMany({ where: { siteDomain: { in: goalSites }, rank: { gte: 1, lte: 100 } }, select: { keywordId: true, keyword: { select: { text: true } }, siteDomain: true, region: true, source: true, rank: true, url: true, dataUpdatedAt: true } }))]),
     timedRead("word-identity", () => savedHumanWordLanguages(db, goalSites)),
   ]);
   const sources: GrowthWorkspace["reconciliation"]["sources"] = [{ name: "TopicMap／站点成员／真实页面库存／跨周原任务", available: true, reason: null }];
@@ -314,7 +331,7 @@ async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSit
   const ranks: GrowthRankEvidence[] = [];
   const names = ["全部已存SERP（含1499诊断批次）", "已存域名发现（供应商数据库）", "已存逐页搜索观测"];
   optional.forEach((result, index) => {
-    if (dashboard && index > 0) return;
+    if ((dashboard || collection) && index > 0) return;
     sources.push({ name: dashboard ? "最近14天的已存SERP" : names[index], available: result.status === "fulfilled", reason: result.status === "rejected" ? "来源读取失败；未补采、未将缺项填0" : null });
     if (result.status !== "fulfilled") return;
     if (index < 2) ranks.push(...result.value as GrowthRankEvidence[]);
@@ -365,7 +382,7 @@ async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSit
     const savedProperty = savedSites.find(saved => saved.domain === site.domain)?.ga4PropertyId;
     return { ...site, dataReadiness: siteSourceReadiness(site.domain, savedProperty) };
   });
-  if (view !== "full") return workspace;
+  if (view !== "full" && !collection) return workspace;
   let pageAuditAvailable = true;
   const pageAudits = await db.keywordSourceRow.findMany({ where: { siteDomain: { in: goalSites }, sourceId: PAGE_AUDIT_SOURCE_ID,
     rowKey: { in: [...new Set(members.map(member => `keyword:${member.keywordId}`))] } }, select: { siteDomain: true, sourceId: true, rowKey: true, snapshotHash: true, snapshot: true } }).catch(() => { pageAuditAvailable = false; return []; });

@@ -7,7 +7,7 @@ import { SERP_CONFIG_ID, SERP_DEFAULT_CONFIG, serpTaskId } from "@/lib/dataforse
 import { serpPeriod, serpPeriodFromKey } from "@/lib/serp-periods";
 import { workflowWeek } from "@/lib/seo-workflow";
 import { GROWTH_COLLECTION_KIND, GROWTH_COLLECTION_SCOPE, GrowthCollectionError, approveGrowthCollection, assertGrowthCollectionApproval, assertGrowthCollectionManifest, buildGrowthCollectionManifest, buildGrowthCollectionRequest, collectionHash, growthCollectionCommandSchema, type GrowthCollectionState, type GrowthCollectionManifest } from "@/lib/growth-collection";
-import { loadGrowthWorkspace } from "./growth-workspace";
+import { loadGrowthCollectionWorkspace } from "./growth-workspace";
 
 const json=(value:unknown)=>JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 const recordKey=(period:string)=>`${GROWTH_COLLECTION_KIND}:${period}`;
@@ -31,7 +31,7 @@ export async function loadGrowthCollection(periodKey=serpPeriod().key){
  * SerpMonitorRun/Task rows only: no provider request, no switch/cursor mutation. */
 export async function saveGrowthCollection(raw:unknown,actor:"human"|"collector",now=new Date()){
   const command=growthCollectionCommandSchema.parse(raw),eventId=`growth-collection:${command.requestId}`,requestHash=collectionHash({actor,command});
-  const [workspace,config,connection]=await Promise.all([loadGrowthWorkspace(false,now),prisma.serpMonitorConfig.findUnique({where:{id:SERP_CONFIG_ID}}),prisma.dataForSeoConnection.findUnique({where:{siteDomain:"flatkey.ai"}})]);
+  const [workspace,config,connection]=await Promise.all([loadGrowthCollectionWorkspace(false,now),prisma.serpMonitorConfig.findUnique({where:{id:SERP_CONFIG_ID}}),prisma.dataForSeoConnection.findUnique({where:{siteDomain:"flatkey.ai"}})]);
   if(!workspace.reconciliation.sources.some(source=>source.name.startsWith("全部已存SERP")&&source.available))throw new GrowthCollectionError("saved_results_unavailable","已存SERP尚未读齐，不能丢弃已有结果重新付费",503);
   if(!config||!connection)throw new GrowthCollectionError("connection_missing","真实预算配置或供应商连接未就绪，未提交任何请求");
   const proposal=buildGrowthCollectionManifest(workspace,command.periodKey,{revision:config.revision,connectionVersion:connection.connectionVersion},now);

@@ -22,7 +22,15 @@ export async function saveGrowthDiscovery(raw:unknown,actor:"human"|"collector",
     if(command.action==="prepare"){
       if(current?.pages.length)throw new GrowthCollectionError("discovery_started","已有原分页账本，不能替换或重置游标");
       const connection=await tx.dataForSeoConnection.findUnique({where:{siteDomain:"flatkey.ai"}});if(!connection)throw new GrowthCollectionError("discovery_connection","缺少真实连接，不猜账号");
-      state={id:command.id,version:(current?.version??0)+1,manifest:buildGrowthDiscoveryManifest(command,connection.connectionVersion,now),approval:null,pages:[],nextPage:0,complete:false,reason:"REVIEW_PENDING"};
+      const manifest=buildGrowthDiscoveryManifest(command,connection.connectionVersion,now);
+      // Original first-page IDs are global uniqueness keys shared with the
+      // legacy worker. Existing paid or uncertain work is inspected/replayed,
+      // never assigned a new gd-* identity to charge it again.
+      if(command.periodKey){
+        const existing=await tx.dataForSeoRun.findUnique({where:{requestId:manifest.pages[0].runId}});
+        if(existing)throw new GrowthCollectionError("discovery_original_exists",`原期次账本 ${manifest.pages[0].runId} 已存在（${existing.status}）；先读取/复用原回执，不重建收费页`);
+      }
+      state={id:command.id,version:(current?.version??0)+1,manifest,approval:null,pages:[],nextPage:0,complete:false,reason:"REVIEW_PENDING"};
     }else{
       if(!current)throw new GrowthCollectionError("discovery_missing","请先冻结辅助发现分页清单");assertGrowthDiscoveryManifest(current.manifest);
       if(command.manifestHash!==current.manifest.hash)throw new GrowthCollectionError("discovery_hash","不是用户当前审核的确切分页清单");

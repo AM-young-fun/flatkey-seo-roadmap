@@ -12,6 +12,7 @@ const workflowQueries = [], serpQueries = [];
 let failSerp = false;
 let historicalEvidence = false;
 let catalog = false;
+let collection = false;
 
 const prisma = {
   $queryRaw: async query => {
@@ -71,11 +72,11 @@ const prisma = {
     if (catalog) return [{ keywordId: 'old-source', keyword: { text: 'saved keyword' }, siteDomain: site, region: 'US', source: 'gsc', rank: 12, url, dataUpdatedAt: new Date('2026-10-12T00:00:00Z') }];
     return [];
   } },
-  keywordSourceRow: { findMany: async query => { assert.equal(query.where.rowKey, undefined, 'no paid live-page audit'); return []; } },
+  keywordSourceRow: { findMany: async query => { if (collection && query.where.sourceId === "page_audit") { assert.ok(query.where.rowKey); return [{siteDomain:site,sourceId:'page_audit',rowKey:'keyword:'+keywordId,snapshot:{keywordId,keyword,pageUrl:url,httpStatus:200,canonicalUrl:url,checkedAt:now.toISOString(),verdict:'VERIFIED'}}]; } assert.equal(query.where.rowKey, undefined, 'no paid live-page audit'); return []; } },
   seoPageInventory: { findMany: async () => [] },
   seoSite: { findMany: async () => [] },
   seoWorkflowRecord: {
-    findMany: async args => { assert.equal(args.where.kind, 'plan'); return []; },
+    findMany: async args => { if(collection && typeof args.where.kind === 'object') { assert.deepEqual(args.where.kind.in,['task','publication']); return [{kind:'task',payload:{id:'original-task',dueAt:'2026-11-20',kind:'landing',status:'verified',siteDomain:site,keywordId,keyword,country:'US',language:'en',pageUrl:url}},{kind:'publication',payload:{id:'publication',taskId:'original-task',kind:'landing',status:'verified',siteDomain:site,keywordId,keyword,country:'US',language:'en',pageUrl:url,publishedAt:'2026-11-20T00:00:00Z',contentVersion:'v1',liveCheck:{checkedAt:now.toISOString(),httpStatus:200,canonicalUrl:url,contentMatched:true,linksChecked:true,contentVersion:'v1',language:'en',sourceReceipt:'original-receipt',evidence:['original-evidence']}}}]; } assert.equal(args.where.kind, 'plan'); return []; },
     findUnique: async () => ({ payload: { baseline: { targets: [{ id: targetId }], sourceVersion: 'saved-frozen-source-hash' } } }),
   },
   keywordCurationAudit: { findFirst: async () => null },
@@ -87,7 +88,7 @@ Module._load = function (name, parent, ...args) {
   return originalLoad.call(this, name.startsWith('@/') ? path.join(root, 'src', name.slice(2)) : name, parent, ...args);
 };
 require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, filename);
-const { loadGrowthDashboardWorkspace, loadGrowthDashboardHistory, loadGrowthKeywordWorkspace, loadGrowthQuarterRankEvidence } = require('../src/lib/services/growth-workspace.ts');
+const { loadGrowthDashboardWorkspace, loadGrowthDashboardHistory, loadGrowthKeywordWorkspace, loadGrowthQuarterRankEvidence, loadGrowthCollectionWorkspace } = require('../src/lib/services/growth-workspace.ts');
 const { withRequestReads } = require('../src/lib/request-read-scope.ts');
 
 test('dashboard bounds saved SERP by the exact eligibility window and omits historic and paid-workspace reads', async () => {
@@ -160,4 +161,23 @@ test('all-keyword catalog keeps historical discovery, page observations, and ori
     catalog = false;
     if (saved === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = saved;
   }
+});
+
+
+test('collection avoids full workflow/discovery payloads while retaining all SERP and original positive/negative live QA', async () => {
+ const saved=process.env.DATABASE_URL;process.env.DATABASE_URL='postgresql://unused.invalid/mock';collection=true;
+ try {
+  const data=await loadGrowthCollectionWorkspace(false,now);
+  assert.doesNotMatch(serpQueries.at(-1).sql,/"checkedAt" BETWEEN/u);
+  assert.equal(data.reconciliation.sources.find(row=>row.name.startsWith('全部已存SERP')).available,true);
+  assert.equal(data.pageLiveEvidenceComplete,true);
+  assert.equal(data.pageLiveChecks.length,2);
+  assert.ok(data.pageLiveChecks.every(row=>row.verified&&row.httpStatus===200&&row.canonicalUrl===url));
+  const {buildGrowthCollectionManifest}=require('../src/lib/growth-collection.ts');
+  const manifest=buildGrowthCollectionManifest(data,'2026-11-17',{revision:1,connectionVersion:1},now);
+  assert.equal(manifest.queries.length,0);assert.equal(manifest.reused.length,1);
+  failSerp=true;
+  const failed=await loadGrowthCollectionWorkspace(false,now);
+  assert.equal(failed.reconciliation.sources.find(row=>row.name.startsWith('全部已存SERP')).available,false);
+ } finally {collection=false;failSerp=false;if(saved===undefined)delete process.env.DATABASE_URL;else process.env.DATABASE_URL=saved;}
 });

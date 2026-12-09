@@ -31,6 +31,29 @@ test('reviewed pagination reserves each approved page once, durably stores raw r
   r=await saveGrowthDiscovery({action:'receipt',id:s.id,expectedVersion:s.version,manifestHash:s.manifest.hash,page:0,collectedAt:now.toISOString(),raw:rawPage(s.manifest.pages[0].runId,0)},'collector',now);s=r.state;assert.equal(s.nextPage,1);assert.equal(s.complete,false);assert.equal(runs.get(s.pages[0].runId).normalized.rows[0].sourceSerpUpdatedAt,'2026-11-20T00:00:00.000Z');
   r=await saveGrowthDiscovery(claim(),'collector',now);s=r.state;assert.equal(r.request.body[0].offset,1000);r=await saveGrowthDiscovery({action:'receipt',id:s.id,expectedVersion:s.version,manifestHash:s.manifest.hash,page:1,collectedAt:now.toISOString(),raw:rawPage(s.manifest.pages[1].runId,1000)},'collector',now);s=r.state;assert.equal(s.complete,true);assert.equal(s.nextPage,2);assert.equal(runs.size,2);r=await saveGrowthDiscovery(claim(),'collector',now);assert.equal(r.request,null);assert.equal(r.maySubmit,false);assert.equal(runs.size,2);
   const completeVersion=s.version;r=await saveGrowthDiscovery({action:'receipt',id:s.id,expectedVersion:s.version,manifestHash:s.manifest.hash,page:0,collectedAt:now.toISOString(),raw:rawPage(s.manifest.pages[0].runId,0)},'collector',now);assert.equal(r.state.version,completeVersion);assert.equal(r.state.nextPage,2);assert.equal(r.state.complete,true,'same receipt cannot rewind the saved cursor');
+  const original={action:'prepare',id:'period_2026-12-01_US',expectedVersion:0,site:'flatkey.ai',country:'US',language:'en',limit:1000,maxPages:1,periodKey:'2026-12-01'},at=new Date('2026-12-09T09:00:00Z'),originalId='discovery-2026-12-01-flatkey-ai-US';
+  runs.set(originalId,{status:'UNKNOWN'});await assert.rejects(saveGrowthDiscovery(original,'collector',at),/原期次账本/);assert.equal(records.has('growth-discovery:'+original.id),false);runs.delete(originalId);
+  r=await saveGrowthDiscovery(original,'collector',at);s=r.state;r=await saveGrowthDiscovery(approve(),'human',at);s=r.state;r=await saveGrowthDiscovery(claim(),'collector',at);s=r.state;assert.equal(r.request.requestId,originalId);assert.equal(r.request.body[0].offset,0);assert.equal(r.request.maxCostMicros,132000);
+  r=await saveGrowthDiscovery({action:'receipt',id:s.id,expectedVersion:s.version,manifestHash:s.manifest.hash,page:0,collectedAt:at.toISOString(),raw:rawPage(originalId,0)},'collector',at);s=r.state;assert.equal(s.reason,'APPROVED_PAGE_LIMIT_REACHED');assert.equal(s.complete,false);assert.equal(s.pages[0].truncated,true);assert.equal((await saveGrowthDiscovery(claim(),'collector',at)).request,null);runs.delete(originalId);
   r=await saveGrowthDiscovery(command('budget_blocked'),'collector',now);s=r.state;r=await saveGrowthDiscovery(approve(),'human',now);s=r.state;monthReserved=5000000;await assert.rejects(saveGrowthDiscovery(claim(),'collector',now),/月度/);assert.equal(runs.size,2);
  }finally{global.fetch=fetch;Module._load=load;}
+});
+
+
+test('original-period backfill binds exactly four original IDs and one first page without changing generic pagination',()=>{
+ const at=new Date('2026-12-09T09:00:00Z');let total=0;
+ for(const [country,language] of [['US','en'],['JP','ja'],['ES','es-ES'],['BR','pt-BR']]){
+  const c={action:'prepare',id:`period_2026-12-01_${country}`,expectedVersion:0,site:'flatkey.ai',country,language,limit:1000,maxPages:1,periodKey:'2026-12-01'};
+  const m=buildGrowthDiscoveryManifest(c,3,at);total+=m.maxCostMicros;
+  assert.equal(m.pages[0].runId,`discovery-2026-12-01-flatkey-ai-${country}`);assert.equal(m.pages[0].offset,0);
+  const state={id:m.id,version:1,manifest:m,approval:{actor:'human',hash:m.hash,maxCostMicros:m.maxCostMicros,approvedAt:at.toISOString()},pages:[],nextPage:0,complete:false,reason:'APPROVED'};
+  assert.equal(approvedDiscoveryPageRequest(state,at).task.tag,m.pages[0].runId);
+  assert.throws(()=>buildGrowthDiscoveryManifest({...c,maxPages:2},3,at),/原期次/);
+  assert.throws(()=>buildGrowthDiscoveryManifest({...c,site:'modelfit.cc'},3,at),/原期次/);
+  assert.throws(()=>buildGrowthDiscoveryManifest({...c,id:'replacement'},3,at),/原期次/);
+  assert.throws(()=>approvedDiscoveryPageRequest(state,new Date('2026-12-01T00:00:00Z')),/未到/);
+  const {collectionHash}=require('../src/lib/growth-collection.ts');const tampered=structuredClone(m);tampered.pages[0].runId='gd-replacement-0';const{hash,...content}=tampered;tampered.hash=collectionHash(content);
+  assert.throws(()=>approvedDiscoveryPageRequest({...state,manifest:tampered},at),/已变化/);
+ }
+ assert.equal(total,528000);
 });
