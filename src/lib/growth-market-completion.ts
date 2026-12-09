@@ -1,0 +1,11 @@
+import { z } from "zod";
+import { GROWTH_COUNTRIES,GROWTH_LANGUAGES,GROWTH_MARKET_LANGUAGES } from "./seo-growth-markets";
+import { GrowthCollectionError,type GrowthCollectionState } from "./growth-collection";
+export const MARKET_COMPLETION_AUTHORIZATION="user-20261209-fill-missing-market-by-existing-language";
+export const growthMarketCompletionSchema=z.object({action:z.literal("complete-markets"),requestId:z.string().min(1).max(160).regex(/^[\w.:-]+$/),periodKey:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),expectedVersion:z.number().int().positive(),manifestHash:z.string().regex(/^[a-f0-9]{64}$/),authorization:z.literal(MARKET_COMPLETION_AUTHORIZATION),rows:z.array(z.object({targetId:z.string().min(1).max(4000),site:z.enum(["flatkey.ai","modelfit.cc","rackrate.org"]),keywordId:z.string().min(1).max(200),keyword:z.string().min(1).max(2000),country:z.enum(GROWTH_COUNTRIES),language:z.enum(GROWTH_LANGUAGES),pageUrl:z.url(),evidence:z.array(z.object({label:z.string().min(12).max(2000),url:z.url().optional(),artifact:z.string().min(1).max(2000).optional(),observedAt:z.iso.datetime({offset:true}).optional()}).strict().refine(e=>Boolean(e.url||e.artifact),"保留真实语言来源")).min(1).max(10)}).strict()).min(1).max(30)}).strict();
+export type GrowthMarketCompletion=z.infer<typeof growthMarketCompletionSchema>;
+export function assertGrowthMarketCompletionScope(command:GrowthMarketCompletion,state:GrowthCollectionState|null){
+ if(!state||state.version!==command.expectedVersion||state.manifest.hash!==command.manifestHash||state.approval||state.runId)throw new GrowthCollectionError("market_scope_conflict","原待核清单已变更或已批准/建账；不覆盖原身份");
+ const held=new Set(state.manifest.held.map(h=>h.targetId)),seen=new Set<string>();
+ for(const row of command.rows){if(seen.has(row.targetId))throw new GrowthCollectionError("duplicate_market_target","同一原身份重复");seen.add(row.targetId);if(GROWTH_MARKET_LANGUAGES[row.country]!==row.language)throw new GrowthCollectionError("market_language_mismatch","只按用户确认的既有语种主市场补齐");const proof=state.manifest.pageEvidence?.find(e=>e.targetId===row.targetId&&e.site===row.site&&e.keywordId===row.keywordId&&e.keyword===row.keyword&&e.url===row.pageUrl&&e.country===null&&e.language===null);if(!held.has(row.targetId)||!proof)throw new GrowthCollectionError("not_missing_page_target","只可补当前清单有独立原页面证据且缺国家的确切身份");}
+}
