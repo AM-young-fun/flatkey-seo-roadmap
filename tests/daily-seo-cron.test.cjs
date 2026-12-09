@@ -29,6 +29,7 @@ mockFile("src/lib/prisma.ts", { prisma: new Proxy({
 mockFile("src/lib/services/source-sync-health.ts", { loadSourceSyncHealth: async () => { checks++; return { dailyCheck: { confirmed: false, lastCompletedAt: null }, sources: [{ sourceId: "api_main" }, { sourceId: "cloud_main" }, { sourceId: "optimization" }] }; } });
 mockFile("src/lib/services/display-snapshots.ts", {syncDisplaySourceVersion:async()=>{}});
 mockFile("src/lib/services/display-views.ts", {refreshDisplayViews:async()=>({rebuilt:0})});
+mockFile("src/lib/services/growth-cadence.ts", {prepareDueGrowthPeriod:async()=>({status:"AWAITING_EXACT_FEE_REVIEW",paidRequests:0}),advanceCompletedGrowthPeriod:async()=>({advanced:false})});
 mockFile("src/lib/services/growth-collection.ts", {runGrowthCollectionCron:async()=>({status:"AWAITING_REVIEWED_MANIFEST",paidRequests:0})});
 mockFile("src/lib/services/growth-discovery.ts", {runGrowthDiscoveryCron:async()=>({status:"AWAITING_REVIEWED_DISCOVERY_MANIFEST",paidRequests:0})});
 const { POST: legacy, GET: legacyGet } = require("../src/app/api/sync/run/route.ts");
