@@ -132,6 +132,7 @@ test('keyword inventory views read saved data through the existing authorization
  }
 });
 
+test('publication QA POST reaches its normal workflow handler but neighboring paths and GET remain protected',async()=>{const endpoint='https://flatkey.test/api/seo/workflow/publication-qa';assert.equal((await proxy(new NextRequest(endpoint,{method:'POST'}))).headers.get('x-middleware-next'),'1');for(const url of [endpoint,endpoint+'/admin',endpoint+'-private'])assert.equal((await proxy(new NextRequest(url))).status,401);assert.equal((await proxy(new NextRequest(endpoint+'/admin',{method:'POST'}))).status,401)});
 test('exact-period collector requests reach their own authentication without opening adjacent routes',async()=>{
  const url='https://flatkey.test/api/seo/acquisition-period',route=require('../src/app/api/seo/acquisition-period/route.ts');
  for(const method of ['GET','POST'])assert.equal((await proxy(new NextRequest(url,{method}))).headers.get('x-middleware-next'),'1');
