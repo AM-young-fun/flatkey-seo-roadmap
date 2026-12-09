@@ -131,3 +131,5 @@ test('keyword inventory views read saved data through the existing authorization
    assert.equal((await GET(new Request(`${endpoint}?${query}`, { headers }))).status, 400);
  }
 });
+
+test('publication QA POST reaches its normal workflow handler but neighboring paths and GET remain protected',async()=>{const endpoint='https://flatkey.test/api/seo/workflow/publication-qa';assert.equal((await proxy(new NextRequest(endpoint,{method:'POST'}))).headers.get('x-middleware-next'),'1');for(const url of [endpoint,endpoint+'/admin',endpoint+'-private'])assert.equal((await proxy(new NextRequest(url))).status,401);assert.equal((await proxy(new NextRequest(endpoint+'/admin',{method:'POST'}))).status,401)});
