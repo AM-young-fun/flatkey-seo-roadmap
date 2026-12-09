@@ -18,6 +18,8 @@ import { HUMAN_WORD_LANGUAGE_SOURCE_ID, PRE_FREEZE_IDENTITY_AUDIT, auditedHumanW
 import { projectAppliedQuarterManifestTopics } from "@/lib/applied-quarter-manifest";
 import { QUARTER_MEMBERSHIP_STATUS } from "@/lib/quarter-membership";
 import { growthPageAuditChecks, growthPublicationPageChecks } from "@/lib/growth-live-page-evidence";
+import { publishedCollectionTargets } from "@/lib/growth-published-collection";
+import { SOURCE_SYNC_SOURCES } from "@/lib/source-sync";
 import { PAGE_AUDIT_SOURCE_ID } from "@/lib/page-audit";
 import { requestRead } from "@/lib/request-read-scope";
 import { timedRead } from "@/lib/read-profile";
@@ -320,8 +322,8 @@ async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSit
     db.keywordCurationAudit.findFirst({ where: { status: QUARTER_MEMBERSHIP_STATUS }, orderBy: { appliedAt: "desc" },
       select: { id: true, siteDomain: true, status: true, payloadHash: true, before: true, after: true, summary: true, appliedAt: true, restoredAt: true } }),
     Promise.allSettled([timedRead("saved-serp", () => savedSerpEvidence(db, dashboard ? now : undefined)),
-      dashboard || collection ? Promise.resolve([]) : timedRead("saved-discovery", () => view === "catalog" ? projectedDiscoveryEvidence(goalSites) : savedDiscoveryEvidence(db)),
-      dashboard || collection ? Promise.resolve([]) : timedRead("saved-page-observations", () => db.keywordPageObservation.findMany({ where: { siteDomain: { in: goalSites }, rank: { gte: 1, lte: 100 } }, select: { keywordId: true, keyword: { select: { text: true } }, siteDomain: true, region: true, source: true, rank: true, url: true, dataUpdatedAt: true } }))]),
+      dashboard ? Promise.resolve([]) : timedRead("saved-discovery", () => view === "catalog" || collection ? projectedDiscoveryEvidence(goalSites) : savedDiscoveryEvidence(db)),
+      dashboard ? Promise.resolve([]) : timedRead("saved-page-observations", () => db.keywordPageObservation.findMany({ where: { siteDomain: { in: goalSites }, rank: { gte: 1, lte: 100 } }, select: { keywordId: true, keyword: { select: { text: true } }, siteDomain: true, region: true, source: true, rank: true, url: true, dataUpdatedAt: true } }))]),
     timedRead("word-identity", () => savedHumanWordLanguages(db, goalSites)),
   ]);
   const sources: GrowthWorkspace["reconciliation"]["sources"] = [{ name: "TopicMap／站点成员／真实页面库存／跨周原任务", available: true, reason: null }];
@@ -331,7 +333,7 @@ async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSit
   const ranks: GrowthRankEvidence[] = [];
   const names = ["全部已存SERP（含1499诊断批次）", "已存域名发现（供应商数据库）", "已存逐页搜索观测"];
   optional.forEach((result, index) => {
-    if ((dashboard || collection) && index > 0) return;
+    if (dashboard && index > 0) return;
     sources.push({ name: dashboard ? "最近14天的已存SERP" : names[index], available: result.status === "fulfilled", reason: result.status === "rejected" ? "来源读取失败；未补采、未将缺项填0" : null });
     if (result.status !== "fulfilled") return;
     if (index < 2) ranks.push(...result.value as GrowthRankEvidence[]);
@@ -393,6 +395,11 @@ async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSit
   const authorizedHotTaskIds = new Set(parsedStrategy.success ? [...buildGrowthHotspotView(parsedStrategy.data, workflow, plans, now).items.filter(item => item.researchComplete && item.admission.status === "scheduled").flatMap(item => item.taskIds), ...publishedGrowthHotspotTaskIds(parsedStrategy.data, workflow, plans, now)] : []);
   const extraTasks = workflow.tasks.filter(task => task.capacityClass === "authorized_hotspot_extra" && !task.deletedAt && authorizedHotTaskIds.has(task.id));
   workspace.hotspotTargetIds = workspace.targets.filter(target => extraTasks.some(task => target.site === task.siteDomain && target.keywordId === task.keywordId && target.country === task.country && target.language === task.language && growthWordKey(target.keyword) === growthWordKey(task.keyword ?? ""))).map(target => target.id);
+  const publishedSources=await db.$queryRaw<{siteDomain:string;sourceId:string;rowKey:string;snapshot:unknown}[]>(Prisma.sql`
+    SELECT "siteDomain","sourceId","rowKey",jsonb_build_object('completion',snapshot->'completion','pageUrl',snapshot->'pageUrl','publication',snapshot->'publication','keywords',snapshot->'keywords') AS snapshot
+    FROM "KeywordSourceRow" WHERE "siteDomain" IN (${Prisma.join(goalSites)}) AND "sourceId" IN (${Prisma.join(Object.keys(SOURCE_SYNC_SOURCES))})
+  `);
+  workspace.publishedCollection=publishedCollectionTargets(input,workspace,pageAudits,publishedSources);
   workspace.monitoringQuote = growthCollectionMonitoringQuote(buildGrowthCollectionManifest(workspace, serpPeriod(now).key, { revision: 0, connectionVersion: 0 }, now));
   return workspace;
 }

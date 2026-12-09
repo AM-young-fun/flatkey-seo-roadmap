@@ -25,6 +25,7 @@ const prisma = {
         members: [{ siteDomain: site, keywordId, active: true, topicId: 'gpu', pool: 'FORMAL', targetUrls: [url], topicAssignments: [], keyword: { text: keyword, active: true } }],
       }];
     }
+    if (query.sql.includes('FROM "KeywordSourceRow"') && query.sql.includes("snapshot->'completion'")) return [];
     if (query.sql.includes('FROM "KeywordSourceRow"')) {
       assert.match(query.sql, /FROM "KeywordCurationAudit"/);
       assert.match(query.sql, /a\."restoredAt" IS NULL AND a\.summary->>'actor' = 'human'/);
@@ -33,9 +34,9 @@ const prisma = {
       return [{ sources: [], audits: [], hotspots: [] }];
     }
     if (query.sql.includes('FROM "DataForSeoRun"')) {
-      assert.ok(historicalEvidence || catalog, 'dashboard must not scan saved discovery');
-      assert.deepEqual(query.values, catalog ? ['flatkey.ai', 'rackrate.org', 'modelfit.cc'] : [keyword, site]);
-      if (catalog) assert.doesNotMatch(query.sql, /normalize\(/u);
+      assert.ok(historicalEvidence || catalog || collection, 'dashboard must not scan saved discovery');
+      assert.deepEqual(query.values, catalog || collection ? ['flatkey.ai', 'rackrate.org', 'modelfit.cc'] : [keyword, site]);
+      if (catalog || collection) assert.doesNotMatch(query.sql, /normalize\(/u);
       return [{ requestId: 'discovery-original', siteDomain: site, normalized: { datasetType: 'provider_ranked_keywords_snapshot', targetDomain: site, region: 'US', rows: [
         { rawKeyword: 'ＧＰＵ pricing', url, region: 'US', rank_group: 7, sourceSerpUpdatedAt: '2026-11-03T04:00:00Z' },
       ] } }];
@@ -68,7 +69,7 @@ const prisma = {
   keywordPageObservation: { findMany: async args => {
     assert.ok(historicalEvidence || catalog, 'dashboard must not read page ranking history');
     assert.deepEqual(args.where.keywordId, catalog ? undefined : { in: [keywordId] });
-    assert.deepEqual(args.where.siteDomain, { in: catalog ? ['flatkey.ai', 'rackrate.org', 'modelfit.cc'] : [site] });
+    assert.deepEqual(args.where.siteDomain, { in: catalog || collection ? ['flatkey.ai', 'rackrate.org', 'modelfit.cc'] : [site] });
     if (catalog) return [{ keywordId: 'old-source', keyword: { text: 'saved keyword' }, siteDomain: site, region: 'US', source: 'gsc', rank: 12, url, dataUpdatedAt: new Date('2026-10-12T00:00:00Z') }];
     return [];
   } },

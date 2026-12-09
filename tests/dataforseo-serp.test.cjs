@@ -163,13 +163,13 @@ function growthFixtureWorkspace() {
     rank: null, rankUrl: null, rankSource: null, rankEligible: false, captureState: "unqueried", checkedAt: null, taskIds: [], reason: "Published fixture page with reviewed original market keyword",
   })));
   const sites = [...new Set(rows.map(row => row.site))].map(domain => ({domain,name:domain,execution:true,keywordGoals:true,trafficGoal:true,dataOnly:false}));
-  return { pageLiveEvidenceComplete: true, pageLiveChecks: rows.flatMap(target => target.publishedUrls.map(url => ({site:target.site,keywordId:target.keywordId,url,canonicalUrl:url,httpStatus:200,checkedAt:fixtureCheckedAt,verified:true,source:"explicit-test-live-check"}))), version: "growth-v1.5", generatedAt: new Date().toISOString(), sites, markets: [], quarter: { targetIds: rows.map(row=>row.id), keywordCount: rows.length, hash: "a".repeat(64) },
+  return { publishedCollection:{targets:rows,evidence:rows.flatMap(t=>t.publishedUrls.map(url=>({targetId:t.id,keywordId:t.keywordId,site:t.site,keyword:t.keyword,country:t.country,language:t.language,url,source:"original-fixture-publication"}))),coverage:{rawMemberships:rows.length,recoveredPublicationIdentities:0,recoveredRankIdentities:0,publishedTargetIdentities:rows.length,noPageEvidence:0,unassignedPages:[]}},pageLiveEvidenceComplete: true, pageLiveChecks: rows.flatMap(target => target.publishedUrls.map(url => ({site:target.site,keywordId:target.keywordId,url,canonicalUrl:url,httpStatus:200,checkedAt:fixtureCheckedAt,verified:true,source:"explicit-test-live-check"}))), version: "growth-v1.5", generatedAt: new Date().toISOString(), sites, markets: [], quarter: { targetIds: rows.map(row=>row.id), keywordCount: rows.length, hash: "a".repeat(64) },
     topics: sites.map(site => ({id:`${site.domain}:fixture-topic`,topicId:"fixture-topic",site:site.domain,name:"Native-market model pricing",parentIds:[],targetIds:rows.filter(row=>row.site===site.domain).map(row=>row.id),formalCount:rows.filter(row=>row.site===site.domain).length,publishedCount:rows.filter(row=>row.site===site.domain).length,rankedCount:0,top50Count:0,markets:[]})), targets: rows, opportunities: [],
     reconciliation: { formalCount:rows.length,opportunityCount:0,reviewCount:0,totalCount:rows.length,uniqueKeywordCount:new Set(rows.map(row=>row.keyword)).size,rankedCount:0,top50Count:0,publishedCount:rows.length,countryCounts:[],historicalLanguageReview:{version:"fixture",rawSnapshotsPreserved:true,rows:0,matched:0,mismatched:0,unknown:0,comparableTrend:false,reason:"No prior fixture SERP results"},sources:[{name:"全部已存SERP",available:true,reason:null}],notes:[] },
     monitoringQuote: {approved:false,paidRequests:0,queryCount:rows.length,reusedCount:0,heldCount:0,maxCostMicros:rows.length*6000,queries:[],reason:"Fixture proposal; the real manifest service computes and freezes actual queries"},
   };
 }
-mockFile("src/lib/services/growth-workspace.ts", { loadGrowthWorkspace: async () => growthFixtureWorkspace() });
+mockFile("src/lib/services/growth-workspace.ts", { loadGrowthCollectionWorkspace: async () => growthFixtureWorkspace() });
 const { saveGrowthCollection } = require("../src/lib/services/growth-collection.ts");
 async function reserveReviewed(id = "fictional-serp-run-1", now = new Date()) {
   const periodKey = serpPeriod(now).key;
@@ -222,13 +222,13 @@ beforeEach(t => {
     try { return await respond(url, init); } finally { if (init.method === "POST" && oneBatchDeadline) clockOffset += 91000; }
   });
 });
-test("a newly stored page REVIEW blocks new growth charges despite original READY inventory and prior approval",async()=>{
+test("new page REVIEW remains diagnostic and does not remove an established page from an exactly approved ranking scope",async()=>{
  const saved=await reserveReviewed('live-counter-proof');const target=saved.state.manifest.targets[0];
  state.pageAudits=[{siteDomain:target.site,sourceId:'page_audit',rowKey:`keyword:${target.keywordId}`,snapshotHash:'e'.repeat(64),snapshot:{version:1,keywordId:target.keywordId,keyword:target.keyword,verdict:'REVIEW',pageUrl:target.publishedUrls[0],httpStatus:307,checkedAt:new Date().toISOString(),evidence:{}}}];
  const before=fetches.filter(row=>row.method==='POST').length;
- await assert.rejects(resumeGrowthCollectionRun(saved.state.runId,{allowSubmit:true,deadline:Date.now()+90000}),/24小时|上线核验|反证/);
- assert.equal(fetches.filter(row=>row.method==='POST').length,before);
- assert.equal(state.tasks.some(task=>task.state==='SUBMITTING'),false);
+ await resumeGrowthCollectionRun(saved.state.runId,{allowSubmit:true,deadline:Date.now()+90000});
+ assert.ok(fetches.filter(row=>row.method==='POST').length>before);
+ assert.equal(state.pageAudits[0].snapshot.httpStatus,307);
 });
 
 test("SERP setup, status and preview are offline; neither flag alone can spend and configure cannot enable", async () => {
