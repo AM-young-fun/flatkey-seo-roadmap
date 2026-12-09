@@ -89,6 +89,13 @@ export function acquisitionComparisonRanges(end: string) {
   };
 }
 
+/** Overview only; report/quarter identities retain their fixed windows. */
+export function rollingAcquisitionRanges(end: string) {
+  const week = { start: shiftDay(end, -6), end };
+  const month = { start: shiftDay(end, -29), end };
+  return { week: { current: week, previous: previousRange(week) }, month: { current: month, previous: previousRange(month) } };
+}
+
 export function yearAgoRange(range: DateRange): DateRange {
   const previousYear = (date: string) => {
     const [year, month, day] = date.split("-").map(Number);

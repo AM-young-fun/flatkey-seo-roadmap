@@ -1,3 +1,6 @@
+import { readAcquisitionPeriods } from "./seo-acquisition-period";
+import { acquisitionPeriodTotal } from "../seo-acquisition-period";
+import { rollingAcquisitionRanges } from "../seo-date-range";
 import "server-only";
 import { isSeoExtraCapacity } from "../seo-extra-capacity";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -7,7 +10,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { analyticsObservationSchema, analyticsSiteForProperty, scopedAnalytics } from "../seo-analytics";
 import { CLUSTER_SITES } from "../seo-cluster-sites";
-import { acquisitionComparisonRanges, latestClosedLa7DayRange, shiftDay, weeklyReportRange } from "../seo-date-range";
+import { latestClosedLa7DayRange, shiftDay, weeklyReportRange } from "../seo-date-range";
 import { loadWorkflowSnapshot } from "./seo-workflow";
 import { loadGrowthDashboardHistory, loadGrowthDashboardWorkspace, loadGrowthWorkspace } from "./growth-workspace";
 import { growthPageContributionDirections } from "../growth-report-attribution";
@@ -216,28 +219,16 @@ function lastSavedRollingTraffic(state: GrowthStrategy, before: string, now: Dat
 export async function loadOverviewTrafficGoal(localPreview = false, now = new Date()): Promise<OverviewTrafficGoal> {
   const final = now.getTime() > Date.parse(GROWTH_DEADLINE_CUTOFF);
   const period = final ? GROWTH_FINAL_TRAFFIC_PERIOD : latestClosedLa7DayRange(now);
-  const [state, sites] = await Promise.all([
-    loadGrowthStrategy(localPreview),
-    localPreview ? [] : readSeoAcquisitionSites({ end: period.end }),
+  const month = rollingAcquisitionRanges(period.end).month.current;
+  const [state, exact7, exact30, sites] = await Promise.all([
+    loadGrowthStrategy(localPreview), localPreview ? [] : readAcquisitionPeriods(period),
+    localPreview ? [] : readAcquisitionPeriods(month), localPreview ? [] : readSeoAcquisitionSites({ end: period.end }),
   ]);
   const byDay = clusterAcquisitionDays(sites);
-  const total = completeAcquisitionTotal(period, byDay);
+  const total = acquisitionPeriodTotal(exact7), monthTotal = acquisitionPeriodTotal(exact30);
   const sessions = total?.sessions ?? null;
-  const month = acquisitionComparisonRanges(period.end).month.current;
-  const monthTotal = completeAcquisitionTotal(month, byDay);
-  const monthly = { ...month, dailySessions: monthTotal ? monthTotal.sessions / Number(month.end.slice(8)) : null };
-  let fallback: OverviewTrafficGoal["fallback"] = null;
-  if (!final && sessions === null) {
-    for (const end of [...byDay.keys()].sort().reverse()) {
-      if (end >= period.end) continue;
-      const start = shiftDay(end, -6);
-      const prior = completeAcquisitionTotal({ start, end }, byDay);
-      if (prior) {
-        fallback = { start, end, sessions: prior.sessions, sources: { organic: prior.organic, referrals: prior.referrals } };
-        break;
-      }
-    }
-  }
+  const monthly = { ...month, dailySessions: monthTotal ? monthTotal.sessions / 30 : null };
+  const fallback: OverviewTrafficGoal["fallback"] = null;
   const milestones = closeoutTrafficMilestones.map(week => {
     const total = week.end <= period.end ? completeAcquisitionTotal(week, byDay) : null;
     return { ...week, actual: total ? total.sessions / 7 : null };

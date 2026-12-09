@@ -1,37 +1,25 @@
-const assert = require("node:assert/strict");
-const { test } = require("node:test");
-const { seoCollectionWindow } = require("../scripts/lib/seo-collection-window.cjs");
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {seoCollectionWindow} = require('../scripts/lib/seo-collection-window.cjs');
 
-test("one closed Los Angeles weekday plus one eligible retry, with report after collection", () => {
-  assert.deepEqual(seoCollectionWindow(new Date("2026-11-26T07:59:00Z")).scheduledSourceDates, []);
-  const result = seoCollectionWindow(new Date("2026-11-26T08:00:00Z"));
-  assert.deepEqual(result.scheduledSourceDates, ["2026-11-25"]);
-  assert.equal(result.retrySourceDate, "2026-11-24");
-  assert.equal(result.patrolDate, "2026-11-26");
-  assert.deepEqual(result.dailyReportDates, []);
-  const report = seoCollectionWindow(new Date("2026-11-26T10:00:00Z"));
-  assert.deepEqual(report.dailyReportDates, ["2026-11-26"]);
-  assert.equal(report.retryReportDate, "2026-11-25");
+test('11:00 Beijing uses the previous Los Angeles day, not Beijing yesterday', () => {
+  const before = seoCollectionWindow(new Date('2026-12-10T02:59:59Z'));
+  assert.deepEqual(before.scheduledSourceDates, []);
+  assert.equal(before.patrolDate, null);
+  const run = seoCollectionWindow(new Date('2026-12-10T03:00:00Z'));
+  assert.deepEqual(run.scheduledSourceDates, ['2026-12-08']);
+  assert.equal(run.retrySourceDate, '2026-12-07');
+  assert.equal(run.patrolDate, '2026-12-10');
 });
 
-test("weekend collection moves to one Monday batch, preserving original source and report days", () => {
-  for (const day of ["2026-11-28", "2026-11-29"]) {
-    const weekend = seoCollectionWindow(new Date(day + "T10:00:00Z"));
-    assert.deepEqual(weekend.scheduledSourceDates, []);
-    assert.deepEqual(weekend.dailyReportDates, []);
-    assert.equal(weekend.patrolDate, day);
-  }
-  for (const [now, first, last, patrol] of [
-    ["2026-11-30T10:00:00Z", "2026-11-27", "2026-11-29", "2026-11-30"],
-    ["2026-07-13T10:00:00Z", "2026-07-10", "2026-07-12", "2026-07-13"],
-  ]) {
-    const monday = seoCollectionWindow(new Date(now));
-    assert.equal(monday.scheduledSourceDates[0], first);
-    assert.equal(monday.scheduledSourceDates.at(-1), last);
-    assert.equal(monday.scheduledSourceDates.length, 3);
-    assert.deepEqual(monday.dailyReportDates, [...monday.scheduledSourceDates.slice(1), patrol]);
-    assert.equal(monday.retrySourceDate, null);
-    assert.equal(monday.retryReportDate, null);
-    assert.equal(monday.patrolDate, patrol);
-  }
+test('weekends run daily and Monday does not duplicate a three-day batch', () => {
+  assert.deepEqual(seoCollectionWindow(new Date('2026-12-12T03:00:00Z')).scheduledSourceDates, ['2026-12-10']);
+  assert.deepEqual(seoCollectionWindow(new Date('2026-12-14T03:00:00Z')).scheduledSourceDates, ['2026-12-12']);
+});
+
+test('Los Angeles midnight, DST and year boundaries retain complete source days', () => {
+  assert.deepEqual(seoCollectionWindow(new Date('2026-12-09T07:59:59Z')).scheduledSourceDates, ['2026-12-07']);
+  assert.deepEqual(seoCollectionWindow(new Date('2026-12-09T08:00:00Z')).scheduledSourceDates, ['2026-12-08']);
+  assert.deepEqual(seoCollectionWindow(new Date('2026-07-10T03:00:00Z')).scheduledSourceDates, ['2026-07-08']);
+  assert.deepEqual(seoCollectionWindow(new Date('2027-01-01T03:00:00Z')).scheduledSourceDates, ['2026-12-30']);
 });

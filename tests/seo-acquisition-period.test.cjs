@@ -1,0 +1,52 @@
+const test = require("node:test"), assert = require("node:assert/strict"), fs = require("node:fs"), Module = require("node:module"), ts = require("typescript");
+const load = Module._load;
+Module._load = function(name, ...args) { return name === "server-only" ? {} : load.call(this, name, ...args); };
+require.extensions[".ts"] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, file);
+const { fetchGa4AcquisitionPeriod } = require("../src/lib/services/ga4-organic.ts");
+const { rollingAcquisitionRanges, latestClosedLa7DayRange, acquisitionComparisonRanges } = require("../src/lib/seo-date-range.ts");
+const { acquisitionPeriodTotal, acquisitionPeriodSchema } = require("../src/lib/seo-acquisition-period.ts");
+const { seoAcquisitionSites } = require("../src/lib/seo-earned-acquisition.ts");
+function mock(t, zone, change = x => x) {
+ process.env.SEO_GA4_ACCESS_TOKEN = "fictional-test-token"; t.after(() => delete process.env.SEO_GA4_ACCESS_TOKEN);
+ const calls=[]; t.mock.method(globalThis,"fetch",async (url,init)=>{const query=JSON.parse(init.body);calls.push(query);
+ const bucket=query.dimensionFilter.andGroup.expressions.find(x=>x.filter?.fieldName==="dateHour")?.filter.inListFilter.values;
+ const dimensions=query.dimensions;
+ return Response.json(change({ dimensionHeaders:query.dimensions ?? [],metricHeaders:query.metrics, metadata:{timeZone:zone}, rowCount:1, rows:[{ ...(dimensions ? {dimensionValues:[{value:bucket?.[0] ?? "20261202"}]} : {}),metricValues:[{value:"17"}] }] },query)); }); return calls;
+}
+test("BJT 11:00 uses actual LA yesterday and rolling 7/30, fixed reports remain fixed",()=>{
+ const end=latestClosedLa7DayRange(new Date("2026-12-10T03:00:00Z")).end;
+ assert.equal(end,"2026-12-08"); const ranges=rollingAcquisitionRanges(end);
+ assert.deepEqual(ranges.week.current,{start:"2026-12-02",end:"2026-12-08"});
+ assert.deepEqual(ranges.month.current,{start:"2026-11-09",end:"2026-12-08"});
+ assert.deepEqual(ranges.month.previous,{start:"2026-10-10",end:"2026-11-08"});
+ assert.equal(acquisitionComparisonRanges(end).week.current.end,"2026-12-02");
+});
+test("Shanghai property uses exact LA hour filter and dimensionless distinct-user scalar",async t=>{
+ const site=seoAcquisitionSites.find(site=>site.domain==="modelfit.cc"), calls=mock(t,"Asia/Shanghai");
+ const result=await fetchGa4AcquisitionPeriod(site,{start:"2026-12-02",end:"2026-12-08"},new Date("2026-12-10T03:00:00Z"));
+ assert.equal(result.method,"source_hour_filter_scalar"); assert.equal(result.intervalStart,"2026-12-02T08:00:00.000Z");
+ assert.equal(result.intervalEnd,"2026-12-09T08:00:00.000Z");
+ const scalar=calls.filter(x=>!x.dimensions);assert.equal(scalar.length,6);
+ for(const q of scalar){const buckets=q.dimensionFilter.andGroup.expressions.find(x=>x.filter?.fieldName==="dateHour").filter.inListFilter.values;
+ assert.equal(buckets.length,168);assert.equal(buckets[0],"2026120216");assert.equal(buckets.at(-1),"2026120915");}
+ const registrations=scalar.filter(q=>JSON.stringify(q).includes("sign_up_success"));
+ assert.equal(registrations.length,2); for(const q of registrations) assert.equal(JSON.stringify(q).includes("hostName"),false);
+ assert.equal(result.registrations,17);assert.equal(result.daily.length,7);assert.equal(acquisitionPeriodSchema.safeParse(result).success,true);
+});
+test("DST windows use 167/169 source hours and preserve exact scalar",async t=>{
+ const site=seoAcquisitionSites.find(site=>site.domain==="rackrate.org"), calls=mock(t,"Asia/Shanghai");
+ for(const [start,end,hours] of [["2026-03-05","2026-03-11",167],["2026-10-29","2026-11-04",169]]){
+ const row=await fetchGa4AcquisitionPeriod(site,{start,end},new Date("2026-12-10T03:00:00Z"));
+ assert.equal((Date.parse(row.intervalEnd)-Date.parse(row.intervalStart))/3600000,hours);assert.equal(row.organic,17);}
+ assert.equal(calls.length,18);
+});
+test("source quality rejection and open interval never become zero",async t=>{
+ const site=seoAcquisitionSites[0],calls=mock(t,"America/Los_Angeles",x=>({...x,metadata:{timeZone:"America/Los_Angeles",subjectToThresholding:true}}));
+ await assert.rejects(fetchGa4AcquisitionPeriod(site,{start:"2026-12-02",end:"2026-12-08"},new Date("2026-12-09T07:59:00Z")));
+ assert.equal(calls.length,0);
+ await assert.rejects(fetchGa4AcquisitionPeriod(site,{start:"2026-12-02",end:"2026-12-08"},new Date("2026-12-10T03:00:00Z")));
+});
+test("missing site cannot be silently excluded from six-site total",()=>{
+ const rows=seoAcquisitionSites.map(site=>({site:site.domain,complete:true,organic:5,external:2,owned:1}));
+ assert.equal(acquisitionPeriodTotal(rows).sessions,48);assert.equal(acquisitionPeriodTotal(rows.slice(1)),null);
+});
