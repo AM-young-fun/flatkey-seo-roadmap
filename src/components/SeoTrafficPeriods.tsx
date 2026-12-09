@@ -123,12 +123,12 @@ const periods = [
 
 type TrafficPeriod = typeof periods[number]["key"];
 
-export function SeoTrafficPeriods({ overview }: { overview: TrafficOverview }) {
+export function SeoTrafficPeriods({ overview, cutoff }: { overview: TrafficOverview; cutoff?: string }) {
   const [selected, setSelected] = useState<TrafficPeriod>("week");
   const tabsId = useId();
   const tabRefs = useRef<Partial<Record<TrafficPeriod, HTMLButtonElement | null>>>({});
   const [asOf] = useState(() => latestClosedLa7DayRange().end);
-  const ranges = acquisitionComparisonRanges(asOf);
+  const ranges = acquisitionComparisonRanges(cutoff ?? asOf);
   const dates = ranges[selected];
   const exact = useExactPeriod(dates.current);
   const totals = exact.data?.total ?? null;
