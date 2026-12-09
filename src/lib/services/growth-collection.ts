@@ -27,6 +27,26 @@ export async function loadGrowthCollection(periodKey=serpPeriod().key){
   const run=state?.runId?await prisma.serpMonitorRun.findUnique({where:{id:state.runId},select:{id:true,status:true,queryCount:true,targetCount:true,reservedCostMicros:true,actualCostMicros:true,completedAt:true}}):null;
   return{state,run,paidRequests:0,message:"清单/批准与原SERP账本独立留证；当前读取不采集、不启用付费计划。"};
 }
+/** Narrow, read-only provenance for actual held target identities. This never
+ * prepares/replaces a manifest and never interprets a GSC observation as market
+ * assignment. Sources are returned unchanged for exact evidence review. */
+export async function loadGrowthCollectionScopeGaps(periodKey=serpPeriod().key){
+  const state=await readGrowthCollection(periodKey);if(!state)return{stateVersion:null,manifestHash:null,rows:[],paidRequests:0};
+  const held=new Set(state.manifest.held.map(row=>row.targetId)),evidence=state.manifest.pageEvidence??[];
+  const identities=[...new Map(evidence.filter(e=>held.has(e.targetId)).map(e=>[e.targetId,{targetId:e.targetId,site:e.site,keywordId:e.keywordId,keyword:e.keyword}])).values()];
+  if(!identities.length)return{stateVersion:state.version,manifestHash:state.manifest.hash,rows:[],paidRequests:0};
+  const ids=[...new Set(identities.flatMap(x=>x.keywordId?[x.keywordId]:[]))];
+  const [members,volumes,sources,tasks]=await Promise.all([
+    prisma.siteKeyword.findMany({where:{OR:identities.flatMap(x=>x.keywordId?[{siteDomain:x.site,keywordId:x.keywordId}]:[])},select:{siteDomain:true,keywordId:true,origin:true,pool:true,targetUrls:true,sourceUrl:true,mappingStatus:true,auditReason:true}}),
+    prisma.keywordVolume.findMany({where:{keywordId:{in:ids}},select:{id:true,keywordId:true,region:true,volume:true,source:true,observedAt:true,fetchedAt:true}}),
+    prisma.$queryRaw<{siteDomain:string;sourceId:string;rowKey:string;snapshotHash:string;snapshot:unknown;observedAt:Date|null}[]>(Prisma.sql`
+      WITH wanted AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(identities)}::jsonb) AS x(site text,"keywordId" text,keyword text))
+      SELECT DISTINCT r."siteDomain",r."sourceId",r."rowKey",r."snapshotHash",r.snapshot,r."observedAt" FROM "KeywordSourceRow" r JOIN wanted w ON r."siteDomain"=w.site
+      WHERE r."rowKey"='keyword:'||w."keywordId" OR EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.snapshot->'keywords')='array' THEN r.snapshot->'keywords' ELSE '[]'::jsonb END) k WHERE lower(k->>'keyword')=lower(w.keyword))`),
+    prisma.seoWorkflowRecord.findMany({where:{kind:"task",OR:ids.map(id=>({payload:{path:["keywordId"],equals:id}}))},select:{recordId:true,version:true,payload:true}}),
+  ]);
+  return{stateVersion:state.version,manifestHash:state.manifest.hash,identities,members,volumes,sources,tasks,pageEvidence:evidence.filter(e=>held.has(e.targetId)),paidRequests:0};
+}
 /** Freeze, review, and reserve the exact manifest. Reservation creates normal
  * SerpMonitorRun/Task rows only: no provider request, no switch/cursor mutation. */
 export async function saveGrowthCollection(raw:unknown,actor:"human"|"collector",now=new Date()){
