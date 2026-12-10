@@ -218,7 +218,7 @@ test("core rankings use the latest exact saved capture for the bound page and ma
 test("market tabs combine plan and measured keywords by exact market, original term and page", () => {
   const growth = { data: { core: [
     { country: "BR", language: "pt-BR", keyword: "api gemini preço", url: "https://flatkey.ai/pt/blog/gemini-api-pricing",
-      rank: 5, metrics: { impressions: 38, clicks: 1, ctr: 100 / 38, end: "2026-12-05" }, otherPages: [] },
+      rank: 5, metrics: { impressions: 38, clicks: 1, ctr: 100 / 38, position: 7.5, end: "2026-12-05" }, otherPages: [] },
     { country: "BR", language: "pt-BR", keyword: "aluguel gpu", url: "https://flatkey.ai/pt/compute",
       rank: 10, metrics: { impressions: 1, clicks: 0, ctr: 0, end: "2026-12-05" }, otherPages: [] },
     { country: "BR", language: "pt-BR", keyword: "aluguel de gpu", url: "https://flatkey.ai/pt/compute",
@@ -240,9 +240,11 @@ test("market tabs combine plan and measured keywords by exact market, original t
     assert.equal((portuguese.match(/>api gemini preço<\/th>/g) || []).length, 1);
     assert.match(getRow(portuguese, "api gemini preço"), /重点突破.*100.*>5<.*\/pt\/blog\/gemini-api-pricing.*>38<.*>1<.*>2.6%/);
     assert.match(getRow(portuguese, "aluguel gpu"), />0<.*>0%/);
-    const noRank = getRow(portuguese, "aluguel de gpu");
-    assert.match(noRank, /<td><span>没有<\/span><\/td>.*>7<.*>1<.*>14.3%/);
-    assert.doesNotMatch(noRank, /待实查|GSC 平均/);
+    const gscRank = getRow(portuguese, "aluguel de gpu");
+    assert.match(gscRank, /<td><span title="GSC 近 28 日平均位置（截至 2026-12-05）">12<\/span><\/td>.*>7<.*>1<.*>14.3%/);
+    assert.doesNotMatch(getRow(portuguese, "api gemini preço"), />7.5<|GSC 近 28 日平均位置/);
+    assert.match(getRow(portuguese, "alternativa ao openrouter"), /<td><span>没有排名<\/span><\/td>/);
+    assert.doesNotMatch(portuguese, /待实查/);
     assert.match(getRow(portuguese, "api de busca do google"), /staging-website.*仅测试页 · 待发布审批/);
     assert.ok(!getRow(portuguese, "h100 rental"));
 
