@@ -1,3 +1,4 @@
+import { appendsTaskEvidence } from "./workflow-task-evidence";
 import { growthWebsitePageUrl } from "./growth-live-page";
 import { growthWordKey } from "./growth-workspace";
 import { isExecutableWorkflowPlan, type WorkflowHistoricalImport, type WorkflowPlan, type WorkflowPublication, type WorkflowTask } from "./seo-workflow";
@@ -21,6 +22,7 @@ export function publishedMaintenanceMutationTasks(kind: string, record: { id: st
   }));
   return tasks.filter(isPageMaintenance).filter(task => {
     const original = taskIndex.get(task.id);
+    if (kind === "task" && original && appendsTaskEvidence(task, original)) return false;
     return !original || identity.some(key => task[key] !== original[key])
       || !committed.has(task.id) && !["published", "verified", "observing"].includes(original.status);
   });
