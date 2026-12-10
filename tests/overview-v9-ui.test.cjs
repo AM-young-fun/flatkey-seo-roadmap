@@ -16,6 +16,9 @@ let selectEnglish;
 let applyListRange;
 let nextWeekClick;
 Module._load = function(name, parent, ...rest) {
+  if (parent?.filename.endsWith("/services/seo-closeout-overview.ts")) {
+    if (name === "server-only" || name === "../prisma" || name === "./growth-workspace") return {};
+  }
   if (name === "react" && parent?.filename.endsWith("/OverviewMarketKeywordPlan.tsx")) {
     const react = originalLoad.call(this, name, parent, ...rest);
     return { ...react, useState: () => [react.useState(overviewMarket)[0], value => { overviewMarket = value; }] };
@@ -195,12 +198,31 @@ test("the closeout shows six-site rolling seven total and rolling thirty daily a
   assert.doesNotMatch(html,/预估周目标与实际|各周日均流量目标与实际|核心关键词排名目标|核心关键词明细|全部关键词前100覆盖|已获排名关键词中前50|>0 %</);
 });
 
+test("core rankings use the latest exact saved capture for the bound page and market", () => {
+  const { closeoutCoreRead } = require("../src/lib/services/seo-closeout-overview.ts");
+  const hit = { keyword: "api gemini preço", country: "BR", language: "pt-BR", site: "flatkey.ai",
+    url: "https://flatkey.ai/pt/blog/gemini-api-pricing", rank: 7, source: "serp", exact: true, complete: true,
+    checkedAt: "2026-12-09T16:00:00.000Z", captureState: "ranked" };
+  const read = rows => closeoutCoreRead({ targets: [] }, new Map(), new Map(), new Map(), null, rows)
+    .find(row => row.keyword === hit.keyword && row.country === "BR");
+  const otherBindings = [{ ...hit, site: "rackrate.org" }, { ...hit, country: "US", language: "en" },
+    { ...hit, url: "https://flatkey.ai/pt" }, { ...hit, exact: false }];
+  assert.equal(read(otherBindings).rank, null);
+  assert.equal(read([...otherBindings, hit, { ...hit, rank: 16 }]).rank, 7);
+  assert.equal(read([hit]).rankObservedAt, hit.checkedAt);
+  const newerMiss = { ...hit, rank: null, url: null, complete: false, captureState: "incomplete",
+    checkedAt: "2026-12-10T10:00:00.000Z" };
+  assert.equal(read([hit, newerMiss]).rank, null);
+});
+
 test("market tabs combine plan and measured keywords by exact market, original term and page", () => {
   const growth = { data: { core: [
     { country: "BR", language: "pt-BR", keyword: "api gemini preço", url: "https://flatkey.ai/pt/blog/gemini-api-pricing",
       rank: 5, metrics: { impressions: 38, clicks: 1, ctr: 100 / 38, end: "2026-12-05" }, otherPages: [] },
     { country: "BR", language: "pt-BR", keyword: "aluguel gpu", url: "https://flatkey.ai/pt/compute",
       rank: 10, metrics: { impressions: 1, clicks: 0, ctr: 0, end: "2026-12-05" }, otherPages: [] },
+    { country: "BR", language: "pt-BR", keyword: "aluguel de gpu", url: "https://flatkey.ai/pt/compute",
+      rank: null, metrics: { impressions: 7, clicks: 1, ctr: 100 / 7, position: 12, end: "2026-12-05" }, otherPages: [] },
     { country: "US", language: "en", keyword: "h100 rental", url: "https://flatkey.ai/compute",
       rank: 78, metrics: { impressions: 987, clicks: 21, ctr: 2.1, end: "2026-12-05" }, otherPages: [] },
   ], marketKeywords: [
@@ -218,7 +240,9 @@ test("market tabs combine plan and measured keywords by exact market, original t
     assert.equal((portuguese.match(/>api gemini preço<\/th>/g) || []).length, 1);
     assert.match(getRow(portuguese, "api gemini preço"), /重点突破.*100.*>5<.*\/pt\/blog\/gemini-api-pricing.*>38<.*>1<.*>2.6%/);
     assert.match(getRow(portuguese, "aluguel gpu"), />0<.*>0%/);
-    assert.match(getRow(portuguese, "aluguel de gpu"), /待实查.*暂无数据/);
+    const noRank = getRow(portuguese, "aluguel de gpu");
+    assert.match(noRank, /<td><span>没有<\/span><\/td>.*>7<.*>1<.*>14.3%/);
+    assert.doesNotMatch(noRank, /待实查|GSC 平均/);
     assert.match(getRow(portuguese, "api de busca do google"), /staging-website.*仅测试页 · 待发布审批/);
     assert.ok(!getRow(portuguese, "h100 rental"));
 

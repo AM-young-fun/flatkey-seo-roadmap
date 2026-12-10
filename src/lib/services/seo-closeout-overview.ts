@@ -4,12 +4,13 @@ import { prisma } from "../prisma";
 import { isCurrentNativeRanking } from "../current-ranking-summary";
 import { marketKeywordPlan } from "../overview-market-keyword-plan";
 import type { GrowthWorkspace } from "../growth-types";
+import { growthWordKey, type GrowthRankEvidence } from "../growth-workspace";
 import { latestClosedLa7DayRange, seoToday, shiftDay, workWeekDateRange } from "../seo-date-range";
 import { isSeoExtraCapacity } from "../seo-extra-capacity";
 import { coreKeywordArchiveKind, coreKeywordArchiveSchema } from "../seo-core-keyword-evidence";
 import { CLOSEOUT_CORE_BASELINE, closeoutBusinessWeeks, closeoutCoreGoals, closeoutCoreKey, closeoutCoreKeywords, closeoutMarketTargets } from "../seo-quarter-targets";
 import { isExecutableWorkflowPlan, type WorkflowPlan, type WorkflowTask } from "../seo-workflow";
-import { loadGrowthDashboardHistory } from "./growth-workspace";
+import { loadGrowthDashboardHistory, quarterSerpEvidence } from "./growth-workspace";
 
 type QueryMetric = { impressions: number; clicks: number; ctr: number | null; start: string; end: string; position?: number | null };
 type AlternatePage = { url: string; clicks: number; impressions: number; position: number | null };
@@ -36,14 +37,15 @@ const trackedMetricKeys = new Map([...closeoutCoreKeywords, ...publicPlanKeyword
   metricKey(word.country, word.keyword, word.path), word,
 ]));
 const trackedKeywords = [...trackedMetricKeys.values()];
+const trackedSerpWords = new Set(trackedKeywords.map(word => growthWordKey(word.keyword)));
 
 export async function loadCloseoutOverview(localPreview: boolean, now = new Date()) {
   const baselines = new Map<string, QueryMetric>();
   const otherPages = new Map<string, AlternatePage[]>();
-  if (localPreview) return { plans: [], tasks: [], publications: [], metrics: new Map<string, QueryMetric>(), baselines, otherPages, queryCheckedThrough: null };
+  if (localPreview) return { plans: [], tasks: [], publications: [], metrics: new Map<string, QueryMetric>(), baselines, otherPages, queryCheckedThrough: null, savedRanks: [] as GrowthRankEvidence[] };
   const end = latestClosedLa7DayRange(now).end, searchStart = shiftDay(end, -34);
   const countries = [...new Set(trackedKeywords.map(word => word.country))];
-  const [history, planRows, queryRows, receipts] = await Promise.all([
+  const [history, planRows, queryRows, receipts, savedRanks] = await Promise.all([
     loadGrowthDashboardHistory(),
     prisma.seoWorkflowRecord.findMany({ where: { kind: "plan", status: { in: ["scheduled", "reviewed"] } },
       select: { payload: true } }),
@@ -85,6 +87,7 @@ export async function loadCloseoutOverview(localPreview: boolean, now = new Date
     `).catch((): QueryRow[] => []),
     prisma.seoAnalyticsDay.findMany({ where: { kind: coreKeywordArchiveKind, date: { lte: end } },
       orderBy: { date: "desc" }, take: 1, select: { payload: true, date: true } }),
+    quarterSerpEvidence(trackedSerpWords, now).catch(() => undefined),
   ]);
   const metrics = new Map<string, QueryMetric>();
   for (const row of queryRows) {
@@ -112,28 +115,44 @@ export async function loadCloseoutOverview(localPreview: boolean, now = new Date
       }
     }
   }
-  return { ...history, plans: planRows.map(row => row.payload as unknown as WorkflowPlan), metrics, baselines, otherPages, queryCheckedThrough: receipts[0]?.date ?? null };
+  return { ...history, plans: planRows.map(row => row.payload as unknown as WorkflowPlan), metrics, baselines, otherPages, queryCheckedThrough: receipts[0]?.date ?? null, savedRanks };
 }
 
-function keywordRead(data: GrowthWorkspace, word: { keyword: string; country: string; language: string; path: string },
-  metrics: ReadonlyMap<string, QueryMetric>) {
-  const candidates = data.targets.filter(target => target.site === "flatkey.ai" && target.keyword === word.keyword
-    && target.country === word.country && target.language === word.language && pathKey(target.rankUrl) === word.path
-    && isCurrentNativeRanking(target, data.generatedAt));
-  const sample = candidates.sort((a, b) => (b.checkedAt ?? "").localeCompare(a.checkedAt ?? "") || a.rank! - b.rank!)[0];
+type BoundKeyword = { keyword: string; country: string; language: string; path: string };
+
+function latestBoundSerpRank(word: BoundKeyword, candidates: readonly GrowthRankEvidence[]) {
+  const key = growthWordKey(word.keyword);
+  const samples = candidates.filter(row => row.site === "flatkey.ai" && row.source === "serp" && row.exact
+    && growthWordKey(row.keyword) === key && row.country === word.country && row.language === word.language);
+  if (!samples.length) return undefined;
+
+  const mostRecent = samples.reduce((latest, row) => row.checkedAt && row.checkedAt > latest ? row.checkedAt : latest, "");
+  const hits = samples.filter(row => row.checkedAt === mostRecent && row.captureState === "ranked"
+    && row.complete && row.rank !== null && pathKey(row.url) === word.path);
+  return hits.sort((a, b) => a.rank! - b.rank!)[0] ?? null;
+}
+
+function keywordRead(data: GrowthWorkspace, word: BoundKeyword, metrics: ReadonlyMap<string, QueryMetric>,
+  savedRanks?: readonly GrowthRankEvidence[]) {
+  const key = growthWordKey(word.keyword);
+  const saved = savedRanks && latestBoundSerpRank(word, savedRanks);
+  const sample = saved === undefined ? data.targets.filter(target => target.site === "flatkey.ai"
+    && growthWordKey(target.keyword) === key && target.country === word.country && target.language === word.language
+    && pathKey(target.rankUrl) === word.path && isCurrentNativeRanking(target, data.generatedAt))
+    .sort((a, b) => (b.checkedAt ?? "").localeCompare(a.checkedAt ?? "") || a.rank! - b.rank!)[0] : saved;
   return { keyword: word.keyword, country: word.country, language: word.language, url: "https://flatkey.ai" + word.path,
     rank: sample?.rank ?? null, rankObservedAt: sample?.checkedAt ?? null,
     metrics: metrics.get(metricKey(word.country, word.keyword, word.path)) ?? null };
 }
 
-export function closeoutMarketKeywordRead(data: GrowthWorkspace, metrics: ReadonlyMap<string, QueryMetric>) {
-  return publicPlanKeywords.map(word => keywordRead(data, word, metrics));
+export function closeoutMarketKeywordRead(data: GrowthWorkspace, metrics: ReadonlyMap<string, QueryMetric>, savedRanks?: readonly GrowthRankEvidence[]) {
+  return publicPlanKeywords.map(word => keywordRead(data, word, metrics, savedRanks));
 }
 
-export function closeoutCoreRead(data: GrowthWorkspace, metrics: ReadonlyMap<string, QueryMetric>, baselines: ReadonlyMap<string, QueryMetric>, otherPages: ReadonlyMap<string, AlternatePage[]>, queryCheckedThrough: string | null) {
+export function closeoutCoreRead(data: GrowthWorkspace, metrics: ReadonlyMap<string, QueryMetric>, baselines: ReadonlyMap<string, QueryMetric>, otherPages: ReadonlyMap<string, AlternatePage[]>, queryCheckedThrough: string | null, savedRanks?: readonly GrowthRankEvidence[]) {
   return closeoutCoreKeywords.map(word => {
     const baseline = baselines.get(metricKey(word.country, word.keyword, word.path)) ?? ("baseline" in word ? word.baseline : null);
-    return { ...keywordRead(data, word, metrics), rankTarget: word.rankTarget, baseline, goal: closeoutCoreGoals(word, baseline),
+    return { ...keywordRead(data, word, metrics, savedRanks), rankTarget: word.rankTarget, baseline, goal: closeoutCoreGoals(word, baseline),
       otherPages: otherPages.get(word.country + ":" + word.keyword) ?? [], queryCheckedThrough };
   });
 }
