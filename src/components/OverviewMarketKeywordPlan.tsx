@@ -52,7 +52,7 @@ export function OverviewMarketKeywordPlan({ core, measurements }: { core: CoreKe
   const active = markets.find(market => market.id === selected) ?? markets[0];
 
   return <section className={styles.marketPlan}>
-    <p className={styles.context}>预估声量为 Ahrefs 12 月 7 日估算的月均搜索量。排名采用同市场实查记录。展示、点击和 CTR 取同原词、市场及绑定页近 28 日的 GSC 数据。</p>
+    <p className={styles.context}>预估声量为 Ahrefs 12 月 7 日估算的月均搜索量。排名优先显示同市场实查名次，缺少时使用绑定页近 28 日的 GSC 平均位置。展示、点击和 CTR 使用同一词页和市场的 GSC 数据。</p>
     <div className={styles.marketTabs} role="tablist" aria-label="核心关键词市场">
       {markets.map(({ id: marketId, label, rows }, index) => {
         const current = active.id === marketId;
@@ -78,13 +78,16 @@ export function OverviewMarketKeywordPlan({ core, measurements }: { core: CoreKe
           <tbody>{market.rows.map(row => {
             const data = row.data;
             const metrics = data?.metrics;
+            const rank = data?.rank ?? metrics?.position;
+            const rankSource = data?.rank != null
+              ? data.rankObservedAt ?? undefined
+              : metrics?.position != null ? `GSC 近 28 日平均位置（截至 ${metrics.end}）` : undefined;
             return <tr key={row.key}>
               <th scope="row">{row.keyword}{row.market && <small>{row.market}</small>}</th>
               <td>{row.priority ? <span className={styles.planPriority} data-priority={row.priority}>
                 {row.priority === "breakthrough" ? "重点突破" : "先做内容"}</span> : "—"}</td>
               <td><Metric value={row.volume} /></td>
-              <td><span title={data?.rankObservedAt ?? undefined}>{data?.rank ?? NO_RANK}</span>
-                {data?.rank != null && metrics?.position != null && <small>GSC 平均 {chartNumber(metrics.position)}</small>}</td>
+              <td><span title={rankSource}>{rank == null ? NO_RANK : chartNumber(rank)}</span></td>
               <td>{row.url ? <SeoAnchor href={row.url}>{new URL(row.url).pathname}</SeoAnchor> : <span className={styles.pending}>未绑定页面</span>}
                 {row.preview && <small>仅测试页 · 待发布审批</small>}
                 {row.alternate && <small>季度目标页 <SeoAnchor href={row.alternate}>{new URL(row.alternate).pathname}</SeoAnchor></small>}

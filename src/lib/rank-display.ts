@@ -1,7 +1,7 @@
 import type { DashboardKeyword, RankSummary } from "./types";
 import type { SearchRegionCode } from "./seo";
 
-export const NO_RANK = "没有";
+export const NO_RANK = "没有排名";
 
 export const DISPLAY_BUCKETS = [
   { key: "TOP_10", label: "前 10", range: "1–10", color: "#10b981" },
