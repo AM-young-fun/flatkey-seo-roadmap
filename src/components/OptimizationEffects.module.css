@@ -19,7 +19,8 @@
 .rowPage strong { color:#182940; font-weight:650; }
 .site { justify-self:start; width:fit-content; padding:2px 7px; border-radius:4px; background:#edf3ff; color:#28559c; font-size:12px; white-space:nowrap; }
 .date, .rowRank { font-variant-numeric:tabular-nums; }
-.rowRank { display:grid; gap:2px; }
+.rowRank { display:grid; gap:2px; max-width:180px; }
+.rankKeyword { overflow-wrap:anywhere; }
 .rowRank span { color:#52647b; font-size:12px; }
 .open { white-space:nowrap; }
 .tableScroll { overflow-x:auto; margin-top:12px; }

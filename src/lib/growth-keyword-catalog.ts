@@ -1,3 +1,4 @@
+import type { KeywordPageRank } from "./keyword-page-ranking";
 import type { ApprovedCaptureRankedWord } from "./approved-weekly-keyword-capture";
 import { linkedPublishedKeywordUrls, publishedKeywordWordRows } from "./growth-keyword-inventory";
 import { defaultGrowthScope } from "../components/growth-topic-view";
@@ -88,11 +89,14 @@ export function growthKeywordCatalog(quarter: QuarterCalendarDisplay | null, hot
   }
   const { rows, ...pagination } = seoTablePage(visible.sort((a, b) => a.keyword.localeCompare(b.keyword, "zh-CN")), page);
   const ranks = new Map(publishedKeywordWordRows(workspace, ranked, { ...defaultGrowthScope, search: query })
-    .map(row => [growthWordKey(row.keyword), row.best]));
-  return { rows: rows.map(row => ({ ...row, rank: ranks.get(growthWordKey(row.keyword)) ?? null })), pagination };
+    .map(row => [growthWordKey(row.keyword), row]));
+  return { rows: rows.map(row => {
+    const ranked = ranks.get(growthWordKey(row.keyword));
+    return { ...row, rank: ranked?.best ?? null, bindings: ranked?.bindings ?? [], ranking: null as KeywordPageRank | null };
+  }), pagination };
 }
 
-export type GrowthKeywordCatalogPage = ReturnType<typeof growthKeywordCatalog>;
+export type GrowthKeywordCatalogPage = ReturnType<typeof growthKeywordCatalog> & { rankPartial?: boolean };
 
 const emptyTarget = {
   keywordId: null, topicId: null, topicName: null, membership: "review", pageState: "unmapped", publishedUrls: [],

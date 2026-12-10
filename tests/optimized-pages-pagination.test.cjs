@@ -5,31 +5,27 @@ const src = path.resolve(__dirname, "../src"), load = Module._load;
 const results = Array.from({ length: 24 }, (_, index) => ({
   id: "published-" + (index + 1),
   pageUrl: "https://flatkey.ai/blog/gpu-" + (index + 1),
-  siteDomain: "flatkey.ai", title: "GPU Page " + (index + 1), kind: "optimization", status: "verified",
+  siteDomain: "flatkey.ai", keyword: "gpu word " + (index + 1), country: "US", language: "en", title: "GPU Page " + (index + 1), kind: "optimization", status: "verified",
   publishedAt: `2025-11-${String(index + 1).padStart(2, "0")}T08:00:00Z`,
   verifiedAt: "2025-11-25T08:01:00Z", verificationRecordedAt: "2025-11-25T08:03:00Z",
 }));
 const laterVersion = { ...results[0], id: "later-version", publishedAt: "2025-12-10T08:00:00Z", verifiedAt: "2025-12-10T08:01:00Z", verificationRecordedAt: "2025-12-10T08:03:00Z" };
-const archiveDate = offset => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
-const archive = (country, offset, position, impressions, complete = true) => ({
-  kind: "gsc-pages" + (country ? ":" + country : ""),
-  payload: { kind: "gsc-pages", property: "sc-domain:flatkey.ai", source: "google-api", date: archiveDate(offset),
-    observedAt: new Date().toISOString(), complete, country,
-    rows: [{ url: results[0].pageUrl, clicks: 0, impressions, position }] },
-});
-const archiveRows = [archive(undefined, 2, 5, 20), archive(undefined, 3, 17, 40),
-  archive(undefined, 1, 99, 2000, false), archive("BR", 2, 3, 6)];
 const archiveReads = [];
-
 Module._load = function(name, parent, ...args) {
   if (name === "@/lib/seo-analytics-access") return {
     analyticsLocalPreview: () => false, authorizeAnalyticsRead: async request => request.headers.has("x-fixture"),
     privateAnalyticsHeaders: { "cache-control": "private, no-store" },
   };
-  if (name === "@/lib/prisma") return { prisma: { keywordSourceRow: { findMany: async () => [] },
-    $queryRaw: async sql => { archiveReads.push(sql.values); return archiveRows; },
+  if (name === "@/lib/prisma") return { prisma: { keywordSourceRow: { findMany: async () => [] } } };
+  if (name === "@/lib/services/keyword-page-ranking") return { loadKeywordPageRanks: async bindings => {
+    archiveReads.push(bindings);
+    const { keywordPageRankKey } = require("../src/lib/keyword-page-ranking.ts");
+    return { ranks: new Map(bindings.filter(binding => binding.url === results[0].pageUrl).map(binding => [
+      keywordPageRankKey(binding), { binding, position: binding.country === "BR" ? 3 : 13, source: "gsc", checkedAt: "2025-12-07" },
+    ])), partial: false };
   } };
-  if (name === "@/lib/services/seo-workflow") return { loadWorkflowSnapshot: async () => ({ publications: [...results, laterVersion] }) };
+  if (name === "@/lib/services/seo-workflow") return { loadWorkflowSnapshot: async () => ({ tasks: [{ ...results[0], country: "BR", language: "pt-BR" },
+    { ...results[1], keyword: "different word", country: "BR", language: "pt-BR" }], publications: [...results, laterVersion] }) };
   return load.call(this, name.startsWith("@/") ? path.join(src, name.slice(2)) : name, parent, ...args);
 };
 require.extensions[".ts"] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, "utf8"), {
@@ -49,8 +45,8 @@ test("optimization list returns only ten page summaries, with later and clamped 
   assert.equal(first.rows[0].version.id, "later-version");
   assert.equal(first.rows[0].page.versions, undefined);
   assert.equal(first.rows[0].ranking.position, 13);
-  assert.equal(first.rows[0].ranking.end, archiveDate(2));
-  assert.equal(first.rows[0].ranking.days, 2);
+  assert.equal(first.rows[0].ranking.binding.keyword, "gpu word 1");
+  assert.equal(first.rows[0].ranking.binding.country, "US");
   assert.equal(first.rows[1].ranking, null);
   assert.equal(first.partial, false);
   assert.equal(new Set([...first.rows, ...second.rows, ...last.rows].map(row => row.page.url)).size, 24);
@@ -77,8 +73,7 @@ test("list uses positions from the selected stored market and only reads ranking
   assert.equal(list.rows[0].ranking.position, 3);
   assert.equal(list.rows[1].ranking, null);
   const lastRead = archiveReads.at(-1);
-  assert.ok(lastRead.includes("gsc-pages:BR"));
-  assert.equal(lastRead.filter(value => value.startsWith("https://")).length, 10);
+  assert.deepEqual(lastRead.map(({ country, keyword, url }) => [country, keyword, url]), [["BR", "gpu word 1", results[0].pageUrl]]);
   const previousReads = archiveReads.length;
   await request("?publication=published-1");
   assert.equal(archiveReads.length, previousReads);

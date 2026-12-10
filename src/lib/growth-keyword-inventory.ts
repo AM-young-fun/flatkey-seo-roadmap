@@ -1,3 +1,4 @@
+import { keywordPageRankKey, type KeywordPageBinding, type KeywordPageRank } from "./keyword-page-ranking";
 import type { ApprovedCaptureRankedWord } from "./approved-weekly-keyword-capture";
 import { publishedRankFilters, type PublishedRankFilter } from "./published-keyword-rank";
 import { selectGrowthTargets, type GrowthScope } from "../components/growth-topic-view";
@@ -76,7 +77,7 @@ export function publishedKeywordWordRows(workspace: GrowthWorkspace, capture: Ap
   hotspots: GrowthHotspotItem[] = []) {
   type Rank = { position: number; country: string | null; language: string | null; checkedAt: string | null; historical: boolean };
   type Market = Pick<GrowthTarget, "country" | "language">;
-  type Word = { keyword: string; urls: Set<string>; best: Rank | null; outsideOnly: boolean; categories: KeywordCategory[]; topics: KeywordTopic[]; markets: Market[] };
+  type Word = { keyword: string; urls: Set<string>; bindings: Map<string, KeywordPageBinding>; best: Rank | null; outsideOnly: boolean; categories: KeywordCategory[]; topics: KeywordTopic[]; markets: Market[] };
   const words = new Map<string, Word>();
   const topics = keywordTopicIndex(workspace.topics);
   const lookup = createKeywordLookup(scope.search);
@@ -89,8 +90,14 @@ export function publishedKeywordWordRows(workspace: GrowthWorkspace, capture: Ap
   const add = (keyword: string, urls: string[], rank: Rank | null, outside: boolean, market: Market, target?: GrowthTarget) => {
     const key = growthWordKey(keyword);
     if (!key || !urls.length) return;
-    const row: Word = words.get(key) ?? { keyword, urls: new Set<string>(), best: null, outsideOnly: true, categories: ["published"], topics: [], markets: [] };
-    for (const url of urls) row.urls.add(url);
+    const row: Word = words.get(key) ?? { keyword, urls: new Set<string>(), bindings: new Map(), best: null, outsideOnly: true, categories: ["published"], topics: [], markets: [] };
+    for (const url of urls) {
+      row.urls.add(url);
+      if (market.country && market.language) {
+        const binding = { keyword, url, site: target?.site ?? "flatkey.ai", country: market.country, language: market.language };
+        row.bindings.set(keywordPageRankKey(binding), binding);
+      }
+    }
     if ((market.country || market.language) && !row.markets.some(item => item.country === market.country && item.language === market.language)) {
       row.markets.push({ country: market.country, language: market.language });
     }
@@ -131,13 +138,13 @@ export function publishedKeywordWordRows(workspace: GrowthWorkspace, capture: Ap
       }, false, row, target);
     }
   }
-  return [...words.values()].map(({ urls, outsideOnly, ...word }) => ({ ...word, urls: [...urls].sort(),
+  return [...words.values()].map(({ urls, bindings, outsideOnly, ...word }) => ({ ...word, urls: [...urls].sort(), bindings: [...bindings.values()],
     status: (word.best ? "ranked" : outsideOnly ? "outside100" : "pending") as PublishedKeywordRank }));
 }
 
 export function publishedKeywordWords(workspace: GrowthWorkspace, capture: ApprovedCaptureRankedWord[], scope: GrowthScope, page: number,
   filter: PublishedRankFilter, sort: NumericSort | null = null, hotspots: GrowthHotspotItem[] = []) {
-  const rows = publishedKeywordWordRows(workspace, capture, scope, hotspots);
+  const rows = publishedKeywordWordRows(workspace, capture, scope, hotspots).map(row => ({ ...row, ranking: null as KeywordPageRank | null }));
   const matchesFilter = (row: typeof rows[number], key: PublishedRankFilter) => {
     if (key === "all") return true;
     const definition = publishedRankFilters.find(option => option.value === key);
@@ -149,4 +156,4 @@ export function publishedKeywordWords(workspace: GrowthWorkspace, capture: Appro
     .sort((a, b) => numericKeywordOrder(a.best?.position, b.best?.position, sort) || a.keyword.localeCompare(b.keyword, "zh-CN")), page);
   return { rows: visible, pagination, counts, markets: workspace.markets, sites: workspace.sites };
 }
-export type PublishedKeywordWords = ReturnType<typeof publishedKeywordWords>;
+export type PublishedKeywordWords = ReturnType<typeof publishedKeywordWords> & { rankPartial?: boolean };
