@@ -1,5 +1,6 @@
 import type { ApprovedCaptureRankedWord } from "./approved-weekly-keyword-capture";
-import { linkedPublishedKeywordUrls } from "./growth-keyword-inventory";
+import { linkedPublishedKeywordUrls, publishedKeywordWordRows } from "./growth-keyword-inventory";
+import { defaultGrowthScope } from "../components/growth-topic-view";
 import type { QuarterCalendarDisplay } from "./growth-quarter-display";
 import type { GrowthHotspotItem } from "./growth-hotspots";
 import type { GrowthWorkspace } from "./growth-types";
@@ -86,7 +87,9 @@ export function growthKeywordCatalog(quarter: QuarterCalendarDisplay | null, hot
     }
   }
   const { rows, ...pagination } = seoTablePage(visible.sort((a, b) => a.keyword.localeCompare(b.keyword, "zh-CN")), page);
-  return { rows, pagination };
+  const ranks = new Map(publishedKeywordWordRows(workspace, ranked, { ...defaultGrowthScope, search: query })
+    .map(row => [growthWordKey(row.keyword), row.best]));
+  return { rows: rows.map(row => ({ ...row, rank: ranks.get(growthWordKey(row.keyword)) ?? null })), pagination };
 }
 
 export type GrowthKeywordCatalogPage = ReturnType<typeof growthKeywordCatalog>;

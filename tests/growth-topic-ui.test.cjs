@@ -107,9 +107,9 @@ test("circular graph renders every distinct word rather than a 24-word preview",
 });
 
 test("planned URL is not presented as published and task link uses its original ID", () => {
-  const targets = [target("planned", { pageState: "planned", workState: "planned", rankEligible: false, rank: null, rankUrl: null, rankSource: null, captureState: "unqueried", publishedUrls: [], plannedUrls: ["https://flatkey.ai/planned"] })];
+  const targets = [target("planned", { pageState: "planned", workState: "planned", rankEligible: false, rank: null, rankUrl: null, rankSource: null, checkedAt: null, captureState: "unqueried", publishedUrls: [], plannedUrls: ["https://flatkey.ai/planned"] })];
   const html = renderToStaticMarkup(React.createElement(GrowthTargetTable, { data: data(targets), scope: defaultGrowthScope, targets }));
-  assert.match(html, /已规划页面/); assert.match(html, /尚未查询/); assert.match(html, /1 个规划地址/);
+  assert.match(html, /已规划页面/); assert.match(html, /title="尚未查询">没有排名<\/span>/); assert.match(html, /1 个规划地址/);
   assert.doesNotMatch(html, /href="https:\/\/flatkey.ai\/planned"|页面分析与效果/);
   assert.match(html, /href="\/work\/original-task"/);
 });
@@ -250,6 +250,10 @@ test("catalog overview counts exactly the three visible groups and groups linked
   workspace.quarter.targetIds = [quarter.id];
   const overview = catalogWorkspace(workspace, [hotspot], capture);
   const rows = growthKeywordCatalog({ rows: [quarter] }, [hotspot], workspace, capture, "", 1).rows;
+  assert.equal(rows.find(row => row.keyword === "GPU rental").rank.position, 22);
+  assert.equal(rows.find(row => row.keyword === "old published keyword").rank.position, 63);
+  assert.equal(rows.find(row => row.keyword === "planned quarter term").rank, null);
+  assert.equal(growthKeywordCatalog(null, [], workspace, capture, "/ja/gpu", 1).rows[0].rank, null);
   assert.deepEqual(new Set(overview.targets.map(row => row.keyword.normalize("NFKC").toLowerCase())), new Set(rows.map(row => row.keyword.toLowerCase())));
   const list = publishedKeywordWords(workspace, capture, defaultGrowthScope, 1, "all");
   assert.equal(list.pagination.total, 2);

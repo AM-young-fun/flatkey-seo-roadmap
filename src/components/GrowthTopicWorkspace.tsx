@@ -12,8 +12,8 @@ import { SeoTablePagination } from "./SeoTablePagination";
 import type { QuarterCalendarDisplay } from "@/lib/growth-quarter-display";
 import type { GrowthQuarterPage } from "@/lib/growth-quarter-page";
 import type { PublishedKeywordWords } from "@/lib/growth-keyword-inventory";
-import { NO_RANK } from "@/lib/rank-display";
-import { publishedKeywordRankLabels, publishedRankFilters, type PublishedKeywordRank, type PublishedRankFilter } from "@/lib/published-keyword-rank";
+import { displayRankPosition } from "@/lib/rank-display";
+import { publishedRankFilters, type PublishedKeywordRank, type PublishedRankFilter } from "@/lib/published-keyword-rank";
 import { GrowthTopicDirections } from "./GrowthTopicDirections";
 import { GrowthKeywordNetwork } from "./GrowthKeywordNetwork";
 import { GrowthDirectionReview } from "./GrowthGoalSummary";
@@ -86,19 +86,38 @@ function GrowthFilters({ data, scope, change, fixedSite, pageLookup = false }: {
 
 export function GrowthTargetTable({ data, targets, scope, topic, selectedTarget, rankWait, publishedRanks }: { data: Pick<GrowthWorkspace, "sites" | "markets" | "topics">; targets: GrowthTarget[]; scope: GrowthScope; topic?: GrowthTopic; selectedTarget?: string | null; rankWait?: string; publishedRanks?: Record<string, PublishedKeywordRank> }) {
   if (!targets.length) return <p className={styles.empty}>当前筛选没有关键词，原始记录仍保留。</p>;
-  return <><div className={styles.tableScroll}><table className={styles.table}><thead><tr><th>关键词与市场</th><th>建设进度</th><th>排名证据</th><th>页面与效果</th><th>关联任务</th></tr></thead><tbody>
+  return <><div className={styles.tableScroll}><table className={styles.table}><thead><tr><th>关键词与市场</th><th>建设进度</th><th>排名</th><th>页面与效果</th><th>关联任务</th></tr></thead><tbody>
     {targets.map(target => {
       const actualUrls = target.publishedUrls.map(safeUrl).filter((url): url is string => Boolean(url));
       const publishedRank = publishedRanks?.[target.id];
-      const hasRank = !publishedRank || publishedRank === "ranked";
+      const rank = (!publishedRank || publishedRank === "ranked") && target.country && target.language
+        && target.languageStatus !== "mismatch" ? target.rank : null;
+      const rankingUrl = rank != null && target.rankUrl ? safeUrl(target.rankUrl) : null;
+      const source = target.rankSource ? sourceNames[target.rankSource] : null;
       const plannedUrls = publishedRanks ? [] : target.plannedUrls.map(safeUrl).filter((url): url is string => Boolean(url) && !actualUrls.includes(url!));
       const linkedTopic = data.topics.find(item => item.topicId === target.topicId && item.site === target.site);
       return <tr key={target.id} data-selected={target.id === selectedTarget || undefined} id={`target-${target.id}`}>
         <th scope="row"><strong>{target.keyword}</strong><small>{growthMarketLabel(data, target.country, target.language)}</small>{target.wordLanguage&&!target.language?<small>原词语种 {target.wordLanguage}；目标国家待核</small>:null}{!topic && linkedTopic ? <Link href={growthLink(scope, linkedTopic, target.id)} className={styles.textLink}>{linkedTopic.name} →</Link> : null}<small>{data.sites.find(site => site.domain === target.site)?.name || target.site}</small>{target.aliasKeywordIds?.length?<small>另保留 {target.aliasKeywordIds.length} 个历史同词 ID，未替换当前正式成员</small>:null}</th>
         <td><span className={styles.badge} data-kind={target.pageState}>{pageStates[target.pageState]}</span><small title={target.workStateProof?.reason}>{workStates[target.workState]}</small>{target.workState === "scheduled" && target.workStateProof?.planIds.length ? <small>原计划：{target.workStateProof.planIds.join("、")}</small> : null}{target.membership !== "formal"||target.membershipSource==="committed_task" ? <small>{target.reason}</small> : null}</td>
-        <td><span className={styles.rank} data-kind={hasRank ? growthRankKind(target) : undefined}>{publishedRank && publishedRank !== "ranked" ? publishedKeywordRankLabels[publishedRank] : rankWait && !target.rankSource ? rankWait : growthRankText(target)}</span><small>{target.rankSource ? sourceNames[target.rankSource] : target.relatedObservations?.length?"已有同原 ID 观测，目标身份仍待核":rankWait?null:"暂无可归属的排名证据"}{target.checkedAt ? ` · ${new Date(target.checkedAt).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" })}` : ""}</small>{target.languageStatus !== "match" ? <small>{target.languageReason}</small> : null}{hasRank && target.rankUrl && safeUrl(target.rankUrl) ? <SeoAnchor className={styles.textLink} href={safeUrl(target.rankUrl)!} target="_blank" rel="noreferrer">实际排名页 ↗</SeoAnchor> : null}{target.relatedObservations?.length?<div><small>原国家观测（当次查询环境），未授长期主国，不计正式抢占：</small>{target.relatedObservations.slice(0,3).map(observation=>safeUrl(observation.url)?<SeoAnchor key={`${observation.country}:${observation.source}:${observation.url}:${observation.checkedAt}`} className={styles.textLink} href={safeUrl(observation.url)!} target="_blank" rel="noreferrer">{observation.country} · {observation.language||"语种待核"} · {observation.source==="gsc"?"平均位置":"第"} {observation.rank}{observation.source==="gsc"?"":" 名"} · {sourceNames[observation.source]}{observation.checkedAt?` · ${new Date(observation.checkedAt).toLocaleDateString("zh-CN",{timeZone:"Asia/Shanghai"})}`:""} ↗</SeoAnchor>:null)}</div>:null}</td>
+        <td><span className={styles.rank} data-kind={rank != null ? growthRankKind(target) : undefined}
+          title={rankWait && !source ? rankWait : [growthRankText(target), source, target.checkedAt?.slice(0, 10), target.languageStatus !== "match" ? target.languageReason : null].filter(Boolean).join(" · ")}>
+          {displayRankPosition(rank)}
+        </span></td>
         <td>{actualUrls.map(url => <div key={url} className={styles.pageLink}><SeoAnchor href={url} target="_blank" rel="noreferrer">{new URL(url).pathname || "/"} ↗</SeoAnchor><Link href={"/opportunities?" + new URLSearchParams({ view: "analysis", targetUrl: url, site: target.site, ...(target.country ? { country: target.country.toLowerCase() } : {}) })}>页面分析与效果</Link></div>)}
-          {plannedUrls.length ? <details className={styles.planned}><summary>{plannedUrls.length} 个规划地址</summary>{plannedUrls.map(url => <span key={url}>{url}</span>)}</details> : null}{!actualUrls.length && !plannedUrls.length ? <small>尚未关联页面</small> : null}</td>
+          {plannedUrls.length ? <details className={styles.planned}><summary>{plannedUrls.length} 个规划地址</summary>{plannedUrls.map(url => <span key={url}>{url}</span>)}</details> : null}{!actualUrls.length && !plannedUrls.length ? <small>尚未关联页面</small> : null}
+          {rankingUrl && <SeoAnchor className={styles.textLink} href={rankingUrl} target="_blank" rel="noreferrer">实际排名页 ↗</SeoAnchor>}
+          {Boolean(target.relatedObservations?.length) && <details className={styles.planned}>
+            <summary>目标身份待核 · 原国家观测</summary>
+            <small>当次查询环境，未授长期主国，不计正式抢占</small>
+            {target.relatedObservations?.slice(0, 3).map(observation => {
+              const url = safeUrl(observation.url);
+              return url ? <SeoAnchor key={`${observation.country}:${observation.source}:${url}:${observation.checkedAt}`}
+                className={styles.textLink} href={url} target="_blank" rel="noreferrer">
+                {observation.country} · {observation.language ?? "语种待核"} · {observation.source === "gsc" ? "平均位置" : "第"} {observation.rank}{observation.source === "gsc" ? "" : " 名"} · {sourceNames[observation.source]}{observation.checkedAt ? ` · ${observation.checkedAt.slice(0, 10)}` : ""} ↗
+              </SeoAnchor> : null;
+            })}
+          </details>}
+        </td>
         <td>{target.taskIds.length ? target.taskIds.map(id => { const relation=target.taskRelations?.find(link=>link.taskId===id&&link.status==="confirmed");return <div key={id}><Link className={styles.task} href={`/work/${encodeURIComponent(id)}`}>{id} ↗</Link>{relation?<small>同页原任务 · 原主词：{relation.originalKeyword||"未登记"} · {relation.country} / {relation.language}</small>:null}</div>; }) : <small>尚未确认关联任务</small>}
           {target.taskRelations?.some(link=>link.status==="candidate")?<details className={styles.planned}><summary>同页任务线索（市场待核）</summary><small>仅供复用核对，不授目标市场或执行批准。</small>{[...new Map(target.taskRelations.filter(link=>link.status==="candidate").map(link=>[link.taskId,link])).values()].map(link=><div key={link.taskId}><Link className={styles.task} href={`/work/${encodeURIComponent(link.taskId)}`}>{link.taskId} ↗</Link><small>原主词：{link.originalKeyword||"未登记"} · {link.country||"国家待核"} / {link.language||"语言待核"}</small></div>)}</details>:null}</td>
       </tr>;
@@ -138,9 +157,10 @@ function KeywordInventory({ scope, change, page, setPage }: { scope: GrowthScope
           <th>话题</th><th>分类</th><th>市场</th><th>关联页面</th></tr></thead>
         <tbody>{data.rows.map(row => <tr key={row.keyword}>
           <th scope="row">{row.keyword}</th>
-          <td>{row.best ? <><strong>第 {row.best.position} 名</strong>
-            <small>{growthMarketLabel(data, row.best.country, row.best.language)}{row.best.checkedAt ? ` · ${row.best.checkedAt.slice(0, 10)}` : ""}{row.best.historical ? " · 历史实测" : ""}</small>
-          </> : NO_RANK}</td>
+          <td title={row.best ? [growthMarketLabel(data, row.best.country, row.best.language),
+            row.best.checkedAt?.slice(0, 10), row.best.historical ? "历史实测" : "SERP 实查"].filter(Boolean).join(" · ") : undefined}>
+            {displayRankPosition(row.best?.position)}
+          </td>
           <td><KeywordTopics topics={row.topics} /></td>
           <td><KeywordCategories categories={row.categories} /></td>
           <td>{row.markets.map(market => growthMarketLabel(data, market.country, market.language)).join("、") || "—"}</td>

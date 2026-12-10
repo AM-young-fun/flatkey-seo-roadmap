@@ -4,7 +4,7 @@ import { FeedbackButton } from "./FeedbackButton";
 import { workTaskHref } from "@/lib/seo-workspace-routes";
 import { useState } from "react";
 import Link from "@/components/AppLink";
-import { NO_RANK } from "@/lib/rank-display";
+import { displayRankPosition } from "@/lib/rank-display";
 import { publishedKeywordRankLabels, type PublishedKeywordRank } from "@/lib/published-keyword-rank";
 import { GROWTH_EXECUTION_SITES } from "@/lib/seo-growth-markets";
 import { shiftDay } from "@/lib/seo-date-range";
@@ -49,9 +49,7 @@ export function PagePriorityWorkspace() {
         <thead><tr><th>原关键词与上线页</th><th>关键词排名</th><th>页面信号优先级</th><th>点击／曝光</th><th>CTR／GSC 平均排名</th><th>依据</th><th>任务</th></tr></thead>
         <tbody>{rows.map(row => <tr key={`${row.targetId}:${row.url}`}>
           <th scope="row"><strong>{row.keyword}</strong><br /><Link href={"/pages?" + new URLSearchParams({ site, country, pageUrl: row.url })}>{new URL(row.url).pathname}</Link></th>
-          <td>{row.rank === null ? NO_RANK : <>
-            第 {row.rank} 名{row.checkedAt && <><br /><time dateTime={row.checkedAt}>{new Date(row.checkedAt).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" })}</time></>}
-          </>}</td>
+          <td title={row.rank == null ? undefined : row.checkedAt?.slice(0, 10)}>{displayRankPosition(row.rank)}</td>
           <td><strong>{row.priority}</strong></td>
           <td>{numberText(row.previous?.clicks)} → {numberText(row.current?.clicks)}<br />{numberText(row.previous?.impressions)} → {numberText(row.current?.impressions)}</td>
           <td>{formatCtr(ctr(row.previous))} → {formatCtr(ctr(row.current))}<br />{row.previous?.position?.toFixed(1) ?? "—"} → {row.current?.position?.toFixed(1) ?? "—"}</td>

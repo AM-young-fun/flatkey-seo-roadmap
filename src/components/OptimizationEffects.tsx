@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { useSearchParams } from "next/navigation";
 import { ArrowUpRight, ChevronRight, RefreshCw, Search } from "lucide-react";
 import { formatCtr, formatDelta, gscDate, gscPeriodEnd, optimizationRange, optimizationTrendDays, optimizationWeekComparison, type OptimizationEffect, type OptimizedEffectVersion } from "@/lib/seo-page-effects";
+import { displayRankPosition } from "@/lib/rank-display";
 import type { OptimizedPageRow, OptimizedPagesResponse } from "@/lib/optimized-page-list";
 import { CLUSTER_SITES } from "@/lib/seo-cluster-sites";
 import { propertyToday, shiftDay } from "@/lib/seo-date-range";
@@ -135,7 +136,7 @@ function EffectComparison({ page, optimizedAt, country }: { page: OptimizedPageR
   const { pageDaily, optimizationEffect: { series, launchDay } } = result.data;
   const gaDays = pageDaily.filter(day => day.date < gaToday);
   const value = (key: Metric, number: number | null | undefined) => key === "ctr" ? formatCtr(number)
-    : key === "position" && number != null ? number.toFixed(2) : numberText(number);
+    : key === "position" ? displayRankPosition(number) : numberText(number);
   return <>
     <section className={effects.panel} aria-labelledby="optimization-comparison">
       <h2 id="optimization-comparison">优化前后对比</h2>
@@ -180,6 +181,7 @@ export function OptimizationEffects() {
   if (selected) request.set("publication", selected);
   else if (selectedPage) request.set("pageUrl", selectedPage);
   else {
+    if (country !== "all") request.set("country", country);
     if (/^[1-9]\d{0,8}$/.test(listPage)) request.set("page", listPage);
     if (savedSearch.trim()) request.set("q", savedSearch.trim());
     if (site !== "all") request.set("site", site);
@@ -220,11 +222,17 @@ export function OptimizationEffects() {
             {query !== savedSearch ? <p role="status">正在搜索已优化页面…</p>
               : result.error ? <p role="alert">{result.error}</p>
               : !list ? <p role="status">正在读取已优化页面…</p>
-              : list.rows.length ? <ul className={effects.list}>{list.rows.map(({ page, version }) => <li className={effects.row} key={page.url}>
+              : list.rows.length ? <ul className={effects.list}>{list.rows.map(({ page, version, ranking }) => <li className={effects.row} key={page.url}>
               <div className={effects.rowPage}><strong>{page.title}</strong>
                 <SeoAnchor href={page.url} target="_blank" rel="noreferrer">{page.url} <ArrowUpRight size={12} aria-hidden="true" /></SeoAnchor></div>
               <span className={effects.site}>{siteName(page.site)}</span>
               <span className={effects.date}>{version.date ? dateLabel(version.date) : "日期待核实"}</span>
+              <div className={effects.rowRank}>
+                <span>GSC 平均排名</span>
+                <strong title={ranking ? `${ranking.start} 至 ${ranking.end} · ${ranking.days} 个有页面数据的统计日` : undefined}>
+                  {displayRankPosition(ranking?.position)}
+                </strong>
+              </div>
               <Link className={`${styles.secondary} ${effects.open}`} href={effectHref(country, params, version.id)} prefetch={false}>查看详情 <ChevronRight size={15} aria-hidden="true" /></Link>
             </li>)}</ul> : <p className={effects.note}>{savedSearch.trim() || site !== "all" || time.range ? "没有匹配的页面。" : "暂无已优化页面。"}</p>}
             {list && query === savedSearch ? <SeoTablePagination pagination={list} onPage={page => updateOptimizationParams({ listPage: page === 1 ? null : String(page) })} /> : null}

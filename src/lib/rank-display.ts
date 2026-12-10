@@ -3,6 +3,12 @@ import type { SearchRegionCode } from "./seo";
 
 export const NO_RANK = "没有排名";
 
+export function displayRankPosition(position: number | null | undefined) {
+  return position != null && Number.isFinite(position) && position >= 1
+    ? position.toLocaleString("zh-CN", { maximumFractionDigits: 2 })
+    : NO_RANK;
+}
+
 export const DISPLAY_BUCKETS = [
   { key: "TOP_10", label: "前 10", range: "1–10", color: "#10b981" },
   { key: "TOP_30", label: "前 30", range: "11–30", color: "#3b82f6" },

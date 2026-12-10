@@ -3,8 +3,10 @@ import type { OptimizedEffectPage, OptimizedEffectVersion } from "./seo-page-eff
 import { seoTablePage, type SeoTablePagination } from "./seo-table-page";
 
 export type OptimizedPageRow = { page: Omit<OptimizedEffectPage, "versions">; version: OptimizedEffectVersion };
+export type OptimizedPageRanking = { position: number; start: string; end: string; days: number };
+export type OptimizedRankedPageRow = OptimizedPageRow & { ranking: OptimizedPageRanking | null };
 export type OptimizedPagesResponse = (
-  | ({ view: "list"; rows: OptimizedPageRow[] } & SeoTablePagination)
+  | ({ view: "list"; rows: OptimizedRankedPageRow[] } & SeoTablePagination)
   | { view: "detail"; item: OptimizedPageRow | null }
 ) & { partial: boolean };
 

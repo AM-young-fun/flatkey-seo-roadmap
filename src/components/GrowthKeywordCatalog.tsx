@@ -1,5 +1,6 @@
 "use client";
 
+import { displayRankPosition } from "@/lib/rank-display";
 import type { GrowthKeywordCatalogPage } from "@/lib/growth-keyword-catalog";
 import { KeywordCategories, KeywordPages, KeywordTopics } from "./KeywordTableCells";
 import { SeoTablePagination } from "./SeoTablePagination";
@@ -26,9 +27,12 @@ export function GrowthKeywordCatalog({ search, onSearchChange, page, onPageChang
       : !data ? <p role="status">正在汇总关键词…</p> : <>
         <p className={styles.note}>{data.pagination.total.toLocaleString("zh-CN")} 个原词</p>
         {data.rows.length ? <div className={styles.tableScroll} aria-busy={read.pending}><table className={styles.table}>
-          <thead><tr><th>关键词</th><th>话题</th><th>分类</th><th>市场</th><th>关联页面</th></tr></thead>
+          <thead><tr><th>关键词</th><th>排名</th><th>话题</th><th>分类</th><th>市场</th><th>关联页面</th></tr></thead>
           <tbody>{data.rows.map(row => <tr key={row.keyword}>
             <th scope="row"><strong>{row.keyword}</strong></th>
+            <td title={row.rank ? [row.rank.historical ? "历史实查" : "SERP 实查", row.rank.country, row.rank.checkedAt?.slice(0, 10)].filter(Boolean).join(" · ") : undefined}>
+              {displayRankPosition(row.rank?.position)}
+            </td>
             <td><KeywordTopics topics={row.topics} /></td>
             <td><KeywordCategories categories={row.categories} /></td>
             <td>{row.countries.map(code => countries.of(code)).join("、") || "—"}</td>
