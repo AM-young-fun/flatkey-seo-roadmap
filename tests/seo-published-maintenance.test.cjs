@@ -75,3 +75,22 @@ test("appending evidence to an uncommitted legacy review does not readmit it", (
   }
   assert.deepEqual(publishedMaintenanceMutationTasks("plan", { ...draft, status: "scheduled" }, history), [original]);
 });
+
+
+test("evidence appends survive database JSON key order and schema parsing", () => {
+  const { workflowTaskSchema } = require("../src/lib/seo-workflow.ts");
+  const proof = { label: "original proof", artifact: "/tmp/original.json", observedAt: "2026-11-25T00:00:00Z" };
+  const base = workflowTaskSchema.parse({ ...task, weekStart: "2026-11-23", title: "Original maintenance", business: "API", pageType: "blog",
+    owner: "SEO", dueAt: "2026-11-25T08:00:00Z", dependencies: [], contentVersion: "old-version", acceptanceCriteria: ["Original acceptance"],
+    status: "review_pending", evidence: [proof], nextAction: "Original instructions", researchReview: undefined,
+    research: { volume: 20, kd: 10, businessValue: 2, exceptionReason: null, intent: "original intent", observedAt: proof.observedAt, evidence: [proof] },
+    approval: null, source: "automation" });
+  const reverse = value => Array.isArray(value) ? value.map(reverse) : value && typeof value === "object"
+    ? Object.fromEntries(Object.keys(value).sort().reverse().map(key => [key, reverse(value[key])])) : value;
+  const original = reverse(base);
+  const annotated = workflowTaskSchema.parse({ ...original, evidence: [...original.evidence, { ...proof, label: "audit" }], nextAction: original.nextAction + "\nAudit" });
+  assert.notEqual(JSON.stringify(original.evidence[0]), JSON.stringify(annotated.evidence[0]));
+  assert.deepEqual(publishedMaintenanceMutationTasks("task", annotated, [row("task", original)]), []);
+  const changed = { ...annotated, research: { ...annotated.research, businessValue: 3 } };
+  assert.deepEqual(publishedMaintenanceMutationTasks("task", changed, [row("task", original)]), [changed]);
+});
