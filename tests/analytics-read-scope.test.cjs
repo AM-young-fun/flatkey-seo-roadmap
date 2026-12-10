@@ -28,12 +28,13 @@ const storedKind = row => [row.kind, row.country,
 let query, returnedBytes, trafficQuery, trafficPeriodQuery, data = fixtures, localPreview = false, priorityWorkspaceReads = 0;
 const load = Module._load;
 Module._load = function (name, ...args) {
+  if (name === "server-only") return {};
   if (name === "@/lib/seo-analytics-access") return {
     authorizeAnalyticsRead: async () => true,
     analyticsLocalPreview: () => localPreview,
     privateAnalyticsHeaders: { "Cache-Control": "private, no-store" },
   };
-  if (name === "@/lib/prisma") return { prisma: { seoAnalyticsDay: { findMany: async input => {
+  if (name === "@/lib/prisma") return { prisma: { $queryRaw: async () => [], seoAnalyticsDay: { findMany: async input => {
     query = input;
     if (input.where.kind?.in.includes("flatkey-traffic-summary-v1")) trafficQuery = input;
     if (input.where.kind?.in.some(kind => kind.startsWith("flatkey-traffic-summary-period-v1:"))) {

@@ -50,3 +50,67 @@ test("missing site cannot be silently excluded from six-site total",()=>{
  const rows=seoAcquisitionSites.map(site=>({site:site.domain,complete:true,organic:5,external:2,owned:1}));
  assert.equal(acquisitionPeriodTotal(rows).sessions,48);assert.equal(acquisitionPeriodTotal(rows.slice(1)),null);
 });
+
+test("overview uses one archived cutoff for both rolling windows when the new closed day is missing", async () => {
+ const { acquisitionPeriodKind } = require("../src/lib/seo-acquisition-period.ts");
+ const latest = "2026-12-09";
+ const previous = "2026-12-08";
+ const exact = rollingAcquisitionRanges(latest);
+ const fallback = rollingAcquisitionRanges(previous);
+ const sourceRows = new Map();
+ function populate(range, sites = seoAcquisitionSites) {
+  for (const site of sites) {
+   const key = acquisitionPeriodKind(site.domain, range.start);
+   sourceRows.set(`${range.end}:${key}`, { payload: {
+    site: site.domain, property: site.ga4, sourceTimezone: site.ga4TimeZone, timezone: "America/Los_Angeles",
+    start: range.start, end: range.end, intervalStart: `${range.start}T08:00:00Z`,
+    intervalEnd: "2026-12-10T08:00:00Z", observedAt: "2026-12-10T09:00:00Z",
+    scope: "seo-earned-sessions-v2", registrationScope: "property-distinct-first-user-v1",
+    method: "native_scalar", organic: 10, external: 5, owned: 0, users: null, registrations: null,
+    organicRegistrations: null, references: ["source-a", "source-b", "source-c"], complete: true,
+   } });
+  }
+ }
+ populate(exact.week.current, seoAcquisitionSites.slice(1));
+ populate(fallback.week.current);
+ populate(fallback.month.current);
+ let fallbackQueries = 0;
+ const originalLoad = Module._load;
+ Module._load = function(name,parent,...args) {
+  if (name === "@/lib/prisma" && parent.filename.endsWith("/services/seo-acquisition-period.ts")) {
+   return { prisma: {
+    seoAnalyticsDay: { findMany: async ({where}) => where.kind.in.flatMap(kind => {
+     const row = sourceRows.get(`${where.date}:${kind}`);
+     return row ? [row] : [];
+    }) },
+    $queryRaw: async sql => {
+     assert.equal(sql.values[0], latest);
+     assert.equal(sql.values.at(-1), 2 * seoAcquisitionSites.length);
+     fallbackQueries++;
+     return [{ end: previous }];
+    },
+   } };
+  }
+  return originalLoad.call(this,name,parent,...args);
+ };
+ try {
+  const { readOverviewAcquisition } = require("../src/lib/services/seo-acquisition-period.ts");
+  const archived = await readOverviewAcquisition(latest);
+  assert.deepEqual(archived.week, fallback.week.current);
+  assert.deepEqual(archived.month, fallback.month.current);
+  assert.equal(archived.weekTotal.sessions, 90);
+  assert.equal(archived.monthTotal.sessions, 90);
+  const fixed = await readOverviewAcquisition(latest, false);
+  assert.deepEqual(fixed.week, exact.week.current);
+  assert.equal(fixed.weekTotal, null);
+  assert.equal(fallbackQueries, 1);
+  populate(exact.week.current);
+  populate(exact.month.current);
+  const current = await readOverviewAcquisition(latest);
+  assert.deepEqual(current.week, exact.week.current);
+  assert.deepEqual(current.month, exact.month.current);
+  assert.equal(fallbackQueries, 1);
+ } finally {
+  Module._load = originalLoad;
+ }
+});

@@ -13,7 +13,8 @@ export const acquisitionPeriodSchema = z.object({
 }).strict().refine(row => validRange(row) && Date.parse(row.intervalEnd) > Date.parse(row.intervalStart))
 .refine(row => !row.daily || row.daily.length === (Date.parse(row.end) - Date.parse(row.start)) / 86400000 + 1 && row.daily.every((day, index) => day.date === shiftDay(row.start, index)));
 export type AcquisitionPeriod = z.infer<typeof acquisitionPeriodSchema>;
-export const acquisitionPeriodKind = (site: string, start: string) => `ga4-seo-earned-period-v2:${site}:${start}`;
+export const ACQUISITION_PERIOD_PREFIX = "ga4-seo-earned-period-v2:";
+export const acquisitionPeriodKind = (site: string, start: string) => `${ACQUISITION_PERIOD_PREFIX}${site}:${start}`;
 export function acquisitionPeriodTotal(rows: AcquisitionPeriod[]) {
   if (rows.length !== seoAcquisitionSites.length || new Set(rows.map(row => row.site)).size !== rows.length || new Set(rows.map(row => `${row.start}:${row.end}:${row.timezone}`)).size !== 1) return null;
   const exact = seoAcquisitionSites.map(site => rows.find(row => row.site === site.domain && row.complete));
