@@ -25,6 +25,7 @@ export type OverviewTrafficGoal = {
   mode: "rolling" | "final";
   period: { start: string; end: string };
   sessions: number | null;
+  latestClosedEnd?: string;
   sources?: SeoTrafficSources | null;
   monthly?: { start: string; end: string; dailySessions: number | null };
   fallback: { start: string; end: string; sessions: number; sources?: SeoTrafficSources } | null;

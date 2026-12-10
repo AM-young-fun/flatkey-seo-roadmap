@@ -1,5 +1,4 @@
-import { readAcquisitionPeriods } from "./seo-acquisition-period";
-import { acquisitionPeriodTotal } from "../seo-acquisition-period";
+import { readOverviewAcquisition } from "./seo-acquisition-period";
 import { rollingAcquisitionRanges } from "../seo-date-range";
 import "server-only";
 import { isSeoExtraCapacity } from "../seo-extra-capacity";
@@ -218,14 +217,18 @@ function lastSavedRollingTraffic(state: GrowthStrategy, before: string, now: Dat
 
 export async function loadOverviewTrafficGoal(localPreview = false, now = new Date()): Promise<OverviewTrafficGoal> {
   const final = now.getTime() > Date.parse(GROWTH_DEADLINE_CUTOFF);
-  const period = final ? GROWTH_FINAL_TRAFFIC_PERIOD : latestClosedLa7DayRange(now);
-  const month = rollingAcquisitionRanges(period.end).month.current;
-  const [state, exact7, exact30, sites] = await Promise.all([
-    loadGrowthStrategy(localPreview), localPreview ? [] : readAcquisitionPeriods(period),
-    localPreview ? [] : readAcquisitionPeriods(month), localPreview ? [] : readSeoAcquisitionSites({ end: period.end }),
+  const requestedPeriod = final ? GROWTH_FINAL_TRAFFIC_PERIOD : latestClosedLa7DayRange(now);
+  const requestedMonth = rollingAcquisitionRanges(requestedPeriod.end).month.current;
+  const [state, acquisition, sites] = await Promise.all([
+    loadGrowthStrategy(localPreview),
+    localPreview ? null : readOverviewAcquisition(requestedPeriod.end, !final),
+    localPreview ? [] : readSeoAcquisitionSites({ end: requestedPeriod.end }),
   ]);
   const byDay = clusterAcquisitionDays(sites);
-  const total = acquisitionPeriodTotal(exact7), monthTotal = acquisitionPeriodTotal(exact30);
+  const period = final ? requestedPeriod : acquisition?.week ?? requestedPeriod;
+  const month = acquisition?.month ?? requestedMonth;
+  const total = acquisition?.weekTotal ?? null;
+  const monthTotal = acquisition?.monthTotal ?? null;
   const sessions = total?.sessions ?? null;
   const monthly = { ...month, dailySessions: monthTotal ? monthTotal.sessions / 30 : null };
   const fallback: OverviewTrafficGoal["fallback"] = null;
@@ -236,7 +239,7 @@ export async function loadOverviewTrafficGoal(localPreview = false, now = new Da
   const reference = final ? period.end : shiftDay(period.end, 1);
   const activeMilestoneEnd = milestones.find(week => week.start <= reference && week.end >= reference)?.end;
   return { daysRemaining: growthDaysRemaining(state.deadline, now), mode: final ? "final" : "rolling",
-    period, sessions, sources: total && { organic: total.organic, referrals: total.referrals },
+    period, latestClosedEnd: requestedPeriod.end, sessions, sources: total && { organic: total.organic, referrals: total.referrals },
     monthly, fallback, milestones, activeMilestoneEnd };
 }
 

@@ -374,3 +374,29 @@ test("selected cutoff remains visible while the older module archive loads",()=>
  assert.match(html,/2026-11-21 — 2026-11-27/);
  assert.doesNotMatch(html,/统计截至 2026-11-23/);
 });
+
+test("automatic traffic panels use the newest six-site archive and preserve an explicit unarchived date", () => {
+ const { TrafficRegistrationSummary } = require("../src/components/TrafficRegistrationSummary.tsx");
+ const cutoff = { start: "2026-12-03", end: "2026-12-09" };
+ const archive = { start: "2026-12-02", end: "2026-12-08" };
+ const read = { data: { ...archive, automatic: true, acquisitionCutoff: archive.end, latestClosedEnd: cutoff.end,
+  modules: { complete: false, sessions: {} }, moduleDays: [] }, hasSettled: true };
+ const overview = automatic => render(React.createElement(TrafficRegistrationSummary, {
+  dates: { range: cutoff, isDefault: automatic }, read,
+ }));
+ assert.match(overview(true), /统计截至 2026-12-08/);
+ assert.match(overview(true), /2026-12-02 — 2026-12-08/);
+ assert.match(overview(true), /洛杉矶 2026-12-09 截止窗口待归档/);
+ assert.match(overview(false), /统计截至 2026-12-09/);
+ assert.match(overview(false), /2026-12-03 — 2026-12-09/);
+ assert.doesNotMatch(overview(false), /当前展示截至/);
+
+ const goal = render(React.createElement(OverviewGoalCharts, { traffic: {
+  mode: "rolling", period: archive, latestClosedEnd: cutoff.end, sessions: 1860, daysRemaining: 58,
+  monthly: { start: "2026-11-09", end: archive.end, dailySessions: 256.6 }, fallback: null,
+ }}));
+ assert.match(goal, /1,860/);
+ assert.match(goal, /256/);
+ assert.match(goal, /11月9日–12月8日/);
+ assert.match(goal, /洛杉矶 12月9日 截止窗口待归档/);
+});

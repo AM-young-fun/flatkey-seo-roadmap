@@ -19,6 +19,7 @@ import { overviewModule } from "@/lib/seo-overview-scope";
 import { flatkeyBrandTraffic } from "@/lib/seo-brand-traffic";
 import { trafficOverview, trafficPeriodComparison } from "@/lib/seo-traffic-overview";
 import { closedTrafficSummaryDay, TRAFFIC_SUMMARY_KIND, trafficSummaryDaySchema, trafficSummaryPeriodKind, trafficSummaryPeriodSchema } from "@/lib/seo-traffic-summary";
+import { readOverviewAcquisition } from "@/lib/services/seo-acquisition-period";
 import { overviewModuleAnalytics, overviewTrafficAnalytics } from "@/lib/seo-overview-analytics";
 
 export const dynamic = "force-dynamic";
@@ -213,9 +214,11 @@ async function readTrafficOverview(request: Request, search: URLSearchParams, ra
     return Response.json({ message: "请选择已结束日期；一次最多查询366天。" }, { status: 400, headers });
   }
   try {
-    const scan = requested ?? { start: shiftDay(latest, -34), end: latest };
     const kinds = ["ga4-pages"] as const;
     const local = analyticsLocalPreview(request);
+    const archived = !requested && !local ? await readOverviewAcquisition(latest) : null;
+    const selected = requested ?? (archived && archived.week.end < latest ? archived.week : null);
+    const scan = selected ?? { start: shiftDay(latest, -34), end: latest };
     const [rows, localAnalytics] = await Promise.all([
       prisma.seoAnalyticsDay.findMany({ where: { date: { gte: scan.start, lte: scan.end },
         kind: { in: local ? [TRAFFIC_SUMMARY_KIND] : [TRAFFIC_SUMMARY_KIND, ...kinds] } },
@@ -232,9 +235,10 @@ async function readTrafficOverview(request: Request, search: URLSearchParams, ra
       const result = analyticsObservationSchema.safeParse(row.payload);
       return result.success && result.data.date === row.date && result.data.kind === row.kind ? [result.data] : [];
     });
-    const overview = trafficOverview(scan, requested, summaries, [...sources, ...localAnalytics]);
+    const overview = trafficOverview(scan, selected, summaries, [...sources, ...localAnalytics]);
     const comparison = await readTrafficPeriodComparison(overview).catch(() => null);
-    return Response.json({ ...overview, comparison }, { headers });
+    return Response.json({ ...overview, automatic: !requested, comparison,
+      ...(archived && { acquisitionCutoff: archived.week.end, latestClosedEnd: latest }) }, { headers });
   } catch {
     return Response.json({ message: "暂时无法读取流量与注册数据。" }, { status: 503, headers });
   }

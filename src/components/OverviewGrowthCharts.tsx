@@ -22,6 +22,9 @@ export function OverviewGoalCharts({ traffic, trafficStatus }: {
   trafficStatus?: React.ReactNode;
 }) {
   const rollingPending = traffic?.mode === "rolling" && traffic.sessions === null;
+  const latestClosedEnd = traffic?.latestClosedEnd;
+  const archivedEnd = traffic?.period.end;
+  const archiveLag = traffic?.mode === "rolling" && Boolean(latestClosedEnd && archivedEnd && archivedEnd < latestClosedEnd);
   const fallback = rollingPending ? traffic.fallback : null;
   const window = fallback ?? traffic?.period;
   const sessions = traffic?.sessions ?? fallback?.sessions ?? null;
@@ -36,7 +39,7 @@ export function OverviewGoalCharts({ traffic, trafficStatus }: {
     <section className={closeout.traffic} aria-labelledby="closeout-traffic">
       <h3 id="closeout-traffic">六站 SEO 成果会话</h3>
       <dl className={closeout.trafficStats}>
-        <div><dt>{traffic?.mode === "final" ? "季末实绩" : fallback ? "上次归档 7 日合计" : "最近 7 日合计"}</dt>
+        <div><dt>{traffic?.mode === "final" ? "季末实绩" : fallback ? "上次归档 7 日合计" : archiveLag ? "最近归档 7 日合计" : "最近 7 日合计"}</dt>
           <dd className={closeout.primaryValue}>{sessions === null ? <small>待采集</small> : <>{chartNumber(sessions)} <small>次</small></>}</dd></div>
         <div><dt>近 30 日日均</dt>
           <dd className={closeout.primaryValue}>{monthlyDaily === null ? <small>待采集</small> : <>{chartNumber(monthlyDaily)} <small>次/天</small></>}</dd>
@@ -50,6 +53,7 @@ export function OverviewGoalCharts({ traffic, trafficStatus }: {
       </div>}
       {rollingPending ? <p className={closeout.context}>洛杉矶 {shortDay(traffic.period.end)} 截止窗口待采{fallback && `，当前显示 ${shortRange(fallback.start, fallback.end)} 合计`}。</p>
         : trafficDay && window && <p className={closeout.context}>洛杉矶 {shortRange(window.start, window.end)} · 7 个完整自然日</p>}
+      {archiveLag && latestClosedEnd && archivedEnd && <p className={closeout.context}>洛杉矶 {shortDay(latestClosedEnd)} 截止窗口待归档，当前展示截至 {shortDay(archivedEnd)} 的数据。</p>}
       {sources && <p className={closeout.context}>自然搜索 {chartNumber(sources.organic)} 次 · 非广告外链 {chartNumber(sources.referrals)} 次</p>}
       <p className={closeout.context}>六站统一按洛杉矶完整日统计。非广告外链含集群站跳转；缺少任一站同窗来源时保留待采集。</p>
       {trafficStatus}
