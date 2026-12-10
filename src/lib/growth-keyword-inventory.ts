@@ -72,8 +72,8 @@ export function growthKeywordInventoryPage(workspace: GrowthWorkspace, scope: Gr
 export type GrowthKeywordInventoryPage = ReturnType<typeof growthKeywordInventoryPage>;
 
 
-export function publishedKeywordWords(workspace: GrowthWorkspace, capture: ApprovedCaptureRankedWord[], scope: GrowthScope, page: number,
-  filter: PublishedRankFilter, sort: NumericSort | null = null, hotspots: GrowthHotspotItem[] = []) {
+export function publishedKeywordWordRows(workspace: GrowthWorkspace, capture: ApprovedCaptureRankedWord[], scope: GrowthScope,
+  hotspots: GrowthHotspotItem[] = []) {
   type Rank = { position: number; country: string | null; language: string | null; checkedAt: string | null; historical: boolean };
   type Market = Pick<GrowthTarget, "country" | "language">;
   type Word = { keyword: string; urls: Set<string>; best: Rank | null; outsideOnly: boolean; categories: KeywordCategory[]; topics: KeywordTopic[]; markets: Market[] };
@@ -131,8 +131,13 @@ export function publishedKeywordWords(workspace: GrowthWorkspace, capture: Appro
       }, false, row, target);
     }
   }
-  const rows = [...words.values()].map(({ urls, outsideOnly, ...word }) => ({ ...word, urls: [...urls].sort(),
+  return [...words.values()].map(({ urls, outsideOnly, ...word }) => ({ ...word, urls: [...urls].sort(),
     status: (word.best ? "ranked" : outsideOnly ? "outside100" : "pending") as PublishedKeywordRank }));
+}
+
+export function publishedKeywordWords(workspace: GrowthWorkspace, capture: ApprovedCaptureRankedWord[], scope: GrowthScope, page: number,
+  filter: PublishedRankFilter, sort: NumericSort | null = null, hotspots: GrowthHotspotItem[] = []) {
+  const rows = publishedKeywordWordRows(workspace, capture, scope, hotspots);
   const matchesFilter = (row: typeof rows[number], key: PublishedRankFilter) => {
     if (key === "all") return true;
     const definition = publishedRankFilters.find(option => option.value === key);
