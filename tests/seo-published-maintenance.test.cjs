@@ -57,3 +57,21 @@ test("research must document intent for the exact keyword and open all original 
   assert.equal(hasMaintenanceIntentReview({ ...task, researchReview: { ...task.researchReview, country: "JP" } }), false);
   assert.equal(hasMaintenanceIntentReview({ ...task, researchReview: { ...task.researchReview, openedResults: serpResults.slice(1, 6) } }), false);
 });
+
+
+test("appending evidence to an uncommitted legacy review does not readmit it", () => {
+  const original = { ...task, status: "review_pending", evidence: [{ label: "original proof" }], nextAction: "Await original review", contentVersion: "old-version" };
+  const history = [row("task", original), row("plan", draft)];
+  const annotated = { ...original, evidence: [...original.evidence, { label: "new audit proof" }], nextAction: original.nextAction + "\nAudit recorded", version: 2, updatedAt: "2026-12-10T08:00:00Z" };
+  assert.deepEqual(publishedMaintenanceMutationTasks("task", annotated, history), []);
+  for (const patch of [
+    { status: "drafting" }, { contentVersion: "new-version" }, { dueAt: "2026-12-11T08:00:00Z" },
+    { country: "JP" }, { keyword: "another query" }, { topicId: "another-topic" },
+    { pageUrl: "https://flatkey.ai/blog/another-page" }, { brief: { plan: "new delivery" } },
+    { evidence: [{ label: "replacement proof" }] }, { nextAction: "replace original instructions" },
+  ]) {
+    const changed = { ...annotated, ...patch };
+    assert.deepEqual(publishedMaintenanceMutationTasks("task", changed, history), [changed]);
+  }
+  assert.deepEqual(publishedMaintenanceMutationTasks("plan", { ...draft, status: "scheduled" }, history), [original]);
+});
