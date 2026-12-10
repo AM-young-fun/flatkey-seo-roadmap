@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import { marketKeywordBreakthroughCount, marketKeywordPlan } from "@/lib/overview-market-keyword-plan";
+import { NO_RANK } from "@/lib/rank-display";
 import type { OverviewKeywordSummary } from "@/lib/overview-summary";
 import { closeoutCoreKey } from "@/lib/seo-quarter-targets";
 import { chartNumber } from "./OverviewCharts";
@@ -82,8 +83,8 @@ export function OverviewMarketKeywordPlan({ core, measurements }: { core: CoreKe
               <td>{row.priority ? <span className={styles.planPriority} data-priority={row.priority}>
                 {row.priority === "breakthrough" ? "重点突破" : "先做内容"}</span> : "—"}</td>
               <td><Metric value={row.volume} /></td>
-              <td><span title={data?.rankObservedAt ?? undefined}>{data?.rank ?? (row.preview ? "—" : "待实查")}</span>
-                {metrics?.position != null && <small>GSC 平均 {chartNumber(metrics.position)}</small>}</td>
+              <td><span title={data?.rankObservedAt ?? undefined}>{data?.rank ?? NO_RANK}</span>
+                {data?.rank != null && metrics?.position != null && <small>GSC 平均 {chartNumber(metrics.position)}</small>}</td>
               <td>{row.url ? <SeoAnchor href={row.url}>{new URL(row.url).pathname}</SeoAnchor> : <span className={styles.pending}>未绑定页面</span>}
                 {row.preview && <small>仅测试页 · 待发布审批</small>}
                 {row.alternate && <small>季度目标页 <SeoAnchor href={row.alternate}>{new URL(row.alternate).pathname}</SeoAnchor></small>}

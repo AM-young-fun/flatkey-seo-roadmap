@@ -104,11 +104,13 @@ function discoveryRankRows(runs: { requestId: string; siteDomain: string; normal
   });
 }
 
-async function quarterSerpEvidence(words: Set<string>) {
+export async function quarterSerpEvidence(words: Set<string>, asOf?: Date) {
   // Select only the receipt identity and raw word before loading the matching
   // normalized evidence. Use the canonical JS word key for every script.
-  const index = await prisma.serpMonitorTask.findMany({ where: { checkedAt: { not: null } }, select: { id: true, keyword: true } });
-  return savedSerpEvidence(prisma, undefined, index.filter(row => words.has(growthWordKey(row.keyword))).map(row => row.id));
+  if (!words.size) return [];
+  const checkedAt = asOf ? { gte: new Date(asOf.getTime() - 14 * 86_400_000), lte: asOf } : { not: null };
+  const index = await prisma.serpMonitorTask.findMany({ where: { checkedAt }, select: { id: true, keyword: true } });
+  return savedSerpEvidence(prisma, asOf, index.filter(row => words.has(growthWordKey(row.keyword))).map(row => row.id));
 }
 
 async function projectedDiscoveryEvidence(sites: string[], words?: Set<string>) {

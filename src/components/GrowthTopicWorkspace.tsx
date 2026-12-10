@@ -12,6 +12,7 @@ import { SeoTablePagination } from "./SeoTablePagination";
 import type { QuarterCalendarDisplay } from "@/lib/growth-quarter-display";
 import type { GrowthQuarterPage } from "@/lib/growth-quarter-page";
 import type { PublishedKeywordWords } from "@/lib/growth-keyword-inventory";
+import { NO_RANK } from "@/lib/rank-display";
 import { publishedKeywordRankLabels, publishedRankFilters, type PublishedKeywordRank, type PublishedRankFilter } from "@/lib/published-keyword-rank";
 import { GrowthTopicDirections } from "./GrowthTopicDirections";
 import { GrowthKeywordNetwork } from "./GrowthKeywordNetwork";
@@ -139,7 +140,7 @@ function KeywordInventory({ scope, change, page, setPage }: { scope: GrowthScope
           <th scope="row">{row.keyword}</th>
           <td>{row.best ? <><strong>第 {row.best.position} 名</strong>
             <small>{growthMarketLabel(data, row.best.country, row.best.language)}{row.best.checkedAt ? ` · ${row.best.checkedAt.slice(0, 10)}` : ""}{row.best.historical ? " · 历史实测" : ""}</small>
-          </> : publishedKeywordRankLabels[row.status]}</td>
+          </> : NO_RANK}</td>
           <td><KeywordTopics topics={row.topics} /></td>
           <td><KeywordCategories categories={row.categories} /></td>
           <td>{row.markets.map(market => growthMarketLabel(data, market.country, market.language)).join("、") || "—"}</td>
