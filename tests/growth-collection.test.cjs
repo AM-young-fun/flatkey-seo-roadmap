@@ -114,3 +114,22 @@ test('API requires genuine same-origin human cookie to approve; bearer collector
   assert.equal((await route.POST(request('https://seo.example'))).status,200);assert.equal(saves,1);
  }finally{Module._load=load;}
 });
+
+test('December first period accepts spending only from the independently reviewed single-market quote', () => {
+ const { buildReviewedDecemberManifest, growthCollectionCommandSchema } = require('../src/lib/growth-collection.ts');
+ const date = new Date('2026-12-10T08:00:00.000Z');
+ const config = { revision: 14, connectionVersion: 3 };
+ const periodKey = '2026-12-01';
+ const manifest = buildGrowthCollectionManifest(workspace(), periodKey, config, date);
+ const original = { id: periodKey, version: 5, manifest, approval: null, runId: null };
+ assert.doesNotThrow(() => assertGrowthCollectionManifest(manifest));
+ assert.throws(() => approveGrowthCollection(original, command(original), 'human', date), /旧四国清单/);
+
+ const rows = Array.from({length: 1842}, (_, index) => [
+  `gpu pricing ${index}`, 'US', 'en', [['flatkey.ai', url, null, 'member-inventory:fixture']],
+ ]);
+ const parsed = growthCollectionCommandSchema.parse({
+  action:'prepare', requestId:'changed-fixture', expectedVersion:5, periodKey, reviewedQuote:[periodKey, '0'.repeat(64), rows],
+ });
+ assert.throws(() => buildReviewedDecemberManifest(parsed.reviewedQuote, periodKey, config, date), /指纹不符/);
+});
