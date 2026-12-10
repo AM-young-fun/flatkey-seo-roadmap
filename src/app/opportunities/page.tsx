@@ -10,7 +10,7 @@ import { parseGrowthKeywordTab } from "@/components/growth-topic-view";
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
-  if (params.view === "collection") return <main className={workspace.shell}><PageHeader active="opportunities" /><div className={workspace.pageSection}><GrowthCollectionReview /></div></main>;
+  if (params.view === "collection") return <main className={workspace.shell}><PageHeader active="opportunities" /><div className={workspace.pageSection}><GrowthCollectionReview supplement={params.supplement === "1"} /></div></main>;
   if (params.view === "priority") return <main className={workspace.shell}>
     <PageHeader active="opportunities" />
     <div className={workspace.pageSection}><PagePriorityWorkspace /></div>

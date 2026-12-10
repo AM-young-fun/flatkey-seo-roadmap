@@ -12,7 +12,7 @@ import { SeoAnchor } from "@/components/SeoAnchor";
 
 type View = { state: GrowthCollectionState | null; run: { id: string; status: string; actualCostMicros: number | null } | null };
 const dollars = (micros: number) => `$${(micros / 1e6).toFixed(3)}`;
-export function GrowthCollectionReview() {
+export function GrowthCollectionReview({ supplement = false }: { supplement?: boolean } = {}) {
   const [periodKey] = useState(() => serpPeriod().key);
   const [view, setView] = useState<View | null>(null), [error, setError] = useState("");
   const [busy, setBusy] = useState(false), [confirmed, setConfirmed] = useState(false), [page, setPage] = useState(0);
@@ -21,9 +21,9 @@ export function GrowthCollectionReview() {
   const loadControls=useCallback(async()=>{try{const paths=["/api/serp-monitor",...['US','JP','ES','BR'].map(country=>`/api/seo/growth/discovery?id=period_${periodKey}_${country}`)];const results=await Promise.allSettled(paths.map(async url=>{const response=await fetch(url,{cache:"no-store"});const value=await response.json();if(!response.ok)throw new Error(value.message||"原费用控制读取未完成");return value;}));if(results[0].status==="fulfilled")setControls(results[0].value);setLabs(previous=>({...previous,...Object.fromEntries(['US','JP','ES','BR'].flatMap((country,index)=>{const result=results[index+1];return result.status==="fulfilled"?[[country,result.value.state]]:[];}))}));setCapConfirmed(false);setLabsConfirmed({});const failures=results.flatMap((result,index)=>result.status==="rejected"?[paths[index]+": "+(result.reason instanceof Error?result.reason.message:"未读回")]:[]);if(failures.length)throw new Error(failures.join("；"));}catch(error){setError(error instanceof Error?error.message:"原费用控制读取未完成");}},[periodKey]);
   const load = useCallback(async () => {
     setConfirmed(false);
-    try { const response = await fetch(`/api/seo/growth/collection?periodKey=${encodeURIComponent(periodKey)}`, { cache: "no-store" }); const data = await response.json(); if (!response.ok) throw new Error(data.message || "清单读取未完成"); setView(data); setError(""); }
+    try { const response = await fetch(`/api/seo/growth/collection?periodKey=${encodeURIComponent(periodKey)}${supplement ? "&supplement=1" : ""}`, { cache: "no-store" }); const data = await response.json(); if (!response.ok) throw new Error(data.message || "清单读取未完成"); setView(data); setError(""); }
     catch (error) { setError(error instanceof Error ? error.message : "清单读取未完成"); }
-  }, [periodKey]);
+  }, [periodKey, supplement]);
   useEffect(() => { void load(); }, [load]);
   useEffect(()=>{void loadControls();},[loadControls]);
   const state = view?.state, manifest = state?.manifest;
@@ -34,7 +34,7 @@ export function GrowthCollectionReview() {
     if (busy || action === "approve" && (!manifest || !confirmed)) return;
     setBusy(true);
     try {
-      const command = { action, requestId: `review-${crypto.randomUUID()}`, expectedVersion: state?.version ?? 0, periodKey,
+      const command = { action, requestId: `review-${crypto.randomUUID()}`, expectedVersion: state?.version ?? 0, periodKey, ...(supplement ? { supplement: true } : {}),
         ...(action === "approve" && manifest ? { manifestHash: manifest.hash, maxCostMicros: manifest.maxCostMicros, reason: manifest.reviewedCsvHash
           ? `用户在会话中批准该逐词清单及费用，CSV SHA256 ${manifest.reviewedCsvHash}`
           : "用户在清单审核页逐项核对国家、语言、查询及单次费用后确认" } : {}) };
@@ -51,7 +51,7 @@ export function GrowthCollectionReview() {
       if(action==="balance")setBalance(value);if(action==="configure"){setControls(value);setCapConfirmed(false);setConfirmed(false);}if(action==="labs")setLabsConfirmed(previous=>({...previous,[country!]:false}));await loadControls();
     }catch(error){setError(error instanceof Error?error.message:"操作结果待确认，请刷新原版本");setCapConfirmed(false);setLabsConfirmed({});}finally{setBusy(false);}
   };
-  return <section className={styles.panel}><header><div><h1>采集清单审核</h1><p>各国全部历史已建页面的原目标词，先复用本期结果，再核对新增查询及确切费用。</p></div><div><Link href="/opportunities">返回话题列表 →</Link><p><FeedbackButton pending={busy} pendingLabel="正在读取原版本…" onClick={() => void load()}>刷新已保存清单</FeedbackButton></p></div></header>
+  return <section className={styles.panel}><header><div><h1>{supplement ? "本期补采清单审核" : "采集清单审核"}</h1><p>{supplement ? "核对本期新增原词和确切费用。" : "各国全部历史已建页面的原目标词，先复用本期结果，再核对新增查询及确切费用。"}</p></div><div><Link href="/opportunities">返回话题列表 →</Link><p><FeedbackButton pending={busy} pendingLabel="正在读取原版本…" onClick={() => void load()}>刷新已保存清单</FeedbackButton></p></div></header>
     {error ? <p role="alert" className={styles.error}>{error}</p> : null}
     {!view && !error ? <p role="status">正在读取本期清单…</p> : null}
     <h2>连接、余额与原预算</h2><div className={styles.actions}><FeedbackButton pending={busy} pendingLabel="正在免费核实余额…" onClick={()=>void manage("balance")}>免费核实供应商余额</FeedbackButton><FeedbackButton pending={busy} pendingLabel="正在读取原预算…" onClick={()=>void loadControls()}>刷新预算与独立 Labs</FeedbackButton></div>
@@ -62,14 +62,15 @@ export function GrowthCollectionReview() {
     <h2>四国独立 Labs 首批清单</h2><p>每个国家独立审核原版本、hash、首批条数和上限；批准不提交采集，也不增加下一页。</p>
     {['US','JP','ES','BR'].map(country=>{const scope=labs[country];return <details key={country}><summary>{country} Labs · {scope?dollars(scope.manifest.maxCostMicros):"尚未读回"}{scope?.approval?" · 已批准":""}</summary>{scope?<><p className={styles.identity}>原记录 {scope.id}；版本 {scope.version}；hash {scope.manifest.hash}。</p><p>站点 {scope.manifest.site}；国家/语言 {scope.manifest.country}/{scope.manifest.language}；limit {scope.manifest.limit}；maxPages {scope.manifest.maxPages}；offset {scope.manifest.pages.map(page=>page.offset).join(", ")}；有效至 {scope.manifest.expiresAt}。</p>{scope.approval?<p>此确切首批清单已批准，上限 {dollars(scope.approval.maxCostMicros)}。</p>:<><label className={styles.confirm}><input type="checkbox" checked={Boolean(labsConfirmed[country])} onChange={event=>setLabsConfirmed(previous=>({...previous,[country]:event.target.checked}))}/>我已核对 {country} 原首批清单和 hash，批准上限 {dollars(scope.manifest.maxCostMicros)}。</label><FeedbackButton pending={busy} pendingLabel="正在保存独立 Labs 批准…" disabled={!labsConfirmed[country]} onClick={()=>void manage("labs",country)}>批准 {country} Labs 首批费用</FeedbackButton></>}</>:<p>未读取到原清单，不自动准备或批准。</p>}</details>;})}
     {view ? <><p>采集期：{manifest?.periodLabel ?? periodKey}</p>
-      {!state ? <><p>本期尚无冻结清单。生成清单会核对现有结果并保存待审版本。</p><FeedbackButton pending={busy} pendingLabel="正在核对已有结果…" onClick={() => void mutate("prepare")}>生成本期待审清单</FeedbackButton></> : <>
+      {!state ? supplement ? <p>本期补采清单尚未保存。</p>
+        : <><p>本期尚无冻结清单。生成清单会核对现有结果并保存待审版本。</p><FeedbackButton pending={busy} pendingLabel="正在核对已有结果…" onClick={() => void mutate("prepare")}>生成本期待审清单</FeedbackButton></> : <>
         <div className={styles.metrics}><p><span>全部已建页目标</span><strong>{manifest!.targets.length}</strong></p><p><span>本期复用</span><strong>{manifest!.reused.length}</strong></p><p><span>新增查询</span><strong>{manifest!.queries.length}</strong></p><p><span>本期费用上限</span><strong>{dollars(manifest!.maxCostMicros)}</strong></p></div>
         <table><thead><tr><th>国家</th><th>语言</th><th>查询数</th><th>费用上限</th></tr></thead><tbody>{markets.map(([country, row]) => <tr key={country}><td>{country}</td><td>{row.language}</td><td>{row.queries}</td><td>{dollars(row.cost)}</td></tr>)}</tbody></table>
         <p className={styles.identity}>原清单版本 {state.version}；hash {manifest!.hash}。{manifest!.reviewedCsvHash ? ` 原逐词 CSV SHA256 ${manifest!.reviewedCsvHash}。` : ""}</p><p>清单生成于 {manifest!.preparedAt}；首次批准有效至 {manifest!.expiresAt}。每条查询绑定其真实页面，同词同市场跨站共享一次查询。</p>
         {manifest!.held.length ? <details><summary>本次未纳入查询的目标（{manifest!.held.length}）</summary><ul>{manifest!.held.map(row => <li key={row.targetId}>{row.targetId}：{row.reason}</li>)}</ul></details> : null}
         <h2>完整新增查询清单</h2><div className={styles.scroll}><table><thead><tr><th>原关键词</th><th>国家 / 语言</th><th>目标页面</th><th>单次上限</th></tr></thead><tbody>{manifest!.queries.slice(page * 50, page * 50 + 50).map(query => <tr key={query.key}><td>{query.keyword}</td><td>{query.country} / {query.language}</td><td>{query.targetIds.flatMap(id => manifest!.targets.find(row => row.id === id)?.publishedUrls ?? []).filter((url, index, rows) => rows.indexOf(url) === index).map(url => <p key={url}><SeoAnchor href={url} target="_blank" rel="noreferrer">{url}</SeoAnchor></p>)}</td><td>{dollars(query.maxCostMicros)}</td></tr>)}</tbody></table></div>
         {manifest!.queries.length > 50 ? <div className={styles.actions}><button disabled={page === 0} onClick={() => setPage(value => value - 1)}>上一页</button><span>{page + 1} / {Math.ceil(manifest!.queries.length / 50)}</span><button disabled={(page + 1) * 50 >= manifest!.queries.length} onClick={() => setPage(value => value + 1)}>下一页</button></div> : null}
-        {state.approval ? <p>该确切清单已批准，上限 {dollars(state.approval.maxCostMicros)}。{view.run ? `原采集记录：${view.run.status}；实际费用 ${view.run.actualCostMicros == null ? "尚无费用回执" : dollars(view.run.actualCostMicros)}。` : "到原定时点后按此清单执行。"}</p> : <><label className={styles.confirm}><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />我已核对本期完整查询及国家语言，批准本次最高 {dollars(manifest!.maxCostMicros)}，由原采集流程按该清单执行。</label><div className={styles.actions}><FeedbackButton pending={busy} pendingLabel="正在保存批准…" disabled={!confirmed||Boolean(controls?.config&&controls.config.revision!==manifest!.configRevision)} onClick={() => void mutate("approve")}>批准此清单及费用</FeedbackButton><FeedbackButton pending={busy} pendingLabel="正在重新核对…" onClick={() => void mutate("prepare")}>重新核对并生成待审版本</FeedbackButton></div></>}
+        {state.approval ? <p>该确切清单已批准，上限 {dollars(state.approval.maxCostMicros)}。{view.run ? `原采集记录：${view.run.status}；实际费用 ${view.run.actualCostMicros == null ? "尚无费用回执" : dollars(view.run.actualCostMicros)}。` : "到原定时点后按此清单执行。"}</p> : <><label className={styles.confirm}><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />我已核对本期完整查询及国家语言，批准本次最高 {dollars(manifest!.maxCostMicros)}，由原采集流程按该清单执行。</label><div className={styles.actions}><FeedbackButton pending={busy} pendingLabel="正在保存批准…" disabled={!confirmed||Boolean(controls?.config&&controls.config.revision!==manifest!.configRevision)} onClick={() => void mutate("approve")}>批准此清单及费用</FeedbackButton>{!supplement && <FeedbackButton pending={busy} pendingLabel="正在重新核对…" onClick={() => void mutate("prepare")}>重新核对并生成待审版本</FeedbackButton>}</div></>}
       </>}
     </> : null}
   </section>;

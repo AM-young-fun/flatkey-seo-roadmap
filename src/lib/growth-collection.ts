@@ -8,9 +8,16 @@ import { nextSerpPeriodKey, serpPeriodFromKey } from "./serp-periods";
 
 export const GROWTH_COLLECTION_KIND = "growth-collection";
 export const GROWTH_COLLECTION_SCOPE = "GROWTH_APPROVED";
+export const GROWTH_SUPPLEMENT_SCOPE = "GROWTH_APPROVED_SUPPLEMENT";
+export const growthRunScope = (supplement = false) => supplement ? GROWTH_SUPPLEMENT_SCOPE : GROWTH_COLLECTION_SCOPE;
 export const GROWTH_COLLECTION_POLICY = "all-published-target-markets-v3";
 export const REVIEWED_DECEMBER_PERIOD = "2026-12-01";
 const REVIEWED_DECEMBER_SOURCE = "5c9aeafb81bdc675dd5eb8bf369ad58292d71fb2ff31c7aef81e3f25f431df43";
+const REVIEWED_SUPPLEMENT_SOURCE = "10a9a68c356bd3de0b6e92010db612a66fd935019dcb8787d88e41a0d245e226";
+const REVIEWED_SUPPLEMENT_COUNT = 181;
+// This approved core word needs a baseline before its separate production release.
+const coreBaseline = { keyword: "api de busca do google", site: "flatkey.ai", country: "BR",
+  stagingUrl: "https://staging-website.flatkey.ai/pt/tools/google-search-api" } as const;
 
 export const GROWTH_COLLECTION_MARKETS = {
   US: { language: "en", languageCode: "en", locationCode: 2840, searchDomain: "google.com" },
@@ -36,7 +43,7 @@ export type GrowthCollectionQuery = { key: string; keyword: string; country: Gro
 export type GrowthCollectionManifest = {
   scopePolicy?: typeof GROWTH_COLLECTION_POLICY; pageEvidence?: NonNullable<GrowthWorkspace["publishedCollection"]>["evidence"]; coverage?: NonNullable<GrowthWorkspace["publishedCollection"]>["coverage"];
   version: "growth-collection-v1"; periodKey: string; periodLabel: string; periodDueAt: string; preparedAt: string; expiresAt: string;
-  reviewedCsvHash?: string; sourceHash: string; configRevision: number; connectionVersion: number; targets: GrowthCollectionTarget[];
+  supplemental?: true; reviewedCsvHash?: string; sourceHash: string; configRevision: number; connectionVersion: number; targets: GrowthCollectionTarget[];
   reused: { targetId: string; checkedAt: string; rank: number | null; captureState: string; originalScope: string | null; originalPeriodKey: string | null; originalRunId: string | null }[];
   held: { targetId: string; reason: string }[]; queries: GrowthCollectionQuery[]; maxCostMicros: number;
   provider: "dataforseo_serp"; device: "desktop"; depth: 100; hash: string;
@@ -48,11 +55,16 @@ const reviewedSite = z.enum(["flatkey.ai", "modelfit.cc", "rackrate.org"]);
 const reviewedPage = z.tuple([reviewedSite, z.string().max(2048), id.nullable(), z.string().min(1).max(600)]);
 const reviewedWord = z.tuple([z.string().min(1).max(700), z.string().length(2), z.string().min(2).max(8), z.array(reviewedPage).min(1).max(100)]);
 const reviewedQuote = z.tuple([z.literal(REVIEWED_DECEMBER_PERIOD), hash, z.array(reviewedWord).length(1842)]);
+const supplementalSite = z.enum(["flatkey.ai", "modelfit.cc", "rackrate.org", "mochichatbot.com", "jev-llm.com", "rougecue.org"]);
+const supplementalPage = z.tuple([supplementalSite, z.string().max(2048), id.nullable(), z.string().min(1).max(600)]);
+const supplementalWord = z.tuple([z.string().min(1).max(700), z.string().length(2), z.string().min(2).max(8),
+  z.array(supplementalPage).min(1).max(100)]);
+const supplementalQuote = z.tuple([z.literal(REVIEWED_DECEMBER_PERIOD), hash, z.array(supplementalWord).length(REVIEWED_SUPPLEMENT_COUNT)]);
 export const growthCollectionCommandSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("prepare"), requestId: id, expectedVersion: version, periodKey: z.string().min(10).max(10), reviewedQuote: reviewedQuote.optional() }).strict(),
-  z.object({ action: z.literal("approve"), requestId: id, expectedVersion: version, periodKey: z.string().min(10).max(10), manifestHash: hash, maxCostMicros: z.number().int().nonnegative(), reason: z.string().trim().min(1).max(2000) }).strict(),
-  z.object({ action: z.literal("reserve"), requestId: id, expectedVersion: version, periodKey: z.string().min(10).max(10), manifestHash: hash }).strict(),
-  z.object({ action: z.literal("resume"), requestId: id, expectedVersion: version, periodKey: z.string().min(10).max(10), manifestHash: hash, allowSubmit: z.boolean().default(false) }).strict(),
+  z.object({ action: z.literal("prepare"), requestId: id, expectedVersion: version, periodKey: z.string().min(10).max(10), supplement: z.literal(true).optional(), reviewedQuote: reviewedQuote.optional(), supplementalQuote: supplementalQuote.optional() }).strict(),
+  z.object({ action: z.literal("approve"), requestId: id, expectedVersion: version, periodKey: z.string().min(10).max(10), supplement: z.literal(true).optional(), manifestHash: hash, maxCostMicros: z.number().int().nonnegative(), reason: z.string().trim().min(1).max(2000) }).strict(),
+  z.object({ action: z.literal("reserve"), requestId: id, expectedVersion: version, periodKey: z.string().min(10).max(10), supplement: z.literal(true).optional(), manifestHash: hash }).strict(),
+  z.object({ action: z.literal("resume"), requestId: id, expectedVersion: version, periodKey: z.string().min(10).max(10), supplement: z.literal(true).optional(), manifestHash: hash, allowSubmit: z.boolean().default(false) }).strict(),
 ]);
 export type GrowthCollectionCommand = z.infer<typeof growthCollectionCommandSchema>;
 export function growthCollectionTargets(workspace: GrowthWorkspace) {
@@ -91,13 +103,15 @@ export function buildGrowthCollectionManifest(workspace: GrowthWorkspace, period
  * old four-country observations into new paid targets. The public code
  * contains only the approved fingerprint, never the private worksheet. */
 export function buildReviewedDecemberManifest(
-  quote: z.infer<typeof reviewedQuote>,
+  quote: z.infer<typeof reviewedQuote> | z.infer<typeof supplementalQuote>,
   periodKey: string,
   configuration: { revision: number; connectionVersion: number },
   now: Date,
+  supplement = false,
 ): GrowthCollectionManifest {
   const [quotedPeriod, csvHash, rows] = quote;
-  if (periodKey !== quotedPeriod || collectionHash(quote) !== REVIEWED_DECEMBER_SOURCE) {
+  const reviewedHash = supplement ? REVIEWED_SUPPLEMENT_SOURCE : REVIEWED_DECEMBER_SOURCE;
+  if (periodKey !== quotedPeriod || collectionHash(quote) !== reviewedHash) {
     throw new GrowthCollectionError("reviewed_quote_changed", "导入内容与 12 月第 1 期已核报价的指纹不符");
   }
   const period = serpPeriodFromKey(periodKey);
@@ -116,8 +130,12 @@ export function buildReviewedDecemberManifest(
     }
     const bySite = new Map<string,GrowthCollectionTarget>();
     for (const [site,value,keywordId,source] of pages) {
-      const url = growthPublicUrl(value,site);
-      if (!url || !/^(member-inventory|page-audit|source-sync|publication|task|historical-publication|historical-task|original-plan-inventory):/.test(source)) {
+      const baseline = supplement && word === coreBaseline.keyword && site === coreBaseline.site &&
+        country === coreBaseline.country && value === coreBaseline.stagingUrl && source.startsWith("core-baseline:");
+      const url = baseline ? value : growthPublicUrl(value,site);
+      const trustedSource = supplement ? /^(published|core|verified-serp):/.test(source) || baseline
+        : /^(member-inventory|page-audit|source-sync|publication|task|historical-publication|historical-task|original-plan-inventory):/.test(source);
+      if (!url || !trustedSource) {
         throw new GrowthCollectionError("published_page_evidence_required", "已核报价中的页面地址或独立来源无效");
       }
       let target = bySite.get(site);
@@ -126,7 +144,7 @@ export function buildReviewedDecemberManifest(
         bySite.set(site,target);
       }
       target.keywordId ??= keywordId;
-      target.publishedUrls.push(url);
+      if (!baseline && (!supplement || !target.publishedUrls.includes(url))) target.publishedUrls.push(url);
       pageEvidence.push({ targetId:target.id,keywordId,site,keyword,country,language,url,source });
     }
     if (!market) {
@@ -139,13 +157,14 @@ export function buildReviewedDecemberManifest(
     buildGrowthCollectionRequest(query,"validate-only");
     queries.push(query);
   }
-  if (queries.length !== 1839 || held.length !== 3) {
+  if (queries.length !== (supplement ? REVIEWED_SUPPLEMENT_COUNT : 1839) || held.length !== (supplement ? 0 : 3)) {
     throw new GrowthCollectionError("reviewed_quote_changed", "查价数量与已核逐词清单不一致");
   }
   const content: Omit<GrowthCollectionManifest,"hash"> = {
     version:"growth-collection-v1", scopePolicy:GROWTH_COLLECTION_POLICY, reviewedCsvHash:csvHash,
+    ...(supplement ? { supplemental: true } : {}),
     periodKey, periodLabel:period.label, periodDueAt:period.dueAt, preparedAt:now.toISOString(),
-    expiresAt:new Date(now.getTime()+24*3600000).toISOString(), sourceHash:REVIEWED_DECEMBER_SOURCE,
+    expiresAt:new Date(now.getTime()+24*3600000).toISOString(), sourceHash:reviewedHash,
     configRevision:configuration.revision, connectionVersion:configuration.connectionVersion,
     targets, queries, pageEvidence, reused:[], held, maxCostMicros:queries.length*6000,
     provider:"dataforseo_serp", device:"desktop", depth:100,
@@ -165,8 +184,10 @@ export function growthCollectionMonitoringQuote(manifest: GrowthCollectionManife
 export function assertGrowthCollectionManifest(manifest: GrowthCollectionManifest) {
   const {hash: digest, ...content}=manifest;
   if (digest !== collectionHash(content) || manifest.maxCostMicros !== manifest.queries.length*6000 || manifest.version !== "growth-collection-v1" || manifest.device !== "desktop" || manifest.depth !== 100 || !Number.isFinite(Date.parse(manifest.preparedAt)) || !Number.isFinite(Date.parse(manifest.expiresAt))) throw new GrowthCollectionError("manifest_changed", "冻结清单或费用已变化，须重新审核");
-  if (manifest.reviewedCsvHash && (manifest.periodKey !== REVIEWED_DECEMBER_PERIOD || manifest.sourceHash !== REVIEWED_DECEMBER_SOURCE
-    || manifest.queries.length !== 1839 || manifest.held.length !== 3 || manifest.reused.length
+  if ((manifest.reviewedCsvHash || manifest.supplemental) && (!manifest.reviewedCsvHash || manifest.periodKey !== REVIEWED_DECEMBER_PERIOD
+    || manifest.sourceHash !== (manifest.supplemental ? REVIEWED_SUPPLEMENT_SOURCE : REVIEWED_DECEMBER_SOURCE)
+    || manifest.queries.length !== (manifest.supplemental ? REVIEWED_SUPPLEMENT_COUNT : 1839)
+    || manifest.held.length !== (manifest.supplemental ? 0 : 3) || manifest.reused.length
     || new Set(manifest.queries.map(query=>growthWordKey(query.keyword))).size !== manifest.queries.length)) {
     throw new GrowthCollectionError("reviewed_quote_changed", "已核报价的期次、来源、唯一词或查询数量不符");
   }
@@ -197,6 +218,10 @@ export function assertGrowthCollectionLivePages(manifest:GrowthCollectionManifes
     throw new GrowthCollectionError("collection_scope_obsolete","旧四国清单未获批准，须保存同一原词只查一个国家的 12 月第 1 期报价",403);
   if(manifest.scopePolicy!==GROWTH_COLLECTION_POLICY)throw new GrowthCollectionError("collection_scope_obsolete","旧清单按已撤回的季度/24小时QA门槛缩窄；须按各国全部已建页重新冻结费用，不能执行旧31词清单",403);
   for(const target of manifest.targets){
+    const baseline = manifest.supplemental && !target.publishedUrls.length && target.keyword === coreBaseline.keyword &&
+      target.site === coreBaseline.site && target.country === coreBaseline.country &&
+      manifest.pageEvidence?.some(row=>row.targetId===target.id && row.url===coreBaseline.stagingUrl && row.source.startsWith("core-baseline:"));
+    if(baseline)continue;
     if(!target.publishedUrls.length||target.publishedUrls.some(url=>!growthPublicUrl(url,target.site)))throw new GrowthCollectionError("published_page_identity_required","缺少原词对应的本站真实已建页面身份",403);
     for(const url of target.publishedUrls)if(!manifest.pageEvidence?.some(e=>e.targetId===target.id&&e.site===target.site&&growthWordKey(e.keyword)===growthWordKey(target.keyword)&&e.country===target.country&&e.language===target.language&&e.url===url&&Boolean(e.source)))throw new GrowthCollectionError("published_page_evidence_required","每条收费目标及其实际页面须有原发布/映射/历史排名来源，不能只用语法有效URL",403);
   }

@@ -17,7 +17,7 @@ import type { SerpTarget } from "@/lib/serp-targets";
 import { APPROVED_KEYWORD_REVIEW_SCOPE, APPROVED_KEYWORD_REVIEW_RUN_ID, assertApprovedKeywordReviewRun } from "@/lib/approved-keyword-review";
 import { APPROVED_OTHER_KEYWORD_REVIEW_SCOPE, APPROVED_OTHER_KEYWORD_REVIEW_RUN_ID,
   assertApprovedOtherKeywordReviewRun, getApprovedOtherKeywordReviewPlan, approvedOtherTask, normalizeApprovedOtherSerpResult, type ApprovedOtherCountry } from "@/lib/approved-other-keyword-review";
-import { GROWTH_COLLECTION_MARKETS, GROWTH_COLLECTION_SCOPE, assertGrowthCollectionApproval, buildGrowthCollectionRequest, collectionHash, type GrowthCollectionCountry, type GrowthCollectionQuery } from "@/lib/growth-collection";
+import { GROWTH_COLLECTION_MARKETS, GROWTH_SUPPLEMENT_SCOPE, growthRunScope, assertGrowthCollectionApproval, buildGrowthCollectionRequest, collectionHash, type GrowthCollectionCountry, type GrowthCollectionQuery } from "@/lib/growth-collection";
 import { growthPageAuditChecks } from "@/lib/growth-live-page-evidence";
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
@@ -200,9 +200,10 @@ async function submitOneBatch(runId: string, sampleAuthorizationHash?: string, d
       if (approvedReview === "other") assertApprovedOtherKeywordReviewRun(run, allTasks);
       else assertApprovedKeywordReviewRun(run, allTasks);
     } else if (growthApproved) {
-      const {readGrowthCollection}=await import("./growth-collection");
+      const {growthCollectionRecordKey,readGrowthCollection}=await import("./growth-collection");
       const meta=rawRecord(rawRecord(run.configJson).growthCollection),periodKey=typeof meta.periodKey==="string"?meta.periodKey:"";
-      const approval=await readGrowthCollection(periodKey,tx);
+      const supplement=meta.supplement===true;
+      const approval=await readGrowthCollection(periodKey,tx,supplement);
       if(!approval)throw new ImportRequestError("本轮缺少真实人工批准的冻结清单",403);
       // New charges consume current normal QA counterevidence too. A REVIEW
       // may retain old READY/targetUrls, so inventory flags cannot bypass it.
@@ -211,7 +212,7 @@ async function submitOneBatch(runId: string, sampleAuthorizationHash?: string, d
       assertGrowthCollectionApproval(approval,new Date(),{newSubmission:true,pageLiveChecks:[...(approval.manifest.pageLiveChecks??[]),...growthPageAuditChecks(audits,liveTargets)]});
       const manifest=approval.manifest,allTasks=await tx.serpMonitorTask.findMany({where:{runId}});
       growthQueries=new Map(manifest.queries.map(query=>[query.key,query]));
-      if(approval.runId!==runId||run.scope!==GROWTH_COLLECTION_SCOPE||meta.manifestHash!==manifest.hash||run.cohortHash!==manifest.hash||run.queryCount!==manifest.queries.length||run.reservedCostMicros!==manifest.maxCostMicros||run.estimatedCostMicros!==manifest.maxCostMicros||allTasks.length!==manifest.queries.length||config?.revision!==manifest.configRevision)throw new ImportRequestError("执行账本与已批清单、版本或费用不一致",409);
+      if(approval.runId!==runId||run.scope!==growthRunScope(supplement)||meta.recordKey!==growthCollectionRecordKey(periodKey,supplement)||meta.manifestHash!==manifest.hash||run.cohortHash!==manifest.hash||run.queryCount!==manifest.queries.length||run.reservedCostMicros!==manifest.maxCostMicros||run.estimatedCostMicros!==manifest.maxCostMicros||allTasks.length!==manifest.queries.length||config?.revision!==manifest.configRevision)throw new ImportRequestError("执行账本与已批清单、版本或费用不一致",409);
       for(const task of allTasks){
         const query=manifest.queries.find(query=>query.key===task.queryKey);
         if(!query||task.id!==serpTaskId(runId,query.key)||task.keyword!==query.keyword||task.region!==query.country)throw new ImportRequestError("任务国家或原词扩大了人工批准范围",409);
@@ -605,7 +606,7 @@ export async function resumeApprovedOtherKeywordReviewRun(allowSubmit: boolean, 
  * submit/poll/receipt machinery. No Labs dependency or scheduled switch change. */
 export async function resumeGrowthCollectionRun(runId:string,options:{allowSubmit?:boolean;deadline?:number}={}){
   const run=await prisma.serpMonitorRun.findUniqueOrThrow({where:{id:runId}});
-  if(run.scope!==GROWTH_COLLECTION_SCOPE)throw new ImportRequestError("不是本轮增长清单的原采集账本",409);
+  if(run.scope!==growthRunScope()&&run.scope!==GROWTH_SUPPLEMENT_SCOPE)throw new ImportRequestError("不是本轮增长清单的原采集账本",409);
   await resumeSerpMonitorRun(runId,{deadline:options.deadline,allowSubmit:false});
   let paidRequests=0;const worker:BatchContext={};
   while(options.allowSubmit&&hasTime(options.deadline,75000)){
