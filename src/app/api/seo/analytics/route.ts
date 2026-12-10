@@ -1,3 +1,4 @@
+import { keywordPageRankKey } from "@/lib/keyword-page-ranking";
 import { analyticsLocalPreview, authorizeAnalyticsRead, privateAnalyticsHeaders as headers } from "@/lib/seo-analytics-access";
 import { authorizeSavedRankingCoverage } from "@/lib/services/ranking-coverage-access";
 import { analyticsKinds, analyticsObservationSchema, analyticsStorageKind, analyticsView, landingTrafficDays, observedPageUrls, pageDailyView, pageQueryView, rangeDays, safeAnalyticsUrl } from "@/lib/seo-analytics";
@@ -155,7 +156,18 @@ export async function GET(request: Request) {
       const [rows, workflow, inventory] = await Promise.all([
         readObservations(), loadWorkflowSnapshot({ allHistory: true }, local), loadGrowthDashboardWorkspace(local, now, siteDomain),
       ]);
-      return Response.json(pageOptimizationPriorities(rows, workflow, inventory.targets, siteDomain, country, now, priorityFilters), { headers });
+      const list = pageOptimizationPriorities(rows, workflow, inventory.targets, siteDomain, country, now, priorityFilters);
+      const targets = new Map(inventory.targets.map(target => [target.id, target]));
+      const bindings = list.rows.map(row => {
+        const target = targets.get(row.targetId);
+        return target?.country && target.language
+          ? { site: target.site, country: target.country, language: target.language, keyword: row.keyword, url: row.url } : null;
+      });
+      const { loadKeywordPageRanks } = await import("@/lib/services/keyword-page-ranking");
+      const { ranks, partial } = await loadKeywordPageRanks(bindings.flatMap(binding => binding ? [binding] : []), local);
+      return Response.json({ ...list, rows: list.rows.map((row, index) => ({
+        ...row, ranking: bindings[index] ? ranks.get(keywordPageRankKey(bindings[index]!)) ?? null : null,
+      })), rankPartial: partial }, { headers });
     }
     const rows = await readObservations();
     if (requestedModule !== null) return Response.json({ ...overviewModuleAnalytics(range, module, rows), country, site: site?.domain ?? "flatkey.ai" }, { headers });

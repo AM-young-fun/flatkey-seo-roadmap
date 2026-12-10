@@ -1,10 +1,10 @@
+import type { KeywordPageBinding, KeywordPageRank } from "./keyword-page-ranking";
 import { dateInListRange, type DateRange } from "./seo-date-range";
 import type { OptimizedEffectPage, OptimizedEffectVersion } from "./seo-page-effects";
 import { seoTablePage, type SeoTablePagination } from "./seo-table-page";
 
 export type OptimizedPageRow = { page: Omit<OptimizedEffectPage, "versions">; version: OptimizedEffectVersion };
-export type OptimizedPageRanking = { position: number; start: string; end: string; days: number };
-export type OptimizedRankedPageRow = OptimizedPageRow & { ranking: OptimizedPageRanking | null };
+export type OptimizedRankedPageRow = OptimizedPageRow & { binding: KeywordPageBinding | null; ranking: KeywordPageRank | null };
 export type OptimizedPagesResponse = (
   | ({ view: "list"; rows: OptimizedRankedPageRow[] } & SeoTablePagination)
   | { view: "detail"; item: OptimizedPageRow | null }

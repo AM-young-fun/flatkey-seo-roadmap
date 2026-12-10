@@ -13,7 +13,7 @@ type CoreKeywords = NonNullable<OverviewKeywordSummary["core"]>;
 
 const defaultCoreKeywords: CoreKeywords = closeoutCoreKeywords.map(word => ({
   keyword: word.keyword, country: word.country, language: word.language, url: "https://flatkey.ai" + word.path,
-  rank: null, rankObservedAt: null, rankTarget: word.rankTarget, goal: closeoutCoreGoals(word), metrics: null, otherPages: [], queryCheckedThrough: null,
+  rank: null, ranking: null, rankObservedAt: null, rankTarget: word.rankTarget, goal: closeoutCoreGoals(word), metrics: null, otherPages: [], queryCheckedThrough: null,
   baseline: "baseline" in word ? word.baseline : null,
 }));
 

@@ -2,7 +2,8 @@
 
 import { useId, useRef, useState } from "react";
 import { marketKeywordBreakthroughCount, marketKeywordPlan } from "@/lib/overview-market-keyword-plan";
-import { NO_RANK } from "@/lib/rank-display";
+import { keywordPageRankTitle } from "@/lib/keyword-page-ranking";
+import { displayRankPosition, NO_RANK } from "@/lib/rank-display";
 import type { OverviewKeywordSummary } from "@/lib/overview-summary";
 import { closeoutCoreKey } from "@/lib/seo-quarter-targets";
 import { chartNumber } from "./OverviewCharts";
@@ -78,8 +79,8 @@ export function OverviewMarketKeywordPlan({ core, measurements }: { core: CoreKe
           <tbody>{market.rows.map(row => {
             const data = row.data;
             const metrics = data?.metrics;
-            const rank = data?.rank ?? metrics?.position;
-            const rankSource = data?.rank != null
+            const rank = data?.ranking === undefined ? data?.rank ?? metrics?.position : data.ranking?.position;
+            const rankSource = data?.ranking ? keywordPageRankTitle(data.ranking) : data?.rank != null
               ? data.rankObservedAt ?? undefined
               : metrics?.position != null ? `GSC 近 28 日平均位置（截至 ${metrics.end}）` : undefined;
             return <tr key={row.key}>
@@ -87,7 +88,7 @@ export function OverviewMarketKeywordPlan({ core, measurements }: { core: CoreKe
               <td>{row.priority ? <span className={styles.planPriority} data-priority={row.priority}>
                 {row.priority === "breakthrough" ? "重点突破" : "先做内容"}</span> : "—"}</td>
               <td><Metric value={row.volume} /></td>
-              <td><span title={rankSource}>{rank == null ? NO_RANK : chartNumber(rank)}</span></td>
+              <td><span title={rankSource}>{rank == null ? NO_RANK : displayRankPosition(rank)}</span></td>
               <td>{row.url ? <SeoAnchor href={row.url}>{new URL(row.url).pathname}</SeoAnchor> : <span className={styles.pending}>未绑定页面</span>}
                 {row.preview && <small>仅测试页 · 待发布审批</small>}
                 {row.alternate && <small>季度目标页 <SeoAnchor href={row.alternate}>{new URL(row.alternate).pathname}</SeoAnchor></small>}

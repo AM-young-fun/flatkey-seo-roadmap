@@ -12,6 +12,7 @@ import { SeoTablePagination } from "./SeoTablePagination";
 import type { QuarterCalendarDisplay } from "@/lib/growth-quarter-display";
 import type { GrowthQuarterPage } from "@/lib/growth-quarter-page";
 import type { PublishedKeywordWords } from "@/lib/growth-keyword-inventory";
+import { keywordPageRankTitle } from "@/lib/keyword-page-ranking";
 import { displayRankPosition } from "@/lib/rank-display";
 import { publishedRankFilters, type PublishedKeywordRank, type PublishedRankFilter } from "@/lib/published-keyword-rank";
 import { GrowthTopicDirections } from "./GrowthTopicDirections";
@@ -84,15 +85,18 @@ function GrowthFilters({ data, scope, change, fixedSite, pageLookup = false }: {
   </div>;
 }
 
-export function GrowthTargetTable({ data, targets, scope, topic, selectedTarget, rankWait, publishedRanks }: { data: Pick<GrowthWorkspace, "sites" | "markets" | "topics">; targets: GrowthTarget[]; scope: GrowthScope; topic?: GrowthTopic; selectedTarget?: string | null; rankWait?: string; publishedRanks?: Record<string, PublishedKeywordRank> }) {
+export function GrowthTargetTable({ data, targets, scope, topic, selectedTarget, rankWait, publishedRanks }: { data: Pick<GrowthWorkspace, "sites" | "markets" | "topics">; targets: (GrowthTarget & { ranking?: GrowthTargetRankDetails["ranking"] })[]; scope: GrowthScope; topic?: GrowthTopic; selectedTarget?: string | null; rankWait?: string; publishedRanks?: Record<string, PublishedKeywordRank> }) {
   if (!targets.length) return <p className={styles.empty}>当前筛选没有关键词，原始记录仍保留。</p>;
   return <><div className={styles.tableScroll}><table className={styles.table}><thead><tr><th>关键词与市场</th><th>建设进度</th><th>排名</th><th>页面与效果</th><th>关联任务</th></tr></thead><tbody>
     {targets.map(target => {
       const actualUrls = target.publishedUrls.map(safeUrl).filter((url): url is string => Boolean(url));
       const publishedRank = publishedRanks?.[target.id];
-      const rank = (!publishedRank || publishedRank === "ranked") && target.country && target.language
-        && target.languageStatus !== "mismatch" ? target.rank : null;
-      const rankingUrl = rank != null && target.rankUrl ? safeUrl(target.rankUrl) : null;
+      const rank = target.ranking === undefined
+        ? (!publishedRank || publishedRank === "ranked") && target.country && target.language
+          && target.languageStatus !== "mismatch" ? target.rank : null
+        : target.ranking?.position ?? null;
+      const rankUrl = target.ranking?.binding.url ?? target.rankUrl;
+      const rankingUrl = rank != null && rankUrl ? safeUrl(rankUrl) : null;
       const source = target.rankSource ? sourceNames[target.rankSource] : null;
       const plannedUrls = publishedRanks ? [] : target.plannedUrls.map(safeUrl).filter((url): url is string => Boolean(url) && !actualUrls.includes(url!));
       const linkedTopic = data.topics.find(item => item.topicId === target.topicId && item.site === target.site);
@@ -100,7 +104,8 @@ export function GrowthTargetTable({ data, targets, scope, topic, selectedTarget,
         <th scope="row"><strong>{target.keyword}</strong><small>{growthMarketLabel(data, target.country, target.language)}</small>{target.wordLanguage&&!target.language?<small>原词语种 {target.wordLanguage}；目标国家待核</small>:null}{!topic && linkedTopic ? <Link href={growthLink(scope, linkedTopic, target.id)} className={styles.textLink}>{linkedTopic.name} →</Link> : null}<small>{data.sites.find(site => site.domain === target.site)?.name || target.site}</small>{target.aliasKeywordIds?.length?<small>另保留 {target.aliasKeywordIds.length} 个历史同词 ID，未替换当前正式成员</small>:null}</th>
         <td><span className={styles.badge} data-kind={target.pageState}>{pageStates[target.pageState]}</span><small title={target.workStateProof?.reason}>{workStates[target.workState]}</small>{target.workState === "scheduled" && target.workStateProof?.planIds.length ? <small>原计划：{target.workStateProof.planIds.join("、")}</small> : null}{target.membership !== "formal"||target.membershipSource==="committed_task" ? <small>{target.reason}</small> : null}</td>
         <td><span className={styles.rank} data-kind={rank != null ? growthRankKind(target) : undefined}
-          title={rankWait && !source ? rankWait : [growthRankText(target), source, target.checkedAt?.slice(0, 10), target.languageStatus !== "match" ? target.languageReason : null].filter(Boolean).join(" · ")}>
+          title={target.ranking !== undefined ? keywordPageRankTitle(target.ranking) : rankWait && !source ? rankWait :
+            [growthRankText(target), source, target.checkedAt?.slice(0, 10), target.languageStatus !== "match" ? target.languageReason : null].filter(Boolean).join(" · ")}>
           {displayRankPosition(rank)}
         </span></td>
         <td>{actualUrls.map(url => <div key={url} className={styles.pageLink}><SeoAnchor href={url} target="_blank" rel="noreferrer">{new URL(url).pathname || "/"} ↗</SeoAnchor><Link href={"/opportunities?" + new URLSearchParams({ view: "analysis", targetUrl: url, site: target.site, ...(target.country ? { country: target.country.toLowerCase() } : {}) })}>页面分析与效果</Link></div>)}
@@ -152,15 +157,13 @@ function KeywordInventory({ scope, change, page, setPage }: { scope: GrowthScope
         }} options={publishedRankFilters.map(({ value, label }) => ({ value, label: `${label} · ${count(data.counts[value])}` }))} />
       </label></div>
       <p className={styles.note}>{count(data.pagination.total)} 个关键词</p>
+      {data.rankPartial && <p role="status">部分排名归档暂未读到。</p>}
       {data.rows.length ? <div className={styles.tableScroll}><table className={styles.table}>
         <thead><tr><th>关键词</th><KeywordNumericHeader label="排名" order={sort} onChange={order => { setSort(order); setPage(1); }} />
           <th>话题</th><th>分类</th><th>市场</th><th>关联页面</th></tr></thead>
         <tbody>{data.rows.map(row => <tr key={row.keyword}>
           <th scope="row">{row.keyword}</th>
-          <td title={row.best ? [growthMarketLabel(data, row.best.country, row.best.language),
-            row.best.checkedAt?.slice(0, 10), row.best.historical ? "历史实测" : "SERP 实查"].filter(Boolean).join(" · ") : undefined}>
-            {displayRankPosition(row.best?.position)}
-          </td>
+          <td title={keywordPageRankTitle(row.ranking)}>{displayRankPosition(row.ranking?.position)}</td>
           <td><KeywordTopics topics={row.topics} /></td>
           <td><KeywordCategories categories={row.categories} /></td>
           <td>{row.markets.map(market => growthMarketLabel(data, market.country, market.language)).join("、") || "—"}</td>

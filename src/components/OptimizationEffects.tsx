@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { useSearchParams } from "next/navigation";
 import { ArrowUpRight, ChevronRight, RefreshCw, Search } from "lucide-react";
 import { formatCtr, formatDelta, gscDate, gscPeriodEnd, optimizationRange, optimizationTrendDays, optimizationWeekComparison, type OptimizationEffect, type OptimizedEffectVersion } from "@/lib/seo-page-effects";
+import { keywordPageRankTitle } from "@/lib/keyword-page-ranking";
 import { displayRankPosition } from "@/lib/rank-display";
 import type { OptimizedPageRow, OptimizedPagesResponse } from "@/lib/optimized-page-list";
 import { CLUSTER_SITES } from "@/lib/seo-cluster-sites";
@@ -222,16 +223,15 @@ export function OptimizationEffects() {
             {query !== savedSearch ? <p role="status">正在搜索已优化页面…</p>
               : result.error ? <p role="alert">{result.error}</p>
               : !list ? <p role="status">正在读取已优化页面…</p>
-              : list.rows.length ? <ul className={effects.list}>{list.rows.map(({ page, version, ranking }) => <li className={effects.row} key={page.url}>
+              : list.rows.length ? <ul className={effects.list}>{list.rows.map(({ page, version, binding, ranking }) => <li className={effects.row} key={page.url}>
               <div className={effects.rowPage}><strong>{page.title}</strong>
                 <SeoAnchor href={page.url} target="_blank" rel="noreferrer">{page.url} <ArrowUpRight size={12} aria-hidden="true" /></SeoAnchor></div>
               <span className={effects.site}>{siteName(page.site)}</span>
               <span className={effects.date}>{version.date ? dateLabel(version.date) : "日期待核实"}</span>
               <div className={effects.rowRank}>
-                <span>GSC 平均排名</span>
-                <strong title={ranking ? `${ranking.start} 至 ${ranking.end} · ${ranking.days} 个有页面数据的统计日` : undefined}>
-                  {displayRankPosition(ranking?.position)}
-                </strong>
+                <span>关键词排名{binding ? ` · ${binding.country}` : ""}</span>
+                {binding && <span className={effects.rankKeyword}>{binding.keyword}</span>}
+                <strong title={keywordPageRankTitle(ranking)}>{displayRankPosition(ranking?.position)}</strong>
               </div>
               <Link className={`${styles.secondary} ${effects.open}`} href={effectHref(country, params, version.id)} prefetch={false}>查看详情 <ChevronRight size={15} aria-hidden="true" /></Link>
             </li>)}</ul> : <p className={effects.note}>{savedSearch.trim() || site !== "all" || time.range ? "没有匹配的页面。" : "暂无已优化页面。"}</p>}

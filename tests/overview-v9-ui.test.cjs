@@ -17,7 +17,7 @@ let applyListRange;
 let nextWeekClick;
 Module._load = function(name, parent, ...rest) {
   if (parent?.filename.endsWith("/services/seo-closeout-overview.ts")) {
-    if (name === "server-only" || name === "../prisma" || name === "./growth-workspace") return {};
+    if (name === "server-only" || name === "../prisma" || name === "./growth-workspace" || name === "./keyword-page-ranking") return {};
   }
   if (name === "react" && parent?.filename.endsWith("/OverviewMarketKeywordPlan.tsx")) {
     const react = originalLoad.call(this, name, parent, ...rest);
@@ -213,6 +213,17 @@ test("core rankings use the latest exact saved capture for the bound page and ma
   const newerMiss = { ...hit, rank: null, url: null, complete: false, captureState: "incomplete",
     checkedAt: "2026-12-10T10:00:00.000Z" };
   assert.equal(read([hit, newerMiss]).rank, null);
+  const { resolveKeywordPageRank } = require("../src/lib/keyword-page-ranking.ts");
+  const binding = { keyword: hit.keyword, site: hit.site, country: hit.country, language: hit.language, url: hit.url };
+  const metric = { position: 7.49, impressions: 37, clicks: 1, start: "2026-11-10", end: "2026-12-07", ctr: 100 / 37 };
+  assert.equal(resolveKeywordPageRank(binding, [hit], metric).source, "serp");
+  assert.equal(resolveKeywordPageRank(binding, [hit, newerMiss], metric).position, 7.49);
+  for (const other of [{ url: "https://flatkey.ai/pt/another" }, { country: "US" }, { language: "en" },
+    { keyword: "similar keyword" }, { url: hit.url + "?version=alternate" }]) {
+    assert.equal(resolveKeywordPageRank({ ...binding, ...other }, [hit]), null);
+  }
+  assert.equal(resolveKeywordPageRank({ ...binding, url: hit.url + "/" }, [hit]).position, 7);
+  assert.equal(resolveKeywordPageRank(binding, [], { ...metric, impressions: 0 }), null);
 });
 
 test("market tabs combine plan and measured keywords by exact market, original term and page", () => {

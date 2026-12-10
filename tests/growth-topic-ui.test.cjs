@@ -254,6 +254,8 @@ test("catalog overview counts exactly the three visible groups and groups linked
   assert.equal(rows.find(row => row.keyword === "old published keyword").rank.position, 63);
   assert.equal(rows.find(row => row.keyword === "planned quarter term").rank, null);
   assert.equal(growthKeywordCatalog(null, [], workspace, capture, "/ja/gpu", 1).rows[0].rank, null);
+  assert.deepEqual(growthKeywordCatalog(null, [], workspace, capture, "/ja/gpu", 1).rows[0].bindings.map(row => [row.url, row.country]),
+    [["https://flatkey.ai/ja/gpu", "JP"]]);
   assert.deepEqual(new Set(overview.targets.map(row => row.keyword.normalize("NFKC").toLowerCase())), new Set(rows.map(row => row.keyword.toLowerCase())));
   const list = publishedKeywordWords(workspace, capture, defaultGrowthScope, 1, "all");
   assert.equal(list.pagination.total, 2);

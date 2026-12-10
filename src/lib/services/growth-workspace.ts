@@ -38,8 +38,9 @@ const providerMarkets: Record<string, { location: number; language: string[] }> 
 /** Read saved normalized results from every original run scope. Historical
  * views keep the full archive; the dashboard bounds the same evidence by its
  * eligibility window. Trim competitors before transferring the results. */
-async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = prisma, asOf?: Date, taskIds?: string[]): Promise<GrowthRankEvidence[]> {
+async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = prisma, asOf?: Date, taskIds?: string[], includeAllSites = false): Promise<GrowthRankEvidence[]> {
   if (taskIds?.length === 0) return [];
+  const evidenceSites = GROWTH_SITES.filter(site => includeAllSites || site.keywordGoals);
   const cutoff = asOf && new Date(asOf.getTime() - 14 * 86_400_000);
   const tasks = await db.$queryRaw<SavedTask[]>(Prisma.sql`
     SELECT t.id, t.keyword, t.region, t."targetsJson", t.state, t."checkedAt", t."providerTaskId",
@@ -52,7 +53,7 @@ async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = 
         'completeDepth', "normalizedJson"->'completeDepth',
         'organicResults', COALESCE((SELECT jsonb_agg(jsonb_build_object('url', item->'url', 'rankGroup', item->'rankGroup')) FROM jsonb_array_elements(
           CASE WHEN jsonb_typeof("normalizedJson"->'organicResults') = 'array' THEN "normalizedJson"->'organicResults' ELSE '[]'::jsonb END
-        ) item WHERE item->>'domain' IN ('flatkey.ai', 'www.flatkey.ai', 'rackrate.org', 'www.rackrate.org', 'modelfit.cc', 'www.modelfit.cc')), '[]'::jsonb)) AS "normalizedJson"
+        ) item WHERE item->>'domain' IN (${Prisma.join(evidenceSites.flatMap(site => [site.domain, "www." + site.domain]))})), '[]'::jsonb)) AS "normalizedJson"
     FROM "SerpMonitorTask" t JOIN "SerpMonitorRun" r ON r.id = t."runId" WHERE t."checkedAt" IS NOT NULL
       ${cutoff ? Prisma.sql`AND t."checkedAt" BETWEEN ${cutoff} AND ${asOf}` : Prisma.empty}
       ${taskIds ? Prisma.sql`AND t.id IN (${Prisma.join(taskIds)})` : Prisma.empty}
@@ -70,8 +71,8 @@ async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = 
     const declaredTargets=array(task.targetsJson);
     const targetSites = new Set(declaredTargets.flatMap(target => typeof target.siteDomain === "string" ? [target.siteDomain] : []));
     const organic = array(normalized.organicResults);
-    for (const result of organic) if (typeof result.url === "string") for (const site of GROWTH_SITES.filter(site => site.keywordGoals)) if (growthPublicUrl(result.url, site.domain)) targetSites.add(site.domain);
-    return [...targetSites].filter(site => GROWTH_SITES.some(item => item.domain === site && item.keywordGoals)).flatMap<GrowthRankEvidence>(site => {
+    for (const result of organic) if (typeof result.url === "string") for (const site of evidenceSites) if (growthPublicUrl(result.url, site.domain)) targetSites.add(site.domain);
+    return [...targetSites].filter(site => evidenceSites.some(item => item.domain === site)).flatMap<GrowthRankEvidence>(site => {
       const originalIds=[...new Set(declaredTargets.filter(target=>target.siteDomain===site&&typeof target.keywordId==="string"&&typeof target.keyword==="string"&&growthWordKey(target.keyword)===growthWordKey(task.keyword)).map(target=>String(target.keywordId)))];
       const base = { site, keywordId:originalIds.length===1?originalIds[0]:null,keyword: task.keyword, country: task.region, language: languageFor(task.region), source: "serp" as const, checkedAt: date(task.checkedAt), exact, complete, evidenceId: task.id,
         period: { id: task.runId, periodKey: task.periodKey, label: task.periodLabel, scope: task.scope, cohortHash: task.cohortHash, originalTargetCount: task.targetCount, originalQueryCount: task.queryCount } };
@@ -104,13 +105,13 @@ function discoveryRankRows(runs: { requestId: string; siteDomain: string; normal
   });
 }
 
-export async function quarterSerpEvidence(words: Set<string>, asOf?: Date) {
+export async function quarterSerpEvidence(words: Set<string>, asOf?: Date, includeAllSites = false) {
   // Select only the receipt identity and raw word before loading the matching
   // normalized evidence. Use the canonical JS word key for every script.
   if (!words.size) return [];
   const checkedAt = asOf ? { gte: new Date(asOf.getTime() - 14 * 86_400_000), lte: asOf } : { not: null };
   const index = await prisma.serpMonitorTask.findMany({ where: { checkedAt }, select: { id: true, keyword: true } });
-  return savedSerpEvidence(prisma, asOf, index.filter(row => words.has(growthWordKey(row.keyword))).map(row => row.id));
+  return savedSerpEvidence(prisma, asOf, index.filter(row => words.has(growthWordKey(row.keyword))).map(row => row.id), includeAllSites);
 }
 
 async function projectedDiscoveryEvidence(sites: string[], words?: Set<string>) {

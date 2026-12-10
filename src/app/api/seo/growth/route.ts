@@ -1,3 +1,5 @@
+import { firstKeywordPageRank, type KeywordPageBinding } from "@/lib/keyword-page-ranking";
+import { loadKeywordPageRanks } from "@/lib/services/keyword-page-ranking";
 import { analyticsLocalPreview, authorizeAnalyticsRead, privateAnalyticsHeaders } from "@/lib/seo-analytics-access";
 import { authorizeSavedRankingCoverage } from "@/lib/services/ranking-coverage-access";
 import { loadGrowthDashboardWorkspace, loadGrowthKeywordWorkspace, loadGrowthQuarterRankEvidence, loadGrowthWorkspace } from "@/lib/services/growth-workspace";
@@ -6,7 +8,7 @@ import { growthDashboardProjection, growthOverviewWorkspace } from "@/lib/growth
 import { growthQuarterPage } from "@/lib/growth-quarter-page";
 import { catalogPublishedCoverage, catalogWorkspace } from "@/lib/growth-keyword-catalog";
 import { publishedRankFilters, type PublishedRankFilter } from "@/lib/published-keyword-rank";
-import { growthKeywordInventoryPage, publishedKeywordWords } from "@/lib/growth-keyword-inventory";
+import { growthKeywordInventoryPage, linkedPublishedKeywordUrls, publishedKeywordWords } from "@/lib/growth-keyword-inventory";
 import type { PublishedKeywordRank } from "@/lib/published-keyword-rank";
 import { readGrowthScope } from "@/components/growth-topic-view";
 import type { GrowthWorkspace } from "@/lib/growth-types";
@@ -46,6 +48,11 @@ async function readKeywordQuarter(local: boolean, workspace: Promise<GrowthWorks
   if (!plan?.calendar) return null;
   const [data, deliveries] = await Promise.all([workspace, loadQuarterCommittedDeliveries(local, plan)]);
   return quarterCalendarDisplay(state, data.targets, deliveries);
+}
+
+async function rankKeywordRows<T extends { bindings: KeywordPageBinding[] }>(result: { rows: T[] }, local: boolean) {
+  const { ranks, partial } = await loadKeywordPageRanks(result.rows.flatMap(row => row.bindings), local);
+  return { ...result, rows: result.rows.map(row => ({ ...row, ranking: firstKeywordPageRank(row.bindings, ranks) })), rankPartial: partial };
 }
 
 /** GET only: projections of already-authorized saved evidence, with read-only auth. */
@@ -98,7 +105,10 @@ export async function GET(request: Request) {
       ]);
       if (!local && !capture?.complete) return Response.json({ message: "排名采集回执暂未读齐" }, { status: 503, headers: privateAnalyticsHeaders });
       const ranked = capture?.complete ? approvedCaptureRankedWords(capture) : [];
-      if (library === "published-words") return Response.json(publishedKeywordWords(workspace, ranked, readGrowthScope(params), page, rank as PublishedRankFilter, sort, hotspots?.items), { headers: privateAnalyticsHeaders });
+      if (library === "published-words") {
+        const result = publishedKeywordWords(workspace, ranked, readGrowthScope(params), page, rank as PublishedRankFilter, sort, hotspots?.items);
+        return Response.json(await rankKeywordRows(result, local), { headers: privateAnalyticsHeaders });
+      }
       const catalog = catalogWorkspace(workspace, hotspots?.items ?? [], ranked);
       if (view === "overview-summary") {
         const summary = summarizeOverviewKeywords(catalog, readGrowthScope(params));
@@ -141,8 +151,9 @@ export async function GET(request: Request) {
       const [keywordQuarter, workspace, hotspots, capture] = await Promise.all([
         readKeywordQuarter(local, workspaceRead), workspaceRead, loadGrowthHotspotView(local), local ? null : loadNovemberSecondKeywordCapture(),
       ]);
-      return Response.json(growthKeywordCatalog(keywordQuarter, hotspots.items, workspace,
-        capture?.complete ? approvedCaptureRankedWords(capture) : [], params.get("q") ?? "", page), { headers: privateAnalyticsHeaders });
+      const result = growthKeywordCatalog(keywordQuarter, hotspots.items, workspace,
+        capture?.complete ? approvedCaptureRankedWords(capture) : [], params.get("q") ?? "", page);
+      return Response.json(await rankKeywordRows(result, local), { headers: privateAnalyticsHeaders });
     }
     if (library === "published") {
       const read = await profileRead(async () => {
@@ -159,7 +170,18 @@ export async function GET(request: Request) {
         topicId: params.get("topic") ?? undefined, related: params.get("related") === "1", selected: params.get("target") ?? undefined, newOnly: newOnly === "1" });
       const core = performance.now() - started;
       if (view === "quarter-evidence") {
-        const evidence = await loadGrowthQuarterRankEvidence(result.data.targets, data.generatedAt);
+        const bindings = new Map(result.data.targets.map(target => {
+          const { country, language, site, keyword } = target;
+          return [target.id, country && language ? linkedPublishedKeywordUrls(target, data.generatedAt)
+            .map(url => ({ country, language, site, keyword, url })) : []];
+        }));
+        const [saved, positions] = await Promise.all([
+          loadGrowthQuarterRankEvidence(result.data.targets, data.generatedAt),
+          loadKeywordPageRanks([...bindings.values()].flat(), local),
+        ]);
+        const evidence = { targets: saved.targets.map(target => ({
+          ...target, ranking: firstKeywordPageRank(bindings.get(target.id) ?? [], positions.ranks),
+        })), partial: saved.partial || positions.partial };
         return Response.json(evidence, { headers: { ...privateAnalyticsHeaders,
           "Server-Timing": `quarter-core;dur=${core.toFixed(1)}, quarter-evidence;dur=${(performance.now() - started - core).toFixed(1)}` } });
       }

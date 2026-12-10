@@ -1,3 +1,4 @@
+import type { KeywordPageRank } from "./keyword-page-ranking";
 /** Read-only growth projection. IDs identify the original site/word/market/language,
  * never a best-country allocation. Adding fields does not mutate source cohorts. */
 export type GrowthMembership = "formal" | "opportunity" | "review";
@@ -35,7 +36,8 @@ export type GrowthTarget = {
   rankEligible: boolean; observationEligible: boolean; monitoringEligible: boolean; taskIds: string[]; reason: string;
 };
 export type GrowthTargetRankDetails = Pick<GrowthTarget, "id" | "rank" | "rankUrl" | "rankSource" | "checkedAt" | "captureScope"
-  | "capturePeriodKey" | "captureRunId" | "captureState" | "rankEligible" | "observationEligible" | "relatedObservationCount" | "relatedObservations">;
+  | "capturePeriodKey" | "captureRunId" | "captureState" | "rankEligible" | "observationEligible" | "relatedObservationCount" | "relatedObservations">
+  & { ranking?: KeywordPageRank | null };
 export type GrowthTopicMarket = { country: string | null; language: string | null; formalCount: number; publishedCount: number; rankedCount: number; top50Count: number };
 export type GrowthTopic = {
   id: string; topicId: string; site: string; name: string; parentIds: string[]; targetIds: string[];
