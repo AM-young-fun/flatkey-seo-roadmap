@@ -1,3 +1,4 @@
+import { appendsTaskEvidence } from "./workflow-task-evidence";
 import { growthWebsitePageUrl } from "./growth-live-page";
 import { growthWordKey } from "./growth-workspace";
 import { isExecutableWorkflowPlan, type WorkflowHistoricalImport, type WorkflowPlan, type WorkflowPublication, type WorkflowTask } from "./seo-workflow";
@@ -6,19 +7,6 @@ import type { WorkflowStoredRow } from "./seo-workflow-state";
 const execution = new Set(["ready", "drafting", "review_pending", "approved", "published", "verified", "observing"]);
 const isPageMaintenance = (task: WorkflowTask) => task.kind === "optimization" && task.workClass !== "internal_linking" && !task.deletedAt;
 const identity = ["siteDomain", "keywordId", "keyword", "country", "language", "topicId", "pageUrl", "dueAt", "workClass"] as const;
-
-// Evidence-only updates preserve every delivery/admission field. They must not
-// turn an existing, uncommitted legacy review into a new scheduling request.
-function appendsTaskEvidence(task: WorkflowTask, original: WorkflowTask) {
-  const annotations = new Set(["evidence", "nextAction", "version", "recordedAt", "updatedAt"]);
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  const keys = new Set([...Object.keys(task), ...Object.keys(original)]);
-  if ([...keys].some(key => !annotations.has(key) && !same(
-    task[key as keyof WorkflowTask], original[key as keyof WorkflowTask],
-  ))) return false;
-  return task.nextAction.startsWith(original.nextAction)
-    && original.evidence.every(item => task.evidence.some(candidate => same(item, candidate)));
-}
 
 export function publishedMaintenanceMutationTasks(kind: string, record: { id: string }, all: WorkflowStoredRow[]) {
   if (kind !== "task" && kind !== "plan") return [];

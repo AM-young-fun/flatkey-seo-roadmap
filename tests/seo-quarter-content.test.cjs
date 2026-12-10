@@ -175,3 +175,16 @@ test('supplement intake requires 200 unique cross-site words with immutable Ahre
  assert.equal(satelliteQuarterCommandSchema.safeParse({ ...extend, rows: [rows[199]] }).success, false);
  assert.match(satelliteQuarterProblem({ ...extend, rows: [rows[0]] }, approved, now), /重复/);
 });
+
+
+test('quarter membership does not readmit a preserved task when only audit evidence is appended',()=>{
+ const original={...task,evidence:[{label:'old proof'}],nextAction:'Original action'};
+ const annotated={...original,evidence:[...original.evidence,{label:'audit proof'}],nextAction:'Original action\nAudit'};
+ const history=[row('task',original)];
+ assert.deepEqual(quarterContentMutationTasks('task',annotated,history),[]);
+ for(const patch of [{status:'drafting'},{keyword:'changed query'},{contentVersion:'changed-version'},{evidence:[]},{nextAction:'replace'}]){
+  const changed={...annotated,...patch};
+  assert.deepEqual(quarterContentMutationTasks('task',changed,history),[changed]);
+ }
+ assert.deepEqual(quarterContentMutationTasks('plan',{id:'p',status:'scheduled',taskIds:[task.id]},history),[original]);
+});

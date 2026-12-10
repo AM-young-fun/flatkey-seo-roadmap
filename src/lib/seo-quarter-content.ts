@@ -1,3 +1,4 @@
+import { appendsTaskEvidence } from "./workflow-task-evidence";
 import { isSeoWorkday } from "./seo-workday";
 import { seoToday, workWeekDateRange } from "./seo-date-range";
 import { isSeoExtraCapacity } from "./seo-extra-capacity";
@@ -28,7 +29,12 @@ export function capacityPlanAcceptsResearch(task: Omit<WorkflowTask, "version" |
 }
 
 export function quarterContentMutationTasks(kind: string, record: { id: string }, all: WorkflowStoredRow[]): WorkflowTask[] {
-  if (kind === "task") { const task = record as WorkflowTask; return execution.has(task.status) && content(task) ? [task] : []; }
+  if (kind === "task") {
+    const task = record as WorkflowTask;
+    const original = all.find(row => row.kind === "task" && row.record.id === task.id)?.record as WorkflowTask | undefined;
+    if (original && appendsTaskEvidence(task, original)) return [];
+    return execution.has(task.status) && content(task) ? [task] : [];
+  }
   if (kind !== "plan" || !isExecutableWorkflowPlan((record as WorkflowPlan).status)) return [];
   const ids = new Set((record as WorkflowPlan).taskIds);
   return all.filter(row => row.kind === "task" && ids.has(row.record.id)).map(row => row.record as WorkflowTask).filter(content);
