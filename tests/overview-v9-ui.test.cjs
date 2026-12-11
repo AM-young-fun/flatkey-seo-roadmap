@@ -383,7 +383,8 @@ test("rolling tabs use exact six-site scalar archives, one current date range an
    const html=render(React.createElement(SeoTrafficPeriods,{overview:{...overviewRange,modules:{complete:false,sessions:{}},moduleDays:[],daily:[]}}));
    assert.match(html,/SEO 成果会话 <strong>78<\/strong> 次/);
    assert.match(html,new RegExp(range.start+" — "+range.end));
-   assert.match(html,/自然搜索获客后成功注册的整段去重人数/);
+   assert.match(html,/class="periodCharts"><section[^>]*><h3>Flatkey 页面模块入口会话占比[\s\S]*?<\/section><section[^>]*aria-label="全站点 SEO 成果"/);
+   assert.doesNotMatch(html,/自然搜索获客后成功注册的整段去重人数|2026-11-19T12:00:00Z/);
    assert.match(html,/跨日会话使逐日和可能不同于整段 GA4/);
    assert.doesNotMatch(html,/完整自然月|自然注册率与外链每日明细/);
    overviewReads.set("/api/seo/acquisition-period?"+new URLSearchParams(range),{data:{sites:sites.slice(1),total:null,missingSites:["flatkey.ai"]}});
