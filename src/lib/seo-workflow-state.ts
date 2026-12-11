@@ -517,8 +517,12 @@ function assertPublication(value: WorkflowPublication, previous: WorkflowPublica
   }
   const isTranslation = ["translation", "backfill_translation"].includes(value.kind);
   const expectedKind = isTranslation || value.kind === "source_blog" ? "blog" : value.kind;
-  if (task.kind !== expectedKind && !firstDeliveryCorrection && !(task.kind === "technical" && ["optimization", "landing", "prompt"].includes(value.kind))) reject("publication_kind_mismatch", "发布类型与任务不符；源文、落地页和优化不能混计");
   const approvedItem = approvalRows(all).find(row => row.id === value.approvalId)?.items.find(item => item.id === value.approvalItemId);
+  // An existing landing page can retain its original task while an explicitly
+  // approved update is counted as optimization, rather than a new delivery.
+  const approvedLandingUpdate = !automatic && task.kind === "landing"
+    && value.kind === "optimization" && approvedItem?.operation === "update";
+  if (task.kind !== expectedKind && !firstDeliveryCorrection && !approvedLandingUpdate && !(task.kind === "technical" && ["optimization", "landing", "prompt"].includes(value.kind))) reject("publication_kind_mismatch", "发布类型与任务不符；源文、落地页和优化不能混计");
   if (!automatic && approvedItem?.operation !== (value.kind === "optimization" ? "update" : "new")) reject("publication_operation_mismatch", "新页面须按新增交付记录，修改旧页才按优化记录");
   if (!isTranslation && !firstDeliveryCorrection && task.contentVersion !== value.contentVersion) reject("publication_version_mismatch", "发布版本不属于已批准内容");
   if (!isTranslation && !(firstDeliveryCorrection && correctingTranslation) && task.pageUrl && task.pageUrl !== value.pageUrl) reject("publication_page_mismatch", "正式页面与批准任务的 URL 不一致");

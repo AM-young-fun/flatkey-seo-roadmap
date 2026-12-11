@@ -13,8 +13,8 @@ const strip = value => Object.fromEntries(Object.entries(value).filter(([key]) =
 const approved = (patch = {}) => row(save(task({ status: "review_pending", approval: null, ...patch })));
 function publication(patch = {}) { return { id: "pub-1", taskId: "task-1", approvalId: "approval-1", approvalItemId: "item-1", weekStart: "2026-11-09", runId: "BLOG-2026-11-10", siteDomain: "flatkey.ai", pageUrl: "https://flatkey.ai/integrations/test", country: "US", language: "en", keyword: "model api integration", contentVersion: "v1", title: "Integration", kind: "landing", sourcePublicationId: null, publishedAt: "2026-11-10T09:58:00Z", verifiedAt: null, status: "published", liveCheck: null, evidence, failureReason: null, ...patch }; }
 function verified(patch = {}) { return publication({ status: "verified", verifiedAt: "2026-11-10T09:59:00Z", liveCheck: { checkedAt: "2026-11-10T09:59:00Z", httpStatus: 200, canonicalUrl: "https://flatkey.ai/integrations/test", language: "en", contentVersion: "v1", contentMatched: true, linksChecked: true, sourceReceipt: "deploy-123", evidence }, ...patch }); }
-function grant(first, pages = [publication()]) {
- const value={id:"approval-1",weekStart:"2026-11-09",siteDomain:"flatkey.ai",title:"Exact pages",requestedBy:"AI",submittedAt:"2026-11-10T06:00:00Z",status:"pending",supersedesApprovalIds:[],evidence,items:pages.map((page,index)=>({id:index===0?"item-1":"item-"+(index+1),taskId:first.record.id,operation:first.record.kind==="optimization"?"update":"new",pageUrl:page.pageUrl,language:page.language,contentVersion:page.contentVersion,baseContentVersion:first.record.kind==="optimization"?"v0":null,changeSummary:"Exact content",beforeSummary:first.record.kind==="optimization"?"Old content":null,afterSummary:"New content",draftUrl:"https://flatkey.ai/preview",previewUrl:"https://staging-website.flatkey.ai/review",previewContentVersion:page.contentVersion,evidence:[...evidence,{label:"Desktop screenshot",url:"https://staging-website.flatkey.ai/review.jpg",observedAt:"2026-11-10T06:00:00Z"},{label:"Mobile screenshot",url:"https://staging-website.flatkey.ai/mobile.jpg",observedAt:"2026-11-10T06:00:00Z"}]})),decisions:[]};
+function grant(first, pages = [publication()], operation = first.record.kind === "optimization" ? "update" : "new") {
+ const value={id:"approval-1",weekStart:"2026-11-09",siteDomain:"flatkey.ai",title:"Exact pages",requestedBy:"AI",submittedAt:"2026-11-10T06:00:00Z",status:"pending",supersedesApprovalIds:[],evidence,items:pages.map((page,index)=>({id:index===0?"item-1":"item-"+(index+1),taskId:first.record.id,operation,pageUrl:page.pageUrl,language:page.language,contentVersion:page.contentVersion,baseContentVersion:operation==="update"?"v0":null,changeSummary:"Exact content",beforeSummary:operation==="update"?"Old content":null,afterSummary:"New content",draftUrl:"https://flatkey.ai/preview",previewUrl:"https://staging-website.flatkey.ai/review",previewContentVersion:page.contentVersion,evidence:[...evidence,{label:"Desktop screenshot",url:"https://staging-website.flatkey.ai/review.jpg",observedAt:"2026-11-10T06:00:00Z"},{label:"Mobile screenshot",url:"https://staging-website.flatkey.ai/mobile.jpg",observedAt:"2026-11-10T06:00:00Z"}]})),decisions:[]};
  const pending=prepareWorkflowMutation({requestId:"approval-submit",action:"save_approval",expectedVersion:0,record:value},[first],"collector",new Date("2026-11-10T06:00:00Z"));
  return row(prepareWorkflowMutation({requestId:"approval-decide",action:"save_approval",expectedVersion:1,record:{...value,status:"approved",decisions:[{id:"decision-1",itemIds:value.items.map(item=>item.id),decision:"approved",decidedBy:"负责人",decidedAt:"2026-11-10T07:00:00Z",note:"Reviewed exact versions",evidence}]}},[first,row(pending)],"human",new Date("2026-11-10T07:00:00Z")));
 }
@@ -280,4 +280,25 @@ test("formal scheduling checks newly included tasks without blocking unchanged h
  const qualified = row(save(task({ id: "qualified" })));
  const addition = { ...strip(historical.record), taskIds: [...historical.record.taskIds, qualified.record.id], gaps: plan.gaps.map(gap => gap.category === "landing" ? {...gap,count:1} : gap) };
  assert.equal(save(addition, [legacy,qualified,historical], "save_plan", "collector", 1, "add-qualified").record.taskIds.length,2);
+});
+
+test("approved landing update records optimization without changing original task kind", () => {
+  const first = approved();
+  const page = verified({kind: "optimization"});
+  const decision = grant(first, [page], "update");
+  const result = save(page, [first, decision], "record_publication", "collector");
+  assert.equal(result.record.kind, "optimization");
+  assert.equal(first.record.kind, "landing");
+  assert.throws(() => save(verified(), [first, decision], "record_publication", "collector"), {code: "publication_operation_mismatch"});
+});
+test("landing update exception requires exact update approval and never applies to other task kinds", () => {
+  const first = approved();
+  const page = verified({kind: "optimization"});
+  assert.throws(() => save(page, [first, grant(first)], "record_publication", "collector"), {code: "publication_kind_mismatch"});
+  assert.throws(() => save(page, [first], "record_publication", "collector"));
+  const blog = {kind: "task", record: {...first.record, kind: "blog", pageType: "article"}};
+  assert.throws(() => save(page, [blog, grant(blog, [page], "update")], "record_publication", "collector"), {code: "publication_kind_mismatch"});
+  const decision = grant(first, [page], "update");
+  assert.throws(() => save({...page, contentVersion: "unapproved"}, [first, decision], "record_publication", "collector"));
+  assert.throws(() => save({...page, pageUrl: "https://flatkey.ai/other"}, [first, decision], "record_publication", "collector"));
 });
