@@ -77,8 +77,6 @@ function ComparisonTable({ title, dates }: {
       <button type="button" onClick={() => { if (prior.error) prior.retry(); if (present.error) present.retry(); }}>重试同窗数据</button></div>
       : prior.pending || present.pending ? <p className={styles.note} role="status">正在读取去重注册数据…</p>
       : (previousRegistrations === null || currentRegistrations === null) && <p className={styles.note}>两期整段注册数据待归档齐全。</p>}
-    <p className={styles.note}>{present.data?.sites.map(site => `${site.site} · ${site.sourceTimezone} · ${site.observedAt}`).join("；")}</p>
-    <p className={styles.note}>会话统一按洛杉矶边界，保留各属性来源时区；注册为 Flatkey 首次自然搜索获客后成功注册的整段去重人数，不累计逐日人数。</p>
   </section>;
 }
 
@@ -154,26 +152,25 @@ export function SeoTrafficPeriods({ overview, cutoff }: { overview: TrafficOverv
     </div>
     {periods.map(({ key, title, note }) => <div key={key} id={`${tabsId}-${key}-panel`} role="tabpanel"
       aria-labelledby={`${tabsId}-${key}`} hidden={key !== selected}>
-      {key === selected && <>
-        <section className={styles.trend} aria-label="全站点 SEO 成果" aria-busy={exact.pending || undefined}>
-          <div className={styles.trendSummary}>
-            <p className={styles.total}>SEO 成果会话 <strong>{chartNumber(totals?.sessions)}</strong>{totals ? " 次" : null}</p>
-            <p className={styles.note}>{dates.current.start} — {dates.current.end} · {note}</p>
-          </div>
-          {exact.error ? <div className="loadError" role="alert"><span>{exact.error}</span>
-            <button type="button" onClick={exact.retry}>重试会话数据</button></div>
-            : exact.pending && !exact.data ? <p className={styles.note} role="status">正在读取会话数据…</p>
-              : totals === null ? <p className={styles.note}>本期六站同窗来源待齐：{exact.data?.missingSites.join("、") ?? "正在读取"}。</p> : null}
-          <LinePlot rows={trend} unit="次会话" detailUnit="次" series={["自然流量", "外链"]}
- />
-          <p className={styles.note}>逐日曲线仅合计同一洛杉矶日期的六站实测来源；缺站日留空。跨日会话使逐日和可能不同于整段 GA4，会话卡片与环比使用整段实测值。注册按整段去重。</p>
-          <p className={styles.note}>外链含非广告站外引荐和集群站跳转，排除 X 等社媒帖子及可识别的付费广告。</p>
-        </section>
-        <div className={styles.periodLayout}>
-          <ComparisonTable title={title} dates={dates} />
+      {key === selected && <div className={styles.periodLayout}>
+        <ComparisonTable title={title} dates={dates} />
+        <div className={styles.periodCharts}>
           <ModuleShares range={dates.current} overview={overview} />
+          <section className={styles.trend} aria-label="全站点 SEO 成果" aria-busy={exact.pending || undefined}>
+            <div className={styles.trendSummary}>
+              <p className={styles.total}>SEO 成果会话 <strong>{chartNumber(totals?.sessions)}</strong>{totals ? " 次" : null}</p>
+              <p className={styles.note}>{dates.current.start} — {dates.current.end} · {note}</p>
+            </div>
+            {exact.error ? <div className="loadError" role="alert"><span>{exact.error}</span>
+              <button type="button" onClick={exact.retry}>重试会话数据</button></div>
+              : exact.pending && !exact.data ? <p className={styles.note} role="status">正在读取会话数据…</p>
+                : totals === null ? <p className={styles.note}>本期六站同窗来源待齐：{exact.data?.missingSites.join("、") ?? "正在读取"}。</p> : null}
+            <LinePlot rows={trend} unit="次会话" detailUnit="次" series={["自然流量", "外链"]} />
+            <p className={styles.note}>逐日曲线仅合计同一洛杉矶日期的六站实测来源；缺站日留空。跨日会话使逐日和可能不同于整段 GA4，会话卡片与环比使用整段实测值。注册按整段去重。</p>
+            <p className={styles.note}>外链含非广告站外引荐和集群站跳转，排除 X 等社媒帖子及可识别的付费广告。</p>
+          </section>
         </div>
-      </>}
+      </div>}
     </div>)}
   </>;
 }

@@ -4,8 +4,9 @@
 .scroll td { font-variant-numeric: tabular-nums; }
 .note { margin-bottom: 0; font-size: 12px; color: #526780; }
 
-.periodLayout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 16px; margin-top: 16px; }
+.periodLayout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 16px; }
 @container (max-width: 900px) { .periodLayout { grid-template-columns: minmax(0, 1fr); } }
+.periodCharts { display: grid; min-width: 0; gap: 16px; }
 .comparison { min-width: 0; padding: 14px; border: 1px solid #e2e8f0; border-radius: 8px; }
 .comparison h3 { margin: 0; color: #203653; font-size: 14px; }
 .period { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0; font-size: 12px; }
