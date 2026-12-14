@@ -15,7 +15,11 @@ type Measurements = NonNullable<OverviewKeywordSummary["marketKeywords"]>;
 const identity = (word: { keyword: string; country: string; language: string }) =>
   closeoutCoreKey(word.country, word.language, word.keyword);
 
-export function OverviewMarketKeywordPlan({ core, measurements }: { core: CoreKeywords; measurements: Measurements }) {
+export function OverviewMarketKeywordPlan({ core, measurements, rankStatus }: {
+  core: CoreKeywords;
+  measurements: Measurements;
+  rankStatus: "loading" | "failed" | "ready";
+}) {
   const [selected, setSelected] = useState(marketKeywordPlan[0].id);
   const id = useId();
   const buttons = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -51,6 +55,7 @@ export function OverviewMarketKeywordPlan({ core, measurements }: { core: CoreKe
   }
 
   const active = markets.find(market => market.id === selected) ?? markets[0];
+  const emptyRank = rankStatus === "loading" ? "读取中" : rankStatus === "failed" ? "读取失败" : NO_RANK;
 
   return <section className={styles.marketPlan}>
     <p className={styles.context}>预估声量为 Ahrefs 12 月 7 日估算的月均搜索量。排名优先显示同市场实查名次，缺少时使用绑定页近 28 日的 GSC 平均位置。展示、点击和 CTR 使用同一词页和市场的 GSC 数据。</p>
@@ -73,7 +78,7 @@ export function OverviewMarketKeywordPlan({ core, measurements }: { core: CoreKe
     {markets.map(market => <div key={market.id} role="tabpanel" id={id + "-" + market.id + "-panel"}
       aria-labelledby={id + "-" + market.id} hidden={market.id !== active.id}>
       {market.id === active.id && <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={market.label + "关键词明细"}>
-        <table className={styles.coreTable} aria-label={market.label + "核心关键词"}>
+        <table className={styles.coreTable} aria-label={market.label + "核心关键词"} aria-busy={rankStatus === "loading" || undefined}>
           <thead><tr>{["关键词", "优先级", "预估声量", "排名", "绑定页面", "展示", "点击", "CTR"].map(label =>
             <th key={label} scope="col">{label}</th>)}</tr></thead>
           <tbody>{market.rows.map(row => {
@@ -88,7 +93,7 @@ export function OverviewMarketKeywordPlan({ core, measurements }: { core: CoreKe
               <td>{row.priority ? <span className={styles.planPriority} data-priority={row.priority}>
                 {row.priority === "breakthrough" ? "重点突破" : "先做内容"}</span> : "—"}</td>
               <td><Metric value={row.volume} /></td>
-              <td><span title={rankSource}>{rank == null ? NO_RANK : displayRankPosition(rank)}</span></td>
+              <td><span title={rankSource}>{rank == null ? emptyRank : displayRankPosition(rank)}</span></td>
               <td>{row.url ? <SeoAnchor href={row.url}>{new URL(row.url).pathname}</SeoAnchor> : <span className={styles.pending}>未绑定页面</span>}
                 {row.preview && <small>仅测试页 · 待发布审批</small>}
                 {row.alternate && <small>季度目标页 <SeoAnchor href={row.alternate}>{new URL(row.alternate).pathname}</SeoAnchor></small>}

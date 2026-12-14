@@ -240,10 +240,21 @@ test("market tabs combine plan and measured keywords by exact market, original t
     { country: "US", language: "en", keyword: "h100 rental", url: "https://flatkey.ai/compute/gpus/h100",
       rank: 14, metrics: { impressions: 53, clicks: 5, ctr: 9.4, end: "2026-12-05" } },
   ] } };
-  const renderKeywords = () => render(React.createElement(OverviewKeywordProgress, { growth }));
+  const renderKeywords = (read = growth) => render(React.createElement(OverviewKeywordProgress, { growth: read }));
   const getRow = (html, word) => [...html.matchAll(/<tr>.*?<\/tr>/g)].map(row => row[0]).find(row => row.includes(">" + word + "</th>"));
   try {
+    const loading = renderKeywords({ loading: true, data: null });
+    assert.match(loading, /aria-label="巴西葡语核心关键词" aria-busy="true"/);
+    assert.match(getRow(loading, "api gemini preço"), /<td><span>读取中<\/span><\/td>/);
+    assert.doesNotMatch(loading, /没有排名/);
+
+    const failed = renderKeywords({ error: "数据读取超时，请重试", data: null, retry() {} });
+    assert.match(failed, /role="alert".*重新加载/);
+    assert.match(getRow(failed, "api gemini preço"), /<td><span>读取失败<\/span><\/td>/);
+    assert.doesNotMatch(failed, /没有排名/);
+
     const portuguese = renderKeywords();
+    assert.doesNotMatch(portuguese, /读取中|读取失败|aria-busy="true"/);
     assert.match(portuguese, /role="tablist" aria-label="核心关键词市场"/);
     assert.match(portuguese, /aria-selected="true"[^>]*>巴西葡语/);
     assert.match(portuguese, /优先级.*预估声量.*排名.*绑定页面.*展示.*点击.*CTR/);
