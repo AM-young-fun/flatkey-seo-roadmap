@@ -36,13 +36,70 @@ test("Shanghai property uses exact LA hour filter and dimensionless distinct-use
  const result=await fetchGa4AcquisitionPeriod(site,{start:"2026-12-02",end:"2026-12-08"},new Date("2026-12-10T03:00:00Z"));
  assert.equal(result.method,"source_hour_filter_scalar"); assert.equal(result.intervalStart,"2026-12-02T08:00:00.000Z");
  assert.equal(result.intervalEnd,"2026-12-09T08:00:00.000Z");
- const scalar=calls.filter(x=>!x.dimensions);assert.equal(scalar.length,6);
- for(const q of scalar){const buckets=q.dimensionFilter.andGroup.expressions.find(x=>x.filter?.fieldName==="dateHour").filter.inListFilter.values;
+ const scalar=calls.filter(x=>!x.dimensions);assert.equal(scalar.length,27);
+ const interval=scalar.slice(0,6);
+ for(const q of interval){const buckets=q.dimensionFilter.andGroup.expressions.find(x=>x.filter?.fieldName==="dateHour").filter.inListFilter.values;
  assert.equal(buckets.length,168);assert.equal(buckets[0],"2026120216");assert.equal(buckets.at(-1),"2026120915");}
  const registrations=scalar.filter(q=>JSON.stringify(q).includes("sign_up_success"));
  assert.equal(registrations.length,2); for(const q of registrations) assert.equal(JSON.stringify(q).includes("hostName"),false);
  assert.equal(result.registrations,17);assert.equal(result.daily.length,7);assert.equal(acquisitionPeriodSchema.safeParse(result).success,true);
 });
+test("ModelFit daily reports deduplicate within each LA day and reuse verified overlapping days", async t => {
+ const site = seoAcquisitionSites.find(site => site.domain === "modelfit.cc");
+ const range = { start: "2026-12-06", end: "2026-12-12" };
+ const now = new Date("2026-12-14T03:00:00Z");
+ const calls = mock(t, "Asia/Shanghai", (response, query) => {
+  const expressions = query.dimensionFilter.andGroup.expressions;
+  const hours = expressions.find(item => item.filter?.fieldName === "dateHour").filter.inListFilter.values;
+  const organic = JSON.stringify(expressions.at(-1)).includes("Organic Search");
+  if (query.metrics[0].name !== "sessions") return response;
+  response.rows[0].metricValues[0].value = organic && (hours.length === 168 || ["2026121116", "2026121216"].includes(hours[0])) ? "1" : "0";
+  return response;
+ });
+ const cache = new Map();
+ const weekly = await fetchGa4AcquisitionPeriod(site, range, now, undefined, cache);
+ assert.equal(weekly.organic, 1);
+ assert.equal(weekly.daily.reduce((total, day) => total + day.organic, 0), 2);
+ assert.deepEqual(weekly.daily[5], { date: "2026-12-11", organic: 1, external: 0, owned: 0 });
+ assert.deepEqual(weekly.daily[0], { date: "2026-12-06", organic: 0, external: 0, owned: 0 });
+ assert.equal(acquisitionPeriodSchema.safeParse(weekly).success, true);
+ for (const query of calls.slice(6)) {
+  assert.equal(query.dimensions, undefined);
+  assert.equal(query.metrics[0].name, "sessions");
+  assert.equal(query.dimensionFilter.andGroup.expressions[1].filter.inListFilter.values.length, 24);
+  assert.match(JSON.stringify(query.dimensionFilter.andGroup.expressions[0]), /modelfit/);
+ }
+
+ const { daily, ...archived } = weekly;
+ calls.length = 0;
+ const backfill = await fetchGa4AcquisitionPeriod(site, range, now, archived, cache);
+ assert.equal(calls.length, 0);
+ assert.deepEqual(backfill.daily, daily);
+ assert.equal(backfill.registrations, archived.registrations);
+ assert.equal(backfill.organic, archived.organic);
+ assert.ok(backfill.references.length >= archived.references.length);
+});
+
+test("ModelFit queries the 23 and 25-hour LA days and leaves an unverified day out of the archive", async t => {
+ const site = seoAcquisitionSites.find(site => site.domain === "modelfit.cc");
+ const now = new Date("2026-12-14T03:00:00Z");
+ const calls = mock(t, "Asia/Shanghai", (response, query) => {
+  const hours = query.dimensionFilter.andGroup.expressions[1].filter.inListFilter.values;
+  if (hours.length === 23 && query.metrics[0].name === "sessions" && calls.length > 6) {
+   return { ...response, rows: [], rowCount: 0 };
+  }
+  return response;
+ });
+ const spring = await fetchGa4AcquisitionPeriod(site, { start: "2026-03-08", end: "2026-03-08" }, now);
+ assert.equal(spring.daily, undefined);
+ assert.equal(spring.organic, 17);
+ assert.equal(calls.at(-1).dimensionFilter.andGroup.expressions[1].filter.inListFilter.values.length, 23);
+ calls.length = 0;
+ const fall = await fetchGa4AcquisitionPeriod(site, { start: "2026-11-01", end: "2026-11-01" }, now);
+ assert.equal(fall.daily.length, 1);
+ assert.equal(calls.at(-1).dimensionFilter.andGroup.expressions[1].filter.inListFilter.values.length, 25);
+});
+
 test("DST windows use 167/169 source hours and preserve exact scalar",async t=>{
  const site=seoAcquisitionSites.find(site=>site.domain==="rackrate.org"), calls=mock(t,"Asia/Shanghai");
  for(const [start,end,hours] of [["2026-03-05","2026-03-11",167],["2026-10-29","2026-11-04",169]]){
