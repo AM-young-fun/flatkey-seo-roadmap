@@ -42,6 +42,7 @@ async function main() {
   if (importing && !token) throw Error("missing_import_credential");
   let prior = { results: [] }; try { prior = JSON.parse(await fs.readFile(process.env.SEO_ACQUISITION_PERIOD_CACHE ?? output, "utf8")); } catch {}
   const results = [];
+  const acquisitionDayCache = new Map();
   const headers = { authorization: "Bearer " + token, "content-type": "application/json" };
   const weeklyOnly = process.argv.includes("--weekly-trend-only");
   if (weeklyOnly && !importing) throw Error("weekly_trend_check_requires_archive_access");
@@ -59,14 +60,29 @@ async function main() {
     const base = { site: site.domain, ...window };
     try {
       const cached = prior.results.find(row => row.site === site.domain && row.start === window.start && row.end === window.end && row.evidence);
-      const evidence = cached?.evidence.registrationScope === "property-distinct-first-user-v1" && (!process.argv.includes("--refresh-daily") || cached.evidence.daily) ? acquisitionPeriodSchema.parse(cached.evidence) : acquisitionPeriodSchema.parse(await fetchGa4AcquisitionPeriod(site, window, now, cached?.evidence));
+      const modelfit = site.domain === "modelfit.cc";
+      const needsDaily = modelfit || process.argv.includes("--refresh-daily");
+      const evidence = cached?.evidence.registrationScope === "property-distinct-first-user-v1" && (!needsDaily || cached.evidence.daily)
+        ? acquisitionPeriodSchema.parse(cached.evidence)
+        : acquisitionPeriodSchema.parse(await fetchGa4AcquisitionPeriod(site, window, now, cached?.evidence, acquisitionDayCache));
       if (importing) {
+        if (modelfit && !evidence.daily) {
+          const archived = (await readArchive(window)).sites?.find(row => row.site === site.domain && row.daily);
+          if (archived) {
+            results.push({ ...base, status: "read_back", dailyStatus: "retained_verified_archive", evidence: acquisitionPeriodSchema.parse(archived) });
+            await save();
+            return;
+          }
+        }
         const stored = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(evidence), signal: AbortSignal.timeout(45000) });
         if (!stored.ok) throw Error("import_" + stored.status);
         const body = await readArchive(window);
-        if (!body.sites?.some(row => row.site === site.domain && row.observedAt >= evidence.observedAt && row.organic === evidence.organic && row.external === evidence.external && row.owned === evidence.owned)) throw Error("readback_mismatch");
+        if (!body.sites?.some(row => row.site === site.domain && row.observedAt >= evidence.observedAt &&
+          row.organic === evidence.organic && row.external === evidence.external && row.owned === evidence.owned &&
+          (!evidence.daily || JSON.stringify(row.daily) === JSON.stringify(evidence.daily)))) throw Error("readback_mismatch");
       }
-      results.push({ ...base, status: importing ? "read_back" : "collected", reused: Boolean(cached), evidence });
+      results.push({ ...base, status: importing ? "read_back" : "collected", reused: Boolean(cached),
+        ...(modelfit ? { dailyStatus: evidence.daily ? "complete" : "source_incomplete" } : {}), evidence });
     } catch (error) { results.push({ ...base, status: "failed", reason: error.code ?? error.message }); }
     await save();
   }
@@ -87,7 +103,7 @@ async function main() {
     }
     await save();
   }
-  const complete = results.every(row => row.evidence) && (!weeklyTrend || weeklyTrend.status === "complete");
+  const complete = results.every(row => row.evidence && row.dailyStatus !== "source_incomplete") && (!weeklyTrend || weeklyTrend.status === "complete");
   console.log(JSON.stringify({ output, asOf: now.toISOString(), complete, weeklyTrend, results: results.map(({ evidence, ...row }) => ({ ...row, organic: evidence?.organic, external: evidence?.external, owned: evidence?.owned })) }));
   if (!complete) process.exitCode = 1;
 }
