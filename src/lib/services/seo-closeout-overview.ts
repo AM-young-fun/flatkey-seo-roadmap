@@ -39,7 +39,8 @@ export async function loadCloseoutOverview(localPreview: boolean, now = new Date
     prisma.seoAnalyticsDay.findUnique({ where: { kind_date: { kind: coreKeywordArchiveKind, date: CLOSEOUT_CORE_BASELINE.end } }, select: { payload: true } }),
   ]);
   if (evidence.coreArchive) for (const row of evidence.coreArchive.rows) {
-    if (row.otherPages?.length) otherPages.set(`${row.country}:${row.keyword}`, row.otherPages);
+    const pages = row.otherPages?.filter(page => !page.url.includes("#"));
+    if (pages?.length) otherPages.set(`${row.country}:${row.keyword}`, pages);
   }
   const baseline = coreKeywordArchiveSchema.safeParse(baselineReceipt?.payload);
   if (baseline.success) for (const row of baseline.data.rows) {
