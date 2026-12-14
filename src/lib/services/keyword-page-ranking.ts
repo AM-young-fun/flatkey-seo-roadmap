@@ -56,10 +56,11 @@ export async function loadKeywordPageEvidence(bindings: readonly KeywordPageBind
       CROSS JOIN LATERAL jsonb_array_elements(reports.payload->'rows') AS item
       JOIN wanted ON wanted.property = reports.property AND wanted.country = reports.country
         AND lower(btrim(regexp_replace(normalize(item->>'query', NFKC), '[[:space:]]+', ' ', 'g'))) = wanted.keyword
+        AND strpos(item->>'url', '#') = 0
         AND (
-          (wanted.path LIKE '%?%' AND split_part(item->>'url', '#', 1) IN
+          (wanted.path LIKE '%?%' AND item->>'url' IN
             ('https://' || wanted.host || wanted.path, 'https://www.' || wanted.host || wanted.path))
-          OR (wanted.path NOT LIKE '%?%' AND regexp_replace(split_part(item->>'url', '#', 1), '/+$', '') IN
+          OR (wanted.path NOT LIKE '%?%' AND regexp_replace(item->>'url', '/+$', '') IN
             (regexp_replace('https://' || wanted.host || wanted.path, '/+$', ''),
              regexp_replace('https://www.' || wanted.host || wanted.path, '/+$', '')))
         )
@@ -78,6 +79,7 @@ export async function loadKeywordPageEvidence(bindings: readonly KeywordPageBind
   if (parsed.success) for (const row of parsed.data.rows) {
     const { start, end } = parsed.data;
     for (const page of [row, ...row.otherPages ?? []]) {
+      if (page.url.includes("#")) continue;
       const key = keywordPageRankKey({ ...row, site: "flatkey.ai", url: page.url });
       if (!unique.has(key) || (metrics.get(key)?.end ?? "") >= end || page.impressions == null || page.clicks == null) continue;
       metrics.set(key, { start, end, impressions: page.impressions, clicks: page.clicks,
