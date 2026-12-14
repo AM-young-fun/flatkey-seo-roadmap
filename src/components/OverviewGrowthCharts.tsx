@@ -84,7 +84,8 @@ export function OverviewKeywordProgress({ growth }: { growth: SeoReadState<Overv
     <RankingTrend chartsOnly overview />
     <ChartPanel title="核心关键词明细" className={closeout.panel}>
       {growth.error && <KeywordReadError error={growth.error} retry={growth.retry} />}
-      <OverviewMarketKeywordPlan core={growth.data?.core ?? defaultCoreKeywords} measurements={growth.data?.marketKeywords ?? []} />
+      <OverviewMarketKeywordPlan core={growth.data?.core ?? defaultCoreKeywords} measurements={growth.data?.marketKeywords ?? []}
+        rankStatus={growth.loading ? "loading" : growth.error ? "failed" : "ready"} />
     </ChartPanel>
   </>;
 }
