@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { validRange, shiftDay } from "./seo-date-range";
+import { validRange, shiftDay, type DateRange } from "./seo-date-range";
 import { seoAcquisitionSites } from "./seo-earned-acquisition";
 const count = z.number().int().nonnegative();
 export const acquisitionPeriodSchema = z.object({
@@ -22,4 +22,12 @@ export function acquisitionPeriodTotal(rows: AcquisitionPeriod[]) {
   const sum = (key: "organic" | "external" | "owned") => exact.reduce((n, row) => n + row![key], 0);
   const organic = sum("organic"), external = sum("external"), owned = sum("owned");
   return { organic, external, owned, referrals: external + owned, sessions: organic + external + owned };
+}
+
+export function weeklyAcquisitionRanges(end: string): DateRange[] {
+  const lastSaturday = shiftDay(end, -((new Date(end).getUTCDay() + 1) % 7));
+  return Array.from({ length: 8 }, (_, index) => {
+    const weekEnd = shiftDay(lastSaturday, (index - 7) * 7);
+    return { start: shiftDay(weekEnd, -6), end: weekEnd };
+  });
 }

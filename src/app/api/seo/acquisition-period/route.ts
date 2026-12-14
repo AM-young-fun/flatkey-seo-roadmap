@@ -3,16 +3,22 @@ import { authorizeAnalyticsRead, privateAnalyticsHeaders as headers } from "@/li
 import { authenticateImportToken } from "@/lib/services/import-tokens";
 import { readWorkflowBody, workflowErrorResponse } from "@/lib/seo-workflow-http";
 import { acquisitionPeriodSchema, acquisitionPeriodKind, acquisitionPeriodTotal } from "@/lib/seo-acquisition-period";
-import { readAcquisitionPeriods } from "@/lib/services/seo-acquisition-period";
+import { readAcquisitionPeriods, readWeeklyAcquisitionTrend } from "@/lib/services/seo-acquisition-period";
 import { seoAcquisitionSites } from "@/lib/seo-earned-acquisition";
-import { validRange } from "@/lib/seo-date-range";
+import { latestClosedLa7DayRange, validRange } from "@/lib/seo-date-range";
 import { reportDayStart } from "@/lib/seo-report-time.cjs";
 export const dynamic = "force-dynamic";
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers });
 export async function GET(request: Request) {
   try {
     if (!await authenticateImportToken(request) && !await authorizeAnalyticsRead(request)) return json({ message: "请先登录" }, 401);
-    const params = new URL(request.url).searchParams, range = { start: params.get("start") ?? "", end: params.get("end") ?? "" };
+    const params = new URL(request.url).searchParams;
+    const end = params.get("end") ?? "";
+    if (params.get("view") === "weekly-trend") {
+      if (!validRange({ start: end, end }) || end > latestClosedLa7DayRange().end) return json({ message: "Invalid cutoff" }, 400);
+      return json({ weeks: await readWeeklyAcquisitionTrend(end) });
+    }
+    const range = { start: params.get("start") ?? "", end };
     if (!validRange(range) || Date.parse(range.end) - Date.parse(range.start) > 89 * 86400000) return json({ message: "Invalid range" }, 400);
     const sites = await readAcquisitionPeriods(range);
     return json({ ...range, timezone: "America/Los_Angeles", scope: "seo-earned-sessions-v2", sites, total: acquisitionPeriodTotal(sites), missingSites: seoAcquisitionSites.filter(site => !sites.some(row => row.site === site.domain)).map(site => site.domain) });
