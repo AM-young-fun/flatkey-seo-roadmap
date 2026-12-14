@@ -25,8 +25,11 @@
 .tabs button { cursor: pointer; padding: 6px 14px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: #526780; font: inherit; font-weight: 600; }
 .tabs button[aria-selected="true"] { color: #205ba4; background: #fff; border-color: #dbe5f0; }
 .tabs button:focus-visible { outline: 2px solid #3478ca; outline-offset: 2px; }
-.trend { min-width: 0; padding: 16px; border: 1px solid #e2e8f0; border-radius: 8px; }
+.trend, .weeklyTrend { min-width: 0; padding: 16px; border: 1px solid #e2e8f0; border-radius: 8px; }
 .trendSummary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 14px; margin-bottom: 12px; }
 .trendSummary p { margin: 0; }
 .total { color: #526780; }
 .total strong { margin-inline: 4px; font-size: 23px; color: #203653; }
+
+.weeklyTrend { margin-top: 16px; }
+.weeklyTrend h3 { margin: 0; color: #203653; font-size: 14px; }

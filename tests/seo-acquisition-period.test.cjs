@@ -4,7 +4,7 @@ Module._load = function(name, ...args) { return name === "server-only" ? {} : lo
 require.extensions[".ts"] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, file);
 const { fetchGa4AcquisitionPeriod } = require("../src/lib/services/ga4-organic.ts");
 const { rollingAcquisitionRanges, latestClosedLa7DayRange, acquisitionComparisonRanges } = require("../src/lib/seo-date-range.ts");
-const { acquisitionPeriodTotal, acquisitionPeriodSchema } = require("../src/lib/seo-acquisition-period.ts");
+const { acquisitionPeriodTotal, acquisitionPeriodSchema, weeklyAcquisitionRanges } = require("../src/lib/seo-acquisition-period.ts");
 const { seoAcquisitionSites } = require("../src/lib/seo-earned-acquisition.ts");
 function mock(t, zone, change = x => x) {
  process.env.SEO_GA4_ACCESS_TOKEN = "fictional-test-token"; t.after(() => delete process.env.SEO_GA4_ACCESS_TOKEN);
@@ -20,6 +20,16 @@ test("BJT 11:00 uses actual LA yesterday and rolling 7/30, fixed reports remain 
  assert.deepEqual(ranges.month.current,{start:"2026-11-09",end:"2026-12-08"});
  assert.deepEqual(ranges.month.previous,{start:"2026-10-10",end:"2026-11-08"});
  assert.equal(acquisitionComparisonRanges(end).week.current.end,"2026-12-02");
+});
+test("weekly trend uses eight consecutive complete LA calendar weeks", () => {
+ const weeks = weeklyAcquisitionRanges("2026-12-12");
+ assert.equal(weeks.length, 8);
+ assert.deepEqual(weeks[0], { start: "2026-10-18", end: "2026-10-24" });
+ assert.deepEqual(weeks[6], { start: "2026-11-29", end: "2026-12-05" });
+ assert.deepEqual(weeks[7], { start: "2026-12-06", end: "2026-12-12" });
+ assert.deepEqual(weeklyAcquisitionRanges("2026-12-13"), weeks);
+ assert.deepEqual(weeklyAcquisitionRanges("2026-12-18"), weeks);
+ assert.deepEqual(weeklyAcquisitionRanges("2026-12-19").slice(0, 7), weeks.slice(1));
 });
 test("Shanghai property uses exact LA hour filter and dimensionless distinct-user scalar",async t=>{
  const site=seoAcquisitionSites.find(site=>site.domain==="modelfit.cc"), calls=mock(t,"Asia/Shanghai");
@@ -79,10 +89,10 @@ test("overview uses one archived cutoff for both rolling windows when the new cl
  Module._load = function(name,parent,...args) {
   if (name === "@/lib/prisma" && parent.filename.endsWith("/services/seo-acquisition-period.ts")) {
    return { prisma: {
-    seoAnalyticsDay: { findMany: async ({where}) => where.kind.in.flatMap(kind => {
-     const row = sourceRows.get(`${where.date}:${kind}`);
+    seoAnalyticsDay: { findMany: async ({where}) => (where.OR ?? [where]).flatMap(window => window.kind.in.flatMap(kind => {
+     const row = sourceRows.get(`${window.date}:${kind}`);
      return row ? [row] : [];
-    }) },
+    })) },
     $queryRaw: async sql => {
      assert.equal(sql.values[0], latest);
      assert.equal(sql.values.at(-1), 2 * seoAcquisitionSites.length);
@@ -94,7 +104,7 @@ test("overview uses one archived cutoff for both rolling windows when the new cl
   return originalLoad.call(this,name,parent,...args);
  };
  try {
-  const { readOverviewAcquisition } = require("../src/lib/services/seo-acquisition-period.ts");
+  const { readOverviewAcquisition, readWeeklyAcquisitionTrend } = require("../src/lib/services/seo-acquisition-period.ts");
   const archived = await readOverviewAcquisition(latest);
   assert.deepEqual(archived.week, fallback.week.current);
   assert.deepEqual(archived.month, fallback.month.current);
@@ -110,6 +120,14 @@ test("overview uses one archived cutoff for both rolling windows when the new cl
   assert.deepEqual(current.week, exact.week.current);
   assert.deepEqual(current.month, exact.month.current);
   assert.equal(fallbackQueries, 1);
+  const weeks = weeklyAcquisitionRanges("2026-12-12");
+  populate(weeks[5]);
+  populate(weeks[6], seoAcquisitionSites.slice(1));
+  populate(weeks[7]);
+  const trend = await readWeeklyAcquisitionTrend("2026-12-12");
+  assert.deepEqual(trend.slice(-3), [
+   { ...weeks[5], sessions: 90 }, { ...weeks[6], sessions: null }, { ...weeks[7], sessions: 90 },
+  ]);
  } finally {
   Module._load = originalLoad;
  }

@@ -38,7 +38,7 @@ export function BarPlot({ rows, unit, denominator, empty = "暂无可核实数�
     </div><strong>{row.value === null ? "—" : `${signed && row.value > 0 ? "+" : ""}${chartNumber(row.value)}`}{row.suffix ? <small>{row.suffix}</small> : null}</strong>{row.tooltip ? <div role="tooltip" id={`${tooltipPrefix}-${index}`} className={styles.barTooltip}>{row.tooltip}</div> : null}{row.details ? <div className={styles.barDetails}>{row.details}</div> : null}</div>)}
   </figure>;
 }
-export type LineDatum = { label: string; value: number | null; prior?: number | null; right?: number | null };
+export type LineDatum = { label: string; detailLabel?: string; value: number | null; prior?: number | null; right?: number | null };
 type LineSeriesKey = "value" | "prior" | "right";
 /** Gaps remain gaps. Previous observations align by ordinal day and retain their own dates in labels. */
 export function LinePlot({ rows, unit, priorLabel, series, detailUnit = unit, interval = "日", rightAxis }: {
@@ -104,7 +104,7 @@ export function LinePlot({ rows, unit, priorLabel, series, detailUnit = unit, in
           <title>{row.label + "：" + rightAxis.label + " " + chartNumber(row.right) + rightAxis.unit}</title>
         </circle>) : null}
         {rows.map((row, i) => row.value == null ? null : <circle key={row.label} cx={x(i)} cy={y(row.value)} r="3" fill="#3478ca">
-          <title>{`${row.label}：${series ? series[0] + " " : ""}${chartNumber(row.value)} ${unit}${!series && row.prior != null ? `；对比日 ${chartNumber(row.prior)} ${unit}` : ""}`}</title>
+          <title>{`${row.detailLabel ?? row.label}：${series ? series[0] + " " : ""}${chartNumber(row.value)} ${unit}${!series && row.prior != null ? `；对比日 ${chartNumber(row.prior)} ${unit}` : ""}`}</title>
         </circle>)}
         {series?.[1] ? rows.map((row, i) => row.prior == null ? null : <circle key={row.label} cx={x(i)} cy={y(row.prior)} r="3" fill={secondary}>
           <title>{`${row.label}：${series[1]} ${chartNumber(row.prior)} ${unit}`}</title>
@@ -124,7 +124,7 @@ export function LinePlot({ rows, unit, priorLabel, series, detailUnit = unit, in
       {series ? <div role="status" className={styles.lineStatus}>
         {active && activeX !== null ? <div className={styles.lineTooltip}
           style={{ left: `clamp(6px, calc(${activeX / 580 * 100}% - 96px), calc(100% - 206px))` }}>
-          <strong>{active.label}</strong>
+          <strong>{active.detailLabel ?? active.label}</strong>
           <dl>{lines.map(line => {
             const value = active[line.key];
             return <div className={styles.lineTooltipMetric} key={line.key}>
