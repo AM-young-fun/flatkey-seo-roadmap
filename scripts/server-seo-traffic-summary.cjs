@@ -28,10 +28,55 @@ function trafficSiteJobs(start, end, entryHosts) {
   ];
 }
 
+function trafficPageGroupJobs(date) {
+  const { TRAFFIC_PAGE_GROUP_ROUTES } = require("../src/lib/seo-page-group-scope.ts");
+  const landing = value => ({ filter: { fieldName: "landingPage", stringFilter: { matchType: "FULL_REGEXP", value, caseSensitive: true } } });
+  const website = { filter: { fieldName: "hostName", inListFilter: { values: ["flatkey.ai", "www.flatkey.ai"], caseSensitive: false } } };
+  return Object.entries(TRAFFIC_PAGE_GROUP_ROUTES).flatMap(([module, route]) => {
+    const expressions = [website, exact("eventName", "session_start"), landing(route.include)];
+    if (route.exclude) expressions.push({ notExpression: landing(route.exclude) });
+    return [
+      siteJob(date, date, "totalSessions", "sessions", expressions, module),
+      siteJob(date, date, "organicSessions", "sessions", [...expressions, exact("sessionDefaultChannelGroup", "Organic Search")], module),
+    ];
+  });
+}
+
+function trafficChannelJobs(date) {
+  return trafficPageGroupJobs(date).filter(job => job.key === "totalSessions").map(job => ({
+    ...job, key: "channels", request: {
+      ...job.request, dimensions: [{ name: "sessionDefaultChannelGroup" }], limit: "100",
+    },
+  }));
+}
+
+function verifyTrafficJob(job, evidence, now) {
+  if (job.key !== "channels") return validate(job, evidence, now);
+  const { data } = evidence;
+  const { rows = [], rowCount, totals = [] } = data ?? {};
+  const invalid = reason => ({ value: null, observedAt: evidence.observedAt, reasons: [reason] });
+  if (data?.dimensionHeaders?.map(header => header.name).join() !== "sessionDefaultChannelGroup"
+    || (rowCount ?? 0) !== rows.length || rows.length > 100 || totals.length !== 1) return invalid("channel_breakdown_unverified");
+  const counts = rows.map(row => [row.dimensionValues?.[0]?.value, row.metricValues?.[0]?.value]);
+  if (counts.some(([label, value]) => typeof label !== "string" || !label || label.length > 100
+    || !/^\d+$/.test(value ?? "") || !Number.isSafeInteger(Number(value)))
+    || new Set(counts.map(([label]) => label)).size !== counts.length) return invalid("channel_breakdown_invalid_rows");
+  const scalar = validate(job, { ...evidence, data: { ...data, dimensionHeaders: [], rows: [], rowCount: 0 } }, now);
+  if (scalar.value === null) return scalar;
+  if (counts.reduce((sum, [, value]) => sum + Number(value), 0) !== scalar.value) return invalid("channel_breakdown_total_mismatch");
+  return { ...scalar, value: Object.fromEntries(counts.map(([label, value]) => [label, Number(value)])) };
+}
+
+function trafficEvidence(job, verification, hash) {
+  const measure = job.key === "channels" ? { values: verification.value } : { value: verification.value };
+  return { ...measure, observedAt: verification.observedAt, sourceSha256: hash };
+}
+
 function trafficJobs(date, definitions, now) {
   const modules = jobsFor(date, definitions, now).filter(row => row.kind === "module" && row.side === "current");
   return [
     ...trafficSiteJobs(date, date, definitions.entryHosts),
+    ...trafficPageGroupJobs(date),
     ...modules.flatMap(row => {
       const expressions = row.request.dimensionFilter.andGroup.expressions;
       return [{ ...row, key: "organicSessions", module: row.key },
@@ -137,13 +182,17 @@ async function run() {
   const refresh = process.argv.includes("--refresh");
   const collect = () => collectPeriods({ date, output, importing, api, readEvidence, entryHosts: FLATKEY_ENTRY_HOSTS, refresh });
   if (process.argv.includes("--periods-only")) return collect();
+  const pageGroupsOnly = process.argv.includes("--page-groups-only");
+  if (pageGroupsOnly && !option("date")) throw Error("page_groups_only_requires_date");
   const dayQuery = "?date=" + encodeURIComponent(date);
   const before = importing ? (await api(dayQuery)).day : null;
-  const jobs = trafficJobs(date, { pillars: PILLAR_PAGE_GROUPS, pageGroups: DAILY_SEO_PAGE_GROUPS, entryHosts: FLATKEY_ENTRY_HOSTS }, now);
+  const allJobs = [...trafficJobs(date, { pillars: PILLAR_PAGE_GROUPS, pageGroups: DAILY_SEO_PAGE_GROUPS, entryHosts: FLATKEY_ENTRY_HOSTS }, now), ...trafficChannelJobs(date)];
+  const jobs = pageGroupsOnly ? allJobs.filter(job => job.module === "modelDetail" || job.module === "blogTopic") : allJobs;
   const day = { kind: TRAFFIC_SUMMARY_KIND, date, property: PROPERTY, timezone: TIMEZONE,
-    site: {}, modules: Object.fromEntries(TRAFFIC_SUMMARY_MODULES.map(([key]) => [key, {}])) };
+    site: { totalSessions: null, organicSessions: null, totalRegistrations: null, organicRegistrations: null },
+    modules: Object.fromEntries(TRAFFIC_SUMMARY_MODULES.map(([key]) => [key, { totalSessions: null, organicSessions: null }])) };
   const store = (target, name, value) => { (target ? day.modules[target] : day.site)[name] = value; };
-  const oldValue = item => (item.module ? before?.modules[item.module] : before?.site)?.[item.key];
+  const oldValue = item => (item.module ? before?.modules?.[item.module] : before?.site)?.[item.key];
   const base = path.join(output, "sources");
   await fs.mkdir(base, { recursive: true, mode: 0o700 });
   let requests = 0;
@@ -151,11 +200,12 @@ async function run() {
   const cached = refresh ? [] : await loadCache([base]);
   const pending = jobs.filter(item => refresh || !oldValue(item));
   for (const item of jobs) {
+    if (item.key === "channels" && day.modules[item.module].totalSessions?.value === 0 && !oldValue(item)) continue;
     if (!pending.includes(item)) {
       store(item.module, item.key, oldValue(item));
       continue;
     }
-    let evidence = cached.filter(row => validate(item, row, new Date()).value !== null)
+    let evidence = cached.filter(row => verifyTrafficJob(item, row, new Date()).value !== null)
       .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt))[0];
     if (evidence) {
       evidence = { ...evidence };
@@ -164,10 +214,10 @@ async function run() {
       requests++;
       evidence = await readEvidence(item);
     }
-    const verification = validate(item, evidence, new Date()), bytes = JSON.stringify(evidence, null, 2) + "\n";
+    const verification = verifyTrafficJob(item, evidence, new Date()), bytes = JSON.stringify(evidence, null, 2) + "\n";
     const hash = sha256(bytes);
     await fs.writeFile(path.join(base, (item.module ?? "site") + "-" + item.key + "-" + hash.slice(0, 12) + "-source.json"), bytes, { mode: 0o600 });
-    const value = verification.value === null ? oldValue(item) ?? null : { value: verification.value, observedAt: verification.observedAt, sourceSha256: hash };
+    const value = verification.value === null ? oldValue(item) ?? null : trafficEvidence(item, verification, hash);
     if (value === null) missing.push({ module: item.module, key: item.key, reasons: verification.reasons });
     store(item.module, item.key, value);
   }
@@ -186,8 +236,9 @@ async function run() {
   const file = path.join(output, "traffic-summary-receipt.json");
   await fs.writeFile(file, JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600 });
   console.log(JSON.stringify({ date, requests, missing: missing.length, readback: manifest.readback, file }));
+  if (pageGroupsOnly && missing.length) process.exitCode = 2;
   if ((importing && !option("date")) || process.argv.includes("--with-periods")) await collect();
 }
 
-module.exports = { trafficJobs, trafficPeriodJobs };
+module.exports = { trafficJobs, trafficPeriodJobs, trafficChannelJobs, verifyTrafficJob };
 if (require.main === module) run().catch(error => { console.error(error.message); process.exitCode = 1; });

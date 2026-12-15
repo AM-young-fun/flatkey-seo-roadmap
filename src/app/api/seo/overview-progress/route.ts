@@ -5,7 +5,7 @@ import { type WorkflowApproval, type WorkflowPlan, type WorkflowPublication, typ
 import { latestClosedLa7DayRange, shiftDay } from "@/lib/seo-date-range";
 import { monthlyOptimizationChanges, recentPublishedPages } from "@/lib/seo-digest-recent-pages";
 import { loadMonthlyPageArchive } from "@/lib/services/monthly-page-archive";
-import { overviewRecentEffects, overviewTaskProgress, type OverviewProgress } from "@/lib/seo-overview-progress";
+import { overviewRecentEffects, overviewTaskProgress, weeklyDelivery, type OverviewProgress } from "@/lib/seo-overview-progress";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
 
 export const dynamic = "force-dynamic";
@@ -48,6 +48,9 @@ export async function GET(request: Request) {
     const { localPreview } = await authorizeWorkflow(request);
     const now = new Date();
     const { workflow, plans } = await readWork(localPreview);
+    if (new URL(request.url).searchParams.get("view") === "weekly-delivery") {
+      return Response.json({ weeks: weeklyDelivery(workflow, now) }, { headers: workflowHeaders });
+    }
     const work: OverviewProgress["work"] = overviewTaskProgress(workflow, plans, now);
     const effects = await effectSummary(workflow, now, localPreview).catch(() => null);
     return Response.json({ work, effects } satisfies OverviewProgress, { headers: workflowHeaders });

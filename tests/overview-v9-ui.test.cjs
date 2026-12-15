@@ -449,3 +449,43 @@ test("automatic traffic panels use the newest six-site archive and preserve an e
  assert.match(goal, /11月9日–12月8日/);
  assert.match(goal, /洛杉矶 12月9日 截止窗口待归档/);
 });
+
+
+test("weekly delivery follows Beijing business weeks and deduplicates verified canonical pages", () => {
+  const { weeklyDelivery } = require("../src/lib/seo-overview-progress.ts");
+  const pub = (kind, pageUrl, publishedAt, taskId) => ({
+    kind, pageUrl, siteDomain: "flatkey.ai", publishedAt, taskId, status: "verified",
+    verifiedAt: publishedAt, liveCheck: {},
+  });
+  const first = pub("source_blog", "https://flatkey.ai/blog/example", "2026-12-10T15:55:00Z");
+  const next = { ...first, kind: "optimization", publishedAt: "2026-12-11T04:00:00Z" };
+  const publications = [first, next, { ...next }, pub("landing", "https://flatkey.ai/api", next.publishedAt),
+    { ...pub("landing", "https://flatkey.ai/gpu", next.publishedAt), status: "published" }];
+  const weeks = weeklyDelivery({ tasks: [], publications }, new Date("2026-12-13T08:00:00Z"));
+  assert.deepEqual(weeks.slice(0, 2), [
+    { start: "2026-12-11", end: "2026-12-17", inProgress: true, blog: 1, landing: 1 },
+    { start: "2026-12-04", end: "2026-12-10", inProgress: false, blog: 1, landing: 0 },
+  ]);
+});
+
+test("page-group weekly diagnosis compares like dates and retains incomplete keyword coverage", () => {
+  const { pageGroupChanges } = require("../src/lib/seo-page-group-changes.ts");
+  const { rangeDays } = require("../src/lib/seo-analytics.ts");
+  const url = "https://flatkey.ai/models/gpt-6";
+  const page = { kind: "ga4-pages", property: "541304395", sessionsComplete: true };
+  const search = { kind: "gsc-page-queries", property: "sc-domain:flatkey.ai", complete: true };
+  const days = rangeDays({ start: "2026-11-29", end: "2026-12-12" });
+  const observations = days.flatMap((date, index) => [
+    { ...page, date, rows: [{ path: "/models/gpt-6", hostname: "flatkey.ai", sessions: index < 7 ? 1 : 0, registrations: null }] },
+    { ...search, date, rows: [{ url, query: "gpt 6 api", clicks: index < 7 ? 2 : 1, impressions: 10, position: index < 7 ? 5 : 8 }] },
+  ]);
+  const current = { start: "2026-12-06", end: "2026-12-12" };
+  const proof = pageGroupChanges(current, observations, []);
+  const model = proof.groups.find(row => row.key === "modelDetail");
+  assert.deepEqual(model.pages.map(row => [row.previous, row.current]), [[7, 0]]);
+  assert.deepEqual(model.queries.map(row => [row.query, row.previous, row.current]), [["gpt 6 api", 14, 7]]);
+  assert.match(model.queries[0].focus, /排名/);
+  const partial = pageGroupChanges(current, observations.slice(0, -1), []);
+  assert.equal(partial.coverage.current.searchPartial, true);
+  assert.deepEqual(partial.groups[0].queries, []);
+});

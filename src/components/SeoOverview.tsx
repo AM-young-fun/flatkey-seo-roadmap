@@ -9,6 +9,7 @@ import { ChartPanel } from "./OverviewCharts";
 import { OverviewKeywordProgress, OverviewGoalSection } from "./OverviewGrowthCharts";
 import { useOverviewRead } from "./useSeoAnalytics";
 import { TrafficRegistrationSummary, useTrafficSummaryTrend } from "./TrafficRegistrationSummary";
+import { OverviewWeeklyDelivery } from "./OverviewWeeklyDelivery";
 import { OverviewExecutionProgress } from "./OverviewExecutionProgress";
 import workspace from "./SeoWorkspace.module.css";
 import styles from "./SeoOverview.module.css";
@@ -46,6 +47,7 @@ export function SeoOverview() {
       <h1 className={styles.title}>流量与 SEO 总览</h1>
       <OverviewGoalSection traffic={goal} />
       <TrafficRegistrationSummary dates={context} read={traffic} />
+      <OverviewWeeklyDelivery />
       <OverviewKeywordProgress growth={growth} />
       <OverviewTopicNetwork />
       <OverviewExecutionProgress />

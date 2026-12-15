@@ -5,6 +5,7 @@ import { seoAcquisitionSites } from "@/lib/seo-earned-acquisition";
 import { rangeDays } from "@/lib/seo-analytics";
 import { rollingAcquisitionRanges as acquisitionComparisonRanges, latestClosedLa7DayRange, type DateRange } from "@/lib/seo-date-range";
 import { OVERVIEW_PAGE_MODULES } from "@/lib/seo-overview-scope";
+import { OverviewPageGroupTraffic } from "./OverviewPageGroupTraffic";
 import type { TrafficOverview } from "@/lib/seo-traffic-overview";
 import { BarPlot, chartNumber, LinePlot } from "./OverviewCharts";
 import { useSeoRead } from "./useSeoAnalytics";
@@ -190,6 +191,7 @@ export function SeoTrafficPeriods({ overview, cutoff }: { overview: TrafficOverv
         </div>
       </div>}
     </div>)}
+    <OverviewPageGroupTraffic cutoff={end} />
     <WeeklyTrafficTrend end={end} />
   </>;
 }
