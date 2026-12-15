@@ -34,17 +34,14 @@
 .weeklyTrend { margin-top: 16px; }
 .weeklyTrend h3 { margin: 0; color: #203653; font-size: 14px; }
 
-.pageGroupCharts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
-@container (max-width: 900px) { .pageGroupCharts { grid-template-columns: minmax(0, 1fr); } }
-.pageGroupCharts h4 { margin: 0; color: #203653; font-size: 14px; }
-.pageGroupCharts .comparisonTable { min-width: 285px; }
-.changeEvidence h5 { margin: 14px 0 5px; font-size: 13px; }
+.changeEvidence h4 { margin: 14px 0 5px; font-size: 13px; }
 .changeEvidence ul { display: grid; gap: 6px; margin: 0; padding-left: 18px; font-size: 12px; overflow-wrap: anywhere; }
 .changeEvidence small { display: block; color: #526780; }
 
-.trafficItemTable { margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 12px; }
-.trafficItemTable h4 { margin: 0; color: #203653; font-size: 14px; }
 .trafficItemTable th:first-child { overflow-wrap: anywhere; }
 .trafficItemFilters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; font-size: 12px; }
 .trafficItemFilters label { display: flex; align-items: center; gap: 6px; }
 .trafficItemFilters input, .trafficItemFilters select, .trafficItemFilters button { font: inherit; min-height: 30px; }
+
+.trafficDiagnostics { margin-top: 12px; font-size: 13px; }
+.trafficDiagnostics summary { cursor: pointer; color: #344c69; }
