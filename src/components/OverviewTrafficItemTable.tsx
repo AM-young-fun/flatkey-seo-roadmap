@@ -1,17 +1,20 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { TrafficPageGroup } from "@/lib/seo-page-group-scope";
 import { TRAFFIC_SUMMARY_SESSION_METRICS, type TrafficSummaryTrendDay } from "@/lib/seo-traffic-summary";
 import { weeklyTrafficItems } from "@/lib/seo-weekly-traffic-items";
 import { chartNumber } from "./OverviewCharts";
 import { SeoAnchor } from "./SeoAnchor";
+import { SeoTablePagination } from "./SeoTablePagination";
 import styles from "./SeoTrafficPeriods.module.css";
 
 const pageSize = 12;
 const deltaText = (value: number) => (value > 0 ? "+" : "") + chartNumber(value);
 
-export function OverviewTrafficItemTable({ group, daily }: { group: TrafficPageGroup; daily: TrafficSummaryTrendDay[] }) {
+export function OverviewTrafficItemTable({ group, daily, footerAction }: {
+  group: TrafficPageGroup; daily: TrafficSummaryTrendDay[]; footerAction: ReactNode;
+}) {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [order, setOrder] = useState("current");
@@ -59,11 +62,10 @@ export function OverviewTrafficItemTable({ group, daily }: { group: TrafficPageG
     </div>
     {!comparable && <p className={styles.note}>明细覆盖上周 {coverage.previous}/7 天、本周 {coverage.current}/7 天。</p>}
     {!matched.length && <p className={styles.note}>{rows.length ? "没有匹配的结果。" : "当前两周暂无可列出的会话明细。"}</p>}
-    {pageCount > 1 && <div className={styles.trafficItemFilters} aria-label={heading + "分页"}>
-      <button type="button" onClick={() => setPage(activePage - 1)} disabled={activePage === 1}>上一页</button>
-      <span>{activePage} / {pageCount} 页 · {matched.length} 项</span>
-      <button type="button" onClick={() => setPage(activePage + 1)} disabled={activePage === pageCount}>下一页</button>
-    </div>}
+    <div className={styles.trafficFooter}>
+      {footerAction}
+      <SeoTablePagination pagination={{ page: activePage, pageCount, total: matched.length }} onPage={setPage} />
+    </div>
   </div>;
 }
 

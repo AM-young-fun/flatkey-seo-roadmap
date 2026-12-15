@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { weeklyAcquisitionRanges } from "@/lib/seo-acquisition-period";
 import { previousRange } from "@/lib/seo-date-range";
 import type { PageGroupChanges } from "@/lib/seo-page-group-changes";
@@ -101,13 +102,17 @@ export function OverviewPageGroupTraffic({ cutoff }: { cutoff: string }) {
     </div>
     {TRAFFIC_SUMMARY_PAGE_GROUPS.map(([key]) => <div key={key} id={id + "-" + key + "-panel"} role="tabpanel"
       aria-labelledby={id + "-" + key} hidden={selected !== key}>
-      {selected === key && (daily ? <OverviewTrafficItemTable group={key} daily={daily} />
+      {selected === key && (daily ? <OverviewTrafficItemTable group={key} daily={daily} footerAction={
+        <button type="button" className={styles.trafficDiagnosticToggle} aria-expanded={showEvidence}
+          aria-controls={id + "-diagnostics"} onClick={() => setShowEvidence(open => !open)}>
+          查看涨跌原因 <ChevronDown size={14} aria-hidden="true" />
+        </button>
+      } />
         : read.error ? <div className="loadError" role="alert"><span>{read.error}</span>
           <button type="button" onClick={read.retry}>重试页面流量</button></div>
           : <p className={styles.note} role="status">正在读取页面流量…</p>)}
     </div>)}
-    {daily && <details className={styles.trafficDiagnostics} onToggle={event => setShowEvidence(event.currentTarget.open)}>
-      <summary>查看涨跌原因</summary>
+    {daily && <div id={id + "-diagnostics"} className={styles.trafficDiagnostics} hidden={!showEvidence}>
       {showEvidence && <>
         <div className={styles.changeEvidence}>
           <h4>总流量涨跌来源</h4>
@@ -125,6 +130,6 @@ export function OverviewPageGroupTraffic({ cutoff }: { cutoff: string }) {
           : <p className={styles.note} role="status">正在读取页面和搜索词涨跌证据…</p>}
         <p className={styles.note}>GA4 会话已排除已知机器人和爬虫，明细之和可能与独立估算的合计略有差异。搜索词点击、展示和排名来自 GSC。</p>
       </>}
-    </details>}
+    </div>}
   </section>;
 }
