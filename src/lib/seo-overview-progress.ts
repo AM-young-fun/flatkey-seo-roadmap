@@ -1,5 +1,5 @@
-import { seoToday, shiftDay } from "./seo-date-range";
-import { isContentWorkBoardTask, isExecutableWorkflowPlan, type WorkflowSnapshot } from "./seo-workflow";
+import { seoToday, shiftDay, workWeekDateRange } from "./seo-date-range";
+import { automaticPageRoute, isContentWorkBoardTask, isExecutableWorkflowPlan, type WorkflowSnapshot } from "./seo-workflow";
 import { workTaskStatus } from "./seo-workflow-list";
 import type { RecentPublishedPage } from "./seo-digest-recent-pages";
 
@@ -53,3 +53,27 @@ export type OverviewProgress = {
   work: ReturnType<typeof overviewTaskProgress> | null;
   effects: ReturnType<typeof overviewRecentEffects> | null;
 };
+
+export function weeklyDelivery(workflow: Pick<WorkflowSnapshot, "tasks" | "publications">, now: Date) {
+  const thisWeek = workWeekDateRange(seoToday(now));
+  const weeks = new Map(Array.from({ length: 9 }, (_, index) => {
+    const range = workWeekDateRange(shiftDay(thisWeek.start, -7 * index));
+    return [range.start, { ...range, inProgress: index === 0, blog: new Set<string>(), landing: new Set<string>() }] as const;
+  }));
+  const tasks = new Map(workflow.tasks.map(task => [task.id, task]));
+  for (const page of workflow.publications) {
+    if (page.status !== "verified" || !page.liveCheck || !page.verifiedAt || Date.parse(page.verifiedAt) > now.getTime()) continue;
+    const week = weeks.get(workWeekDateRange(seoToday(new Date(page.publishedAt))).start);
+    if (!week) continue;
+    const task = tasks.get(page.taskId);
+    if (["source_blog", "translation", "backfill_translation"].includes(page.kind)
+      || page.kind === "optimization" && automaticPageRoute(page.pageUrl, page.siteDomain) === "blog") {
+      week.blog.add(page.pageUrl);
+    } else if (page.kind === "landing" || ["cluster", "optimization"].includes(page.kind) && task?.pageType === "landing") {
+      week.landing.add(page.pageUrl);
+    }
+  }
+  return [...weeks.values()].map(week => ({ ...week, blog: week.blog.size, landing: week.landing.size }));
+}
+
+export type WeeklyDelivery = ReturnType<typeof weeklyDelivery>;

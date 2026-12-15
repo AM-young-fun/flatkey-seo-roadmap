@@ -4,7 +4,7 @@ import { authenticateImportToken } from "@/lib/services/import-tokens";
 import { authorizeAnalyticsRead, privateAnalyticsHeaders as headers } from "@/lib/seo-analytics-access";
 import { readWorkflowBody, workflowErrorResponse } from "@/lib/seo-workflow-http";
 import { shiftDay, validRange } from "@/lib/seo-date-range";
-import { closedTrafficSummaryDay, mergeTrafficSummaryDay, mergeTrafficSummaryPeriod, trafficSummaryDaySchema, trafficSummaryEvidence, trafficSummaryPeriodEvidence, trafficSummaryPeriodKind, trafficSummaryPeriodSchema, trafficSummaryTrendDay, TRAFFIC_SUMMARY_KIND, TRAFFIC_SUMMARY_PERIOD, type TrafficSummaryPeriod } from "@/lib/seo-traffic-summary";
+import { closedTrafficSummaryDay, mergeTrafficSummaryDay, mergeTrafficSummaryPeriod, trafficSummaryDaySchema, trafficSummaryEvidence, trafficSummaryPeriodEvidence, trafficSummaryPeriodKind, trafficSummaryPeriodSchema, trafficSummaryTrendDay, TRAFFIC_SUMMARY_KIND, TRAFFIC_SUMMARY_PAGE_GROUPS, TRAFFIC_SUMMARY_PERIOD, type TrafficSummaryPeriod } from "@/lib/seo-traffic-summary";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +48,8 @@ export async function GET(request: Request) {
       const payload = trafficSummaryDaySchema.safeParse(rows.find(row => row.date === day)?.payload);
       return payload.success && payload.data.date === day ? payload.data : null;
     };
-    return json({ date, latestClosedDay, day: parse(date), previous: parse(previous) });
+    return json({ date, latestClosedDay, day: parse(date), previous: parse(previous),
+      pageGroups: TRAFFIC_SUMMARY_PAGE_GROUPS.map(([key]) => key) });
   } catch (error) { return workflowErrorResponse(error); }
 }
 

@@ -3,8 +3,11 @@ import type { DateRange } from "./seo-date-range";
 
 export const TRAFFIC_SUMMARY_KIND = "flatkey-traffic-summary-v1";
 export const TRAFFIC_SUMMARY_SITE_METRICS = ["totalSessions", "organicSessions", "totalRegistrations", "organicRegistrations"] as const;
+export const TRAFFIC_SUMMARY_PAGE_GROUPS = [
+  ["modelDetail", "模型详情"], ["blogTopic", "博客话题"],
+] as const;
 export const TRAFFIC_SUMMARY_MODULES = [
-  ["home", "首页"], ["blog", "博客"], ["models", "模型"], ["gpu", "GPU"], ["prompts", "提示词"],
+  ["home", "首页"], ["blog", "博客"], ["models", "模型"], ["gpu", "GPU"], ["prompts", "提示词"], ...TRAFFIC_SUMMARY_PAGE_GROUPS,
 ] as const;
 export const TRAFFIC_SUMMARY_SESSION_METRICS = ["totalSessions", "organicSessions"] as const;
 
@@ -14,13 +17,22 @@ const metric = z.object({
   sourceSha256: z.string().regex(/^[a-f0-9]{64}$/u),
 }).strict().nullable();
 const sessions = z.object({ totalSessions: metric, organicSessions: metric }).strict();
+const channelEvidence = z.object({
+  values: z.record(z.string().min(1).max(100), z.number().int().nonnegative().safe()),
+  observedAt: z.iso.datetime(),
+  sourceSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+}).strict().nullable();
+const pageGroupSessions = sessions.extend({ channels: channelEvidence.optional() });
 export const trafficSummaryDaySchema = z.object({
   kind: z.literal(TRAFFIC_SUMMARY_KIND),
   date: z.iso.date(),
   property: z.literal("541304395"),
   timezone: z.literal("America/Los_Angeles"),
   site: sessions.extend({ totalRegistrations: metric, organicRegistrations: metric }),
-  modules: z.object({ home: sessions, blog: sessions, models: sessions, gpu: sessions, prompts: sessions }).strict(),
+  modules: z.object({
+    home: sessions, blog: sessions, models: sessions, gpu: sessions, prompts: sessions,
+    modelDetail: pageGroupSessions.optional(), blogTopic: pageGroupSessions.optional(),
+  }).strict(),
 }).strict();
 export const TRAFFIC_SUMMARY_PERIOD = "flatkey-traffic-summary-period-v1";
 export const trafficSummaryPeriodSchema = z.object({
@@ -39,20 +51,25 @@ type SiteMetric = typeof TRAFFIC_SUMMARY_SITE_METRICS[number];
 type Module = typeof TRAFFIC_SUMMARY_MODULES[number][0];
 type SessionMetric = typeof TRAFFIC_SUMMARY_SESSION_METRICS[number];
 export type TrafficSummaryTrendDay = { date: string; site: Record<SiteMetric, number | null>;
-  modules: Record<Module, Record<SessionMetric, number | null>> };
+  modules: Record<Module, Record<SessionMetric, number | null>>;
+  channels?: Partial<Record<typeof TRAFFIC_SUMMARY_PAGE_GROUPS[number][0], Record<string, number>>>;
+};
 export type TrafficSummaryTrend = { start: string; end: string; daily: TrafficSummaryTrendDay[] };
 
 export function trafficSummaryTrendDay(date: string, day: TrafficSummaryDay | null): TrafficSummaryTrendDay {
   return { date,
     site: Object.fromEntries(TRAFFIC_SUMMARY_SITE_METRICS.map(key => [key, day?.site[key]?.value ?? null])) as TrafficSummaryTrendDay["site"],
     modules: Object.fromEntries(TRAFFIC_SUMMARY_MODULES.map(([key]) => [key, {
-      totalSessions: day?.modules[key].totalSessions?.value ?? null,
-      organicSessions: day?.modules[key].organicSessions?.value ?? null,
+      totalSessions: day?.modules[key]?.totalSessions?.value ?? null,
+      organicSessions: day?.modules[key]?.organicSessions?.value ?? null,
     }])) as TrafficSummaryTrendDay["modules"],
+    channels: Object.fromEntries(TRAFFIC_SUMMARY_PAGE_GROUPS.flatMap(([key]) => {
+      const report = day?.modules[key]?.channels;
+      return report ? [[key, report.values]] : [];
+    })),
   };
 }
-type Evidence = z.infer<typeof metric>;
-const choose = (previous: Evidence | undefined, next: Evidence) =>
+const choose = <T extends { observedAt: string }>(previous: T | null | undefined, next: T | null) =>
   next && (!previous || Date.parse(next.observedAt) > Date.parse(previous.observedAt)) ? next : previous ?? null;
 
 export const trafficSummaryEvidence = (day: TrafficSummaryDay) => [
@@ -68,8 +85,17 @@ export function mergeTrafficSummaryDay(previous: TrafficSummaryDay | null, next:
   const site = { ...next.site }, modules = { ...next.modules };
   for (const key of TRAFFIC_SUMMARY_SITE_METRICS) site[key] = choose(previous?.site[key], next.site[key]);
   for (const [id] of TRAFFIC_SUMMARY_MODULES) {
-    modules[id] = { ...next.modules[id] };
-    for (const key of TRAFFIC_SUMMARY_SESSION_METRICS) modules[id][key] = choose(previous?.modules[id][key], next.modules[id][key]);
+    const prior = previous?.modules[id], current = next.modules[id];
+    if (!prior && !current) continue;
+    modules[id] = {
+      totalSessions: choose(prior?.totalSessions, current?.totalSessions ?? null),
+      organicSessions: choose(prior?.organicSessions, current?.organicSessions ?? null),
+    };
+  }
+  for (const [key] of TRAFFIC_SUMMARY_PAGE_GROUPS) {
+    const module = modules[key];
+    const prior = previous?.modules[key]?.channels, current = next.modules[key]?.channels;
+    if (module && (prior !== undefined || current !== undefined)) module.channels = choose(prior, current ?? null);
   }
   return { ...next, site, modules };
 }

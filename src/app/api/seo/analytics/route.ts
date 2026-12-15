@@ -3,6 +3,9 @@ import { analyticsLocalPreview, authorizeAnalyticsRead, privateAnalyticsHeaders 
 import { authorizeSavedRankingCoverage } from "@/lib/services/ranking-coverage-access";
 import { analyticsKinds, analyticsObservationSchema, analyticsStorageKind, analyticsView, landingTrafficDays, observedPageUrls, pageDailyView, pageQueryView, rangeDays, safeAnalyticsUrl } from "@/lib/seo-analytics";
 import { readAnalyticsEvidence } from "@/lib/seo-analytics-files";
+import { pageGroupChanges } from "@/lib/seo-page-group-changes";
+import { weeklyAcquisitionRanges } from "@/lib/seo-acquisition-period";
+import type { WorkflowPublication } from "@/lib/seo-workflow";
 import { prisma } from "@/lib/prisma";
 import { seoCountry } from "@/lib/seo";
 import { CLUSTER_SITES, clusterDomainForProperty } from "@/lib/seo-cluster-sites";
@@ -61,6 +64,7 @@ export async function GET(request: Request) {
     return Response.json({ message: "国家筛选无效" }, { status: 400, headers });
   }
   const range = { start: search.get("start") ?? "", end: search.get("end") ?? "" };
+  if (search.get("view") === "page-group-changes") return readPageGroupChanges(request, search);
   if (search.get("view") === "traffic-overview") return readTrafficOverview(request, search, range);
   if (search.get("view") === "cluster-traffic") return readClusterTraffic(request, search, range);
   const urls = [...new Set(search.getAll("url"))];
@@ -265,4 +269,34 @@ async function readTrafficPeriodComparison(range: { start: string; end: string }
     return result.success && result.data.end === row.date ? [result.data] : [];
   });
   return trafficPeriodComparison(range, periods);
+}
+
+async function readPageGroupChanges(request: Request, params: URLSearchParams) {
+  const end = params.get("end") ?? "";
+  if (!validRange({ start: end, end }) || end > closedTrafficSummaryDay()) {
+    return Response.json({ message: "请选择已结束的洛杉矶日期" }, { status: 400, headers });
+  }
+  try {
+    const current = weeklyAcquisitionRanges(end).at(-1)!;
+    const dateRange = { start: previousRange(current).start, end: current.end };
+    const kinds = ["ga4-pages", "gsc-page-queries"] as const;
+    const local = analyticsLocalPreview(request);
+    const [observations, publications] = await Promise.all([
+      local ? readAnalyticsEvidence(dateRange, "all", undefined, kinds)
+        : prisma.seoAnalyticsDay.findMany({
+          where: { kind: { in: [...kinds] }, date: { gte: dateRange.start, lte: dateRange.end } }, select: { payload: true, date: true, kind: true },
+        }).then(rows => rows.flatMap(row => {
+          const parsed = analyticsObservationSchema.safeParse(row.payload);
+          return parsed.success && parsed.data.kind === row.kind && parsed.data.date === row.date ? [parsed.data] : [];
+        })),
+      local ? loadWorkflowSnapshot({ allHistory: true }, true).then(workflow => workflow.publications)
+        : prisma.seoWorkflowRecord.findMany({
+          where: { kind: "publication", status: "verified", siteDomain: "flatkey.ai",
+            updatedAt: { gte: new Date(shiftDay(dateRange.start, -1) + "T00:00:00Z") } }, select: { payload: true },
+        }).then(rows => rows.map(row => row.payload as unknown as WorkflowPublication)),
+    ]);
+    return Response.json(pageGroupChanges(current, observations.filter(row => !row.country && !clusterDomainForProperty(row.property)), publications), { headers });
+  } catch {
+    return Response.json({ message: "暂时无法读取分板块周环比证据" }, { status: 503, headers });
+  }
 }
