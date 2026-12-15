@@ -50,26 +50,47 @@ function trafficChannelJobs(date) {
   }));
 }
 
+function trafficDetailJobs(date) {
+  return trafficPageGroupJobs(date).filter(job => job.key === "totalSessions").map(job => ({
+    ...job, key: "pages", request: {
+      ...job.request, dimensions: [{ name: "landingPage" }, { name: "sessionDefaultChannelGroup" }], limit: "10000",
+    },
+  }));
+}
+
 function verifyTrafficJob(job, evidence, now) {
-  if (job.key !== "channels") return validate(job, evidence, now);
+  const byPage = job.key === "pages";
+  if (job.key !== "channels" && !byPage) return validate(job, evidence, now);
   const { data } = evidence;
   const { rows = [], rowCount, totals = [] } = data ?? {};
+  const expected = job.request.dimensions.map(dimension => dimension.name).join();
   const invalid = reason => ({ value: null, observedAt: evidence.observedAt, reasons: [reason] });
-  if (data?.dimensionHeaders?.map(header => header.name).join() !== "sessionDefaultChannelGroup"
-    || (rowCount ?? 0) !== rows.length || rows.length > 100 || totals.length !== 1) return invalid("channel_breakdown_unverified");
-  const counts = rows.map(row => [row.dimensionValues?.[0]?.value, row.metricValues?.[0]?.value]);
-  if (counts.some(([label, value]) => typeof label !== "string" || !label || label.length > 100
-    || !/^\d+$/.test(value ?? "") || !Number.isSafeInteger(Number(value)))
-    || new Set(counts.map(([label]) => label)).size !== counts.length) return invalid("channel_breakdown_invalid_rows");
+  if (data?.dimensionHeaders?.map(header => header.name).join() !== expected
+    || (rowCount ?? 0) !== rows.length || rows.length > Number(job.request.limit) || totals.length !== 1) return invalid("breakdown_unverified");
+  const counts = rows.map(row => [row.dimensionValues?.map(dimension => dimension.value) ?? [], row.metricValues?.[0]?.value]);
+  if (counts.some(([labels, value]) => labels.length !== job.request.dimensions.length
+    || labels.some(label => typeof label !== "string" || !label)
+    || labels.at(-1).length > 100 || !/^\d+$/.test(value ?? "") || !Number.isSafeInteger(Number(value)))
+    || new Set(counts.map(([labels]) => JSON.stringify(labels))).size !== counts.length) return invalid("breakdown_invalid_rows");
   const scalar = validate(job, { ...evidence, data: { ...data, dimensionHeaders: [], rows: [], rowCount: 0 } }, now);
   if (scalar.value === null) return scalar;
-  if (counts.reduce((sum, [, value]) => sum + Number(value), 0) !== scalar.value) return invalid("channel_breakdown_total_mismatch");
-  return { ...scalar, value: Object.fromEntries(counts.map(([label, value]) => [label, Number(value)])) };
+  if (!byPage) return { ...scalar, reportTotal: scalar.value, value: Object.fromEntries(counts.map(([[label], value]) => [label, Number(value)])) };
+  const { trafficPageGroup } = require("../src/lib/seo-page-group-scope.ts");
+  const pages = new Map();
+  for (const [[path, channel], value] of counts) {
+    if (!/^\/(?!\/)[^?#]+$/u.test(path) || path.length > 2048
+      || trafficPageGroup("https://flatkey.ai" + path) !== job.module) return invalid("breakdown_path_scope");
+    const page = pages.get(path) ?? [path, 0, 0];
+    page[1] += Number(value);
+    if (channel === "Organic Search") page[2] += Number(value);
+    pages.set(path, page);
+  }
+  return { ...scalar, reportTotal: scalar.value, value: [...pages.values()].sort(([a], [b]) => a.localeCompare(b)) };
 }
 
 function trafficEvidence(job, verification, hash) {
-  const measure = job.key === "channels" ? { values: verification.value } : { value: verification.value };
-  return { ...measure, observedAt: verification.observedAt, sourceSha256: hash };
+  const key = job.key === "pages" ? "rows" : job.key === "channels" ? "values" : "value";
+  return { [key]: verification.value, ...(verification.reportTotal === undefined ? {} : { reportTotal: verification.reportTotal }), observedAt: verification.observedAt, sourceSha256: hash };
 }
 
 function trafficJobs(date, definitions, now) {
@@ -186,8 +207,8 @@ async function run() {
   if (pageGroupsOnly && !option("date")) throw Error("page_groups_only_requires_date");
   const dayQuery = "?date=" + encodeURIComponent(date);
   const before = importing ? (await api(dayQuery)).day : null;
-  const allJobs = [...trafficJobs(date, { pillars: PILLAR_PAGE_GROUPS, pageGroups: DAILY_SEO_PAGE_GROUPS, entryHosts: FLATKEY_ENTRY_HOSTS }, now), ...trafficChannelJobs(date)];
-  const jobs = pageGroupsOnly ? allJobs.filter(job => job.module === "modelDetail" || job.module === "blogTopic") : allJobs;
+  const allJobs = [...trafficJobs(date, { pillars: PILLAR_PAGE_GROUPS, pageGroups: DAILY_SEO_PAGE_GROUPS, entryHosts: FLATKEY_ENTRY_HOSTS }, now), ...trafficChannelJobs(date), ...trafficDetailJobs(date)];
+  const jobs = pageGroupsOnly ? allJobs.filter(job => job.module === "modelDetail" || job.module === "blogArticle") : allJobs;
   const day = { kind: TRAFFIC_SUMMARY_KIND, date, property: PROPERTY, timezone: TIMEZONE,
     site: { totalSessions: null, organicSessions: null, totalRegistrations: null, organicRegistrations: null },
     modules: Object.fromEntries(TRAFFIC_SUMMARY_MODULES.map(([key]) => [key, { totalSessions: null, organicSessions: null }])) };
@@ -200,7 +221,7 @@ async function run() {
   const cached = refresh ? [] : await loadCache([base]);
   const pending = jobs.filter(item => refresh || !oldValue(item));
   for (const item of jobs) {
-    if (item.key === "channels" && day.modules[item.module].totalSessions?.value === 0 && !oldValue(item)) continue;
+    if (["pages", "channels"].includes(item.key) && day.modules[item.module].totalSessions?.value === 0 && !oldValue(item)) continue;
     if (!pending.includes(item)) {
       store(item.module, item.key, oldValue(item));
       continue;
@@ -240,5 +261,5 @@ async function run() {
   if ((importing && !option("date")) || process.argv.includes("--with-periods")) await collect();
 }
 
-module.exports = { trafficJobs, trafficPeriodJobs, trafficChannelJobs, verifyTrafficJob };
+module.exports = { trafficJobs, trafficPeriodJobs, trafficChannelJobs, trafficDetailJobs, verifyTrafficJob };
 if (require.main === module) run().catch(error => { console.error(error.message); process.exitCode = 1; });

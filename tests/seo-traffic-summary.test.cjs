@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 require("./register-ui-modules.cjs");
 const { mergeTrafficSummaryDay, closedTrafficSummaryDay, trafficSummaryDaySchema, trafficSummaryTrendDay, TRAFFIC_SUMMARY_MODULES } = require("../src/lib/seo-traffic-summary.ts");
-const { trafficJobs, trafficPeriodJobs, trafficChannelJobs, verifyTrafficJob } = require("../scripts/server-seo-traffic-summary.cjs");
+const { trafficJobs, trafficPeriodJobs, trafficChannelJobs, trafficDetailJobs, verifyTrafficJob } = require("../scripts/server-seo-traffic-summary.cjs");
 const { PILLAR_PAGE_GROUPS } = require("../src/lib/weekly-page-visitors.ts");
 const { DAILY_SEO_PAGE_GROUPS } = require("../src/lib/daily-seo-page-groups.ts");
 const { FLATKEY_ENTRY_HOSTS } = require("../src/lib/ga4-host-scope.ts");
@@ -28,13 +28,13 @@ test("traffic and acquisition use distinct GA4 dimensions with equivalent all-ch
   assert.equal(closedTrafficSummaryDay(new Date("2026-11-25T07:59:59Z")), "2026-11-23");
 });
 
-test("model detail and blog category GA4 filters include localized routes and keep channels separate", () => {
+test("model detail and blog article GA4 filters include localized routes and keep channels separate", () => {
   const date = "2026-11-24", now = new Date("2026-11-25T20:00:00Z");
   const jobs = trafficJobs(date, { pillars: PILLAR_PAGE_GROUPS, pageGroups: DAILY_SEO_PAGE_GROUPS, entryHosts: FLATKEY_ENTRY_HOSTS }, now);
   const readFilters = job => job.request.dimensionFilter.andGroup.expressions;
   for (const [key, positive, negative] of [
     ["modelDetail", ["/models/gpt-6", "/pt/models/gemini/"], ["/models", "/models/prompts", "/en/models/gpt-6/prompts/example"]],
-    ["blogTopic", ["/blog/category/guides", "/ja/blog/category/guides/"], ["/blog", "/blog/guides", "/blog/category/guides/subpage"]],
+    ["blogArticle", ["/blog/guides", "/ja/blog/article/"], ["/blog", "/blog/category/guides", "/blog/rss.xml"]],
   ]) {
     const total = jobs.find(row => row.module === key && row.key === "totalSessions");
     const organic = jobs.find(row => row.module === key && row.key === "organicSessions");
@@ -58,7 +58,7 @@ test("partial and stale reads never erase a known count and verified zero surviv
     modules: Object.fromEntries(TRAFFIC_SUMMARY_MODULES.map(([key]) => [key, { totalSessions: null, organicSessions: null }])),
   };
   delete day.modules.modelDetail;
-  delete day.modules.blogTopic;
+  delete day.modules.blogArticle;
   const original = trafficSummaryDaySchema.parse(day);
   assert.deepEqual(trafficSummaryTrendDay(day.date, original).modules.modelDetail, { totalSessions: null, organicSessions: null });
   const update = structuredClone(day);
@@ -123,8 +123,8 @@ test("period comparison uses two exact windows and GA4 dimensionless registratio
 });
 
 
-test("channel evidence reconciles all returned rows and rejects missing or sampled totals", () => {
-  const job = trafficChannelJobs("2026-12-12").find(job => job.module === "blogTopic");
+test("channel evidence preserves the independent GA4 total and rejects incomplete or sampled data", () => {
+  const job = trafficChannelJobs("2026-12-12").find(job => job.module === "blogArticle");
   const observedAt = "2026-12-14T12:00:00Z", now = new Date(observedAt);
   const data = {
     dimensionHeaders: [{ name: "sessionDefaultChannelGroup" }], metricHeaders: [{ name: "sessions" }],
@@ -136,6 +136,21 @@ test("channel evidence reconciles all returned rows and rejects missing or sampl
   const proof = { propertyId: "541304395", request: job.request, status: 200, observedAt, data };
   assert.deepEqual(verifyTrafficJob(job, proof, now).value, { Direct: 9, "Organic Search": 2 });
   assert.equal(verifyTrafficJob(job, { ...proof, data: { ...data, rowCount: 3 } }, now).value, null);
-  assert.equal(verifyTrafficJob(job, { ...proof, data: { ...data, totals: [{ metricValues: [{ value: "12" }] }] } }, now).value, null);
+  assert.equal(verifyTrafficJob(job, { ...proof, data: { ...data, totals: [{ metricValues: [{ value: "12" }] }] } }, now).reportTotal, 12);
   assert.equal(verifyTrafficJob(job, { ...proof, data: { ...data, metadata: { ...data.metadata, subjectToThresholding: true } } }, now).value, null);
+});
+
+
+test("page report splits channel rows by exact landing path and rejects a category in the article cohort", () => {
+  const job = trafficDetailJobs("2026-12-12").find(row => row.module === "blogArticle");
+  const observedAt = "2026-12-14T12:00:00Z", now = new Date(observedAt);
+  const rows = [["/blog/api", "Direct", "3"], ["/blog/api", "Organic Search", "1"], ["/ja/blog/api", "Organic Search", "2"]]
+    .map(([path, channel, value]) => ({ dimensionValues: [{ value: path }, { value: channel }], metricValues: [{ value }] }));
+  const evidence = { propertyId: "541304395", request: job.request, status: 200, observedAt, data: {
+    dimensionHeaders: job.request.dimensions, metricHeaders: [{ name: "sessions" }], metadata: { timeZone: "America/Los_Angeles" },
+    rowCount: 3, rows, totals: [{ metricValues: [{ value: "6" }] }],
+  } };
+  assert.deepEqual(verifyTrafficJob(job, evidence, now).value, [["/blog/api", 4, 1], ["/ja/blog/api", 2, 2]]);
+  rows[0].dimensionValues[0].value = "/blog/category/api";
+  assert.equal(verifyTrafficJob(job, evidence, now).value, null);
 });
