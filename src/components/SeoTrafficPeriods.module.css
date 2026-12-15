@@ -41,7 +41,40 @@
 .trafficItemTable th:first-child { overflow-wrap: anywhere; }
 .trafficItemFilters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; font-size: 12px; }
 .trafficItemFilters label { display: flex; align-items: center; gap: 6px; }
-.trafficItemFilters input, .trafficItemFilters select, .trafficItemFilters button { font: inherit; min-height: 30px; }
+.trafficItemFilters input, .trafficItemFilters select { font: inherit; min-height: 30px; }
 
-.trafficDiagnostics { margin-top: 12px; font-size: 13px; }
-.trafficDiagnostics summary { cursor: pointer; color: #344c69; }
+.trafficFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-top: 10px;
+}
+.trafficFooter > nav { margin-top: 0; margin-inline-start: auto; }
+.trafficDiagnosticToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #344c69;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.trafficDiagnosticToggle:hover, .trafficDiagnosticToggle[aria-expanded="true"] {
+  background: #f4f7fb;
+  border-color: #dbe5f0;
+  color: #205ba4;
+}
+.trafficDiagnosticToggle:focus-visible { outline: 2px solid #5288ce; outline-offset: 2px; }
+.trafficDiagnosticToggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.trafficDiagnostics { margin-top: 10px; padding: 0 12px 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; }
+@media (max-width: 500px) {
+  .trafficFooter > nav { margin-inline-start: 0; }
+}
