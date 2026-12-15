@@ -27,8 +27,11 @@ export async function GET(request: Request) {
       return json({ period: result.success && result.data.start === start && result.data.end === end ? result.data : null });
     }
     if (start !== null || end !== null) {
+      const includePages = params.get("view") === "page-group-detail";
       if (input !== null || !start || !end || !validRange({ start, end }) || end > latestClosedDay
-        || Date.parse(end) - Date.parse(start) > 365 * 86400000) return json({ message: "请选择已结束的洛杉矶日期，区间最多 366 天" }, 400);
+        || Date.parse(end) - Date.parse(start) > (includePages ? 13 : 365) * 86400000) {
+        return json({ message: includePages ? "明细一次最多查询 14 个已结束的洛杉矶日期" : "请选择已结束的洛杉矶日期，区间最多 366 天" }, 400);
+      }
       const rows = await prisma.seoAnalyticsDay.findMany({ where: { kind: TRAFFIC_SUMMARY_KIND, date: { gte: start, lte: end } },
         select: { date: true, payload: true } });
       const days = new Map(rows.flatMap(row => {
@@ -36,7 +39,7 @@ export async function GET(request: Request) {
         return result.success && result.data.date === row.date ? [[row.date, result.data] as const] : [];
       }));
       const daily = [];
-      for (let date = start; date <= end; date = shiftDay(date, 1)) daily.push(trafficSummaryTrendDay(date, days.get(date) ?? null));
+      for (let date = start; date <= end; date = shiftDay(date, 1)) daily.push(trafficSummaryTrendDay(date, days.get(date) ?? null, includePages));
       return json({ start, end, daily });
     }
     if (input && (!z.iso.date().safeParse(input).success || input > latestClosedDay)) return json({ message: "请选择已结束的洛杉矶日期" }, 400);
@@ -49,7 +52,7 @@ export async function GET(request: Request) {
       return payload.success && payload.data.date === day ? payload.data : null;
     };
     return json({ date, latestClosedDay, day: parse(date), previous: parse(previous),
-      pageGroups: TRAFFIC_SUMMARY_PAGE_GROUPS.map(([key]) => key) });
+      pageGroups: TRAFFIC_SUMMARY_PAGE_GROUPS.map(([key]) => key), pageGroupDetails: true });
   } catch (error) { return workflowErrorResponse(error); }
 }
 

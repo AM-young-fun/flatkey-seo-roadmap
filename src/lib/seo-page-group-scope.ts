@@ -3,7 +3,7 @@ import { DAILY_SEO_PAGE_GROUPS } from "./daily-seo-page-groups";
 const modelDetail = DAILY_SEO_PAGE_GROUPS.find(group => group.key === "model_detail")!;
 export const TRAFFIC_PAGE_GROUP_ROUTES = {
   modelDetail: { include: modelDetail.pathPattern, exclude: modelDetail.excludePathPattern },
-  blogTopic: { include: "^/(?:en/|zh/|es/|fr/|pt/|ru/|ja/|vi/|de/|id/)?blog/category/[^/]+/?$", exclude: null },
+  blogArticle: { include: "^/(?:en/|zh/|es/|fr/|pt/|ru/|ja/|vi/|de/|id/)?blog/[^/]+/?$", exclude: "^/(?:en/|zh/|es/|fr/|pt/|ru/|ja/|vi/|de/|id/)?blog/(?:category|rss[.]xml)/?$" },
 } as const;
 
 export type TrafficPageGroup = keyof typeof TRAFFIC_PAGE_GROUP_ROUTES;

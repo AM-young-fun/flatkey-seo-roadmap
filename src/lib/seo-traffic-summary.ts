@@ -4,7 +4,7 @@ import type { DateRange } from "./seo-date-range";
 export const TRAFFIC_SUMMARY_KIND = "flatkey-traffic-summary-v1";
 export const TRAFFIC_SUMMARY_SITE_METRICS = ["totalSessions", "organicSessions", "totalRegistrations", "organicRegistrations"] as const;
 export const TRAFFIC_SUMMARY_PAGE_GROUPS = [
-  ["modelDetail", "模型详情"], ["blogTopic", "博客话题"],
+  ["modelDetail", "模型详情"], ["blogArticle", "博客文章"],
 ] as const;
 export const TRAFFIC_SUMMARY_MODULES = [
   ["home", "首页"], ["blog", "博客"], ["models", "模型"], ["gpu", "GPU"], ["prompts", "提示词"], ...TRAFFIC_SUMMARY_PAGE_GROUPS,
@@ -19,10 +19,22 @@ const metric = z.object({
 const sessions = z.object({ totalSessions: metric, organicSessions: metric }).strict();
 const channelEvidence = z.object({
   values: z.record(z.string().min(1).max(100), z.number().int().nonnegative().safe()),
+  reportTotal: z.number().int().nonnegative().safe().optional(),
   observedAt: z.iso.datetime(),
   sourceSha256: z.string().regex(/^[a-f0-9]{64}$/u),
 }).strict().nullable();
-const pageGroupSessions = sessions.extend({ channels: channelEvidence.optional() });
+const pageTrafficRow = z.tuple([
+  z.string().max(2048).regex(/^\/(?!\/)[^?#]+$/u),
+  z.number().int().nonnegative().safe(), z.number().int().nonnegative().safe(),
+]).refine(([, total, organic]) => organic <= total);
+export type PageTrafficRow = z.infer<typeof pageTrafficRow>;
+const pageEvidence = z.object({
+  rows: z.array(pageTrafficRow).max(10000),
+  reportTotal: z.number().int().nonnegative().safe(),
+  observedAt: z.iso.datetime(),
+  sourceSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+}).strict().nullable();
+const pageGroupSessions = sessions.extend({ channels: channelEvidence.optional(), pages: pageEvidence.optional() });
 export const trafficSummaryDaySchema = z.object({
   kind: z.literal(TRAFFIC_SUMMARY_KIND),
   date: z.iso.date(),
@@ -31,7 +43,7 @@ export const trafficSummaryDaySchema = z.object({
   site: sessions.extend({ totalRegistrations: metric, organicRegistrations: metric }),
   modules: z.object({
     home: sessions, blog: sessions, models: sessions, gpu: sessions, prompts: sessions,
-    modelDetail: pageGroupSessions.optional(), blogTopic: pageGroupSessions.optional(),
+    modelDetail: pageGroupSessions.optional(), blogArticle: pageGroupSessions.optional(), blogTopic: pageGroupSessions.optional(),
   }).strict(),
 }).strict();
 export const TRAFFIC_SUMMARY_PERIOD = "flatkey-traffic-summary-period-v1";
@@ -53,19 +65,33 @@ type SessionMetric = typeof TRAFFIC_SUMMARY_SESSION_METRICS[number];
 export type TrafficSummaryTrendDay = { date: string; site: Record<SiteMetric, number | null>;
   modules: Record<Module, Record<SessionMetric, number | null>>;
   channels?: Partial<Record<typeof TRAFFIC_SUMMARY_PAGE_GROUPS[number][0], Record<string, number>>>;
+  pages?: Partial<Record<typeof TRAFFIC_SUMMARY_PAGE_GROUPS[number][0], PageTrafficRow[]>>;
+  pageReportTotals?: Partial<Record<typeof TRAFFIC_SUMMARY_PAGE_GROUPS[number][0], number>>;
+  channelReportTotals?: Partial<Record<typeof TRAFFIC_SUMMARY_PAGE_GROUPS[number][0], number>>;
 };
 export type TrafficSummaryTrend = { start: string; end: string; daily: TrafficSummaryTrendDay[] };
 
-export function trafficSummaryTrendDay(date: string, day: TrafficSummaryDay | null): TrafficSummaryTrendDay {
+export function trafficSummaryTrendDay(date: string, day: TrafficSummaryDay | null, includePages = false): TrafficSummaryTrendDay {
   return { date,
     site: Object.fromEntries(TRAFFIC_SUMMARY_SITE_METRICS.map(key => [key, day?.site[key]?.value ?? null])) as TrafficSummaryTrendDay["site"],
     modules: Object.fromEntries(TRAFFIC_SUMMARY_MODULES.map(([key]) => [key, {
       totalSessions: day?.modules[key]?.totalSessions?.value ?? null,
       organicSessions: day?.modules[key]?.organicSessions?.value ?? null,
     }])) as TrafficSummaryTrendDay["modules"],
+    ...(includePages ? { pages: Object.fromEntries(TRAFFIC_SUMMARY_PAGE_GROUPS.flatMap(([key]) => {
+      const report = day?.modules[key]?.pages;
+      return report ? [[key, report.rows]] : [];
+    })), pageReportTotals: Object.fromEntries(TRAFFIC_SUMMARY_PAGE_GROUPS.flatMap(([key]) => {
+      const report = day?.modules[key]?.pages;
+      return report ? [[key, report.reportTotal]] : [];
+    })) } : {}),
     channels: Object.fromEntries(TRAFFIC_SUMMARY_PAGE_GROUPS.flatMap(([key]) => {
       const report = day?.modules[key]?.channels;
       return report ? [[key, report.values]] : [];
+    })),
+    channelReportTotals: Object.fromEntries(TRAFFIC_SUMMARY_PAGE_GROUPS.flatMap(([key]) => {
+      const total = day?.modules[key]?.channels?.reportTotal;
+      return total === undefined ? [] : [[key, total]];
     })),
   };
 }
@@ -82,7 +108,8 @@ export const closedTrafficSummaryDay = (now = new Date()) => {
 };
 
 export function mergeTrafficSummaryDay(previous: TrafficSummaryDay | null, next: TrafficSummaryDay): TrafficSummaryDay {
-  const site = { ...next.site }, modules = { ...next.modules };
+  const site = { ...next.site }, modules = { blogTopic: previous?.modules.blogTopic, ...next.modules };
+  if (!modules.blogTopic) delete modules.blogTopic;
   for (const key of TRAFFIC_SUMMARY_SITE_METRICS) site[key] = choose(previous?.site[key], next.site[key]);
   for (const [id] of TRAFFIC_SUMMARY_MODULES) {
     const prior = previous?.modules[id], current = next.modules[id];
@@ -96,6 +123,8 @@ export function mergeTrafficSummaryDay(previous: TrafficSummaryDay | null, next:
     const module = modules[key];
     const prior = previous?.modules[key]?.channels, current = next.modules[key]?.channels;
     if (module && (prior !== undefined || current !== undefined)) module.channels = choose(prior, current ?? null);
+    const priorPages = previous?.modules[key]?.pages, currentPages = next.modules[key]?.pages;
+    if (module && (priorPages !== undefined || currentPages !== undefined)) module.pages = choose(priorPages, currentPages ?? null);
   }
   return { ...next, site, modules };
 }

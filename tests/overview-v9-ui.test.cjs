@@ -489,3 +489,24 @@ test("page-group weekly diagnosis compares like dates and retains incomplete key
   assert.equal(partial.coverage.current.searchPartial, true);
   assert.deepEqual(partial.groups[0].queries, []);
 });
+
+
+test("model detail item rows merge locale prefixes, while article rows keep their own URL", () => {
+  const { weeklyTrafficItems } = require("../src/lib/seo-weekly-traffic-items.ts");
+  const daily = Array.from({ length: 14 }, (_, index) => {
+    const modelDetail = index < 7 ? [["/models/gpt-6", 2, 1]] : [["/ja/models/gpt-6", 3, 1], ["/models/gpt-6", 4, 2]];
+    const blogArticle = [["/blog/guides", 1, 1], ["/ja/blog/guides", 2, 1]];
+    return {
+      modules: { modelDetail: { totalSessions: index < 7 ? 2 : 7, organicSessions: index < 7 ? 1 : 3 },
+        blogArticle: { totalSessions: 3, organicSessions: 2 } }, pages: { modelDetail, blogArticle },
+      pageReportTotals: { modelDetail: index < 7 ? 2 : 7, blogArticle: 3 },
+    };
+  });
+  assert.deepEqual(weeklyTrafficItems("modelDetail", daily), {
+    coverage: { previous: 7, current: 7 },
+    rows: [{ label: "gpt-6", path: "/models/gpt-6", previous: { total: 14, organic: 7 }, current: { total: 49, organic: 21 } }],
+  });
+  assert.deepEqual(weeklyTrafficItems("blogArticle", daily).rows.map(row => row.path), ["/ja/blog/guides", "/blog/guides"]);
+  daily[7].pageReportTotals.modelDetail = 3;
+  assert.equal(weeklyTrafficItems("modelDetail", daily).coverage.current, 6);
+});

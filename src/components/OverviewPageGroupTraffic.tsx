@@ -4,6 +4,7 @@ import { weeklyAcquisitionRanges } from "@/lib/seo-acquisition-period";
 import { previousRange } from "@/lib/seo-date-range";
 import type { PageGroupChanges } from "@/lib/seo-page-group-changes";
 import { TRAFFIC_SUMMARY_PAGE_GROUPS, type TrafficSummaryTrend } from "@/lib/seo-traffic-summary";
+import { OverviewTrafficItemTable } from "./OverviewTrafficItemTable";
 import { SeoAnchor } from "./SeoAnchor";
 import { chartNumber, LinePlot } from "./OverviewCharts";
 import { useSeoRead } from "./useSeoAnalytics";
@@ -73,16 +74,16 @@ export function OverviewPageGroupTraffic({ cutoff }: { cutoff: string }) {
   const range = weeklyAcquisitionRanges(cutoff).at(-1)!;
   const previous = previousRange(range);
   const read = useSeoRead<TrafficSummaryTrend>("/api/seo/traffic-summary?" + new URLSearchParams({
-    start: previous.start, end: range.end,
+    view: "page-group-detail", start: previous.start, end: range.end,
   }), { showFeedback: false, ttlMs: 120_000 });
   const evidence = useSeoRead<PageGroupChanges>("/api/seo/analytics?" + new URLSearchParams({
     view: "page-group-changes", end: cutoff,
   }), { showFeedback: false, ttlMs: 120_000 });
   const daily = read.data?.daily;
-  return <section className={styles.comparison} aria-label="Flatkey 模型详情与博客话题周环比" aria-busy={read.pending || evidence.pending || undefined}>
-    <h3>Flatkey 模型详情与博客话题周环比</h3>
+  return <section className={styles.comparison} aria-label="Flatkey 模型详情与博客文章周环比" aria-busy={read.pending || evidence.pending || undefined}>
+    <h3>Flatkey 模型详情与博客文章周环比</h3>
     <p className={styles.period}>上周 {previous.start} — {previous.end} · 本周 {range.start} — {range.end} · 洛杉矶完整周（周日至周六）</p>
-    <p className={styles.note}>按会话着陆页统计，区间会话按日累计。GA4 已排除已知机器人和爬虫。博客话题覆盖各语言的博客分类页。</p>
+    <p className={styles.note}>按会话着陆页统计，区间会话按日累计。GA4 已排除已知机器人和爬虫。模型按型号合并各语言页面，博客按单篇文章网址统计。</p>
     {read.error && <div className="loadError" role="alert"><span>{read.error}</span>
       <button type="button" onClick={read.retry}>重试页面流量</button></div>}
     {!daily && !read.error && <p className={styles.note} role="status">正在读取页面流量…</p>}
@@ -119,7 +120,9 @@ export function OverviewPageGroupTraffic({ cutoff }: { cutoff: string }) {
               <ChannelChanges reports={daily.map(day => {
                 const sessions = day.modules[key]?.totalSessions, channels = day.channels?.[key];
                 if (sessions === 0) return {};
-                return channels && Object.values(channels).reduce((sum, count) => sum + count, 0) === sessions ? channels : undefined;
+                if (!channels) return undefined;
+                const reportTotal = day.channelReportTotals?.[key] ?? Object.values(channels).reduce((sum, count) => sum + count, 0);
+                return reportTotal === sessions ? channels : undefined;
               })} />
             </div>
             <LinePlot rows={daily.map(({ date }, index) => ({
@@ -131,9 +134,10 @@ export function OverviewPageGroupTraffic({ cutoff }: { cutoff: string }) {
         </section>;
       })}
     </div>
+    {daily && TRAFFIC_SUMMARY_PAGE_GROUPS.map(([key]) => <OverviewTrafficItemTable key={key} group={key} daily={daily} />)}
     {evidence.error ? <div className="loadError" role="alert"><span>{evidence.error}</span>
       <button type="button" onClick={evidence.retry}>重试分析证据</button></div> : evidence.pending
       ? <p className={styles.note} role="status">正在读取页面与搜索词涨跌证据…</p> : null}
-    <p className={styles.note}>入口会话来自 GA4，搜索词点击来自 GSC。同期内容改动和搜索指标变化用作复核线索。</p>
+    <p className={styles.note}>会话来自 GA4，搜索词点击来自 GSC。GA4 分别估算汇总和明细，明细之和可能与汇总略有差异。同期内容改动和搜索指标变化用作复核线索。</p>
   </section>;
 }
