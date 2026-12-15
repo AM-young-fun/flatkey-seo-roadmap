@@ -510,3 +510,24 @@ test("model detail item rows merge locale prefixes, while article rows keep thei
   daily[7].pageReportTotals.modelDetail = 3;
   assert.equal(weeklyTrafficItems("modelDetail", daily).coverage.current, 6);
 });
+
+test("page traffic defaults to one model table with its total and keeps article and diagnosis panels closed", () => {
+  const { OverviewPageGroupTraffic } = require("../src/components/OverviewPageGroupTraffic.tsx");
+  const query = "/api/seo/traffic-summary?view=page-group-detail&start=2026-11-29&end=2026-12-12";
+  fixtures.set(query, { daily: Array.from({ length: 14 }, () => ({
+    modules: { modelDetail: { totalSessions: 2, organicSessions: 1 }, blogArticle: { totalSessions: 3, organicSessions: 2 } },
+    pages: { modelDetail: [["/models/gpt", 2, 1]], blogArticle: [["/blog/guide", 3, 2]] },
+    pageReportTotals: { modelDetail: 2, blogArticle: 3 },
+  })) });
+  try {
+    const html = render(React.createElement(OverviewPageGroupTraffic, { cutoff: "2026-12-12" }));
+    assert.equal([...html.matchAll(/<table\b/g)].length, 1);
+    assert.match(html, /role="tab"[^>]+aria-selected="true"[^>]*>模型详情<\/button>/);
+    assert.match(html, /role="tab"[^>]+aria-selected="false"[^>]*>博客文章<\/button>/);
+    assert.match(html, /合计[\s\S]*14 → 14/);
+    assert.match(html, /<details[^>]*><summary>查看涨跌原因<\/summary><\/details>/);
+    assert.doesNotMatch(html, /\/blog\/guide|逐日趋势/);
+  } finally {
+    fixtures.delete(query);
+  }
+});
