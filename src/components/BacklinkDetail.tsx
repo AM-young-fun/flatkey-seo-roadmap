@@ -4,7 +4,8 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Input, Tabs } from "antd";
 import { Copy, ExternalLink, Pencil } from "lucide-react";
 import { seoToday } from "@/lib/seo-date-range";
-import { categories, channels, markets, stages, relLabels, type Backlink, type BacklinkResponse, type Stage } from "@/lib/backlink-types";
+import { categories, channels, markets, stages, relLabels, submissionMethods, visitLabels, dueForVisit,
+  type Backlink, type BacklinkResponse, type BacklinkWatch, type SiteProfile, type Stage } from "@/lib/backlink-types";
 import { BacklinkCosts } from "./BacklinkCosts";
 import { SeoAnchor } from "./SeoAnchor";
 import Link from "./AppLink";
@@ -37,9 +38,10 @@ export function BacklinkEditor({item,save,saving,cancel}: Actions & {item?:Backl
   const [market,setMarket]=useState<string>(item?.market??"US");
   const [category,setCategory]=useState<string>(item?.category??"gateway");
   const [channel,setChannel]=useState<string>(item?.channel??"editorial");
+  const [profile,setProfile]=useState<SiteProfile | undefined>(item?.profile);
   function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const values={...Object.fromEntries(new FormData(event.currentTarget)),market,category,channel};
+    const values={...Object.fromEntries(new FormData(event.currentTarget)),market,category,channel,profile};
     void save(item ? {action:"edit",id:item.id,values}:{action:"create",values});
   }
   function field(name:"name"|"owner"|"contact"|"sourceUrl"|"targetUrl"|"rivalUrl"|"keyword"|"materials"|"pitch"|"draft",label:string,required=false,rows=0) {
@@ -56,23 +58,72 @@ export function BacklinkEditor({item,save,saving,cancel}: Actions & {item?:Backl
     {field("sourceUrl","来源文章或目录网址",true)}{field("keyword","推广词或主题",true)}
     {field("targetUrl","Flatkey 落点",true)}{field("rivalUrl","原文引用的竞品网址")}
     {field("contact","公开联系入口或邮箱")}{field("pitch","推荐切入点",false,2)}
+    {(channel==="free"||profile)&&(profile?<fieldset className={s.rulesForm}>
+      <legend>免费投稿条件</legend>
+      <label>投稿方式<UiSelect aria-label="投稿方式" value={profile.method} onChange={method=>setProfile({...profile,method:method as SiteProfile["method"]})} options={options(submissionMethods)}/></label>
+      <label>规则核对日<Input required type="date" max={seoToday()} value={profile.checkedAt} onChange={e=>setProfile({...profile,checkedAt:e.target.value})}/></label>
+      <label className={s.wide}>官方依据网址<Input required type="url" maxLength={2048} value={profile.evidenceUrl} onChange={e=>setProfile({...profile,evidenceUrl:e.target.value})}/></label>
+      <label className={s.wide}>免费条件及所需材料<Input.TextArea required rows={3} maxLength={2000} value={profile.requirements} onChange={e=>setProfile({...profile,requirements:e.target.value})}/></label>
+      <label className={s.wide}>对方审核周期<Input required maxLength={240} value={profile.turnaround} placeholder="未说明时填「未披露」" onChange={e=>setProfile({...profile,turnaround:e.target.value})}/></label>
+      <label className={s.wide}>注意事项（选填）<Input.TextArea rows={2} maxLength={1500} value={profile.caution??""} onChange={e=>setProfile({...profile,caution:e.target.value||undefined})}/></label>
+      {!item?.profile&&<Button className={s.text} onClick={()=>setProfile(undefined)}>取消添加条件</Button>}
+    </fieldset>:<Button className={s.text} onClick={()=>setProfile({method:"form",evidenceUrl:"",checkedAt:seoToday(),requirements:"",turnaround:""})}>添加免费投稿条件</Button>)}
     {field("draft","联系稿或投稿文案",false,6)}{field("materials","核验材料与依据",false,4)}
     <div className={s.actions}><Button type="submit" pending={saving} className="ui-button ui-button-primary">保存来源</Button>
     {cancel&&<Button className="ui-button" disabled={saving} onClick={cancel}>取消</Button>}</div>
   </form>;
 }
 
+function SubmissionRules({profile}:{profile:SiteProfile}) {
+  return <section className={s.rules}>
+    <div className={s.row}><strong>免费投稿条件</strong><Out href={profile.evidenceUrl}>查看官方依据</Out></div>
+    <dl className={s.links}>
+      <dt>投稿方式</dt><dd>{submissionMethods[profile.method]} · {profile.checkedAt} 核对</dd>
+      <dt>材料与要求</dt><dd>{profile.requirements}</dd>
+      <dt>审核周期</dt><dd>{profile.turnaround}</dd>
+      {profile.caution&&<><dt>注意事项</dt><dd>{profile.caution}</dd></>}
+    </dl>
+  </section>;
+}
+
+function watchProgress(watch:BacklinkWatch) {
+  const latest = watch.checks.at(-1);
+  const count = watch.checks.filter(c=>c.result!=="unknown").length;
+  const finished = latest?.result==="found" || latest?.result==="rejected" || count>=7;
+  return {latest,count,finished};
+}
+
+function Visits({watch,archived}:{watch:BacklinkWatch;archived:boolean}) {
+  const {latest,count,finished} = watchProgress(watch);
+  return <section className={s.section}>
+    <div className={s.row}><strong>投稿回访</strong><span>{watch.submittedAt} 提交 · 有效核查 {count} / 7 次</span></div>
+    {!archived&&<p className={s.explain}>{latest?.result==="found"?"请人工验收实际发布页。":finished?"本轮回访已结束。":"从提交次日起每日查看对方是否展示链接，无法核实的回访不计次数。"}</p>}
+    {watch.checks.length>0&&<details className={s.visitLog}>
+      <summary>{latest?.date} · {!archived&&latest&&visitLabels[latest.result]+" · "}查看回访凭证</summary>
+      {[...watch.checks].reverse().map((check,index)=><div key={index} className={s.history}>
+        <strong>{check.date} · {visitLabels[check.result]}</strong> {check.url&&<Out href={check.url}>查看页面</Out>}
+        <TextLinks text={check.note}/>
+      </div>)}
+    </details>}
+  </section>;
+}
+
 function Progress({item,save,saving}:Actions&{item:Backlink}) {
   const [action,setAction]=useState("");
   const [rel,setRel]=useState<string>("editorial");
+  const [result,setResult]=useState("waiting");
   const today=seoToday();
   const choices: [string,string][]=[];
   const {stage,id}=item;
+  const isFree=item.channel==="free";
+  const latest=item.watch?.checks.at(-1);
+  const foundUrl=latest?.result==="found"?latest.url:undefined;
   if(item.category!=="gpu"){
     if(stage==="candidate") choices.push(["pending","提交审核"]);
     if(stage==="pending") choices.push(["approved","审核通过"]);
-    if(stage==="approved") choices.push(["contacted","登记已联系"]);
+    if(stage==="approved") choices.push(["contacted",isFree?"登记已投稿":"登记已联系"]);
     if(stage==="pending"||stage==="approved") choices.push(["candidate","退回修改"]);
+    if(dueForVisit(item,today)) choices.push(["visit","记录回访"]);
     if(stage==="contacted") choices.push(["replied","登记回复"]);
     if(stage==="contacted"||stage==="replied") choices.push(["verify","验收上线"]);
     if(stage==="live") choices.push(["measure","记录复查"]);
@@ -81,8 +132,9 @@ function Progress({item,save,saving}:Actions&{item:Backlink}) {
   else if(!item.publication) choices.push(["candidate","恢复准备"]);
   const hints: Record<string,string>={
     pending:"请确认资料与联系稿已经核对。此操作仅提交内部审核。",
-    approved:"记录审核人和意见。只登记内部决定，不会发送联系稿，也不代替原任务审批。",
-    contacted:"仅登记已实际发生的邮件或投稿，7 天后提醒跟进。",
+    approved:"请记录审核人和意见。通过仅代表内部同意，不会投稿或发信，实际提交须另行授权。",
+    contacted:isFree?"仅登记已实际完成的投稿，请提供提交回执。次日起回访。":"仅登记已实际发生的邮件或投稿，7 天后提醒跟进。",
+    visit:"记录今天在对方网站核查到的结果。发现链接后仍须人工验收，暂时无法核实不计有效次数。",
     verify:"请打开来源页，核实链接可见、落点正确及 rel 属性后再登记。品牌提及请记入跟进。",
     measure:"按同批访客去重，填写上线至今的累计数据。缺少数据时请改用跟进记录。",
     closed:"关闭后停止跟进。请先处理仍在待审或承诺中的费用。"
@@ -90,7 +142,8 @@ function Progress({item,save,saving}:Actions&{item:Backlink}) {
   function submit(e:FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd=Object.fromEntries(new FormData(e.currentTarget));
-    if(action==="verify") void save({action,id,...fd,rel});
+    if(action==="visit") void save({action,id,result,url:fd.url||undefined,note:fd.note});
+    else if(action==="verify") void save({action,id,...fd,rel});
     else if(action==="measure") void save({action,id,note:fd.note,visits:Number(fd.visits),signups:Number(fd.signups),payers:Number(fd.payers)});
     else if(action==="note") void save({action,id,note:fd.note,date:fd.date||undefined});
     else void save({action:"advance",id,next:action as Stage,note:fd.note,date:fd.date||undefined});
@@ -100,12 +153,16 @@ function Progress({item,save,saving}:Actions&{item:Backlink}) {
     {action?<form className={s.form} onSubmit={submit}>
       <strong className={s.wide}>{choices.find(([k])=>k===action)?.[1]}</strong>
       {hints[action]&&<span className={s.wide}>{hints[action]}</span>}
+      {action==="visit"&&<>
+        <label className={s.wide}>回访结果<UiSelect aria-label="回访结果" options={options(visitLabels)} value={result} onChange={setResult}/></label>
+        <label className={s.wide}>{result==="found"?"实际发布页":"核查页面（选填）"}<Input type="url" name="url" required={result==="found"} placeholder="https://"/></label>
+      </>}
       {action==="verify"&&<>
-        <label className={s.wide}>实际发布页<Input required type="url" name="url" defaultValue={item.sourceUrl}/></label>
+        <label className={s.wide}>实际发布页<Input required type="url" name="url" defaultValue={foundUrl??(isFree?"":item.sourceUrl)}/></label>
         <label>锚文本<Input required name="anchor"/></label>
         <label>链接属性<UiSelect aria-label="链接属性" options={options(relLabels)} value={rel} onChange={setRel}/></label>
       </>}
-      {["note","contacted","verify"].includes(action)&&<label className={s.wide}>{action==="note"?"下次跟进（选填）":action==="contacted"?"实际联系日":"上线日"}
+      {["note","contacted","verify"].includes(action)&&<label className={s.wide}>{action==="note"?"下次跟进（选填）":action==="contacted"?(isFree?"实际投稿日":"实际联系日"):"上线日"}
         <Input type="date" name="date" required={action!=="note"} max={action==="note"?undefined:today} defaultValue={action==="note"?item.nextDate:today}/></label>}
       {action==="measure"&&(["visits","signups","payers"] as const).map((key,i)=><label key={key}>{["有效访客","注册人数","首次付费人数"][i]}<Input type="number" min="0" required name={key} defaultValue={item.metrics?.[key]}/></label>)}
       <label className={s.wide}>经办人、说明及凭证<Input.TextArea required name="note" rows={3} maxLength={2000}/></label>
@@ -125,7 +182,7 @@ function Overview({item,data,save,saving}:Props) {
     <div className={s.row}><span>{item.keyword} · {item.owner||"未分配负责人"}</span>
       {item.stage==="candidate"&&<Button className={s.text} onClick={()=>setEditing(true)}><Pencil size={13}/> 编辑资料</Button>}</div>
     <dl className={s.links}>
-      <dt>来源原文</dt><dd><Out href={item.sourceUrl}/></dd>
+      <dt>{item.channel==="free"?"来源页面":"来源原文"}</dt><dd><Out href={item.sourceUrl}/></dd>
       {item.rivalUrl&&<><dt>竞品引用</dt><dd><Out href={item.rivalUrl}/></dd></>}
       <dt>推荐落点</dt><dd><Out href={item.targetUrl}/></dd>
       <dt>联系入口</dt><dd><Out href={item.contact}/> {item.contact&&!web.test(item.contact)&&<CopyText label="复制" value={item.contact}/>}</dd>
@@ -135,9 +192,12 @@ function Overview({item,data,save,saving}:Props) {
       {metrics&&<><dt>最近复查</dt><dd>{metrics.date} · {metrics.visits} 访客 · {metrics.signups} 注册 · {metrics.payers} 人付费</dd></>}
     </dl>
     <div className={s.hint}>{item.pitch||"请先补充推荐理由和联系稿。"}</div>
-    <Progress {...{item,save,saving}}/>
-    {item.draft&&<div className={s.section}><div className={s.row}><strong>联系稿</strong><CopyText value={item.draft} label="复制文案"/></div><TextLinks text={item.draft}/></div>}
+    {item.profile&&<SubmissionRules profile={item.profile}/>}
+    {item.watch&&<Visits watch={item.watch} archived={!!pub||item.stage==="closed"}/>}
+    {item.channel!=="free"&&<Progress {...{item,save,saving}}/>}
+    {item.draft&&<div className={s.section}><div className={s.row}><strong>{item.channel==="free"?"投稿草稿":"联系稿"}</strong><CopyText value={item.draft} label="复制文案"/></div><TextLinks text={item.draft}/></div>}
     {item.materials&&<div className={s.section}><strong>核验材料</strong><TextLinks text={item.materials}/></div>}
+    {item.channel==="free"&&<Progress {...{item,save,saving}}/>}
   </>;
 }
 
@@ -145,7 +205,7 @@ export function BacklinkDetail(props:Props) {
   const {item,focusCost}=props;
   const [tab,setTab]=useState(focusCost?"cost":"details");
   return <div className={s.detail}>
-    <div className={s.actions}><span className={s.badge} data-state={item.stage}>{stages[item.stage]}</span>
+    <div className={s.actions}><span className={s.badge} data-state={item.stage}>{item.watch&&item.stage==="contacted"?"已投稿":stages[item.stage]}</span>
       {markets[item.market]} · {categories[item.category]} · {channels[item.channel]}</div>
     <Tabs activeKey={tab} onChange={setTab} items={[
       {key:"details",label:"资料与建联",children:<Overview key={props.data.version} {...props}/>},

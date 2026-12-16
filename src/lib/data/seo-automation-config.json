@@ -1,5 +1,5 @@
 {
-  "verifiedAt": "2026-12-09T14:15:06.347157+00:00",
+  "verifiedAt": "2026-12-16T04:16:31.642473+00:00",
   "timezone": "Asia/Shanghai",
   "tasks": [
     {
@@ -166,6 +166,54 @@
         "/Users/mantou/project/front/docs"
       ],
       "workdaysOnly": false
+    },
+    {
+      "id": "efc7ab09-9b15-4a7e-869b-a3379227e21d",
+      "name": "Flatkey 外链 · 每周发现免费渠道",
+      "kind": "cron",
+      "status": "ACTIVE",
+      "rrule": "FREQ=WEEKLY;BYDAY=MO;BYHOUR=9;BYMINUTE=15;BYSECOND=0",
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": "medium",
+      "updated_at": 1797394542333,
+      "target": {
+        "type": "project",
+        "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
+      },
+      "cwds": [
+        "/Users/mantou/project/front/flatkey-seo-roadmap",
+        "/Users/mantou/project/front/flatkey",
+        "/Users/mantou/project/front/rackrate",
+        "/Users/mantou/project/front/modelfit",
+        "/Users/mantou/project/front/blogger",
+        "/Users/mantou/project/front/rouge-cue",
+        "/Users/mantou/project/front/docs"
+      ],
+      "workdaysOnly": false
+    },
+    {
+      "id": "dde28eb9-940c-44b7-94aa-e7c9516733f5",
+      "name": "Flatkey 外链 · 每日投稿回访",
+      "kind": "cron",
+      "status": "ACTIVE",
+      "rrule": "FREQ=DAILY;BYHOUR=9;BYMINUTE=45;BYSECOND=0",
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": "medium",
+      "updated_at": 1797394545556,
+      "target": {
+        "type": "project",
+        "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
+      },
+      "cwds": [
+        "/Users/mantou/project/front/flatkey-seo-roadmap",
+        "/Users/mantou/project/front/flatkey",
+        "/Users/mantou/project/front/rackrate",
+        "/Users/mantou/project/front/modelfit",
+        "/Users/mantou/project/front/blogger",
+        "/Users/mantou/project/front/rouge-cue",
+        "/Users/mantou/project/front/docs"
+      ],
+      "workdaysOnly": false
     }
   ],
   "verificationScope": [
@@ -175,6 +223,8 @@
     "automation",
     "seo-18-00",
     "seo",
-    "automation-2"
+    "automation-2",
+    "efc7ab09-9b15-4a7e-869b-a3379227e21d",
+    "dde28eb9-940c-44b7-94aa-e7c9516733f5"
   ]
 }

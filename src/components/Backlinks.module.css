@@ -22,6 +22,8 @@
 .tabs { display:flex;align-items:center;gap:25px;border-bottom:1px solid var(--border);overflow:auto;white-space:nowrap }
 .tabs button { font-size:14px;font-weight:550;padding:16px 0 13px;border-bottom:2px solid transparent }
 .tabs button[aria-pressed="true"] { color:var(--ui-primary);border-bottom-color:currentColor }
+.tabCount { display:inline-block;min-width:21px;margin-left:5px;padding:1px 6px;background:#f0f3f8;border-radius:10px;font-size:12px;text-align:center;font-variant-numeric:tabular-nums }
+.tabs button[aria-pressed="true"] .tabCount { background:#e9f1ff }
 .filters { margin:17px 0 14px;gap:10px }
 .filters .search { flex:1;min-width:210px;max-width:380px }
 .caption { margin:0 0 10px }
@@ -68,6 +70,15 @@
 .form input,.form textarea { font-size:13px }
 .form input { min-height:36px }
 .form :global(.uiSelect) { width:100% }
+.rules,.rulesForm { padding:12px 14px;border:1px solid var(--border);border-radius:6px;min-width:0 }
+.rulesForm { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;grid-column:1/-1;margin:0 }
+.rulesForm legend { font-weight:600;padding:0 4px }
+.rules { margin-top:14px }
+.rules .links { margin:10px 0 0 }
+.rules dd { white-space:pre-wrap }
+.explain { margin:8px 0;color:var(--muted);line-height:1.65 }
+.visitLog summary { cursor:pointer;color:var(--ui-primary);padding:4px 0 9px }
+.visitLog .history { margin-bottom:10px;padding-top:10px }
 @media(max-width:1280px) {
   .budget,.stat { padding:14px }
   .grid { gap:9px;grid-template-columns:minmax(265px,2.4fr) repeat(4,minmax(105px,1fr)) }
@@ -94,7 +105,9 @@
   .stat { display:grid;grid-template-columns:auto auto;padding:10px 12px;gap:4px;align-items:center }
   .stat small { grid-column:1/-1 }
   .stat b { font-size:21px;text-align:right }
-  .form { grid-template-columns:1fr }
+  .form,.rulesForm { grid-template-columns:minmax(0,1fr) }
+  .rules,.rulesForm { padding:10px }
+  .rules .links { grid-template-columns:70px minmax(0,1fr);column-gap:6px }
   .panel { padding-inline:12px }
   .filters { display:grid;grid-template-columns:1fr 1fr }
   .filters .search { grid-column:1/-1 }

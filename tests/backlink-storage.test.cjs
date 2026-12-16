@@ -48,9 +48,10 @@ require.extensions[".ts"] = (m, file) => m._compile(ts.transpileModule(fs.readFi
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
 }).outputText, file);
 const { GET, POST } = require("../src/app/api/seo/backlinks/route.ts");
+const collection = require("../src/app/api/seo/backlinks/collection/route.ts");
 Module._load = originalLoad;
 
-const keys = ["NODE_ENV", "SEO_PREVIEW_UPSTREAM_TOKEN", "SEO_BACKLINKS_PREVIEW_DIR", "DATABASE_URL", "VERCEL_ENV"];
+const keys = ["NODE_ENV", "SEO_PREVIEW_UPSTREAM_TOKEN", "SEO_BACKLINKS_PREVIEW_DIR", "DATABASE_URL", "VERCEL_ENV", "RANKING_IMPORT_SECRET"];
 const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
 beforeEach(async () => {
   loggedIn = taskFailure = false;
@@ -71,6 +72,41 @@ afterEach(async () => {
 
 const local = "http://localhost:3104";
 const site = "https://workspace.invalid";
+test("collection accepts only proposals and due visits, hides internal data, requires token and CAS", async () => {
+  process.env.NODE_ENV = "production";
+  process.env.DATABASE_URL = "test";
+  process.env.RANKING_IMPORT_SECRET = "collector-credential-used-only-in-test";
+  const headers={authorization:"Bearer "+process.env.RANKING_IMPORT_SECRET};
+  const endpoint=site+"/api/seo/backlinks/collection";
+  const send=(change, version=0)=>collection.POST(new Request(endpoint,{method:"POST", headers,body:JSON.stringify({version,change})}));
+  const read=(h=headers)=>collection.GET(new Request(endpoint,{headers:h}));
+  loggedIn=true;
+  assert.equal((await read({})).status,403);
+  assert.equal((await read({...headers,origin:site})).status,403);
+  process.env.VERCEL_ENV="preview";
+  assert.equal((await read()).status,403);
+  process.env.VERCEL_ENV="production";
+  const item={name:"Sample",id:"free-sample",category:"directory",channel:"free",market:"GLOBAL",
+    keyword:"gateway",sourceUrl:"https://example.org/apply",targetUrl:"https://flatkey.ai/",
+    contact:"private contact",pitch:"private pitch",draft:"private draft",
+    profile:{method:"form",evidenceUrl:"https://example.org/free",checkedAt:"2026-01-01",requirements:"free",turnaround:"unknown"}};
+  const proposal={action:"import",review:true,items:[item]};
+  for (const change of [{action:"advance",id:item.id,next:"approved",note:"yes"},
+    {action:"offer",id:item.id}, {...proposal,budget:{referenceCents:1,ceilingCents:1}},
+    {...proposal,items:[{...item,priceCents:1}]}, {...proposal,review:false}])
+    assert.equal((await send(change)).status,400);
+  const created=await send(proposal);
+  assert.equal(created.status,200);
+  const safe=await created.json();
+  assert.deepEqual(Object.keys(safe).sort(),["due","publishers","today","version"]);
+  assert.deepEqual(safe.publishers,["example.org"]);
+  assert.deepEqual(safe.due,[]);
+  assert.deepEqual(await (await read()).json(),safe);
+  assert.equal(row.payload.items[0].stage,"pending");
+  assert.equal((await send(proposal)).status,409);
+  assert.equal((await send({action:"visit",id:item.id,result:"waiting",note:"No listing"},1)).status,400);
+  assert.equal(row.version,1);
+});
 const get = (origin = local, headers = {}) => GET(new Request(origin + "/api/seo/backlinks", { headers }));
 const post = (data, origin = local, headers = { origin }) => POST(new Request(origin + "/api/seo/backlinks", {
   method: "POST", headers, body: typeof data === "string" ? data : JSON.stringify(data),

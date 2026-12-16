@@ -9,11 +9,26 @@ export const stages = {
 };
 export const costStages = { pending: "待审核", reserved: "已承诺", paid: "已付", cancelled: "已取消" };
 export const relLabels = { editorial: "普通链接", nofollow: "nofollow", sponsored: "sponsored", both: "sponsored nofollow", ugc: "ugc" };
+export const submissionMethods = {
+  form: "直接填表", account: "注册后提交", manual: "人工提交", pr: "贡献 PR", email: "邮件推荐", content: "发布内容",
+};
+export const visitLabels = {
+  waiting: "尚未展示", found: "发现链接，待验收", rejected: "对方拒绝", unknown: "暂时无法核实",
+};
+export type SiteProfile = {
+  method: keyof typeof submissionMethods; evidenceUrl: string; checkedAt: string;
+  requirements: string; turnaround: string; caution?: string;
+};
+export type BacklinkWatch = {
+  submittedAt: string;
+  checks: { date: string; result: keyof typeof visitLabels; url?: string; note: string }[];
+};
 
 export type BacklinkSeed = {
   id: string; name: string; category: keyof typeof categories; channel: keyof typeof channels;
   market: keyof typeof markets; sourceUrl: string; targetUrl: string; contact: string; keyword: string;
   pitch: string; draft: string; rivalUrl?: string; materials?: string; taskId?: string; priceCents?: number;
+  profile?: SiteProfile;
 };
 export type Stage = keyof typeof stages;
 export type Quote = {
@@ -23,6 +38,7 @@ export type Quote = {
 };
 export type Backlink = BacklinkSeed & {
   stage: Stage; owner?: string; nextDate?: string; expenses: Quote[];
+  watch?: BacklinkWatch;
   history: { at: string; label: string; note: string }[];
   publication?: { url: string; anchor: string; rel: keyof typeof relLabels; date: string };
   metrics?: { visits: number; signups: number; payers: number; date: string };
@@ -67,4 +83,12 @@ export function estimate(cost: Omit<Quote, "id" | "state">, left: number, ceilin
 export const followUps = [7, 14, 28, 30, 90];
 export function reviewDate(date: string, today = seoToday()) {
   return followUps.map(n => shiftDay(date, n)).find(day => day > today);
+}
+
+export function dueForVisit(item: Backlink, today: string) {
+  if (!item.watch || item.channel !== "free" || !["contacted", "replied"].includes(item.stage)
+    || item.category === "gpu" || !item.nextDate || item.nextDate > today || item.watch.submittedAt >= today) return false;
+  const last = item.watch.checks.at(-1);
+  return (!last || (last.date < today && !["found","rejected"].includes(last.result)))
+    && item.watch.checks.filter(check => check.result !== "unknown").length < 7;
 }

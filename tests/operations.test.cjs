@@ -58,7 +58,7 @@ test("operational view reads metadata only and distinguishes online ranking from
   assert.equal(status.plans[0].state, "自动付费未启用");
   assert.equal(status.plans[0].nextAt, "2026-10-20T02:30:00.000Z");
   const localCollection = status.plans.find(row => row.id === "seo-16-00-ga4-search-console");
-  assert.equal(localCollection.cadence, "每日 16:00");
+  assert.equal(localCollection.cadence, "每日 11:00");
   assert.equal(localCollection.location, "Codex · 本机在线执行");
   assert.ok(!status.plans.some(row => row.id === "10-30-seo"));
   const actualPlan = configuredAutomationPlans(new Date("2026-10-19T08:00:00Z")).find(row => row.id === "automation");
@@ -73,7 +73,7 @@ test("actual Codex configuration keeps paused tasks unscheduled and first-weekda
   const rules = configuredAutomationPlans(new Date("2026-11-10T00:30:00Z"));
   assert.ok(!rules.some(row => row.id === "10-30-seo"));
   assert.ok(!rules.some(row => row.id === "seo-09-30"));
-  assert.equal(rules.find(row => row.id === "seo-16-00-ga4-search-console").nextAt, observedNext("seo-16-00-ga4-search-console", "2026-11-10T08:00:00.000Z"));
+  assert.equal(rules.find(row => row.id === "seo-16-00-ga4-search-console").nextAt, observedNext("seo-16-00-ga4-search-console", "2026-11-10T03:00:00.000Z"));
   assert.equal(rules.find(row => row.id === "seo-18-00").nextAt, observedNext("seo-18-00", "2026-11-10T10:00:00.000Z"));
   assert.equal(rules.find(row => row.id === "automation").nextAt, observedNext("automation", "2026-11-12T06:20:00.000Z"));
   assert.equal(nextAutomationTime("FREQ=DAILY;BYHOUR=16;BYMINUTE=0", new Date("2026-09-18T09:00Z"), "ACTIVE", true), "2026-09-20T08:00:00.000Z");
@@ -119,15 +119,18 @@ test("schedule API paginates configuration and avoids querying historical execut
     assert.match(response.headers.get("cache-control"), /private, no-store/);
     const data = await response.json();
     assert.equal(data.executionEvidence, "available");
-    assert.equal(data.page, 1);
+    assert.equal(data.page, page);
     assert.equal(data.records, undefined);
     assert.equal(data.controls, undefined);
     return data;
   }));
-  assert.equal(first.rows.length, 9);
-  assert.equal(first.total, first.rows.length);
-  assert.deepEqual(first, second);
-  assert.equal(second.rows.find(row => row.id === "rankings").configurationState, "paused");
+  const rows = [...first.rows, ...second.rows];
+  assert.equal(first.rows.length, 10);
+  assert.equal(first.total, 11);
+  assert.equal(first.total, rows.length);
+  assert.equal(new Set(rows.map(row=>row.id)).size, first.total);
+  assert.equal(rows.filter(row=>row.name.startsWith("Flatkey 外链")).length, 2);
+  assert.equal(rows.find(row => row.id === "rankings").configurationState, "paused");
   assert.equal((await GET(new Request(url + "0"))).status, 400);
   assert.equal((await GET(new Request(url + "1&page=2"))).status, 400);
 });
@@ -177,4 +180,14 @@ test("local collection metadata displays partial coverage and keeps historical G
  assert.equal(status.records.find(row=>row.id===local.id).name,"Codex · 五站本机采集");
  assert.equal(status.records.find(row=>row.id===record.id).name,"GitHub Actions · 五站采集");
  assert.match(status.plans.find(row=>row.id==="seo-16-00-ga4-search-console").currentExecution,/部分完成/);
+});
+
+test("free discovery and daily follow-up are separate local schedules", () => {
+  const plans = configuredAutomationPlans(new Date("2026-12-16T04:00:00Z"));
+  const weekly = plans.find(p => p.id === "efc7ab09-9b15-4a7e-869b-a3379227e21d");
+  const daily = plans.find(p => p.id === "dde28eb9-940c-44b7-94aa-e7c9516733f5");
+  assert.equal(weekly.cadence, "周一 09:15");
+  assert.equal(weekly.nextAt, observedNext(weekly.id, "2026-12-21T01:15:00.000Z"));
+  assert.equal(daily.cadence, "每日 09:45");
+  assert.equal(daily.nextAt, observedNext(daily.id, "2026-12-17T01:45:00.000Z"));
 });

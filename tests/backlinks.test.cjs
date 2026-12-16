@@ -33,6 +33,56 @@ const offer = (book, overrides = {}) => apply(book, { action: "offer", quote: { 
 const decide = (book, next) => apply(book, { action: "decide", quoteId: book.items[0].expenses[0].id, next, note: "Recorded " + next });
 const rejected = fn => assert.throws(fn, error => error instanceof BacklinkError && error.status === 400);
 
+const free = { ...source, id: "free-sample", channel: "free", profile: {
+  checkedAt: "2026-12-01", evidenceUrl: source.sourceUrl, method: "form", requirements: "Free tier", turnaround: "Unknown",
+} };
+const propose = (overrides = {}) => changeBacklinkBook({items:[],budget},
+  {action:"import",review:true,items:[{...free,...overrides}]},now);
+const observation = { action:"visit", result:"waiting", note:"Checked the public product page" };
+const later = days => new Date(now.getTime()+days*86400000);
+
+test("free proposals enter internal review with evidence and never assume consent", () => {
+  const pending = propose();
+  assert.equal(pending.items[0].stage, "pending");
+  assert.equal(pending.items[0].watch, undefined);
+  assert.deepEqual(pending.budget, budget);
+  for (const overrides of [{ channel:"editorial" },{ priceCents:1 },{ category:"gpu" },{ draft:"" },
+    { profile:undefined },{ profile:{...free.profile,checkedAt:"2026-12-02"} },
+    { profile:{...free.profile,evidenceUrl:"javascript:alert(1)"} }])
+    rejected(()=>propose(overrides));
+  rejected(()=>apply(pending,observation,later(3)));
+  rejected(()=>advance(pending,"contacted"));
+});
+
+test("free follow-up starts next Beijing day, requires actual listing and never auto-verifies", () => {
+  const sent = advance(propose(),"approved","contacted","replied");
+  assert.equal(sent.items[0].nextDate,"2026-12-02");
+  rejected(()=>apply(sent,observation));
+  const uncertain = apply(sent,{...observation,result:"unknown"},later(1));
+  rejected(()=>apply(uncertain,observation,later(1)));
+  const found = {...observation,result:"found"};
+  rejected(()=>apply(uncertain,found,later(2)));
+  rejected(()=>apply(uncertain,{...found,url:"https://fake.example/"},later(2)));
+  const discovered = apply(uncertain,{...found,url:verification.url},later(2));
+  assert.equal(discovered.items[0].stage,"replied");
+  assert.equal(discovered.items[0].publication,undefined);
+  assert.equal(discovered.items[0].nextDate,undefined);
+  rejected(()=>apply(discovered,observation,later(3)));
+  assert.equal(apply(discovered,verification,later(3)).items[0].stage,"live");
+});
+
+test("failed readings do not consume seven checks and rejection stops without changing approvals", () => {
+  const sent = advance(propose(),"approved","contacted");
+  const declined = apply(sent,{...observation,result:"rejected"},later(1));
+  assert.equal(declined.items[0].stage,"contacted");
+  rejected(()=>apply(declined,observation,later(2)));
+  let book = apply(sent,{...observation,result:"unknown"},later(1));
+  for(let i=2;i<=8;i++) book = apply(book,observation,later(i));
+  assert.equal(book.items[0].watch.checks.length,8);
+  assert.equal(book.items[0].nextDate,undefined);
+  rejected(()=>apply(book,observation,later(9)));
+});
+
 test("private candidate imports preserve prior work, cannot inject commitments or override the configured budget", () => {
   const empty = readBacklinkBook(null);
   rejected(() => offer(create({}, empty)));
