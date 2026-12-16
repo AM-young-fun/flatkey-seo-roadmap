@@ -106,7 +106,7 @@ export function BacklinkEditor({item,initial,save,saving,cancel,scope}: Actions 
     <label className={s.wide}>原文引用的竞品网址<Input name="rivalUrl" type="url" value={rival} onChange={e=>setRival(e.target.value)}/></label>
     {field("contact","公开联系入口或邮箱")}{field("pitch","推荐切入点",false,2)}
     {(channel==="free"||profile)&&(profile?<fieldset className={s.rulesForm}>
-      <legend>免费投稿条件</legend>
+      <legend>{channel==="free"?"免费投稿条件":"合作条件"}</legend>
       <label>投稿方式<UiSelect aria-label="投稿方式" value={profile.method} onChange={method=>setProfile({...profile,method:method as SiteProfile["method"]})} options={options(submissionMethods)}/></label>
       <label>规则核对日<Input required type="date" max={seoToday()} value={profile.checkedAt} onChange={e=>setProfile({...profile,checkedAt:e.target.value})}/></label>
       <label className={s.wide}>官方依据网址<Input required type="url" maxLength={2048} value={profile.evidenceUrl} onChange={e=>setProfile({...profile,evidenceUrl:e.target.value})}/></label>
@@ -129,12 +129,12 @@ export function BacklinkEditor({item,initial,save,saving,cancel,scope}: Actions 
   </form>;
 }
 
-function SubmissionRules({profile}:{profile:SiteProfile}) {
+function SubmissionRules({profile,channel}:{profile:SiteProfile;channel:Backlink["channel"]}) {
   const screening=profile.screening;
   return <section className={s.rules}>
-    <div className={s.row}><strong>免费投稿条件</strong><Out href={profile.evidenceUrl}>查看官方依据</Out></div>
+    <div className={s.row}><strong>{channel==="free"?"免费投稿条件":channels[channel]+"条件"}</strong><Out href={profile.evidenceUrl}>查看官方依据</Out></div>
     <dl className={s.links}>
-      <dt>投稿方式</dt><dd>{submissionMethods[profile.method]} · {profile.checkedAt} 核对</dd>
+      <dt>{channel==="free"?"投稿方式":"联系方式"}</dt><dd>{submissionMethods[profile.method]} · {profile.checkedAt} 核对</dd>
       <dt>材料与要求</dt><dd>{profile.requirements}</dd>
       <dt>审核周期</dt><dd>{profile.turnaround}</dd>
       {profile.caution&&<><dt>注意事项</dt><dd>{profile.caution}</dd></>}
@@ -257,7 +257,7 @@ function Overview({item,data,save,saving}:Props) {
       {metrics&&<><dt>最近复查</dt><dd>{metrics.date} · {metrics.visits} 访客 · {metrics.signups} 注册 · {metrics.payers} 人付费</dd></>}
     </dl>
     <div className={s.hint}>{item.pitch||"请先补充推荐理由和联系稿。"}</div>
-    {item.profile&&<SubmissionRules profile={item.profile}/>}
+    {item.profile&&<SubmissionRules profile={item.profile} channel={item.channel}/>}
     {item.watch&&<Visits watch={item.watch} archived={!!pub||item.stage==="closed"}/>}
     {item.channel!=="free"&&<Progress {...{item,save,saving}}/>}
     {item.draft&&<div className={s.section}><div className={s.row}><strong>{item.channel==="free"?"投稿草稿":"联系稿"}</strong><CopyText value={item.draft} label="复制文案"/></div><TextLinks text={item.draft}/></div>}

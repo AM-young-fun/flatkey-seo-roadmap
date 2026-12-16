@@ -21,7 +21,11 @@ async function request(body, scope=command==="scope") {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(response.status+" "+(data.message || "Collection request failed."));
+  if (!response.ok) {
+    const error = new Error(response.status+" "+(data.message || "Collection request failed."));
+    error.status = response.status;
+    throw error;
+  }
   if (command==="impact") {
     if (!Array.isArray(data.live)) throw new Error("Missing live review readback.");
     return data;
@@ -48,6 +52,7 @@ if (readOnly) {
   const input = JSON.parse(await readFile(file,"utf8"));
   const before = state.version;
   const inspected = [];
+  const rejected = [];
   if (command === "retain") {
     const active=await request(undefined,true);
     if (!active.period || active.period!==input.period || !Array.isArray(input.rows)) throw new Error("Refresh the original scope and audit first.");
@@ -68,20 +73,41 @@ if (readOnly) {
     if(checks.some(c=>!saved.get(c.url) || saved.get(c.url)<c.checkedAt)) throw new Error("Audit readback mismatch.");
     console.log(JSON.stringify({period:latest.period,checked:checks.length,blocked:latest.targets.filter(t=>t.landingIssue).length}));
   } else if (command === "supplement") {
-    if (!input.period || !Array.isArray(input.items) || !input.items.length || input.items.length > 25)
-      throw new Error("Expected one batch of up to 25 Google search receipts.");
-    const change = {action:"supplement", period:input.period, items:input.items};
-    if (Buffer.byteLength(JSON.stringify(change)) > 126 * 1024) throw new Error("Split the search receipts into smaller batches.");
-    state = await request({version:state.version, change});
-    const after = await request(undefined,true);
+    const active = await request(undefined, true);
+    if (!active.period || input.period !== active.period || !Array.isArray(input.items) || !input.items.length)
+      throw new Error("Refresh scope and provide the missing keyword receipts.");
+    const identify = item => JSON.stringify([item.market, item.keyword.trim().toLowerCase()]);
+    const targets = new Map(active.targets.filter(item => !item.retained).map(item => [identify(item), item]));
+    const unique = new Map();
     for (const item of input.items) {
-      const receipt = after.targets.find(t => t.market === item.market && t.keyword === item.keyword && !t.retained)?.serp;
-      if (receipt?.source !== "google-free" || receipt.period !== input.period || receipt.checkedAt !== item.checkedAt ||
-          receipt.queryUrl !== item.queryUrl || receipt.pages.length !== 10 ||
-          receipt.pages.some((p,i) => p.position !== item.pages[i].position || p.url !== item.pages[i].url))
-        throw new Error("Google supplement readback mismatch. Refresh the original scope before retrying.");
+      const key = identify(item);
+      const target = targets.get(key);
+      if (!target) throw new Error("Unknown target: " + item.keyword);
+      if (unique.has(key)) throw new Error("Duplicate query: " + item.keyword);
+      // Each market and term has a single immutable snapshot per ranking period.
+      if (target.serp?.pages?.length === 10) continue;
+      unique.set(key, item);
     }
-    console.log(JSON.stringify({before, version:state.version, verified:input.items.length}));
+    const pending = [...unique.values()];
+    for (let start = 0; start < pending.length;) {
+      const items = pending.slice(start, start + 25);
+      while (items.length && Buffer.byteLength(JSON.stringify(items)) > 125 * 1024) items.pop();
+      if (!items.length) throw new Error("One search receipt exceeds the limit.");
+      start += items.length;
+      state = await request({ version: state.version, change: { action: "supplement", period: active.period, items } });
+    }
+    const after = await request(undefined, true);
+    for (const item of pending) {
+      const saved = after.targets.filter(target => !target.retained && identify(target) === identify(item));
+      if (after.period !== active.period || !saved.length || saved.some(({serp}) =>
+        serp?.source !== "google-free" || serp.period !== input.period || serp.queryUrl !== item.queryUrl ||
+        Date.parse(serp.checkedAt) !== Date.parse(item.checkedAt) ||
+        serp.pages.length !== 10 || serp.pages.some((page,index) =>
+          page.position !== item.pages[index].position || page.url !== item.pages[index].url))) {
+        throw new Error("Free search readback mismatch: " + item.keyword);
+      }
+    }
+    console.log(JSON.stringify({ before, version:state.version, verified:pending.length }));
   } else if (command === "compare") {
     if (!input.period || !Array.isArray(input.items) || !input.items.length) throw new Error("Expected exact page samples.");
     const active=await request(undefined,true);
@@ -109,10 +135,22 @@ if (readOnly) {
       const key = publisher(item.sourceUrl);
       if (known.has(key)) return false;
       known.add(key);
-      inspected.push(key);
       return true;
     });
-    if (items.length) state = await request({version:state.version,change:{action:"import",review:true,items}});
+    // A single source per version keeps partial runs resumable by publisher key.
+    for (const item of items) {
+      const key = publisher(item.sourceUrl);
+      try {
+        state = await request({version:state.version,change:{action:"import",review:true,items:[item]}});
+      } catch (error) {
+        // A validation rejection is definitive. Never retry an uncertain write or a conflict.
+        if (error.status !== 400) throw error;
+        rejected.push({publisher:key,reason:error.message});
+        continue;
+      }
+      if (!state.publishers.includes(key)) throw new Error("Missing proposal receipt.");
+      inspected.push(key);
+    }
   } else {
     if (input.today !== state.today || !Array.isArray(input.checks))
       throw new Error("Expected today's observation file.");
@@ -125,5 +163,6 @@ if (readOnly) {
   const saved = await request();
   if (saved.version < state.version || inspected.some(id => command === "propose"
     ? !saved.publishers.includes(id) : saved.due.some(item=>item.id===id))) throw new Error("Check readback before retrying.");
-  console.log(JSON.stringify({before, version:saved.version, recorded:inspected, publishers:saved.publishers.length, due:saved.due.length}));
+  console.log(JSON.stringify({before, version:saved.version, recorded:inspected, rejected, publishers:saved.publishers.length, due:saved.due.length}));
+  if (rejected.length) process.exitCode = 1;
 }
