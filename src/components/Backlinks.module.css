@@ -125,9 +125,13 @@
   .filters { display:grid;grid-template-columns:1fr 1fr }
   .filters .search { grid-column:1/-1 }
   .filters :global(.uiSelect):nth-child(4):last-child { grid-column:1/-1 }
-  .tabs { gap:16px }
-  .tabs button { font-size:13px }
+  .tabs { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 6px;white-space:normal }
+  .tabs button { font-size:13px;text-align:center;justify-content:center;min-height:40px;padding:6px 0 }
+  .tabCount { margin-inline-start:3px }
   .form input,.form textarea { font-size:16px }
   .discovery { gap:5px }
   .discovery button { padding:7px 6px; font-size:12px }
+}
+@media(max-width:390px) {
+  .tabs { grid-template-columns:repeat(3,minmax(0,1fr)) }
 }

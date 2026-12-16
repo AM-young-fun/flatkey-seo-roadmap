@@ -1,0 +1,4 @@
+.bell { position:relative; flex:none; display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:50%; color:var(--text,#120b1f); transition:background .16s,color .16s }
+.bell:hover,.bell[aria-current] { color:var(--ui-primary,#7024f4); background:var(--fk-tint,#f5f1fe) }
+.bell > span[aria-hidden] { position:absolute; right:-3px; top:-1px; padding:0 4px; min-width:16px; text-align:center; background:var(--ui-primary,#7024f4); color:#fff; font:600 10px/16px Geist,sans-serif; border-radius:12px; box-shadow:0 0 0 2px #fff }
+.bell:focus-visible { outline:2px solid var(--ui-primary); outline-offset:2px }

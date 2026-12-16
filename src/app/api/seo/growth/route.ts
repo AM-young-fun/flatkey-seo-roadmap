@@ -61,22 +61,41 @@ export async function GET(request: Request) {
     if (!await authorizeAnalyticsRead(request) && !await authorizeSavedRankingCoverage(request)) return Response.json({ message: "请先登录或使用只读采集凭据" }, { status: 401, headers: privateAnalyticsHeaders });
     const params = new URL(request.url).searchParams;
     const site = params.get("site") ?? undefined, view = params.get("view");
+    const confirmed = view === "confirmed-targets";
+    const source = params.get("source") ?? "all";
     const quarter = view === "quarter" || view === "quarter-evidence";
     const library = view === "keywords" || (view === "published" || view === "published-words") ? view : null;
-    const keys = view === "overview-summary" ? ["view", "site", "country", "language"] : quarter ? quarterKeys : library === "published-words" ? [...inventoryKeys, "rank", "sort"]
+    const keys = confirmed ? [...inventoryKeys, "source"] : view === "overview-summary" ? ["view", "site", "country", "language"] : quarter ? quarterKeys : library === "published-words" ? [...inventoryKeys, "rank", "sort"]
       : library === "published" ? [...inventoryKeys, "rank"] : library ? ["view", "q", "page"] : ["site", "view"];
     const sort = params.get("sort");
     const page = Number(params.get("page") ?? 1);
     const rank = params.get("rank") ?? "all", newOnly = params.get("new");
     if ([...params.keys()].some(key => !keys.includes(key) || params.getAll(key).length > 1)
-      || ((quarter || library) && (!Number.isSafeInteger(page) || page < 1 || [...params].some(([key, value]) => value.length > (key === "q" && (library === "keywords" || library === "published-words") ? 2000 : 240))))
+      || ((confirmed || quarter || library) && (!Number.isSafeInteger(page) || page < 1 || [...params].some(([key, value]) => value.length > (key === "q" && (library === "keywords" || library === "published-words") ? 2000 : 240))))
       || (sort !== null && sort !== "asc" && sort !== "desc")
       || (view === "quarter-evidence" && !params.get("topic"))
       || (newOnly !== null && newOnly !== "1") || !(library === "published-words" ? publishedRankFilters.some(filter => filter.value === rank) : ["all", "outside100", "ranked", "pending"].includes(rank))
-      || site && !GROWTH_SITES.some(item => item.domain === site) || view !== null && !quarter && !library && !savedViews.includes(view)) {
+      || site && !GROWTH_SITES.some(item => item.domain === site) || view !== null && !confirmed && !quarter && !library && !savedViews.includes(view)) {
       return Response.json({ message: "站点参数无效" }, { status: 400, headers: privateAnalyticsHeaders });
     }
     const local = analyticsLocalPreview(request);
+    if (confirmed) {
+      if (source !== "all" && source !== "core" && source !== "formal" && source !== "scheduled" && source !== "backlinks") {
+        return Response.json({ message: "目标来源无效" }, { status: 400, headers: privateAnalyticsHeaders });
+      }
+      const { confirmedKeywordPage } = await import("@/lib/confirmed-keyword-targets");
+      const workspaceRead = loadSnapshot("quarter", local);
+      const [workspace, calendar, spanish] = await Promise.all([
+        workspaceRead, readKeywordQuarter(local, workspaceRead).catch(() => undefined),
+        import("@/lib/services/backlinks").then(service => service.readSpanishKeywordBindings(local)).catch(() => null),
+      ]);
+      const result = confirmedKeywordPage(workspace, calendar?.scheduled ?? [], spanish ?? [], readGrowthScope(params), source, page);
+      const incomplete = [...(calendar === undefined ? ["季度排期"] : []), ...(spanish === null ? ["西语外链核心"] : [])];
+      const ranked = await rankKeywordRows(result, local).catch(() => ({
+        ...result, rows: result.rows.map(row => ({ ...row, ranking: null })), rankPartial: true,
+      }));
+      return Response.json({ ...ranked, incomplete }, { headers: privateAnalyticsHeaders });
+    }
     if (view === "published-ranking-capture") {
       if (site) return Response.json({ message: "采集清单范围无效" }, { status: 400, headers: privateAnalyticsHeaders });
       const [{ loadNovemberSecondKeywordCapture, NOVEMBER_SECOND_CAPTURE_PERIOD }, { approvedCaptureRankedWords }] = await Promise.all([
@@ -115,10 +134,13 @@ export async function GET(request: Request) {
         if (closeout && closeoutData) {
           const service = await closeout;
           summary.core = service.closeoutCoreRead(catalog, closeoutData.metrics, closeoutData.baselines, closeoutData.otherPages, closeoutData.queryCheckedThrough, closeoutData.savedRanks);
-          summary.marketKeywords = service.closeoutMarketKeywordRead(catalog, closeoutData.metrics, closeoutData.savedRanks);
+          summary.marketKeywords = service.closeoutMarketKeywordRead(catalog, closeoutData.metrics, closeoutData.savedRanks, closeoutData.marketWords);
+          summary.marketKeywordNote = closeoutData.marketKeywordNote;
           summary.ordinary = service.ordinaryKeywordCoverage(closeoutData.plans, closeoutData.tasks, closeoutData.publications, new Date());
           if (keywordQuarter) summary.publishedCoverage = catalogPublishedCoverage(keywordQuarter, workspace, ranked,
             summary.core.map(row => ({ keyword: row.keyword, hasPublishedPage: Boolean(row.metrics) })));
+        } else if (closeout) {
+          summary.marketKeywordNote = "核心词与页面数据读取失败，仅显示已保存的计划。";
         }
         return Response.json(summary, { headers: { ...privateAnalyticsHeaders, "Server-Timing": `overview-keywords;dur=${(performance.now() - started).toFixed(1)}` } });
       }
@@ -126,14 +148,14 @@ export async function GET(request: Request) {
     }
     if (view === "quarter-calendar") {
       if (site) return Response.json({ message: "季度日历范围无效" }, { status: 400, headers: privateAnalyticsHeaders });
-      const [{ loadGrowthStrategy }, { quarterCalendarDisplay }] = await Promise.all([
+      const [{ loadGrowthStrategy }, { quarterCalendarDisplay, planningCalendar }] = await Promise.all([
         import("@/lib/services/growth-strategy"), import("@/lib/growth-quarter-display"),
       ]);
       const state = await loadGrowthStrategy(local);
       if (!state.quarterPlanning?.plan.calendar) return Response.json({ plan: null }, { headers: privateAnalyticsHeaders });
       const { loadQuarterCommittedDeliveries } = await import("@/lib/services/growth-quarter-deliveries");
       const [workspace, committed] = await Promise.all([loadSnapshot("quarter", local), loadQuarterCommittedDeliveries(local, state.quarterPlanning.plan)]);
-      return Response.json({ plan: quarterCalendarDisplay(state, workspace.targets, committed) }, { headers: privateAnalyticsHeaders });
+      return Response.json({ plan: planningCalendar(quarterCalendarDisplay(state, workspace.targets, committed)) }, { headers: privateAnalyticsHeaders });
     }
     if (view === "dashboard") {
       const started = performance.now();

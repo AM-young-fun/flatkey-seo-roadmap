@@ -66,7 +66,7 @@ test("disabled discovery never reads credentials or calls the paid provider",asy
  assert.equal(result.status,"DISABLED");assert.equal(result.paidRequests,0);assert.equal(runs.length,0);
 });
 
-test("a Flatkey four-market cycle records each POST once and an uncertain response never resubmits",async()=>{
+test("a Flatkey English and Spanish cycle records each POST once and an uncertain response never resubmits",async()=>{
  const originalFetch=global.fetch;scheduleEnabled=true;
  global.fetch=async(_url,options)=>{
   fetches++;if(failTransport)throw Error("lost response");const task=JSON.parse(options.body)[0];
@@ -75,8 +75,8 @@ test("a Flatkey four-market cycle records each POST once and an uncertain respon
  try{
   for(let i=0;i<4;i++)await runKeywordDiscoveryCycle({now:new Date("2026-10-20T02:30:00Z")});
   const complete=await runKeywordDiscoveryCycle({now:new Date("2026-10-20T02:30:00Z")});
-  assert.equal(complete.ready,true);assert.equal(fetches,4);assert.ok(runs.every(row=>row.status==="COMPLETED"));
-  await runKeywordDiscoveryCycle({now:new Date("2026-10-20T02:30:00Z")});assert.equal(fetches,4);
+  assert.equal(complete.ready,true);assert.equal(fetches,2);assert.deepEqual(runs.map(row=>row.requestId.slice(-2)),['US','ES']);assert.ok(runs.every(row=>row.status==="COMPLETED"));
+  await runKeywordDiscoveryCycle({now:new Date("2026-10-20T02:30:00Z")});assert.equal(fetches,2);
   runs=[];fetches=0;failTransport=true;
   const first=await runKeywordDiscoveryCycle({now:new Date("2026-10-20T02:30:00Z")});
   const retry=await runKeywordDiscoveryCycle({now:new Date("2026-10-20T02:30:00Z")});
@@ -124,7 +124,26 @@ test("server discovery normalizes an existing future 10:30 cursor and never resu
  const early=await runKeywordDiscoveryCycle({now:new Date("2026-11-04T23:59:59Z")});
  assert.equal(early.status,"NOT_DUE");assert.equal(fetches,0);
  for(let index=0;index<4;index++)await runKeywordDiscoveryCycle({now:new Date("2026-11-05T00:00:00Z")});
- assert.equal(fetches,4);assert.ok(runs.every(row=>row.requestId.startsWith("discovery-2026-11-03-")));
- assert.equal((await runKeywordDiscoveryCycle({now:new Date("2026-11-05T02:30:00Z")})).ready,true);assert.equal(fetches,4);
+ assert.equal(fetches,2);assert.deepEqual(runs.map(row=>row.requestId),["discovery-2026-11-03-flatkey-ai-US","discovery-2026-11-03-flatkey-ai-ES"]);
+ assert.equal((await runKeywordDiscoveryCycle({now:new Date("2026-11-05T02:30:00Z")})).ready,true);assert.equal(fetches,2);
  scheduleEnabled=false;
+});
+
+test("new discovery never reopens old locales, historical request IDs remain replayable",async t=>{
+ const current=new Date("2026-12-17T08:00:00Z");
+ for (const key of ['2026-12-01','2026-12-15']) {
+   const plan=keywordCyclePlan(current,key,'new');
+   assert.deepEqual(plan.jobs.map(job=>job.region),['US','ES']);
+   assert.equal(plan.maxDiscoveryCostMicros,264000);
+ }
+ assert.deepEqual(keywordCyclePlan(current).jobs.map(job=>job.region),['US','ES']);
+ const requestId='discovery-2026-12-15-flatkey-ai-JP';
+ const rawResponse=JSON.stringify({status_code:20000,tasks_error:0,tasks_count:1,cost:.012,tasks:[{status_code:20000,result:[{target:'flatkey.ai',location_code:2392,language_code:'ja',items:[],items_count:0,total_count:0}]}]});
+ runs=[{requestId,status:'RECEIVED',siteDomain:'flatkey.ai',rawResponse,collectedAt:current,importedBatches:0,importPayload:null,normalized:null,budgetCostMicros:132000}];
+ let calls=0;
+ t.mock.method(global,'fetch',async()=>{calls++;throw Error('must never submit');});
+ assert.equal((await replayDiscoveryRun(requestId)).status,'COMPLETED');
+ assert.equal(calls,0);
+ assert.equal(runs.length,1);
+ assert.equal(runs[0].actualCostMicros,12000);
 });

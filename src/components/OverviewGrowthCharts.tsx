@@ -55,7 +55,7 @@ export function OverviewGoalCharts({ traffic, trafficStatus }: {
         : trafficDay && window && <p className={closeout.context}>洛杉矶 {shortRange(window.start, window.end)} · 7 个完整自然日</p>}
       {archiveLag && latestClosedEnd && archivedEnd && <p className={closeout.context}>洛杉矶 {shortDay(latestClosedEnd)} 截止窗口待归档，当前展示截至 {shortDay(archivedEnd)} 的数据。</p>}
       {sources && <p className={closeout.context}>自然搜索 {chartNumber(sources.organic)} 次 · 非广告外链 {chartNumber(sources.referrals)} 次</p>}
-      <p className={closeout.context}>六站统一按洛杉矶完整日统计。非广告外链含集群站跳转；缺少任一站同窗来源时保留待采集。</p>
+      <p className={closeout.context}>六站按洛杉矶完整日统计。非广告外链含集群站跳转。任一站同窗数据不全时显示待采集。</p>
       {trafficStatus}
     </section>
   </ChartPanel>;
@@ -82,8 +82,9 @@ function KeywordReadError({ error, retry }: { error: string; retry: () => void }
 export function OverviewKeywordProgress({ growth }: { growth: SeoReadState<OverviewKeywordSummary> }) {
   return <>
     <RankingTrend chartsOnly overview />
-    <ChartPanel title="核心关键词明细" className={closeout.panel}>
+    <ChartPanel id="core-keywords" title="核心关键词明细" className={closeout.panel}>
       {growth.error && <KeywordReadError error={growth.error} retry={growth.retry} />}
+      {growth.data?.marketKeywordNote && <p role="status" className={closeout.context}>{growth.data.marketKeywordNote}</p>}
       <OverviewMarketKeywordPlan core={growth.data?.core ?? defaultCoreKeywords} measurements={growth.data?.marketKeywords ?? []}
         rankStatus={growth.loading ? "loading" : growth.error ? "failed" : "ready"} />
     </ChartPanel>

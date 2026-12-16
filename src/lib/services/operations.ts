@@ -6,7 +6,7 @@ import { keywordCyclePlan } from "@/lib/keyword-cycle";
 import { SERP_COLLECTION_SITE } from "@/lib/serp-targets";
 import { serpPeriod, SERP_SCHEDULE_LOCAL_TIME } from "@/lib/serp-periods";
 import { workflowRunSchema } from "@/lib/seo-workflow";
-import { automationSchedulePage } from "@/lib/seo-automation-schedule";
+import { automationSchedulePage, type ScheduleReceipt } from "@/lib/seo-automation-schedule";
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
 const state = (value: string) => operationStateLabels[value] ?? "状态异常";
@@ -29,13 +29,66 @@ function rankingSchedulePlan(enabled: boolean, nextAt: string | null, currentExe
   };
 }
 
+const stageNames: Record<string, string> = {
+  SERVER_COLLECTION: "数据采集", WEEKLY_GROWTH_REVIEW: "周四增长复盘",
+  GSC_URL_INSPECTION: "GSC 收录巡检", TECHNICAL_QA: "技术验收",
+};
+
+/** Only expose validated run metadata. A workflow stage does not identify its trigger. */
+async function recentWorkflowReceipts(now: Date) {
+  const rows = await prisma.seoWorkflowRecord.findMany({
+    where: { kind: "run" }, orderBy: { updatedAt: "desc" }, take: 12, select: { payload: true },
+  });
+  const receipts: ScheduleReceipt[] = [];
+  for (const { payload } of rows) {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) continue;
+    const { version: _version, updatedAt: _updatedAt, recordedAt: _recordedAt, ...run } = payload;
+    void _version; void _updatedAt; void _recordedAt;
+    const parsed = workflowRunSchema.safeParse(run);
+    if (!parsed.success) continue;
+    const { stage, status, startedAt, completedAt } = parsed.data;
+    if (Date.parse(startedAt) > now.getTime() || (completedAt && (Date.parse(completedAt) < Date.parse(startedAt)
+      || Date.parse(completedAt) > now.getTime() || status === "running"))) continue;
+    const name = stageNames[stage] ?? (stage.startsWith("TASK_") ? "内容任务" : "工作流 · " + stage);
+    receipts.push({ name, outcome: status, startedAt, completedAt });
+  }
+  return { receipts, rejected: rows.length - receipts.length };
+}
+
+async function recentServerChecks(now: Date) {
+  const checks = await prisma.schedulerCheck.findMany({
+    orderBy: { startedAt: "desc" }, take: 3, select: { startedAt: true, completedAt: true, status: true },
+  });
+  return checks.map(({ status, startedAt, completedAt }): ScheduleReceipt => {
+    const valid = startedAt <= now && (!completedAt || (completedAt >= startedAt && completedAt <= now));
+    const outcome = !valid ? "unverified" : status === "FAILED" ? "failed" : status === "NEEDS_REVIEW" ? "blocked"
+      : status === "PARTIAL" ? "partial" : status === "RUNNING" && !completedAt ? "running"
+      : status === "COMPLETED" && completedAt ? "completed" : "unverified";
+    return { name: "服务器调度检查", outcome, startedAt: startedAt.toISOString(), completedAt: iso(completedAt) };
+  });
+}
+
 export async function loadAutomationSchedulePage(page: number, now = new Date()) {
-  const { stopped, enabled } = await loadCollectionConfiguration();
+  const [{ config, stopped, enabled }, [workflow, checks]] = await Promise.all([
+    loadCollectionConfiguration(), Promise.allSettled([recentWorkflowReceipts(now), recentServerChecks(now)]),
+  ]);
+  const notes: string[] = [];
+  if (workflow.status === "rejected") notes.push("工作流回执暂时无法读取。");
+  else if (workflow.value.rejected) notes.push("部分工作流回执未通过校验，已保留其他可核实记录。");
+  if (checks.status === "rejected") notes.push("服务器检查回执暂时无法读取。");
+  const receipts = [
+    ...(workflow.status === "fulfilled" ? workflow.value.receipts : []),
+    ...(checks.status === "fulfilled" ? checks.value : []),
+  ].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)).slice(0, 8);
+  const next = plannedRankingTime(now, config?.nextDueAt ?? null);
   return automationSchedulePage({
-    executionEvidence: "available",
+    checkedAt: now.toISOString(), automationConfigurationVerifiedAt,
+    serverConfigurationKnown: true,
+    executionEvidence: workflow.status === "rejected" && checks.status === "rejected" ? "unavailable" : notes.length ? "partial" : "available",
+    evidenceNote: notes.join("") || undefined, receipts,
     controls: { enabled, emergencyStopped: stopped },
     scheduler: { configured: deployedSeoSchedulerConfigured(process.env.CRON_SECRET), cadence: schedulerCadence },
-    plans: [rankingSchedulePlan(enabled, null), ...configuredAutomationPlans(now)],
+    plans: [rankingSchedulePlan(enabled, next), ...configuredAutomationPlans(now)],
   }, page);
 }
 

@@ -1,3 +1,4 @@
+import { isSeoKeywordLanguage } from "./seo-keyword-scope";
 import type { AnalyticsObservation } from "./seo-analytics";
 import { publishedKeywordRank, publishedPageKey } from "./growth-keyword-inventory";
 import { growthWebsitePageUrl } from "./growth-live-page";
@@ -26,7 +27,7 @@ export function pageOptimizationPriorityRows(
   history = false,
 ) {
   const asOf = now.toISOString();
-  const candidates = targets.filter(target => target.site === site && target.country === country && target.sourceActive !== false).flatMap(target => {
+  const candidates = targets.filter(target => target.site === site && (country === "all" ? isSeoKeywordLanguage(target.language) : target.country === country) && target.sourceActive !== false).flatMap(target => {
     const pages = new Map<string, string>();
     for (const url of target.maintenancePublishedUrls ?? []) {
       if (!growthWebsitePageUrl(url, site)) continue;
@@ -50,7 +51,7 @@ export function pageOptimizationPriorityRows(
   const sourceLatestDay = [...byDate.keys()].at(-1);
   const latestDay = history ? [...byDate.keys()].reverse().find(day => pairsAt(day).length >= 4) ?? sourceLatestDay : sourceLatestDay;
   const pairs = latestDay ? pairsAt(latestDay) : [];
-  const tasks = workflow.tasks.filter(task => task.siteDomain === site && (task.country ?? "all") === country && task.kind === "optimization"
+  const tasks = workflow.tasks.filter(task => task.siteDomain === site && (country === "all" || task.country === country) && task.kind === "optimization"
     && !task.deletedAt && task.channel !== "github" && task.channel !== "product");
   const tasksByPage = new Map<string, typeof tasks>();
   for (const task of tasks) {
@@ -65,7 +66,7 @@ export function pageOptimizationPriorityRows(
   const changed = new Map<string, string>();
   for (const row of workflow.publications) {
     const publicationTime = Date.parse(row.publishedAt);
-    if (row.siteDomain !== site || (row.country ?? "all") !== country || row.status !== "verified" || !Number.isFinite(publicationTime) || publicationTime > now.getTime()) continue;
+    if (row.siteDomain !== site || (country !== "all" && row.country !== country) || row.status !== "verified" || !Number.isFinite(publicationTime) || publicationTime > now.getTime()) continue;
     const key = publishedPageKey(row.pageUrl, site);
     const day = gscDate(new Date(publicationTime));
     if (key && day > (changed.get(key) ?? "")) changed.set(key, day);
@@ -116,7 +117,7 @@ export function pageOptimizationPriorityRows(
       const peerCtr = peers.length >= 4 && index >= 0 ? peers[index <= middle ? middle + 1 : middle].ctr : null;
       if (current.position != null && current.position <= 20 && current.impressions >= 80
         && peerCtr != null && peerCtr - ctr >= 0.01) {
-        score += 30; reasons.push("曝光充足且排名前 20，CTR 低于同市场同排名段至少 1 个百分点");
+        score += 30; reasons.push("曝光充足且排名前 20，CTR 低于同一统计范围同排名段至少 1 个百分点");
       } else if (priorCtr - ctr >= 0.01 && current.impressions >= 80) {
         score += 15; reasons.push("同星期 CTR 下降至少 1 个百分点");
       }
@@ -128,7 +129,7 @@ export function pageOptimizationPriorityRows(
   const counts = { outside100: 0, ranked: 0, pending: 0 };
   const recommendations = candidates.flatMap(({ target, url, rankStatus, pageKey }) => {
     const { current, previous, comparable, score: pageScore, reasons: pageReasons, enough } = pageMetrics.get(url)!;
-    const matching = (tasksByPage.get(pageKey) ?? []).filter(task => task.language === target.language
+    const matching = (tasksByPage.get(pageKey) ?? []).filter(task => (task.country ?? null) === (target.country ?? null) && task.language === target.language
       && (task.keywordId === target.keywordId || !task.keywordId || !target.keywordId)
       && task.keyword && growthWordKey(task.keyword) === growthWordKey(target.keyword));
     const task = matching.find(task => activeStatuses.has(task.status)) ?? matching[0];
@@ -150,7 +151,7 @@ export function pageOptimizationPriorityRows(
       ...(!enough ? ["同星期完整数据或页面曝光样本不足"] : []),
     ];
     return [{ url, current, previous, comparable, score, priority, reasons: reasons.length ? reasons : ["未达到当前提升或下滑规则"],
-      keyword: target.keyword, targetId: target.id, rankStatus,
+      country: target.country, keyword: target.keyword, targetId: target.id, rankStatus,
       rank: rankStatus === "ranked" ? target.rank : null, checkedAt: rankStatus === "pending" ? null : target.checkedAt,
       taskId: task?.id ?? null, taskWeek: task?.weekStart ?? null }];
   });

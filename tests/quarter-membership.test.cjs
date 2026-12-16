@@ -3,7 +3,7 @@ const root = path.resolve(__dirname, '..'), load = Module._load;
 let state, writes, session, routeReads, updateCalls, beforeUpdate, forcedCount;
 const copy = value => JSON.parse(JSON.stringify(value));
 const topic = { id: 'real-topic', text: '模型API真实成本', active: true, sites: [{ siteDomain: 'flatkey.ai' }, { siteDomain: 'modelfit.cc' }] };
-const selection = () => ({ version: 'quarter-membership-v1', quarterId: '2026-close', sourceReference: '/saved/exact-1600-source.json', sourceHash: 'a'.repeat(64), members: Array.from({ length: 1600 }, (_, i) => ({ siteDomain: 'flatkey.ai', keywordId: 'word-' + i, keyword: 'model api original word ' + i, topicId: topic.id })) });
+const selection = () => ({ version: 'quarter-membership-v1', quarterId: '2026-close', sourceReference: '/saved/exact-1600-source.json', sourceHash: 'a'.repeat(64), members: Array.from({ length: 1600 }, (_, i) => ({ siteDomain: 'flatkey.ai', keywordId: 'word-' + i, keyword: 'model api original word ' + i, topicId: topic.id, language: 'en' })) });
 const rows = sel => sel.members.map(row => ({ siteDomain: row.siteDomain, keywordId: row.keywordId, topicId: row.topicId, active: true, pool: 'RESEARCH', reviewStatus: 'UNREVIEWED', protected: true, curationId: 'old-audit', targetUrls: ['https://flatkey.ai/blog/original'], candidateUrls: [], keyword: { id: row.keywordId, text: row.keyword, active: true, updatedAt: '2026-11-24T01:00:00Z' }, topicAssignments: [], origin: 'PLANNED' }));
 const tx = {
   $executeRaw: async () => 1,
@@ -43,6 +43,15 @@ test('exactly1600 original words include cross-site memberships once and reject 
   assert.equal(quarterMembershipSelectionSchema.safeParse({ ...sel, members: sel.members.slice(1, -1) }).success, false);
   assert.equal(quarterMembershipSelectionSchema.safeParse({ ...sel, members: [...sel.members, sel.members[0]] }).success, false);
   assert.throws(() => planQuarterMembership({ action: 'preview', requestId: 'preview', selection: selection(), selectionHash: 'b'.repeat(64) }, state.rows, state.topics), { code: 'selection_changed' });
+});
+test('new membership requires explicit English or Spanish while historical selection schemas still read', async () => {
+  for (const language of [undefined, 'US', 'pt-BR', 'ja']) {
+    const sel = selection();
+    sel.members[0].language = language;
+    assert.equal(quarterMembershipSelectionSchema.safeParse(sel).success, true);
+    await assert.rejects(saveQuarterMembership({action:'preview',requestId:'blocked-language',selection:sel}), {code:'keyword_language_scope'});
+  }
+  assert.equal(writes.length,0);
 });
 test('preview has no writes; apply changes only selected pools, retains complete identities and reads back an idempotent audit', async () => {
   const sel = selection(), original = copy(state.rows), preview = await saveQuarterMembership({ action: 'preview', requestId: 'human-exact-1600', selection: sel });

@@ -1,45 +1,48 @@
 .scroll { overflow-x: auto; }
-.comparisonTable { width: 100%; min-width: 370px; border-collapse: collapse; text-align: left; font-size: 13px; color: #344c69; }
-.scroll th, .scroll td { border-bottom: 1px solid #e2e8f0; padding: 10px 12px 10px 0; }
+.comparisonTable { width: 100%; min-width: 370px; border-collapse: collapse; text-align: left; font-size: 13px; color: var(--text); }
+.scroll th, .scroll td { border-bottom: 1px solid var(--border); padding: 10px 12px 10px 0; }
 .scroll td { font-variant-numeric: tabular-nums; }
-.note { margin-bottom: 0; font-size: 12px; color: #526780; }
+.note { margin-bottom: 0; font-size: 12px; color: var(--muted); }
 
 .periodLayout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 16px; }
 @container (max-width: 900px) { .periodLayout { grid-template-columns: minmax(0, 1fr); } }
 .periodCharts { display: grid; min-width: 0; gap: 16px; }
-.comparison { min-width: 0; padding: 14px; border: 1px solid #e2e8f0; border-radius: 8px; }
-.comparison h3 { margin: 0; color: #203653; font-size: 14px; }
+.comparison { min-width: 0; }
+.periodLayout > .comparison { padding-inline-end: 16px; border-inline-end: 1px solid var(--border); }
+@container (max-width: 900px) { .periodLayout > .comparison { padding: 0 0 16px; border: 0; border-bottom: 1px solid var(--border); } }
+.comparison h3 { margin: 0; color: var(--text); font-size: 14px; }
 .period { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0; font-size: 12px; }
 .period b { font-weight: 600; }
 .comparisonTable th:not(:first-child), .comparisonTable td { text-align: right; }
 .comparisonTable th:last-child, .comparisonTable td:last-child { padding-right: 0; }
-.comparisonTable small { display: block; margin-top: 3px; color: #64748b; }
-.comparisonTotal { color: #203653; font-weight: 650; }
-.siteDivider th { color: #526780; font-size: 12px; }
+.comparisonTable small { display: block; margin-top: 3px; color: var(--muted); }
+.comparisonTotal { color: var(--text); font-weight: 650; }
+.siteDivider th { color: var(--muted); font-size: 12px; }
 @media (max-width: 600px) {
   .comparisonTable { min-width: 285px; font-size: 12px; }
   .comparisonTable th, .comparisonTable td { padding-right: 6px; }
 }
 
-.tabs { display: flex; gap: 4px; width: fit-content; margin-bottom: 14px; padding: 3px; border: 1px solid #dbe5f0; border-radius: 8px; background: #f4f7fb; }
-.tabs button { cursor: pointer; padding: 6px 14px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: #526780; font: inherit; font-weight: 600; }
-.tabs button[aria-selected="true"] { color: #205ba4; background: #fff; border-color: #dbe5f0; }
-.tabs button:focus-visible { outline: 2px solid #3478ca; outline-offset: 2px; }
-.trend { min-width: 0; padding: 16px; border: 1px solid #e2e8f0; border-radius: 8px; }
+.tabs { display: flex; gap: 4px; width: fit-content; margin-bottom: 14px; padding: 3px; border: 1px solid var(--border); border-radius: var(--fk-panel-radius); background: var(--surface-strong); }
+.tabs button { cursor: pointer; padding: 6px 14px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--muted); font: inherit; font-weight: 600; }
+.tabs button[aria-selected="true"] { color: var(--fk-interactive); background: #fff; border-color: var(--border); }
+.tabs button:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+.trend { min-width: 0; }
+.periodCharts > .trend { padding-top: 16px; border-top: 1px solid var(--border); }
 .trendSummary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 14px; margin-bottom: 12px; }
 .trendSummary p { margin: 0; }
-.total { color: #526780; }
-.total strong { margin-inline: 4px; font-size: 23px; color: #203653; }
+.total { color: var(--muted); }
+.total strong { margin-inline: 4px; font-size: 23px; color: var(--text); }
 
 .changeEvidence h4 { margin: 14px 0 5px; font-size: 13px; }
 .changeEvidence ul { display: grid; gap: 6px; margin: 0; padding-left: 18px; font-size: 12px; overflow-wrap: anywhere; }
-.changeEvidence small { display: block; color: #526780; }
+.changeEvidence small { display: block; color: var(--muted); }
 
 .trafficTabs { margin-bottom: 12px; }
-.trafficTabs button:hover { color: #205ba4; }
+.trafficTabs button:hover { color: var(--fk-interactive); }
 .trafficTabs button[aria-selected="true"] {
-  color: #205ba4;
-  border-color: #cfdef1;
+  color: var(--fk-interactive);
+  border-color: var(--fk-hairline);
   box-shadow: 0 1px 2px #20365314;
 }
 
@@ -49,7 +52,7 @@
   align-items: center;
   gap: 8px 16px;
   margin-bottom: 12px;
-  color: #526780;
+  color: var(--muted);
   font-size: 12px;
   font-weight: 600;
 }
@@ -59,20 +62,20 @@
 .trafficSearch, .trafficSort > span { white-space: nowrap; }
 .trafficSelect { width: 160px; }
 
-.trafficTableFrame { border: 1px solid #e2e8f0; border-radius: 8px; }
+.trafficTableFrame { border: 1px solid var(--border); border-radius: var(--fk-panel-radius); }
 .trafficTableFrame :is(th, td) { padding: 8px 12px; }
 .trafficTableFrame tr > :last-child { padding-right: 12px; }
-.trafficTableFrame thead { background: #f4f7fb; }
+.trafficTableFrame thead { background: var(--surface-strong); }
 .trafficTableFrame thead small { margin-top: 2px; font-weight: 400; }
 .trafficTableFrame tbody tr:last-child > * { border-bottom: 0; }
-.trafficTableFrame .comparisonTotal { background: #f8fafc; }
-.trafficTableFrame tbody tr:not(.comparisonTotal):hover { background: #f8fafc; }
+.trafficTableFrame .comparisonTotal { background: var(--surface-strong); }
+.trafficTableFrame tbody tr:not(.comparisonTotal):hover { background: var(--surface-strong); }
 .trafficTableFrame th:first-child { width: 52%; overflow-wrap: anywhere; }
-.trafficTableFrame th:first-child a { color: #205ba4; text-decoration-color: #a5bede; text-underline-offset: 2px; }
+.trafficTableFrame th:first-child a { color: var(--fk-interactive); text-decoration-color: #a5bede; text-underline-offset: 2px; }
 .trafficTableFrame th:first-child a:hover { text-decoration-color: currentColor; }
 .trafficTableFrame small.trafficPath { font-weight: 400; }
 .trafficValues { white-space: nowrap; }
-.trafficValues strong { color: #203653; font-weight: 650; }
+.trafficValues strong { color: var(--text); font-weight: 650; }
 .trafficTableFrame small.trafficGain { color: #15734b; }
 .trafficTableFrame small.trafficLoss { color: #a53b42; }
 
@@ -93,7 +96,7 @@
   padding-top: 10px;
 }
 .trafficFooter > nav { margin-top: 0; margin-inline-start: auto; }
-.trafficFooter > nav button:not(:disabled):hover { color: #205ba4; border-color: #cfdef1; background: #f4f7fb; }
+.trafficFooter > nav button:not(:disabled):hover { color: var(--fk-interactive); border-color: var(--fk-hairline); background: var(--surface-strong); }
 .trafficDiagnosticToggle {
   display: inline-flex;
   align-items: center;
@@ -103,20 +106,20 @@
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
-  color: #344c69;
+  color: var(--text);
   font: inherit;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
 .trafficDiagnosticToggle:hover, .trafficDiagnosticToggle[aria-expanded="true"] {
-  background: #f4f7fb;
-  border-color: #dbe5f0;
-  color: #205ba4;
+  background: var(--surface-strong);
+  border-color: var(--border);
+  color: var(--fk-interactive);
 }
-.trafficDiagnosticToggle:focus-visible { outline: 2px solid #5288ce; outline-offset: 2px; }
+.trafficDiagnosticToggle:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
 .trafficDiagnosticToggle[aria-expanded="true"] svg { transform: rotate(180deg); }
-.trafficDiagnostics { margin-top: 10px; padding: 0 12px 12px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; }
+.trafficDiagnostics { margin-top: 10px; padding: 0 12px 12px; border: 1px solid var(--border); border-radius: var(--fk-panel-radius); background: var(--surface-strong); }
 @media (max-width: 500px) {
   .trafficFooter > nav { margin-inline-start: 0; }
 }

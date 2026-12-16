@@ -1,13 +1,18 @@
 import { serpPeriod, serpPeriodFromKey } from "./serp-periods";
 import { REGION_CODES } from "./seo";
+import { discoveryMarkets } from "./seo-discovery-scope";
 import { SERP_COLLECTION_SITE } from "./serp-targets";
 import { quoteForLimit, buildRankedKeywordsTask } from "./dataforseo-labs.cjs";
 import { keywordRelevance, normalizeKeywordText } from "./keyword-relevance";
 import { isOwnedBrandKeyword } from "./keyword-market-policy";
 
-export function keywordCyclePlan(now = new Date(), periodKey?: string) {
+export function keywordCyclePlan(now = new Date(), periodKey?: string, purpose: "period" | "new" | "ledger" = "period") {
   const period = periodKey ? serpPeriodFromKey(periodKey) : serpPeriod(now), limit = 1000;
-  const jobs = [SERP_COLLECTION_SITE].flatMap(targetDomain => REGION_CODES.map(region => {
+  // Reports keep elapsed period scopes. New reservations and quotes always
+  // use the active languages, even when the cursor references an older slot.
+  const historical = purpose === "ledger" || purpose === "period" && Date.parse(period.dueAt) < Date.parse("2026-12-16T00:00:00+08:00");
+  const regions = historical ? REGION_CODES : discoveryMarkets.map(([country]) => country);
+  const jobs = [SERP_COLLECTION_SITE].flatMap(targetDomain => regions.map(region => {
     const requestId = `discovery-${period.key}-${targetDomain.replace(/\./g, "-")}-${region}`;
     return { requestId, targetDomain, region, limit, task: buildRankedKeywordsTask(limit, requestId, { targetDomain, region }) };
   }));

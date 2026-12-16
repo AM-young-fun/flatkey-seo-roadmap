@@ -33,6 +33,11 @@ test("refresh needs original task baseline before production and cannot reclassi
   const previous = { ...old, workClass: undefined, maintenance: undefined, status: "ready" };
   assert.throws(() => save(task(), [{ kind: "task", record: previous }], previous.version), { code: "maintenance_class_immutable" });
 });
+test("translated page refresh can be researched and still requires a real original baseline", () => {
+  const page = task({language:"pt-BR", country:"BR", keyword:"preço do modelo", pageUrl:"https://flatkey.ai/pt/blog/model-pricing"});
+  assert.equal(save(page).record.language, "pt-BR");
+  assert.throws(() => save({...page,status:"ready"}), {code:"refresh_baseline_missing"});
+});
 test("old client progress does not erase the persisted maintenance class or plan", () => {
   const old = save(task()).record;
   const { version, workClass, maintenance } = old;
@@ -52,6 +57,14 @@ test("actual published/failed writes remain recordable before QA, only verified 
   assert.ok(maintenancePublicationProblems(candidate, fakeUpdate).length);
 });
 const relation = { entityId: "model-123", topicId: "original-topic", language: "en", modelUrl: "https://flatkey.ai/models/model-123", articleUrl: task().pageUrl, modelToArticleAnchor: "Model pricing guide", articleToModelAnchor: "Model specifications", relevance: "同一模型的价格决策文章与实际能力详情相互承接", evidence: proof };
+test("localized reciprocal linking follows the current page and still checks the target language", () => {
+  const pair = { ...relation, language:"ja", modelUrl:"https://flatkey.ai/ja/models/model-123", articleUrl:"https://flatkey.ai/ja/blog/model-pricing" };
+  const linking = task({ workClass:"internal_linking", country:"JP", language:"ja", keyword:"モデルの料金",
+    pageUrl:pair.articleUrl, maintenance:{version:"seo-maintenance-v1", links:[pair]} });
+  assert.equal(save(linking).record.workClass, "internal_linking");
+  assert.deepEqual(maintenanceTaskProblems({...linking,status:"ready"}), []);
+  assert.ok(maintenanceTaskProblems({...linking,status:"ready",maintenance:{...linking.maintenance,links:[relation]}}).length);
+});
 test("model links must match topic, real module, native language, host and both directions", () => {
   const linking = task({ workClass: "internal_linking", status: "ready", maintenance: { version: "seo-maintenance-v1", links: [relation] } });
   assert.deepEqual(maintenanceTaskProblems(linking), []);

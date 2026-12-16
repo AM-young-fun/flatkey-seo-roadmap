@@ -1,3 +1,4 @@
+import { planningKeyword, seoKeywordLanguageMessage } from "./seo-keyword-scope";
 import { linkedWeeklyHotspot, weeklyDerivedHotspot } from "./seo-weekly-hotspot";
 import { isSeoExtraCapacity } from "./seo-extra-capacity";
 import { activeHotspotPriority, type HotspotPriority } from "../../scripts/lib/seo-hotspot-priority.cjs";
@@ -96,7 +97,8 @@ export function buildGrowthHotspotView(strategy: GrowthStrategy, workflow: Pick<
     const inPlan = currentContent.some(task => scheduled.has(task.id));
     const blocked = content.find(task => ["blocked", "failed"].includes(task.status));
     let admission: GrowthHotspotItem["admission"];
-    if (expired) admission = { status: "blocked", reason: "原事件或升温已超过7天有效期；须重核官方及独立需求，不自动续期" };
+    if (!planningKeyword({ language: seed.language, keyword: seed.keyword ?? undefined })) admission = { status: "blocked", reason: seoKeywordLanguageMessage };
+    else if (expired) admission = { status: "blocked", reason: "原事件或升温已超过7天有效期；须重核官方及独立需求，不自动续期" };
     else if (blocked) admission = { status: "blocked", reason: blocked.failureReason ?? "原任务受阻，保留原ID与交付日" };
     else if (!seed.topicId) admission = { status: "needs_topic_link", reason: "已保存事件证据和原任务，待关联本站话题并核验研究后才能追加计划" };
     else if (!researchComplete) admission = { status: "needs_research", reason: "已保存热点源证据，完整原词/原市场SERP、逐页分析及质量研究尚未齐全，未冒称可制作" };
@@ -108,6 +110,7 @@ export function buildGrowthHotspotView(strategy: GrowthStrategy, workflow: Pick<
     return { id: `hotspot:${key}`, title: direction?.title ?? seed.title, keyword: seed.keyword!, site: seed.siteDomain, country: seed.country, language: seed.language, topicId: seed.topicId ?? null,
       quarterTargetId: quarter?.id ?? null, inQuarter: Boolean(quarter), stage, weeklyBatch: weeklyOnly || undefined, eventAt: group.priority.at, validUntil: group.priority.expiresAt, officialEvidence: [group.priority.official], demandEvidence: [group.priority.demand],
       directionId: direction?.id ?? null, directionRevision: direction?.revision ?? null, taskIds: linked.map(task => task.id), tasks: linked.map(task => ({ id: task.id, title: task.title, status: task.status, dueAt: task.dueAt, kind: task.kind, source: task.source, capacityClass: task.capacityClass ?? null, inCurrentPlan: currentContent.some(row => row.id === task.id) && scheduled.has(task.id), pageUrl: publication.find(row => row.taskId === task.id)?.pageUrl ?? null })), approvedAt: direction?.decision?.actor === "human" && direction.decision.decision === "approve" ? direction.decision.decidedAt : null, researchComplete, admission };
-  }).sort((a, b) => b.eventAt.localeCompare(a.eventAt) || a.id.localeCompare(b.id));
+  }).filter(item => planningKeyword(item) || ["published", "reviewed", "expired", "rejected"].includes(item.stage))
+    .sort((a, b) => b.eventAt.localeCompare(a.eventAt) || a.id.localeCompare(b.id));
   return { version: "growth-hotspots-v9", generatedAt: now.toISOString(), businessWeek: { start: period.start, end: period.end }, items };
 }

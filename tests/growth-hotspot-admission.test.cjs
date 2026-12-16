@@ -53,7 +53,7 @@ test("only the exact active article work may checkpoint a human hotspot's revise
   const context = fixture(), id = "seo-hotspot:original:blog", contentVersion = "sha256:" + "a".repeat(64);
   const original = { ...context.workflow.tasks[1], id, source: "human", status: "drafting",
     capacityClass: "authorized_hotspot_extra", pageUrl: "https://flatkey.ai/blog/rental-guide" };
-  const { version, recordedAt, updatedAt, ...fields } = original;
+  const { version, recordedAt: _recordedAt, updatedAt: _updatedAt, ...fields } = original;
   const record = { ...fields, contentVersion, evidence: [...fields.evidence, { label: contentVersion, artifact: "quality-report", observedAt: stamp }] };
   const request = { requestId: "revised-original-draft", action: "save_task", expectedVersion: version, record };
   const rows = [...context.workflow.tasks.filter(task => task.id !== "blog"), original].map(record => ({ kind: "task", record }));
@@ -63,12 +63,25 @@ test("only the exact active article work may checkpoint a human hotspot's revise
   assert.throws(() => prepareWorkflowMutation({ ...request, record: { ...record, owner: "other" } }, rows, "collector", now, id),
     { code: "human_field_conflict" });
 });
-test("the extra cap counts real scheduled pages across plans, and preserves old entries", () => {
+test("admission accepts a third same-day hotspot but still rejects duplicate intent", () => {
+  const context = fixture();
+  for (const id of ["prior-a", "prior-b"]) {
+    context.workflow.tasks.push(task(id, { capacityClass: "authorized_hotspot_extra", keyword: id, keywordId: id }));
+    context.plans[0].taskIds.push(id);
+    context.plans[0].committedTaskIds.push(id);
+  }
+  const before = structuredClone(context);
+  assert.equal(prepareHotspotAdmission(context, command, "blog", now).status, "admit");
+  assert.deepEqual(context, before);
+  context.workflow.tasks.at(-1).keyword = context.workflow.tasks[1].keyword;
+  assert.match(prepareHotspotAdmission(context, command, "blog", now).reason, /同页或同意图/);
+});
+test("multiple authorized hotspots can join the same day and business week across plans", () => {
   const { hotspotCapacityProblem } = require("../src/lib/growth-hotspot-admission.ts");
   const extra = (id, date) => task(id, { dueAt: date + "T06:00:00Z", capacityClass: "authorized_hotspot_extra" });
   const pages = [extra("one", "2026-11-23"), extra("two", "2026-11-24"), extra("three", "2026-11-25"), extra("same", "2026-11-23")];
-  assert.match(hotspotCapacityProblem(pages, new Set(["one", "two", "three"]), new Set(["three"])), /两页上限/);
-  assert.match(hotspotCapacityProblem(pages, new Set(["one", "same"]), new Set(["same"])), /当日额外交付/);
+  assert.equal(hotspotCapacityProblem(pages, new Set(["one", "two", "three"]), new Set(["three"])), null);
+  assert.equal(hotspotCapacityProblem(pages, new Set(["one", "same"]), new Set(["same"])), null);
   assert.equal(hotspotCapacityProblem(pages, new Set(["one", "two", "three"]), new Set()), null);
   assert.equal(hotspotCapacityProblem(pages, new Set(["one", "two"]), new Set(["two"])), null);
 });
@@ -205,7 +218,7 @@ test("weekly growth links archived same-topic evidence to a qualified page in th
   assert.match(weeklyGrowthTaskProblem(context.strategy, { ...blog, pageUrl: "https://flatkey.ai/models/new" }, archived, clock, [boost]), /正式博客发布路由/);
   assert.match(weeklyGrowthTaskProblem(context.strategy, { ...blog, researchReview: null }, archived, clock, [boost]), /去重研究/);
   const { version, recordedAt, updatedAt, ...record } = blog;
-  const { weeklyGrowthRevision, ...original } = record;
+  const { weeklyGrowthRevision: _weeklyGrowthRevision, ...original } = record;
   const prior = [{ kind: "task", record: { ...original, version, recordedAt, updatedAt, capacityClass: "routine" } }];
   const register = { action: "save_task", expectedVersion: version, requestId: "test-weekly-growth-blog", record };
   assert.equal(prepareWorkflowMutation(register, prior, "human", clock).record.capacityClass, "authorized_weekly_growth_extra");
@@ -220,7 +233,7 @@ test("weekly growth links archived same-topic evidence to a qualified page in th
   assert.match(check({}, reportWithSummary(weeklySummary)), /持续性证据/);
 });
 
-test("hotspots and weekly growth have independent daily and weekly quotas", () => {
+test("hotspots do not consume or bypass the weekly growth limits", () => {
   const { seoExtraCapacityProblem } = require("../src/lib/seo-extra-capacity.ts");
   const hot = (id, date) => task(id, { capacityClass: "authorized_hotspot_extra", dueAt: date + "T06:00:00Z" });
   const boost = (id, date, patch = {}) => task(id, { capacityClass: "authorized_weekly_growth_extra", dueAt: date + "T07:00:00Z", ...patch });
@@ -230,10 +243,10 @@ test("hotspots and weekly growth have independent daily and weekly quotas", () =
   const check = ids => seoExtraCapacityProblem(extras, new Set(ids), new Set(ids.slice(-1)));
   assert.equal(check(["hot1", "hot2", "opt", "new1", "new2"]), null);
   assert.equal(check(["opt", "new1", "new2", "hot1", "hot2"]), null);
-  assert.match(check(["opt", "new1", "new2", "hot1", "hot2", "hot3"]), /热点已达到两页/);
+  assert.equal(check(["opt", "new1", "new2", "hot1", "hot2", "hot3"]), null);
   assert.match(check(["opt", "new1", "new2", "new3"]), /三项上限/);
   assert.match(check(["new1", "new2", "new3"]), /两篇新增博客/);
-  assert.match(check(["new2", "same-day"]), /当日额外/);
+  assert.match(check(["hot1", "hot2", "hot3", "new2", "same-day"]), /当日额外/);
   assert.match(check(["new1", "different-topic"]), /一个上涨加推话题/);
 });
 
@@ -249,6 +262,10 @@ test("only new topics from the weekly first-workday capture can enter the automa
   const automatic = task("seo-hotspot:weekly:blog", { evidence, directionId: undefined, experimentId: undefined, sourceRowId: research.id,
     dependencies: [research.id], capacityClass: "authorized_hotspot_extra" });
   assert.equal(weeklyHotspotAdmissionProblem(automatic, [research], now), null);
+  const es = { country: "ES", language: "es-ES", keyword: "alquiler de GPU" };
+  const spanishResearch = { ...research, ...es, researchReview: { ...research.researchReview, ...es } };
+  assert.equal(weeklyHotspotAdmissionProblem({ ...automatic, ...es }, [spanishResearch], now), null);
+  assert.match(weeklyHotspotAdmissionProblem({ ...automatic, country: "US", language: "pt-BR" }, [research], now), /英语.*西班牙语/);
   assert.match(weeklyHotspotAdmissionProblem({ ...automatic, dependencies: [] }, [research], now), /原研究任务/);
   assert.match(weeklyHotspotAdmissionProblem({ ...automatic, dueAt: "2026-11-30T00:00:00Z" }, [research], now), /7 天/);
   const midweek = { ...weekly, label: weekly.label.replace("2026-11-23", "2026-11-24"), observedAt: stamp };
@@ -314,4 +331,29 @@ test("settled Thursday review supplies growth proof independently of archived re
   assert.equal(parse({ pages: [{ ...review.pages[0], metric: "sessions" }] }), false);
   assert.equal(parse({ pages: [review.pages[0], review.pages[0]] }), false);
   assert.equal(workflowRunSchema.safeParse({ ...record, stage: "OTHER" }).success, false);
+});
+
+test("hotspot human admission and explicit confirmation require English or Spanish without modifying prior records", async () => {
+  for (const [country, language, keyword] of [["ES", "es-ES", "alquiler de GPU"], ["US", "pt-BR", "aluguel de GPU"], ["JP", "ja", "GPU レンタル"], ["US", "en", "模型价格"]]) {
+    const context = fixture();
+    const market = { country, language, keyword };
+    Object.assign(context.workspace.targets[0], market);
+    Object.assign(context.strategy.directions[0].scope[0], { country, language });
+    for (const task of context.workflow.tasks.slice(0, 2)) {
+      Object.assign(task, market);
+      Object.assign(task.researchReview, market);
+    }
+    const before = structuredClone(context);
+    const result = prepareHotspotAdmission(context, command, "blog", now);
+    if (language === "es-ES") assert.equal(result.status, "admit", result.reason);
+    else {
+      assert.equal(result.status, "pending");
+      assert.match(result.reason, /英语.*西班牙语/);
+      const db = store(context);
+      await runGrowthHotspotAdmission(command, "human", db, now);
+      assert.deepEqual(db.writes, []);
+      assert.match(prepareHotspotKeywordConfirmation(context, { ...command, confirmOriginalKeyword: true }, now).reason, /英语.*西班牙语/);
+    }
+    assert.deepEqual(context, before);
+  }
 });

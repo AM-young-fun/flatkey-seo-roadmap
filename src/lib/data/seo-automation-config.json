@@ -1,5 +1,5 @@
 {
-  "verifiedAt": "2026-12-16T04:19:03.309856+00:00",
+  "verifiedAt": "2026-12-16T08:35:40.686114+00:00",
   "timezone": "Asia/Shanghai",
   "tasks": [
     {
@@ -30,10 +30,10 @@
       "name": "SEO 工作日 10:15／14:15 内容制作与优化",
       "kind": "cron",
       "status": "ACTIVE",
-      "rrule": "FREQ=DAILY;BYHOUR=10,14;BYMINUTE=15;BYSECOND=0",
+      "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=10,14;BYMINUTE=15;BYSECOND=0",
       "model": "gpt-6.1-sol",
       "reasoning_effort": "low",
-      "updated_at": 1797394454913,
+      "updated_at": 1797409815818,
       "target": {
         "type": "project",
         "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
@@ -54,10 +54,10 @@
       "name": "SEO 11:00 数据采集与 GSC 自动修复",
       "kind": "cron",
       "status": "ACTIVE",
-      "rrule": "FREQ=DAILY;BYHOUR=11;BYMINUTE=0;BYSECOND=0",
+      "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=11;BYMINUTE=0;BYSECOND=0",
       "model": "gpt-6.1-sol",
       "reasoning_effort": "low",
-      "updated_at": 1797394449990,
+      "updated_at": 1797409860347,
       "target": {
         "type": "project",
         "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
@@ -71,7 +71,7 @@
         "/Users/mantou/project/front/rouge-cue",
         "/Users/mantou/project/front/docs"
       ],
-      "workdaysOnly": false
+      "workdaysOnly": true
     },
     {
       "id": "automation",
@@ -81,7 +81,7 @@
       "rrule": "FREQ=WEEKLY;BYDAY=TH;BYHOUR=14;BYMINUTE=20;BYSECOND=0",
       "model": "gpt-6.1-sol",
       "reasoning_effort": "low",
-      "updated_at": 1797394458842,
+      "updated_at": 1797409853593,
       "target": {
         "type": "project",
         "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
@@ -95,7 +95,7 @@
         "/Users/mantou/project/front/rouge-cue",
         "/Users/mantou/project/front/docs"
       ],
-      "workdaysOnly": false
+      "workdaysOnly": true
     },
     {
       "id": "seo-18-00",
@@ -145,13 +145,13 @@
     },
     {
       "id": "automation-2",
-      "name": "Prompt 10:30 素材核验与自动导入",
+      "name": "Prompt 10:30 英西语素材核验与待审清单",
       "kind": "cron",
       "status": "ACTIVE",
-      "rrule": "FREQ=DAILY;BYHOUR=10;BYMINUTE=30",
+      "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=10;BYMINUTE=30;BYSECOND=0",
       "model": "gpt-5.6-sol",
       "reasoning_effort": "high",
-      "updated_at": 1796796674724,
+      "updated_at": 1797409868130,
       "target": {
         "type": "project",
         "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
@@ -165,17 +165,17 @@
         "/Users/mantou/project/front/rouge-cue",
         "/Users/mantou/project/front/docs"
       ],
-      "workdaysOnly": false
+      "workdaysOnly": true
     },
     {
       "id": "efc7ab09-9b15-4a7e-869b-a3379227e21d",
       "name": "Flatkey 外链 · 每周发现免费渠道",
       "kind": "cron",
       "status": "ACTIVE",
-      "rrule": "FREQ=WEEKLY;BYDAY=MO;BYHOUR=9;BYMINUTE=15;BYSECOND=0",
+      "rrule": "FREQ=WEEKLY;BYDAY=MO;BYHOUR=10;BYMINUTE=35;BYSECOND=0",
       "model": "gpt-6.1-sol",
       "reasoning_effort": "medium",
-      "updated_at": 1797394542333,
+      "updated_at": 1797409841940,
       "target": {
         "type": "project",
         "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
@@ -189,17 +189,17 @@
         "/Users/mantou/project/front/rouge-cue",
         "/Users/mantou/project/front/docs"
       ],
-      "workdaysOnly": false
+      "workdaysOnly": true
     },
     {
       "id": "dde28eb9-940c-44b7-94aa-e7c9516733f5",
-      "name": "Flatkey 外链 · 每日投稿回访",
+      "name": "Flatkey 外链 · 工作日投稿回访",
       "kind": "cron",
       "status": "ACTIVE",
-      "rrule": "FREQ=DAILY;BYHOUR=9;BYMINUTE=45;BYSECOND=0",
+      "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=10;BYMINUTE=50;BYSECOND=0",
       "model": "gpt-6.1-sol",
       "reasoning_effort": "medium",
-      "updated_at": 1797394545556,
+      "updated_at": 1797409848558,
       "target": {
         "type": "project",
         "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
@@ -213,7 +213,127 @@
         "/Users/mantou/project/front/rouge-cue",
         "/Users/mantou/project/front/docs"
       ],
-      "workdaysOnly": false
+      "workdaysOnly": true
+    },
+    {
+      "id": "ada2a405-d9e5-410a-b7ef-d3da891ffdbf",
+      "name": "Flatkey SEO · 热点与模型上新",
+      "kind": "cron",
+      "status": "ACTIVE",
+      "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=10,12,16,20;BYMINUTE=15;BYSECOND=0",
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": "medium",
+      "updated_at": 1797409835829,
+      "target": {
+        "type": "project",
+        "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
+      },
+      "cwds": [
+        "/Users/mantou/project/front/flatkey-seo-roadmap",
+        "/Users/mantou/project/front/flatkey",
+        "/Users/mantou/project/front/rackrate",
+        "/Users/mantou/project/front/modelfit",
+        "/Users/mantou/project/front/blogger",
+        "/Users/mantou/project/front/rouge-cue",
+        "/Users/mantou/project/front/docs"
+      ],
+      "workdaysOnly": true
+    },
+    {
+      "id": "3d06c11b-427f-4914-afd2-01ce2b64be24",
+      "name": "Flatkey SEO · 发布与内链验收",
+      "kind": "cron",
+      "status": "ACTIVE",
+      "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=19;BYMINUTE=30;BYSECOND=0",
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": "medium",
+      "updated_at": 1797409820795,
+      "target": {
+        "type": "project",
+        "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
+      },
+      "cwds": [
+        "/Users/mantou/project/front/flatkey-seo-roadmap",
+        "/Users/mantou/project/front/flatkey",
+        "/Users/mantou/project/front/rackrate",
+        "/Users/mantou/project/front/modelfit",
+        "/Users/mantou/project/front/blogger",
+        "/Users/mantou/project/front/rouge-cue",
+        "/Users/mantou/project/front/docs"
+      ],
+      "workdaysOnly": true
+    },
+    {
+      "id": "93bfe687-1f37-41b8-9530-57159dbc7c51",
+      "name": "Flatkey SEO · 每周关键词与选题研究",
+      "kind": "cron",
+      "status": "ACTIVE",
+      "rrule": "FREQ=WEEKLY;BYDAY=WE;BYHOUR=15;BYMINUTE=0;BYSECOND=0",
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": "medium",
+      "updated_at": 1797409830407,
+      "target": {
+        "type": "project",
+        "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
+      },
+      "cwds": [
+        "/Users/mantou/project/front/flatkey-seo-roadmap",
+        "/Users/mantou/project/front/flatkey",
+        "/Users/mantou/project/front/rackrate",
+        "/Users/mantou/project/front/modelfit",
+        "/Users/mantou/project/front/blogger",
+        "/Users/mantou/project/front/rouge-cue",
+        "/Users/mantou/project/front/docs"
+      ],
+      "workdaysOnly": true
+    },
+    {
+      "id": "6a3f4979-3b7d-45ac-ad77-3539a1a0f9d0",
+      "name": "Flatkey SEO · 周计划编排与送审",
+      "kind": "cron",
+      "status": "ACTIVE",
+      "rrule": "FREQ=WEEKLY;BYDAY=TH;BYHOUR=16,17;BYMINUTE=30;BYSECOND=0",
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": "medium",
+      "updated_at": 1797409824353,
+      "target": {
+        "type": "project",
+        "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
+      },
+      "cwds": [
+        "/Users/mantou/project/front/flatkey-seo-roadmap",
+        "/Users/mantou/project/front/flatkey",
+        "/Users/mantou/project/front/rackrate",
+        "/Users/mantou/project/front/modelfit",
+        "/Users/mantou/project/front/blogger",
+        "/Users/mantou/project/front/rouge-cue",
+        "/Users/mantou/project/front/docs"
+      ],
+      "workdaysOnly": true
+    },
+    {
+      "id": "79c1a021-e235-4f47-84d1-d75e7efb6a28",
+      "name": "Flatkey SEO · 月度增长与规则复盘",
+      "kind": "cron",
+      "status": "ACTIVE",
+      "rrule": "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=1;BYHOUR=10;BYMINUTE=45;BYSECOND=0",
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": "medium",
+      "updated_at": 1797409863985,
+      "target": {
+        "type": "project",
+        "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
+      },
+      "cwds": [
+        "/Users/mantou/project/front/flatkey-seo-roadmap",
+        "/Users/mantou/project/front/flatkey",
+        "/Users/mantou/project/front/rackrate",
+        "/Users/mantou/project/front/modelfit",
+        "/Users/mantou/project/front/blogger",
+        "/Users/mantou/project/front/rouge-cue",
+        "/Users/mantou/project/front/docs"
+      ],
+      "workdaysOnly": true
     }
   ],
   "verificationScope": [
@@ -225,6 +345,11 @@
     "seo",
     "automation-2",
     "efc7ab09-9b15-4a7e-869b-a3379227e21d",
-    "dde28eb9-940c-44b7-94aa-e7c9516733f5"
+    "dde28eb9-940c-44b7-94aa-e7c9516733f5",
+    "ada2a405-d9e5-410a-b7ef-d3da891ffdbf",
+    "3d06c11b-427f-4914-afd2-01ce2b64be24",
+    "93bfe687-1f37-41b8-9530-57159dbc7c51",
+    "6a3f4979-3b7d-45ac-ad77-3539a1a0f9d0",
+    "79c1a021-e235-4f47-84d1-d75e7efb6a28"
   ]
 }

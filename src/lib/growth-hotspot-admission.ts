@@ -1,5 +1,5 @@
+import { planningKeyword, seoKeywordLanguageMessage } from "./seo-keyword-scope";
 import { createHash } from "node:crypto";
-import { seoExtraCapacityProblem } from "./seo-extra-capacity";
 export { seoExtraCapacityProblem as hotspotCapacityProblem } from "./seo-extra-capacity";
 import { z } from "zod";
 import { activeGrowthHotspot, buildGrowthHotspotView } from "./growth-hotspots";
@@ -73,7 +73,8 @@ export function prepareHotspotAdmission(context: HotspotAdmissionContext, comman
   const pending = (reason: string, plan: WorkflowPlan | null = null): HotspotAdmissionDecision => ({ taskId, status: "pending", reason, planId: plan?.id ?? null, task, plan });
   const direction = context.strategy.directions.find(direction => direction.id === command.directionId);
   if (!direction || direction.revision !== command.revision || direction.decision?.revision !== command.revision || direction.decision.actor !== "human" || direction.decision.decision !== "approve") return pending("必须保留当前确切版本的人审方向批准；未用旧版本或方案批准代替");
-  if (!task || task.deletedAt || task.kind !== "blog" || !["flatkey.ai", "modelfit.cc"].includes(task.siteDomain) || task.channel && task.channel !== "website" || task.language === "ru") return pending("缺少范围内的真实原博客任务；不转换研究类型、不造替代任务或俄语源文");
+  if (!task || task.deletedAt || task.kind !== "blog" || !["flatkey.ai", "modelfit.cc"].includes(task.siteDomain) || task.channel && task.channel !== "website") return pending("缺少范围内的真实原博客任务，不转换研究类型或新建替代任务");
+  if (!planningKeyword({ language: task.language, keyword: task.keyword ?? undefined })) return pending(seoKeywordLanguageMessage);
   if (task.directionId !== direction.id || task.experimentId !== direction.experimentId) return pending("原任务尚未绑定该确切方向与实验，先沿原ID补齐真实关联");
   try { assertGrowthDirectionScope(context.strategy, task, now); } catch { return pending("原任务站点、话题、国家语种、类型或有效期不在当前人审方向范围"); }
   const view = buildGrowthHotspotView(context.strategy, context.workflow, context.plans, now);
@@ -92,10 +93,6 @@ export function prepareHotspotAdmission(context: HotspotAdmissionContext, comman
   if (!completeHotspotTaskResearch(task, now) || !item.researchComplete || Date.parse(task.researchReview!.reviewedAt) < Date.parse(item.eventAt) || Date.parse(task.researchReview!.duplicateCheckedAt) < Date.parse(item.eventAt)) return pending("原博客完整研究、Top10/实际前5页、去重、六项分析或E-E-A-T尚未齐全，批准已保存，补齐后人审入口重试");
   const existing = context.plans.find(plan => isExecutableWorkflowPlan(plan.status) && plan.taskIds.includes(task.id));
   if (existing) return { taskId, status: "reuse", reason: "原任务已在正式计划，只复用原ID、容量分类、来源及交付日，不再次登记或重复追加", planId: existing.id, task, plan: existing };
-  const extra = { ...task, capacityClass: "authorized_hotspot_extra" as const };
-  const scheduledIds = new Set([...context.plans.filter(plan => isExecutableWorkflowPlan(plan.status)).flatMap(plan => plan.taskIds), task.id]);
-  const capacityProblem = seoExtraCapacityProblem([...context.workflow.tasks.filter(row => row.id !== task.id), extra], scheduledIds, new Set([task.id]));
-  if (capacityProblem) return pending(capacityProblem);
   const duplicate = context.workflow.tasks.find(other => other.id !== task.id && !other.deletedAt && other.siteDomain === task.siteDomain && other.country === task.country && other.language === task.language && ["blog", "landing", "optimization", "cluster"].includes(other.kind)
     && (task.pageUrl && other.pageUrl === task.pageUrl || other.topicId === task.topicId && word(other.keyword) === word(task.keyword)));
   if (duplicate) return pending(`同页或同意图已有关联原任务 ${duplicate.id}，先核定复用，未重复追加或新造替代任务`);
@@ -113,6 +110,7 @@ export function rawWorkflowRecord<T extends WorkflowTask | WorkflowPlan>(record:
 export function prepareHotspotKeywordConfirmation(context: HotspotAdmissionContext, command: GrowthHotspotAdmissionCommand, now: Date) {
   const task = context.workflow.tasks.find(row => row.id === command.taskIds[0]);
   const direction = context.strategy.directions.find(row => row.id === command.directionId);
+  if (task && !planningKeyword({ language: task.language, keyword: task.keyword ?? undefined })) return { task: null, reason: seoKeywordLanguageMessage };
   if (!command.confirmOriginalKeyword || !task || !task.id.startsWith("seo-hotspot:") || task.source !== "human"
     || !task.keywordId || !task.keyword || !task.topicId || !task.country || GROWTH_MARKET_LANGUAGES[task.country] !== task.language
     || !["planned", "ready"].includes(task.status)

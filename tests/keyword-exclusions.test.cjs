@@ -57,12 +57,15 @@ const db = {
     },
   },
   topic: {
+    findUnique: async ({ where }) => state.topics.find(row => row.id === where.id) ?? null,
     findMany: async ({ where }) => state.topics.filter((topic) => where.text.in.includes(topic.text)),
     createMany: async ({ data }) => { state.topics.push(...data); },
   },
   siteTopic: { createMany: async () => ({ count: 0 }) },
   topicRelation: { createMany: async () => ({ count: 0 }) },
+  keywordRelation: { deleteMany: async () => ({count:0}) },
   keyword: {
+    findUnique: async ({ where }) => state.keywords.find(row => row.text === where.text) ?? null,
     createMany: async ({ data }) => { state.keywords.push(...data.map((keyword) => ({ active: true, ...keyword }))); },
     upsert: async ({ where, create, update }) => {
       state.keywordWrites += 1;
@@ -103,6 +106,7 @@ require.cache[prismaPath] = { id: prismaPath, filename: prismaPath, loaded: true
 const { rankingImportSchema } = require("../src/lib/ranking-import.ts");
 const { importSeo } = require("../src/lib/services/seo-import.ts");
 const { POST: review } = require("../src/app/api/keywords/review/route.ts");
+const { POST: createKeyword } = require("../src/app/api/keywords/route.ts");
 const { POST: importCsv } = require("../src/app/api/keywords/import/route.ts");
 
 beforeEach(() => {
@@ -117,9 +121,10 @@ beforeEach(() => {
 const observation = (keyword, overrides = {}) => ({ keyword, source: "ahrefs", region: "US", rank: 12, collectedAt: "2026-10-14T02:30:00Z", ...overrides });
 const payload = (overrides = {}) => rankingImportSchema.parse({ requestId: "exclusions-1", targetDomain: "flatkey.ai", ...overrides });
 const requestReview = (body) => review(new Request("http://localhost/api/keywords/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
-const requestCsv = (csv, siteDomain = "flatkey.ai") => {
+const requestCsv = (csv, language = "en", siteDomain = "flatkey.ai") => {
   const form = new FormData();
   form.set("siteDomain", siteDomain);
+  if (language !== null) form.set("language", language);
   form.set("file", new File([csv], "keywords.csv", { type: "text/csv" }));
   return importCsv(new Request("http://localhost/api/keywords/import", { method: "POST", body: form }));
 };
@@ -136,6 +141,20 @@ test("mixed JSON imports skip reviewed exclusions across inventory, queries and 
   assert.equal(state.pages.length, 0);
   assert.equal(state.links.find((row) => row.siteDomain === "flatkey.ai" && row.keywordId === "remove").active, false);
   assert.equal(state.keywords.find((row) => row.id === "remove").active, true);
+});
+
+test("language scope on planned keywords leaves historical multilingual page and rank observations intact", async () => {
+  state.keywords.push({id:"br-history",text:"preço da API Claude",active:true});
+  state.links.push(link("flatkey.ai","br-history"));
+  const before = structuredClone(state.links);
+  const result = await importSeo(payload({requestId:"historical-br-ranks",
+    observations:[observation("preço da API Claude",{region:"BR"})],
+    pages:[observation("preço da API Claude",{region:"BR",url:"https://flatkey.ai/pt/blog/claude"})],
+  }));
+  assert.equal(result.imported,2);
+  assert.equal(state.observations[0].keywordId,"br-history");
+  assert.equal(state.pages[0].region,"BR");
+  assert.deepEqual(state.links,before);
 });
 
 test("automatic discoveries cannot resurrect excluded keywords and retry counts stay stable after a restore", async () => {
@@ -236,6 +255,38 @@ test("review rejects empty, unscoped and oversized requests before writing", asy
     assert.equal(response.status, 400);
   }
   assert.equal(state.links.find((row) => row.keywordId === "keep").active, true);
+});
+
+test("manual keyword creation needs an explicit English or Spanish term, regardless of market", async () => {
+  const create = (text, language) => createKeyword(new Request("http://localhost/api/keywords", {
+    method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({text,language,topicId:"topic-1",country:"US"}),
+  }));
+  for (const language of [undefined, null, "US", "pt-BR", "ja"]) {
+    assert.equal((await create("model api pricing", language)).status,400);
+  }
+  assert.equal((await create("モデルの料金","en")).status,400);
+  assert.equal(state.keywordWrites,0);
+  assert.equal((await create("precios de API","es-MX")).status,201);
+  assert.equal((await create("GPU pricing","en-GB")).status,201);
+});
+
+test("CSV validates language before creating keywords, including per-row overrides and regional tags", async () => {
+  const csv = "keyword,topic,us_volume\nGPU rental,LLM API Routing,120\n";
+  for (const language of [null, "US", "pt-BR", "ja"]) {
+    const response = await requestCsv(csv,language);
+    assert.equal(response.status,400);
+    assert.match((await response.json()).errors[0].message,/language/);
+  }
+  assert.equal(state.keywordWrites,0);
+  const response = await requestCsv("keyword,topic,language,us_volume\nGPU rental,LLM API Routing,en-US,120\nalquiler de GPU,LLM API Routing,es-ES,10\naluguel de GPU,LLM API Routing,pt-BR,75\nmodelo de GPU,LLM API Routing,,20\nモデルの料金,LLM API Routing,en,15\n","en");
+  assert.equal(response.status,200);
+  const result = await response.json();
+  assert.equal(result.created,2);
+  assert.equal(result.skipped,3);
+  assert.deepEqual(result.errors.map(row=>row.row),[4,5,6]);
+  assert.deepEqual(state.keywords.slice(2).map(row=>row.text),["GPU rental","alquiler de GPU"]);
+  assert.equal((await requestCsv("keyword,topic,br_volume\nprecio de API,LLM API Routing,20\n","es-419")).status,200);
+  assert.equal(state.volumes.at(-1).region,"BR");
 });
 
 test("CSV imports skip excluded words regardless of casing and preserve active words and shared global state", async () => {

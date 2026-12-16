@@ -7,6 +7,7 @@ import { isAbsolute, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { planningKeyword, seoKeywordLanguageMessage } from "../seo-keyword-scope";
 import { analyticsObservationSchema, analyticsSiteForProperty, scopedAnalytics } from "../seo-analytics";
 import { CLUSTER_SITES } from "../seo-cluster-sites";
 import { latestClosedLa7DayRange, shiftDay, weeklyReportRange } from "../seo-date-range";
@@ -57,6 +58,15 @@ export async function loadGrowthStrategy(localPreview = false) {
 export async function saveGrowthStrategy(raw: unknown, actor: "human" | "collector", localPreview = false, now = new Date()) {
   const command = growthStrategyCommandSchema.parse(raw), requestHash = growthHash({ actor, command });
   if (command.action === "save_quarter_plan" && command.plan.version === "quarter-planning-v1") throw new GrowthStrategyError("legacy_allocation_read_only", "新季度方案统一GPU/API/其他70/25/5", 422);
+  const assertPlanningScope = (state: GrowthStrategy, data: GrowthWorkspace) => {
+    const ids = command.action === "save_quarter_plan" ? command.plan.targetIds
+      : command.action === "approve_quarter_plan" ? state.quarterPlanning?.plan.targetIds : undefined;
+    if (!ids) return;
+    const targets = new Map(data.targets.map(row => [row.id, row]));
+    if (ids.some(id => !planningKeyword(targets.get(id) ?? {}))) {
+      throw new GrowthStrategyError("keyword_language_scope", seoKeywordLanguageMessage, 422);
+    }
+  };
   const assertApprovalContract = (state: GrowthStrategy) => {
     if (command.action === "approve_quarter_plan" && (!state.quarterPlanning || state.quarterPlanning.plan.version === "quarter-planning-v1")) throw new GrowthStrategyError("legacy_approval_read_only", "旧待审草稿不能作为新季度基座", 422);
     if (state.baseline?.planHash && command.action === "save_quarter_plan" && command.plan.version !== QUARTER_NEW_WORD_VERSION) throw new GrowthStrategyError("legacy_allocation_read_only", "新版已启用，历史季度只读", 422);
@@ -98,6 +108,7 @@ export async function saveGrowthStrategy(raw: unknown, actor: "human" | "collect
       const local = await readLocal(directory), replay = local.events.find(event => event.requestId === requestId);
       if (replay) { if (replay.requestHash !== requestHash) throw new GrowthStrategyError("idempotency_conflict", "同一请求编号已用于不同内容或身份"); return { state: replay.state, replay: true, storage: "local_preview" }; }
       assertApprovalContract(local.state);
+      assertPlanningScope(local.state, workspace);
       const state = growthStrategyStoredSchema.parse(prepareGrowthStrategyMutation(local.state, command, actor, workspace, workflow.publications,
         workflow.tasks.map(task => task.id), now, contextFor(local.state, workspace, workflow.tasks, workflow.plan ? [workflow.plan] : [])));
       local.state = state; local.events.push({ requestId, requestHash, state });
@@ -127,6 +138,7 @@ export async function saveGrowthStrategy(raw: unknown, actor: "human" | "collect
       db: tx,
       workflow: workflowSnapshot(references.map(row => ({ kind: row.kind, record: row.payload })) as unknown as WorkflowStoredRow[], { allHistory: true }, "database", now),
     });
+    assertPlanningScope(current, transactionWorkspace);
     const state = growthStrategyStoredSchema.parse(prepareGrowthStrategyMutation(current, command, actor, transactionWorkspace, publications,
       tasks.map(task => task.id), now, contextFor(current, transactionWorkspace, tasks, plans)));
     const data = { kind: GROWTH_STRATEGY_KIND, recordId: GROWTH_QUARTER_ID, weekStart: "2026-11-23", siteDomain: null, status: state.baseline ? "frozen" : "draft", version: state.version, payload: json(state) };

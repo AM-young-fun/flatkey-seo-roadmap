@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { discoveryMarkets } from "@/lib/seo-discovery-scope";
 import { SERP_CONFIG_ID } from "@/lib/dataforseo-serp";
 import { serpPeriod,serpPeriodFromKey,nextSerpPeriodKey } from "@/lib/serp-periods";
 import { periodDiscoveryIds,growthPeriodCanAdvance } from "@/lib/growth-cadence";
@@ -38,7 +39,7 @@ export async function prepareDueGrowthPeriod(now=new Date()){
  if(!state){try{state=(await saveGrowthCollection({action:"prepare",requestId:`due-prepare:${period.key}`,periodKey:period.key,expectedVersion:0},"collector",now)).state;prepared=true;}catch{state=await readGrowthCollection(period.key);if(!state)gaps.push("SERP_MANIFEST_PREPARE_UNAVAILABLE");}}
  if(state&&state.manifest.scopePolicy!==GROWTH_COLLECTION_POLICY)gaps.push("SERP_DEPRECATED_SCOPE_REQUIRES_REVIEW");
  const labs=[];
- for(const [country,language] of [["US","en"],["JP","ja"],["ES","es-ES"],["BR","pt-BR"]]){
+ for(const [country,language] of discoveryMarkets){
   const id=`period_${period.key}_${country}`;let s=await loadGrowthDiscovery(id);
   if(!s){try{s=(await saveGrowthDiscovery({action:"prepare",id,expectedVersion:0,periodKey:period.key,site:"flatkey.ai",country,language,limit:1000,maxPages:1},"collector",now)).state;prepared=true;}catch{s=await loadGrowthDiscovery(id);if(!s)gaps.push(`LABS_${country}_ORIGINAL_LEDGER_OR_PREPARE_REQUIRES_REVIEW`);}}
   if(s)labs.push({id:s.id,version:s.version,manifestHash:s.manifest.hash,maxCostMicros:s.manifest.maxCostMicros,approved:Boolean(s.approval),expiresAt:s.manifest.expiresAt});

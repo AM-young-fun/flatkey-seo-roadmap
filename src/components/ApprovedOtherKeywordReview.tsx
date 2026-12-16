@@ -51,7 +51,7 @@ export function ApprovedOtherKeywordReview() {
   const [running, setRunning] = useState(false);
   const refreshing = useActionFeedback("正在读取本批采集回执…");
   useBusyIndicator(running, "正在处理本批采集回执…");
-  const [query, setQuery] = useState(""), [country, setCountry] = useState("all"), [filter, setFilter] = useState("all");
+  const [query, setQuery] = useState(""), [filter, setFilter] = useState("all");
   const [page, setPage] = useState(1);
   const mounted = useRef(true), stopped = useRef(false), busy = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; stopped.current = true; }; }, []);
@@ -60,10 +60,9 @@ export function ApprovedOtherKeywordReview() {
   const filtered = useMemo(() => {
     const text = normalize(query);
     return (rows ?? []).filter(row => (!text || normalize(`${row.keyword} ${row.keywordId} ${row.gap ?? ""} ${row.originalTargetUrls.join(" ")}`).includes(text)) &&
-      (country === "all" || row.country === country) &&
       (filter === "all" || (filter === "ranked" && row.ranked === true) || (filter === "outside" && row.ranked === false) ||
         (filter === "pending" && row.ranked === null) || (filter === "reused" && row.reused)));
-  }, [rows, query, country, filter]);
+  }, [rows, query, filter]);
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pages), shown = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const completed = data?.countries.reduce((total, row) => total + row.completeCount, 0) ?? 0;
@@ -117,7 +116,6 @@ export function ApprovedOtherKeywordReview() {
       <p className={styles.note}>有排名词数包含明确标记的1个复用词，各原词只计一次。中性词按本次已确认的查询环境采集，不改原主国家，也不把旧数据库国家证据当成实时最高排名。</p>
       <div className={styles.filters}>
         <label className={styles.search}>筛选关键词<input type="search" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} placeholder="搜索原词、编号、页面或缺口" /></label>
-        <label>国家<select value={country} onChange={event => { setCountry(event.target.value); setPage(1); }}><option value="all">全部国家</option>{Object.entries(countries).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         <label>结果<select value={filter} onChange={event => { setFilter(event.target.value); setPage(1); }}><option value="all">全部结果</option><option value="ranked">已确认有排名</option><option value="outside">前100名未见本站</option><option value="pending">待结果／待完整性核对</option><option value="reused">复用原结果</option></select></label>
       </div>
       <p className={styles.note} aria-live="polite">筛选后 {count(filtered.length)} / {count(data.totalKeywordCount)} 个关键词 · 每页 {pageSize} 个</p>

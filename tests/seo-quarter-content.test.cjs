@@ -143,7 +143,8 @@ test('an approved capacity week accepts fully researched original words from all
 });
 
 test('supplement intake requires 200 unique cross-site words with immutable Ahrefs provenance and actual research dates', () => {
- const { satelliteQuarterCommandSchema, satelliteQuarterHash, satelliteQuarterProblem } = require('../src/lib/satellite-quarter.ts');
+ const { satelliteQuarterHash } = require('../src/lib/satellite-quarter-hash.ts');
+ const { satelliteQuarterCommandSchema, satelliteQuarterProblem } = require('../src/lib/satellite-quarter.ts');
  const approved = state();
  approved.baseline.targets = approved.baseline.targets.slice(0, 1000);
  approved.baseline.planHash = approved.quarterPlanning.hash;

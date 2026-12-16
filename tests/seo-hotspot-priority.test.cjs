@@ -125,11 +125,29 @@ test("expired priority falls back to the original ordinary task order", () => {
   assert.deepEqual(dueTasks(value, "cluster", now).candidates.map(row => row.task.id), ["older", "expired"]);
 });
 
-test("registered extra work follows due regular tasks and leaves later regular slots protected", () => {
+test("due hotspots follow due regular tasks without waiting for future slots, while growth still waits", () => {
   const regular = task("regular", { dueAt: "2026-11-23T07:00:00Z" });
   const extra = task("extra", { capacityClass: "authorized_hotspot_extra", evidence: pair() });
   assert.deepEqual(dueTasks(snapshot([extra, regular]), "cluster", now).candidates.map(row => row.task.id), ["regular", "extra"]);
   const later = { ...regular, dueAt: "2026-11-23T09:30:00Z" };
-  assert.deepEqual(dueTasks(snapshot([extra, later]), "cluster", now).candidates, []);
+  const growth = task("growth", { capacityClass: "authorized_weekly_growth_extra" });
+  assert.deepEqual(dueTasks(snapshot([extra, later, growth]), "cluster", now).candidates.map(row => row.task.id), ["extra"]);
+  assert.deepEqual(dueTasks(snapshot([growth, later]), "cluster", new Date(later.dueAt)).candidates.map(row => row.task.id), ["regular", "growth"]);
   assert.deepEqual(dueTasks(snapshot([extra, { ...later, status: "verified" }]), "cluster", now).candidates.map(row => row.task.id), ["extra"]);
+});
+
+test("multiple registered hotspot blogs respect exact due time, research, dependencies and review", () => {
+  const blog = (id, patch = {}) => task(id, { siteDomain: "flatkey.ai", kind: "blog", status: "ready",
+    capacityClass: "authorized_hotspot_extra", evidence: pair(), research: { evidence: pair() }, ...patch });
+  const later = "2026-11-23T08:00:00.001Z";
+  const input = snapshot([
+    task("later-regular", { dueAt: later }),
+    blog("first"), blog("second"), blog("now", { dueAt: now.toISOString() }),
+    blog("future", { dueAt: later }), blog("needs-research", { status: "researching", research: null }),
+    blog("unverified", { dependencies: ["original-research"] }), blog("review", { status: "review_pending" }),
+  ]);
+  input.workWeek.reviewOrReleaseTaskIds.push("review");
+  const before = structuredClone(input);
+  assert.deepEqual(dueTasks(input, "blog", now).candidates.map(row => row.task.id), ["first", "second", "now"]);
+  assert.deepEqual(input, before);
 });

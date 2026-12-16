@@ -1,3 +1,4 @@
+import { ConfirmedKeywordTargets } from "@/components/ConfirmedKeywordTargets";
 import { GrowthCollectionReview } from "@/components/GrowthCollectionReview";
 import { KeywordOpportunities } from "@/components/KeywordOpportunities";
 import { KeywordDetails } from "@/components/KeywordDetails";
@@ -17,9 +18,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   </main>;
   if (params.view === "new") return <KeywordGoals />;
   if (params.view === "analysis" || params.details || params.targetUrl) return <KeywordOpportunities />;
-  if (params.view === "legacy" || params.keyword || params.status || params.crossLanguage || params.business) return <KeywordDetails initialBusiness={params.business === "FLATKEY_API" || params.business === "CLOUD_GPU" ? params.business : "all"}
-    initialSearch={typeof params.keyword === "string" ? params.keyword : ""} initiallyOptimized={params.status === "optimized"}
-    initialCrossLanguage={params.crossLanguage === "1"} />;
+  if (params.view === "legacy" || params.keyword || params.status || params.business) return <KeywordDetails initialBusiness={params.business === "FLATKEY_API" || params.business === "CLOUD_GPU" ? params.business : "all"}
+    initialSearch={typeof params.keyword === "string" ? params.keyword : ""} initiallyOptimized={params.status === "optimized"} />;
+  if (!params.tab && !params.target && !params.pool && !params.topic && !params.publishedView && !params.hotspotTopic) {
+    const value = (key: string) => typeof params[key] === "string" ? params[key].slice(0, 240) : "";
+    const initial = { site: value("site") || "all",
+      language: value("language") || "all", search: value("q") };
+    return <ConfirmedKeywordTargets key={JSON.stringify(initial)} initial={initial} />;
+  }
   const tab = parseGrowthKeywordTab(params.tab);
   const hotspots = tab === "hotspots";
   const hotspotTopic = hotspots && typeof params.hotspotTopic === "string" ? params.hotspotTopic : undefined;

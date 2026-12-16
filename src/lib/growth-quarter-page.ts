@@ -1,3 +1,4 @@
+import { isSeoKeywordLanguage, planningKeyword } from "./seo-keyword-scope";
 import type { GrowthWorkspace } from "./growth-types";
 import { seoTablePage } from "./seo-table-page";
 import { linkedPublishedKeywordUrls } from "./growth-keyword-inventory";
@@ -6,8 +7,9 @@ import { growthCounts, growthRelatedTargets, growthTopicContains, growthTopicTar
 type QuarterQuery = { scope: GrowthScope; topicId?: string; page: number; related: boolean; selected?: string; newOnly?: boolean };
 
 export function growthQuarterPage(full: GrowthWorkspace, query: QuarterQuery) {
-  const data = quarterTargetWorkspace(full);
-  const frozenTotal = data.quarter?.keywordCount ?? null;
+  const data = quarterTargetWorkspace({ ...full, targets: full.targets.filter(row => planningKeyword(row)),
+    markets: full.markets.filter(row => isSeoKeywordLanguage(row.language)) });
+  const frozenTotal = data.quarter ? data.targets.length : null;
   const selectedPublished = query.newOnly && query.selected ? data.targets.find(target => target.id === query.selected && linkedPublishedKeywordUrls(target, data.generatedAt).length) : undefined;
   if (query.newOnly) data.targets = data.targets.filter(target => !linkedPublishedKeywordUrls(target, data.generatedAt).length);
   const topic = query.topicId ? data.topics.find(item => item.topicId === query.topicId

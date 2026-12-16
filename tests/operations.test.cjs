@@ -39,7 +39,7 @@ test("configured schedule and unfinished heartbeat cannot masquerade as successf
   const priorRun = { startedAt: new Date("2026-11-16T15:55:00Z"), completedAt: new Date("2026-11-16T15:56:00Z"), status: "COMPLETED" };
   assert.equal(schedulerState(priorRun, new Date("2026-11-17T02:09:59Z")), "HEALTHY");
   assert.equal(schedulerState(priorRun, new Date("2026-11-18T02:09:59Z")), "OVERDUE");
-  assert.equal(schedulerState(priorRun, new Date("2026-11-17T03:26:00Z")), "OVERDUE");
+  assert.equal(schedulerState(priorRun, new Date("2026-11-17T03:31:00Z")), "OVERDUE");
   assert.equal(plannedRankingTime(now, null), "2026-10-20T02:30:00.000Z");
   assert.equal(plannedRankingTime(now, new Date("2026-11-03T02:30:00Z")), "2026-11-05T00:00:00.000Z");
   const due = new Date("2026-10-20T02:30:00Z");
@@ -58,7 +58,7 @@ test("operational view reads metadata only and distinguishes online ranking from
   assert.equal(status.plans[0].state, "自动付费未启用");
   assert.equal(status.plans[0].nextAt, "2026-10-20T02:30:00.000Z");
   const localCollection = status.plans.find(row => row.id === "seo-16-00-ga4-search-console");
-  assert.equal(localCollection.cadence, "每日 11:00");
+  assert.equal(localCollection.cadence, "工作日 11:00");
   assert.equal(localCollection.location, "Codex · 本机在线执行");
   assert.ok(!status.plans.some(row => row.id === "10-30-seo"));
   const actualPlan = configuredAutomationPlans(new Date("2026-10-19T08:00:00Z")).find(row => row.id === "automation");
@@ -76,7 +76,7 @@ test("actual Codex configuration keeps paused tasks unscheduled and first-weekda
   assert.equal(rules.find(row => row.id === "seo-16-00-ga4-search-console").nextAt, observedNext("seo-16-00-ga4-search-console", "2026-11-10T03:00:00.000Z"));
   assert.equal(rules.find(row => row.id === "seo-18-00").nextAt, observedNext("seo-18-00", "2026-11-10T10:00:00.000Z"));
   assert.equal(rules.find(row => row.id === "automation").nextAt, observedNext("automation", "2026-11-12T06:20:00.000Z"));
-  assert.equal(nextAutomationTime("FREQ=DAILY;BYHOUR=16;BYMINUTE=0", new Date("2026-09-18T09:00Z"), "ACTIVE", true), "2026-09-20T08:00:00.000Z");
+  assert.equal(nextAutomationTime("FREQ=DAILY;BYHOUR=16;BYMINUTE=0", new Date("2026-09-18T09:00Z"), "ACTIVE", true), "2026-09-21T08:00:00.000Z");
   assert.ok(!rules.some(row => row.id === "seo-14-30"));
   const afterFriday = configuredAutomationPlans(new Date("2026-11-20T15:16:00Z"));
   assert.equal(afterFriday.find(row => row.id === "flatkey-5").nextAt, observedNext("flatkey-5", "2026-11-23T02:15:00.000Z"));
@@ -105,9 +105,9 @@ test("operations API needs a real session; denied reads never touch the database
   assert.ok((await response.json()).records.length > 0);
 });
 
-test("schedule API paginates configuration and avoids querying historical execution records", async t => {
+test("schedule API paginates configuration independently of provider operations", async t => {
   const { prisma } = require("../src/lib/prisma.ts");
-  for (const source of [prisma.schedulerCheck, prisma.serpMonitorRun, prisma.dataForSeoRun, prisma.weeklyTraffic, prisma.collectorRun, prisma.seoWorkflowRecord]) {
+  for (const source of [prisma.serpMonitorRun, prisma.dataForSeoRun, prisma.weeklyTraffic, prisma.collectorRun]) {
     t.mock.method(source, "findMany", async () => assert.fail("schedule only needs configuration"));
   }
   t.mock.method(globalThis, "fetch", async () => assert.fail("schedule must not call providers"));
@@ -121,12 +121,15 @@ test("schedule API paginates configuration and avoids querying historical execut
     assert.equal(data.executionEvidence, "available");
     assert.equal(data.page, page);
     assert.equal(data.records, undefined);
+    assert.deepEqual(data.receipts, []);
+    assert.equal(data.configurationVerifiedAt, automationConfig.verifiedAt);
     assert.equal(data.controls, undefined);
     return data;
   }));
   const rows = [...first.rows, ...second.rows];
+  for (let page = 3; page <= first.pageCount; page++) rows.push(...(await (await GET(new Request(url + page))).json()).rows);
   assert.equal(first.rows.length, 10);
-  assert.equal(first.total, 11);
+  assert.equal(first.total, automationConfig.tasks.length + 2);
   assert.equal(first.total, rows.length);
   assert.equal(new Set(rows.map(row=>row.id)).size, first.total);
   assert.equal(rows.filter(row=>row.name.startsWith("Flatkey 外链")).length, 2);
@@ -186,8 +189,80 @@ test("free discovery and daily follow-up are separate local schedules", () => {
   const plans = configuredAutomationPlans(new Date("2026-12-16T04:00:00Z"));
   const weekly = plans.find(p => p.id === "efc7ab09-9b15-4a7e-869b-a3379227e21d");
   const daily = plans.find(p => p.id === "dde28eb9-940c-44b7-94aa-e7c9516733f5");
-  assert.equal(weekly.cadence, "周一 09:15");
-  assert.equal(weekly.nextAt, observedNext(weekly.id, "2026-12-21T01:15:00.000Z"));
-  assert.equal(daily.cadence, "每日 09:45");
-  assert.equal(daily.nextAt, observedNext(daily.id, "2026-12-17T01:45:00.000Z"));
+  assert.equal(weekly.cadence, "周一 10:35");
+  assert.equal(weekly.nextAt, observedNext(weekly.id, "2026-12-21T02:35:00.000Z"));
+  assert.equal(daily.cadence, "工作日 10:50");
+  assert.equal(daily.nextAt, observedNext(daily.id, "2026-12-17T02:50:00.000Z"));
+});
+
+test("displayed slots and predictions stay synchronized across Shanghai weekdays and month ends", () => {
+  const { automationCadence } = require("../src/lib/operations.ts");
+  const cases = [
+    ["FREQ=DAILY;BYHOUR=20,8,16,12,16;BYMINUTE=0;BYSECOND=0", "每日 08:00、12:00、16:00、20:00", "2026-12-16T04:00Z", "2026-12-16T08:00:00.000Z"],
+    ["FREQ=DAILY;BYHOUR=8,12,16,20;BYMINUTE=0", "每日 08:00、12:00、16:00、20:00", "2026-12-16T12:00Z", "2026-12-17T00:00:00.000Z"],
+    ["FREQ=DAILY;BYHOUR=19;BYMINUTE=30", "每日 19:30", "2026-12-16T11:29:59Z", "2026-12-16T11:30:00.000Z"],
+    ["FREQ=WEEKLY;BYDAY=WE;BYHOUR=15;BYMINUTE=0", "周三 15:00", "2026-12-16T07:00:00Z", "2026-12-23T07:00:00.000Z"],
+    ["FREQ=WEEKLY;BYDAY=TH;BYHOUR=16,17;BYMINUTE=30", "周四 16:30、17:30", "2026-12-17T08:30Z", "2026-12-17T09:30:00.000Z"],
+    ["RRULE:FREQ=MONTHLY;BYMONTHDAY=1;BYHOUR=9;BYMINUTE=00", "每月 1 日 09:00", "2026-12-31T16:00:00Z", "2027-01-01T01:00:00.000Z"],
+    ["FREQ=MONTHLY;BYMONTHDAY=1;BYHOUR=9;BYMINUTE=0", "每月 1 日 09:00", "2027-01-01T01:00:00Z", "2027-02-01T01:00:00.000Z"],
+    ["FREQ=MONTHLY;BYMONTHDAY=31;BYHOUR=9;BYMINUTE=0", "每月 31 日 09:00", "2027-01-31T01:00:00Z", "2027-03-31T01:00:00.000Z"],
+  ];
+  for (const [rule, text, now, expected] of cases) {
+    assert.equal(automationCadence(rule), text);
+    assert.equal(nextAutomationTime(rule, new Date(now), "ACTIVE"), expected);
+    assert.equal(nextAutomationTime(rule, new Date(now), "PAUSED"), null);
+  }
+  for (const body of ["FREQ=MONTHLY;BYMONTHDAY=32", "FREQ=WEEKLY", "FREQ=DAILY;INTERVAL=2",
+    "FREQ=MONTHLY;BYMONTHDAY=1;BYDAY=MO", "FREQ=DAILY;BYSECOND=1", "FREQ=DAILY;BYHOUR=10"]) {
+    const rule = body + ";BYHOUR=9;BYMINUTE=0";
+    assert.equal(automationCadence(rule), "时段待核实");
+    assert.equal(nextAutomationTime(rule, new Date(), "ACTIVE"), null);
+  }
+});
+
+test("schedule receipts expose validated states only, not workflow text, IDs or guessed successes", async t => {
+  const { loadAutomationSchedulePage } = require("../src/lib/services/operations.ts");
+  const { prisma } = require("../src/lib/prisma.ts");
+  const { record } = require("../scripts/server-seo-receipt.cjs").collectionReceipt({
+    runId: "125", sha: "a".repeat(40), startedAt: "2026-12-14T01:00:00Z", completedAt: "2026-12-14T01:01:00Z",
+    result: { imported: 20, expected: 20, missing: 0, failures: 0, unavailable: 0, windows: [] },
+  });
+  t.mock.method(prisma.seoWorkflowRecord, "findMany", async query => {
+    assert.deepEqual(query.select, { payload: true });
+    assert.equal(query.where.kind, "run");
+    return [
+      { payload: { ...record, version: 1, nextAction: "PRIVATE_NOTES" } },
+      { payload: { ...record, id: "failed", status: "failed", failureReason: "PRIVATE_FAILURE" } },
+      { payload: { ...record, id: "partial", status: "partial", coverage: "partial", failureReason: "PRIVATE_FAILURE" } },
+      { payload: { ...record, id: "missing", completedAt: null } },
+      { payload: { ...record, id: "bad-clock", completedAt: "2026-12-14T00:00:00Z" } },
+    ];
+  });
+  t.mock.method(prisma.schedulerCheck, "findMany", async query => {
+    assert.deepEqual(query.select, { startedAt: true, completedAt: true, status: true });
+    return [{ startedAt: new Date("2026-12-14T02:59Z"), completedAt: null, status: "COMPLETED" }];
+  });
+  const data = await loadAutomationSchedulePage(1, new Date("2026-12-16T00:00:00Z"));
+  assert.deepEqual(data.receipts.map(row => row.outcome), ["unverified", "completed", "failed", "partial"]);
+  assert.equal(data.executionEvidence, "partial");
+  assert.match(data.evidenceNote, /未通过校验/);
+  assert.doesNotMatch(JSON.stringify(data), /PRIVATE_|server-collection-125|github.com|costMicros|project_id|cwds|evidence\W/);
+});
+
+test("a failed receipt source preserves independent reads and the actual configuration", async t => {
+  const { loadAutomationSchedulePage } = require("../src/lib/services/operations.ts");
+  const { prisma } = require("../src/lib/prisma.ts");
+  t.mock.method(prisma.seoWorkflowRecord, "findMany", async () => { throw Error("PRIVATE_FAILURE"); });
+  const checks = t.mock.method(prisma.schedulerCheck, "findMany", async () => [
+    { startedAt: new Date("2026-12-14T01:00Z"), completedAt: null, status: "FAILED" },
+  ]);
+  const partial = await loadAutomationSchedulePage(1);
+  assert.equal(partial.executionEvidence, "partial");
+  assert.equal(partial.receipts[0].outcome, "failed");
+  assert.doesNotMatch(JSON.stringify(partial), /PRIVATE_FAILURE/);
+  checks.mock.mockImplementation(async () => { throw Error("missing"); });
+  const unavailable = await loadAutomationSchedulePage(1);
+  assert.equal(unavailable.executionEvidence, "unavailable");
+  assert.ok(unavailable.rows.some(row => row.configurationState === "enabled"));
+  assert.deepEqual(unavailable.receipts, []);
 });

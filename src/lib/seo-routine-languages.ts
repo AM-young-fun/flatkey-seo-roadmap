@@ -1,5 +1,6 @@
+import { isSeoKeywordWork, planningKeyword, seoKeywordLanguageMessage } from "./seo-keyword-scope";
 import { isSeoExtraCapacity } from "./seo-extra-capacity";
-import type { WorkflowTask } from "./seo-workflow";
+import type { WorkflowPublication, WorkflowTask } from "./seo-workflow";
 
 export const ROUTINE_LANGUAGE_START = "2026-11-27";
 export const ROUTINE_LANGUAGE_GROUPS = ["zh-CN", "ja", "en", "es-ES", "other"] as const;
@@ -12,7 +13,7 @@ export function routineLanguageGroup(language: string | null | undefined): Routi
   return language && authorizedOther.has(language) ? "other" : null;
 }
 
-/** Equal shares, with one continuous sequence across uneven daily capacities. */
+/** Reproduce the archived five-language baseline, never a quota for new keywords. */
 export function routineLanguageBudget(total: number, offset = 0): Record<RoutineLanguageGroup, number> {
   if (!Number.isSafeInteger(total) || !Number.isSafeInteger(offset) || total < 0 || offset < 0) throw new RangeError("Invalid routine language capacity");
   const groups = ROUTINE_LANGUAGE_GROUPS.length, equal = Math.floor(total / groups), extra = total % groups;
@@ -32,36 +33,27 @@ export const isRoutineKeywordTask = (task: WorkflowTask) => !task.deletedAt && !
 
 type LanguageProblem = { code: string; message: string };
 
-/** Enforce the aggregate share and the same remainder rotation per day. */
+/** New EN/ES work shares the existing total. Committed work retains its original slots. */
 export function routineLanguageProblems(options: {
   tasks: readonly WorkflowTask[];
+  publications?: readonly WorkflowPublication[];
   committedIds: ReadonlySet<string>;
   capacity: number;
   offset?: number;
   dailySlots?: ReadonlyMap<string, number>;
 }): LanguageProblem[] {
-  const { committedIds, capacity, offset, dailySlots } = options;
+  const { committedIds, capacity, dailySlots } = options;
   const tasks = options.tasks.filter(isRoutineKeywordTask);
   const additions = tasks.filter(task => !committedIds.has(task.id));
-  const scope = additions.find(task => !routineLanguageGroup(task.language));
-  if (scope) return [{ code: "routine_keyword_language_scope", message: `任务 ${scope.id} 须使用已核定的原词语种；俄语仅走原翻译流程` }];
   if (!additions.length) return [];
-
-  const count = (rows: readonly WorkflowTask[], group: RoutineLanguageGroup) => rows.filter(task => routineLanguageGroup(task.language) === group).length;
-  const remaining = routineLanguageBudget(capacity, offset), priorTasks = tasks.filter(task => committedIds.has(task.id));
-  for (const group of ROUTINE_LANGUAGE_GROUPS) {
-    // Earlier commitments can exceed today's target; they keep their slots,
-    // while further work in a full group is held for a later allocation.
-    if (count(tasks, group) > Math.max(remaining[group], count(priorTasks, group))) {
-      return [{ code: "routine_weekly_language_capacity", message: `新关键词任务的 ${group} 周语种名额已满；保留已排任务，并如实记录其他合格语种的缺口` }];
-    }
+  if (additions.some(task => isSeoKeywordWork(task, options.publications) && !planningKeyword(task))) {
+    return [{ code: "routine_keyword_language_scope", message: seoKeywordLanguageMessage }];
   }
-  const dayBudgets = dailySlots ? routineDailyLanguageBudgets([...dailySlots].map(([date, slots]) => ({ date, slots })), offset) : [];
-  for (const { date, counts } of dayBudgets) {
+  if (tasks.length > capacity) return [{ code: "routine_weekly_language_capacity", message: "本周关键词任务总名额已满，保留已排任务" }];
+  for (const [date, slots] of dailySlots ?? []) {
     const dayTasks = tasks.filter(task => localDate.format(new Date(task.dueAt)) === date);
-    const prior = dayTasks.filter(task => committedIds.has(task.id));
-    for (const group of ROUTINE_LANGUAGE_GROUPS) if (count(dayTasks, group) > Math.max(counts[group], count(prior, group))) {
-      return [{ code: "routine_daily_language_capacity", message: `${date} 的 ${group} 语种任务超出当日名额；保留原计划并在后续原时段平衡语种` }];
+    if (dayTasks.length > slots && dayTasks.some(task => !committedIds.has(task.id))) {
+      return [{ code: "routine_daily_language_capacity", message: `${date} 的关键词任务超出当日名额` }];
     }
   }
   return [];

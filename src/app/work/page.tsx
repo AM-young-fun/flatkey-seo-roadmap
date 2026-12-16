@@ -16,12 +16,13 @@ const formerPanels: Record<string, string> = {
 
 export default async function Page({ searchParams }: { searchParams: Promise<WorkspaceSearchParams> }) {
   const { panel, ...params } = await searchParams;
+  if (params.view === "hotspots" || params.view === "followups") redirect(params.view === "hotspots" ? "/results?view=hot" : "/results?view=work");
   if (typeof panel === "string" && Object.hasOwn(formerPanels, panel)) {
     redirect(workspaceRedirectHref(formerPanels[panel], params));
   }
   if (params.new === "1") {
     const query = new URLSearchParams({ view: "new" });
-    for (const key of ["keyword", "targetUrl", "country", "site"]) {
+    for (const key of ["keyword", "targetUrl", "language", "site"]) {
       const value = params[key];
       if (typeof value === "string") query.set(key, value);
     }

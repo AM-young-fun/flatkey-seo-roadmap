@@ -35,7 +35,7 @@ function sample(weekStart = start) {
     cadence: "growth", executionRange: { start: weekStart, end: shiftDay(weekStart, 6) },
     landing: 2, clusterLanding: landings, apiBlogs: api, gpuBlogs: days.length * 5 - api,
     optimizedPages: 0, maintenanceVersion: "seo-maintenance-v2", contentRefreshPages: days.length * 5,
-    blogLanguages: Object.fromEntries(GROWTH_LANGUAGES.map(language => [language, ["en", "ja", "zh-CN", "es-ES", "pt-BR"].includes(language) ? days.length : 0])),
+    blogLanguages: Object.fromEntries(GROWTH_LANGUAGES.map(language => [language, language === "en" ? 3 * days.length : language === "es-ES" ? 2 * days.length : 0])),
   };
   const plan = { id: "next-week-plan-" + weekStart, weekStart: shiftDay(weekStart, 3), status: "scheduled", title: "季度内容原计划",
     quarterlyContent: quarterPolicy, taskIds: [], owner: "Codex SEO", preparedAt: cutoff, reviewedAt: null, reviewedBy: null, targets, gaps,
@@ -54,13 +54,15 @@ function fill(plan, date, category, rows) {
   plan.gaps = plan.gaps.filter(item => item.count > 0);
 }
 
-test("calendar yields 125/125 sources across fifty workdays, including the four- and six-day weeks", () => {
+test("49 weekdays excluding holidays and makeup weekends yield 122 API and 123 GPU sources", () => {
   const dates = workdays(start, 71);
   const mix = [...quarterContentDailyMix(start, dates).values()];
-  assert.equal(dates.length, 50);
-  assert.equal(mix.reduce((sum, item) => sum + item.api, 0), 125);
-  assert.equal(mix.reduce((sum, item) => sum + item.gpu, 0), 125);
-  for (const [week, count, total] of [[start, 5, 84], ["2027-01-01", 4, 68], ["2027-01-29", 6, 100]]) {
+  assert.equal(dates.length, 49);
+  assert.ok(!dates.includes("2027-01-01") && !dates.includes("2027-01-31"));
+  assert.ok(dates.every(day => [1, 2, 3, 4, 5].includes(new Date(day).getUTCDay())));
+  assert.equal(mix.reduce((sum, item) => sum + item.api, 0), 122);
+  assert.equal(mix.reduce((sum, item) => sum + item.gpu, 0), 123);
+  for (const [week, count, total] of [[start, 5, 84], ["2027-01-01", 4, 68], ["2027-01-29", 5, 84]]) {
     const { plan, days } = sample(week);
     assert.equal(days.length, count);
     assert.equal(plan.gaps.reduce((sum, gap) => sum + gap.count, 0), total);
@@ -136,24 +138,30 @@ test("a plan uses exact frozen hashes, preserves legacy commitments, and does no
   assert.match(quarterContentBindingProblem(plan, { ...strategy, baseline: { planHash: "c".repeat(64) } }, now), /已审批冻结/);
 });
 
-test("capacity-derived closeout balances 270 Flatkey slots across accepted markets", () => {
+test("49 workdays provide 265 Flatkey slots and new keyword assignments are limited to English and Spanish", () => {
   const { CLOSEOUT_MARKET_POLICY, closeoutBusinessWeeks, closeoutMarketTargets, closeoutTrafficMilestones } = require("../src/lib/seo-quarter-targets.ts");
   const weeks = closeoutBusinessWeeks();
   assert.equal(weeks.length, 10);
-  assert.equal(weeks.flatMap(week => week.dates).length, 50);
-  assert.equal(weeks.reduce((sum, week) => sum + week.newKeywords + week.refreshes, 0), 840);
-  assert.equal(weeks.reduce((sum, week) => sum + week.newKeywords, 0), 590);
+  assert.deepEqual(weeks.flatMap(week => week.dates), workdays(start, 71));
+  assert.deepEqual(weeks.at(-1).dates, ["2027-01-29", "2027-02-01", "2027-02-02", "2027-02-03", "2027-02-04"]);
+  assert.equal(weeks.reduce((sum, week) => sum + week.flatkeyBlogs + week.flatkeyLandings, 0), 265);
+  assert.equal(weeks.reduce((sum, week) => sum + week.newKeywords + week.refreshes, 0), 824);
+  assert.equal(weeks.reduce((sum, week) => sum + week.newKeywords, 0), 579);
+  // Historical market splits are still reproducible for the frozen 270-slot plan.
   assert.deepEqual(closeoutMarketTargets(270).map(row => row.target), [95, 67, 49, 32, 9, 7, 5, 3, 3]);
   assert.deepEqual(closeoutTrafficMilestones.at(-1), { start: "2027-01-28", end: "2027-02-03", target: 1075 });
   const { plan, days } = sample();
   plan.quarterlyContent = { ...plan.quarterlyContent, marketPolicy: CLOSEOUT_MARKET_POLICY };
-  const br = task("br", days[0], { country: "BR", language: "pt-BR" });
-  const brTwo = task("br-second", days[0], { country: "BR", language: "pt-BR" });
-  fill(plan, days[0], "apiBlogs", [br, brTwo]);
-  assert.doesNotThrow(() => assertQuarterContentCapacity(plan, undefined, [br, brTwo], days, now));
-  brTwo.record.country = "RU";
-  brTwo.record.language = "ru";
-  assert.throws(() => assertQuarterContentCapacity(plan, undefined, [br, brTwo], days, now), { code: "quarter_content_market" });
+  const english = task("en", days[0], { keyword: "api pricing" });
+  const spanish = task("es", days[0], { country: "ES", language: "es-ES", keyword: "precios de API" });
+  fill(plan, days[0], "apiBlogs", [english, spanish]);
+  assert.doesNotThrow(() => assertQuarterContentCapacity(plan, undefined, [english, spanish], days, now));
+  const legacy = task("es", days[0], { country: "BR", language: "pt-BR", keyword: "preço da API" });
+  assert.throws(() => assertQuarterContentCapacity(plan, undefined, [english, legacy], days, now), { code: "keyword_language_scope" });
+  const committed = structuredClone(plan);
+  const before = structuredClone(legacy);
+  assert.doesNotThrow(() => assertQuarterContentCapacity(plan, committed, [english, legacy, { kind: "plan", record: committed }], days, now));
+  assert.deepEqual(legacy, before);
 });
 
 test("core keyword snapshots require the fixed query, market, page and full window", () => {

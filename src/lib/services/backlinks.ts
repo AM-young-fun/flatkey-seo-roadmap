@@ -58,6 +58,13 @@ async function readSnapshot(directory: string | null): Promise<Snapshot> {
   }
 }
 
+/** Only manually confirmed Spanish bindings can appear in the keyword targets view. */
+export async function readSpanishKeywordBindings(localPreview: boolean) {
+  const { book } = await readSnapshot(localPreview ? previewDirectory() : null);
+  return (book.spanishCore ?? []).filter(row => row.core && row.market === "ES" && row.language === "es")
+    .map(({ keyword, url }) => ({ keyword, url }));
+}
+
 function attachBook(scope:BacklinkScopeData,book:BacklinkBook) {
   const combined=retainRanks(scope,book.trackedRanks);
   for (const t of combined.targets) {

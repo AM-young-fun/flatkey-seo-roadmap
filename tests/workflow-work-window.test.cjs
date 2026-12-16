@@ -96,12 +96,14 @@ test("Friday midnight opens the new window without changing original Monday task
   assert.equal(friday.tasks[1].weekStart, "2026-11-30");
 });
 
-test("catch-up uses the next actual workday, including holidays and makeup weekends", () => {
+test("catch-up skips holidays and makeup weekends", () => {
   assert.equal(nextSeoWorkdayDate(new Date("2026-11-20T10:00:00+08:00")), "2026-11-23");
   assert.equal(nextSeoWorkdayDate(new Date("2026-11-21T10:00:00+08:00"), true), "2026-11-23");
   assert.equal(nextSeoWorkdayDate(new Date("2026-12-31T10:00:00+08:00")), "2027-01-04");
-  assert.equal(nextSeoWorkdayDate(new Date("2027-01-30T10:00:00+08:00"), true), "2027-01-31");
-  assert.equal(nextSeoWorkdayDate(new Date("2027-01-31T10:00:00+08:00"), true), "2027-01-31");
+  assert.equal(nextSeoWorkdayDate(new Date("2027-01-29T18:30:00+08:00")), "2027-02-01");
+  assert.equal(nextSeoWorkdayDate(new Date("2027-01-30T10:00:00+08:00"), true), "2027-02-01");
+  assert.equal(nextSeoWorkdayDate(new Date("2027-02-04T18:30:00+08:00")), "2027-02-15");
+  assert.equal(nextSeoWorkdayDate(new Date("2027-01-31T10:00:00+08:00"), true), "2027-02-01");
   const rows = scheduled(task("late-friday", "2026-11-16", "2026-11-20"));
   const weekend = read(rows, "2026-11-21T10:00:00+08:00");
   assert.deepEqual(weekend.workWeek.overdueTaskIds, ["late-friday"]);
@@ -119,7 +121,7 @@ test("a matching verified publication removes stale task state from the catch-up
   assert.deepEqual(snapshot.workWeek.overdueTaskIds, []);
 });
 
-test("catch-up rolls at the exact Beijing 18:30 workday close and honors makeup-day hours", () => {
+test("catch-up rolls at the exact Beijing 18:30 workday close and skips the entire makeup Sunday", () => {
   for (const at of ["2026-11-23T08:00:00+08:00", "2026-11-23T12:30:00+08:00", "2026-11-23T18:29:59+08:00"])
     assert.equal(seoCatchUpDate(new Date(at)), "2026-11-23", at);
   assert.equal(seoCatchUpDate(new Date("2026-11-23T18:30:00+08:00")), "2026-11-24");
@@ -127,7 +129,7 @@ test("catch-up rolls at the exact Beijing 18:30 workday close and honors makeup-
   assert.equal(seoCatchUpDate(new Date("2026-11-20T18:30:00+08:00")), "2026-11-23");
   assert.equal(seoCatchUpDate(new Date("2026-11-20T23:59:59+08:00")), "2026-11-23");
   assert.equal(seoCatchUpDate(new Date("2027-01-01T08:00:00+08:00")), "2027-01-04");
-  assert.equal(seoCatchUpDate(new Date("2027-01-31T18:29:59+08:00")), "2027-01-31");
+  assert.equal(seoCatchUpDate(new Date("2027-01-31T18:29:59+08:00")), "2027-02-01");
   assert.equal(seoCatchUpDate(new Date("2027-01-31T18:30:00+08:00")), "2027-02-01");
   const rows = scheduled(task("late-friday", "2026-11-16", "2026-11-20"));
   assert.equal(read(rows, "2026-11-20T18:30:00+08:00").workWeek.catchUpDate, "2026-11-23");

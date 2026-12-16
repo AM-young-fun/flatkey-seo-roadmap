@@ -7,6 +7,7 @@ import { growthObservationComparisonInputSchema, growthObservationComparisonStor
 import { growthObservationComparisonText } from "./growth-observation-display";
 import { GROWTH_MARKET_LANGUAGES } from "./seo-growth-markets";
 import { quarterPlanningInputSchema, quarterPlanningStoredSchema } from "./growth-quarter-planning";
+import { isSeoKeywordLanguage, planningKeyword, seoKeywordLanguageMessage } from "./seo-keyword-scope";
 import { hasQuarterDelivery, quarterCalendarProblem, QUARTER_NEW_WORD_VERSION } from "./growth-quarter-calendar";
 import { satelliteQuarterStoredSchema, type SatelliteQuarter } from "./satellite-quarter";
 
@@ -163,6 +164,7 @@ export type GrowthMutationContext = { routineApprovedTargetIds?: string[]; taskR
   originalCommitments?: { site: string; kind: "blog" | "cluster_landing"; deliveryDate: string }[] };
 function nextQuarterTargets(plan: z.infer<typeof quarterPlanningInputSchema>, workspace: GrowthWorkspace, now: Date, context: GrowthMutationContext) {
   const targets = resolveTargets(plan.targetIds, workspace);
+  if (targets.some(target => !planningKeyword(target))) throw new GrowthStrategyError("keyword_language_scope", seoKeywordLanguageMessage, 422);
   const rowsById = new Map(workspace.targets.map(row => [row.id, row]));
   if (new Set(targets.map(row => originalWord(row.keyword))).size !== targets.length || targets.some(row => {
     const live = rowsById.get(row.id)!;
@@ -174,6 +176,11 @@ function nextQuarterTargets(plan: z.infer<typeof quarterPlanningInputSchema>, wo
   })) throw new GrowthStrategyError("quarter_new_word_scope", "季度只收全局唯一、真实身份且尚无已有页面及规划承接的新词");
   const error = quarterCalendarProblem(plan.calendar!, targets, now, context.originalCommitments);
   if (error) throw new GrowthStrategyError("quarter_calendar_invalid", error, 422);
+  const counts = plan.researchBudget.counts;
+  if (!("ES" in counts) || counts.US !== targets.filter(row => row.language === "en").length
+    || counts.ES !== targets.filter(row => row.language === "es-ES").length) {
+    throw new GrowthStrategyError("quarter_research_language_totals", "季度研究预算须与核实的英西语原词数相符", 422);
+  }
   return targets;
 }
 function canCompleteFrozenResearchCalendar(state: GrowthStrategy, targetIds: string[]) {
@@ -272,6 +279,7 @@ export function prepareGrowthStrategyMutation(state: GrowthStrategy, raw: unknow
     if (command.targetIds.some(targetId => admitted.has(targetId) || workspace.targets.some(current => current.id === targetId && duplicatesOriginalMember(current)))) throw new GrowthStrategyError("already_admitted", "已有目标或身份补充不能重复计入新批次");
     if (command.deadline !== growthBatchDeadline(now)) throw new GrowthStrategyError("invalid_deadline", "新批次须按北京时间首次接纳日独立计算三个月，不改变季度截止日");
     const targets = resolveTargets(command.targetIds, workspace);
+    if (targets.some(target => !planningKeyword(target))) throw new GrowthStrategyError("keyword_language_scope", seoKeywordLanguageMessage, 422);
     if (actor === "collector") for (const target of targets) {
       const routine = context.routineApprovedTargetIds?.includes(target.id);
       const approvedDirection = state.directions.some(direction => direction.decision?.actor === "human" && direction.decision.decision === "approve" && direction.decision.revision === direction.revision && Date.parse(direction.expiresAt) > now.getTime() && direction.decision.scope.some(scope => scope.site === target.site && scope.topicId === target.topicId && scope.country === target.country && scope.language === target.language && Date.parse(scope.validUntil) > now.getTime()));
@@ -280,6 +288,7 @@ export function prepareGrowthStrategyMutation(state: GrowthStrategy, raw: unknow
     next.batches.push({ id: command.batchId, admittedAt: now.toISOString(), actor, targets, deadline: command.deadline, reason: command.reason });
   } else if (command.action === "save_direction") {
     const card = command.direction;
+    if (card.scope.some(row => !isSeoKeywordLanguage(row.language))) throw new GrowthStrategyError("keyword_language_scope", seoKeywordLanguageMessage, 422);
     if (card.taskIds.some(taskId => !taskIds.includes(taskId))) throw new GrowthStrategyError("task_missing", "方向卡须关联真实原任务");
     if (Date.parse(card.expiresAt) <= now.getTime() || card.scope.some(scope => Date.parse(scope.validUntil) <= now.getTime() || GROWTH_MARKET_LANGUAGES[scope.country as keyof typeof GROWTH_MARKET_LANGUAGES] !== scope.language || !workspace.topics.some(topic => topic.topicId === scope.topicId && topic.site === scope.site))) throw new GrowthStrategyError("invalid_scope", "方向范围须对应真实站点话题、匹配的国家语种并保留有效期限");
     for (const driver of card.drivers) {
@@ -293,6 +302,9 @@ export function prepareGrowthStrategyMutation(state: GrowthStrategy, raw: unknow
     const direction = next.directions.find(d => d.id === command.directionId);
     if (!direction || direction.revision !== command.revision) throw new GrowthStrategyError("direction_changed", "方向方案已变化，请审阅当前版本");
     if (Date.parse(direction.expiresAt) <= now.getTime()) throw new GrowthStrategyError("direction_expired", "机会已过期，需要重新核验");
+    if (command.decision === "approve" && direction.scope.some(row => !isSeoKeywordLanguage(row.language))) {
+      throw new GrowthStrategyError("keyword_language_scope", seoKeywordLanguageMessage, 422);
+    }
     const decision: GrowthDecision = { decision: command.decision, reason: command.reason, decidedAt: now.toISOString(), actor: "human", revision: direction.revision, scope: structuredClone(direction.scope) };
     direction.decision = decision; direction.decisions.push(decision);
   } else if (command.action === "record_traffic") {
@@ -434,7 +446,7 @@ export type GrowthDashboardView = {
 /** A decision card is not a historic traffic driver. Keep valid real scopes in
  * the decision summary, while every numeric driver still belongs to its window. */
 export function growthReportDirections(state: GrowthStrategy, workspace: GrowthWorkspace, period: { start: string; end: string }, now = new Date()): GrowthReportSnapshot["directions"] {
-  const scoped = (direction: GrowthDirection) => Date.parse(direction.expiresAt) > now.getTime() && direction.scope.some(scope => Date.parse(scope.validUntil) > now.getTime() && GROWTH_MARKET_LANGUAGES[scope.country as keyof typeof GROWTH_MARKET_LANGUAGES] === scope.language && workspace.topics.some(topic => topic.site === scope.site && topic.topicId === scope.topicId));
+  const scoped = (direction: GrowthDirection) => direction.scope.every(row => isSeoKeywordLanguage(row.language)) && Date.parse(direction.expiresAt) > now.getTime() && direction.scope.some(scope => Date.parse(scope.validUntil) > now.getTime() && GROWTH_MARKET_LANGUAGES[scope.country as keyof typeof GROWTH_MARKET_LANGUAGES] === scope.language && workspace.topics.some(topic => topic.site === scope.site && topic.topicId === scope.topicId));
   const driversFor = (direction: GrowthDirection) => direction.drivers.filter(driver => driver.window.start === period.start && driver.window.end === period.end && driver.window.timezone === "America/Los_Angeles");
   return state.directions.filter(direction => Date.parse(direction.updatedAt) <= now.getTime() && (scoped(direction) || driversFor(direction).length > 0))
     .sort((a, b) => Number(Boolean(a.decision)) - Number(Boolean(b.decision)) || b.updatedAt.localeCompare(a.updatedAt)).map(direction => ({ id: direction.id, title: direction.title, experimentId: direction.experimentId, recommendation: direction.proposedAction, decision: !scoped(direction) ? "历史方向归因，当前范围已失效" : direction.decision?.decision === "approve" ? "已由用户批准当前范围" : direction.decision?.decision === "reject" ? "用户未采纳" : direction.decision?.decision === "hold" ? "用户决定继续观察" : "待用户判断方向", taskIds: [...direction.taskIds], kind: scoped(direction) ? "decision" : "attribution", scope: structuredClone(direction.scope), drivers: driversFor(direction) }));

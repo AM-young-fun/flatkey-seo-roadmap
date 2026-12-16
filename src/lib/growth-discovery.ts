@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { allowsDiscovery } from "./seo-discovery-scope";
 import { serpPeriodFromKey } from "./serp-periods";
 import { collectionHash, GROWTH_COLLECTION_MARKETS, GrowthCollectionError } from "./growth-collection";
 import { buildApprovedRankedKeywordsPage, quoteForLimit } from "./dataforseo-labs.cjs";
@@ -12,6 +13,10 @@ export const growthDiscoveryCommandSchema=z.discriminatedUnion("action",[
 ]);
 export type GrowthDiscoveryManifest={periodKey?:string;id:string;site:string;country:string;language:string;limit:number;maxPages:number;connectionVersion:number;preparedAt:string;expiresAt:string;pages:{index:number;offset:number;runId:string;maxCostMicros:number}[];maxCostMicros:number;hash:string};
 export type GrowthDiscoveryState={id:string;version:number;manifest:GrowthDiscoveryManifest;approval:{actor:"human";hash:string;maxCostMicros:number;approvedAt:string}|null;pages:{index:number;runId:string;offset:number;status:"CLAIMED"|"SAVED"|"UNKNOWN";rawHash:string|null;returned:number|null;total:number|null;truncated:boolean|null;collectedAt:string|null;actualCostMicros:number|null}[];nextPage:number;complete:boolean;reason:string};
+export function assertDiscoveryScope(scope: { country: string; language: string }) {
+  if (!allowsDiscovery(scope)) throw new GrowthCollectionError("discovery_language_scope", "新增 Labs 关键词发现只支持英语和西班牙语。其他语言的记录仅供查询与对账。", 422);
+}
+// Structural reconstruction also validates historical hashes during receipt replay.
 export function buildGrowthDiscoveryManifest(input:Extract<z.infer<typeof growthDiscoveryCommandSchema>,{action:"prepare"}>,connectionVersion:number,now=new Date()):GrowthDiscoveryManifest{
   const market=GROWTH_COLLECTION_MARKETS[input.country as keyof typeof GROWTH_COLLECTION_MARKETS];
   if(!market||input.country==="CN"||market.language!==input.language)throw new GrowthCollectionError("discovery_market","原国家与语言不一致或未支持，禁止回落市场");
@@ -38,5 +43,6 @@ export function approvedDiscoveryPageRequest(state:GrowthDiscoveryState,now=new 
   if(state.pages.some(page=>page.status!=="SAVED"))throw new GrowthCollectionError("discovery_receipt_unknown","前页回执未确认，禁止重复请求或推进分页");
   if(state.reason==="SHORT_PAGE"||state.reason==="TOTAL_CHANGED")throw new GrowthCollectionError("discovery_cursor_review","前页为空/短页或供应商总量变化，先复核，不自动收费续页");
   const page=state.manifest.pages[state.nextPage];if(!page)return null;
+  assertDiscoveryScope(state.manifest);
   return{page,task:buildApprovedRankedKeywordsPage(state.manifest.limit,page.runId,{site:state.manifest.site,country:state.manifest.country,language:state.manifest.language,offset:page.offset})};
 }

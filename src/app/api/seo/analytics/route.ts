@@ -97,7 +97,7 @@ export async function GET(request: Request) {
     if (priority) {
       const keys = ["start", "end", "site", "country", "priority", "rank", "signal", "page"];
       if ([...search.keys()].some(key => !keys.includes(key) || search.getAll(key).length !== 1)
-        || country === "all" || days.length > 35 || !GROWTH_EXECUTION_SITES.some(site => site === siteDomain)
+        || days.length > 35 || !GROWTH_EXECUTION_SITES.some(site => site === siteDomain)
         || !Number.isSafeInteger(priorityFilters.page) || priorityFilters.page < 1
         || priorityFilters.rank !== "all" && !Object.hasOwn(publishedKeywordRankLabels, priorityFilters.rank)
         || priorityFilters.signal !== "all" && !pagePrioritySignals.includes(priorityFilters.signal)) throw new Error("无效优先级范围");

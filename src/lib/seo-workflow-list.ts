@@ -1,3 +1,4 @@
+import { isSeoKeywordLanguage, isSeoKeywordWork, isSeoKeywordText } from "./seo-keyword-scope";
 import { groupApprovalPages, pendingTaskApproval } from "./seo-approval-display";
 import { dateInListRange, listDateRange, seoToday, validRange, type ListDatePreset } from "./seo-date-range";
 import { GROWTH_COUNTRIES, GROWTH_LANGUAGES } from "./seo-growth-markets";
@@ -143,7 +144,11 @@ export function workflowWorkPage(snapshot: WorkflowSnapshot, filter: NonNullable
   const range = listDateRange(filter.preset, seoToday(new Date(list.generatedAt)), filter.customRange, "work");
   const overdue = new Set(list.workWeek?.overdueTaskIds);
   const pendingRollback = new Set(list.workWeek?.pendingRollbackTaskIds);
-  const scoped = list.tasks.filter(task => isContentWorkBoardTask(task) && (filter.site === "all" || task.siteDomain === filter.site)
+  const outOfScope = new Set(snapshot.tasks.filter(t => isSeoKeywordWork(t, snapshot.publications)
+    && (!isSeoKeywordLanguage(t.language) || t.keyword && !isSeoKeywordText(t.keyword))).map(t => t.id));
+  const scoped = list.tasks.filter(task => isContentWorkBoardTask(task)
+    && (!outOfScope.has(task.id) || task.displayStatus === "completed" || task.review || pendingRollback.has(task.id))
+    && (filter.site === "all" || task.siteDomain === filter.site)
     && (filter.country === "all" || task.country === filter.country) && (filter.language === "all" || task.language === filter.language)
     && (filter.business === "all" || task.business === filter.business));
   const overdueGroups = new Set(scoped.flatMap(task => task.review && overdue.has(task.id) ? [task.review.key] : []));

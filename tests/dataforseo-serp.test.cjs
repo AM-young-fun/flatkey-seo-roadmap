@@ -968,7 +968,7 @@ test("management routes require a logged-in session and only accept disabled set
   delete process.env.CRON_SECRET;
   assert.equal((await cronRoute(new Request("https://flatkey.test/api/cron/serp-monitor"))).status, 401);
   process.env.CRON_SECRET = "fictional-serp-cron-secret";
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-17T02:10:00Z") });
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-17T02:15:00Z") });
   assert.equal((await cronRoute(new Request("https://flatkey.test/api/cron/serp-monitor", { headers: { Authorization: "Bearer fictional-serp-cron-secret" } }))).status, 200);
   assert.equal(fetches.length, 0);
 });

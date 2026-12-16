@@ -1,10 +1,11 @@
 import "server-only";
 import { prisma } from "../prisma";
 import { marketKeywordPlan } from "../overview-market-keyword-plan";
+import { isSeoKeywordLanguage } from "../seo-keyword-scope";
 import type { GrowthWorkspace } from "../growth-types";
 import type { GrowthRankEvidence } from "../growth-workspace";
 import { keywordPageRankKey, resolveKeywordPageRank, type KeywordPageMetric } from "../keyword-page-ranking";
-import { seoToday, shiftDay, workWeekDateRange } from "../seo-date-range";
+import { seoToday, workWeekDateRange } from "../seo-date-range";
 import { isSeoExtraCapacity } from "../seo-extra-capacity";
 import { coreKeywordArchiveKind, coreKeywordArchiveSchema } from "../seo-core-keyword-evidence";
 import { CLOSEOUT_CORE_BASELINE, closeoutBusinessWeeks, closeoutCoreGoals, closeoutCoreKey, closeoutCoreKeywords, closeoutMarketTargets } from "../seo-quarter-targets";
@@ -18,20 +19,41 @@ type RepoData = Awaited<ReturnType<typeof loadGrowthDashboardHistory>>;
 
 const coreKeys = new Set<string>(closeoutCoreKeywords.map(word => closeoutCoreKey(word.country, word.language, word.keyword)));
 
-const publicPlanKeywords = marketKeywordPlan.flatMap(({ country, language, keywords }) =>
+const publicPlanKeywords = marketKeywordPlan.filter(row => isSeoKeywordLanguage(row.language)).flatMap(({ country, language, keywords }) =>
   keywords.filter(word => word.destination.startsWith("/")).map(word => ({
     keyword: word.keyword, country, language, path: word.destination,
   })));
 const metricKey = (country: string, keyword: string, path: string) => JSON.stringify([keyword, country, path]);
 type BoundKeyword = { keyword: string; country: string; language: string; path: string };
 const boundPage = (word: BoundKeyword) => ({ ...word, site: "flatkey.ai", url: "https://flatkey.ai" + word.path });
-const trackedKeywords = [...closeoutCoreKeywords, ...publicPlanKeywords].map(boundPage);
+// Reuse reviewed Spanish keyword/page pairs. Do not add them to the frozen quarter or paid query lists.
+export function overviewMarketBindings(spanish: { keyword: string; url: string }[] | null) {
+  const words = new Map(publicPlanKeywords.map(word => [keywordPageRankKey(boundPage(word)), word]));
+  let skipped = false;
+  for (const { keyword, url } of spanish ?? []) {
+    if (!keyword.trim() || !URL.canParse(url)) { skipped = true; continue; }
+    const page = new URL(url);
+    if (page.origin !== "https://flatkey.ai" || page.username || page.password || page.hash || !page.pathname.startsWith("/es/")) {
+      skipped = true;
+      continue;
+    }
+    const word = { country: "ES", language: "es-ES", keyword, path: page.pathname + page.search };
+    const id = keywordPageRankKey(boundPage(word));
+    if (!words.has(id)) words.set(id, word);
+  }
+  const marketKeywordNote = spanish === null ? "西语核心词绑定读取失败，当前数据不完整。"
+    : skipped ? "部分西语原词或绑定页待核实。" : !spanish.length ? "暂无已确认的西语核心词绑定。" : undefined;
+  return { marketWords: [...words.values()], marketKeywordNote };
+}
 
 export async function loadCloseoutOverview(localPreview: boolean, now = new Date()) {
   const baselines = new Map<string, QueryMetric>();
   const metrics = new Map<string, QueryMetric>();
   const otherPages = new Map<string, AlternatePage[]>();
-  if (localPreview) return { plans: [], tasks: [], publications: [], metrics, baselines, otherPages, queryCheckedThrough: null, savedRanks: [] as GrowthRankEvidence[] };
+  const spanish = await import("./backlinks").then(service => service.readSpanishKeywordBindings(localPreview)).catch(() => null);
+  const bindings = overviewMarketBindings(spanish);
+  const trackedKeywords = [...closeoutCoreKeywords, ...bindings.marketWords].map(boundPage);
+  if (localPreview) return { ...bindings, plans: [], tasks: [], publications: [], metrics, baselines, otherPages, queryCheckedThrough: null, savedRanks: [] as GrowthRankEvidence[] };
   const [history, planRows, evidence, baselineReceipt] = await Promise.all([
     loadGrowthDashboardHistory(),
     prisma.seoWorkflowRecord.findMany({ where: { kind: "plan", status: { in: ["scheduled", "reviewed"] } }, select: { payload: true } }),
@@ -53,7 +75,7 @@ export async function loadCloseoutOverview(localPreview: boolean, now = new Date
     const row = evidence.metrics.get(keywordPageRankKey(word));
     if (row) metrics.set(metricKey(word.country, word.keyword, word.path), row);
   }
-  return { ...history, plans: planRows.map(row => row.payload as unknown as WorkflowPlan), metrics, baselines,
+  return { ...bindings, ...history, plans: planRows.map(row => row.payload as unknown as WorkflowPlan), metrics, baselines,
     otherPages, queryCheckedThrough: evidence.coreArchive?.end ?? null, savedRanks: evidence.serp, rankPartial: evidence.partial };
 }
 
@@ -66,8 +88,9 @@ function keywordRead(word: BoundKeyword, metrics: ReadonlyMap<string, QueryMetri
     rankObservedAt: ranking?.source === "serp" ? ranking.checkedAt : null, metrics: metric ?? null, ranking };
 }
 
-export function closeoutMarketKeywordRead(_data: GrowthWorkspace, metrics: ReadonlyMap<string, QueryMetric>, savedRanks?: readonly GrowthRankEvidence[]) {
-  return publicPlanKeywords.map(word => keywordRead(word, metrics, savedRanks));
+export function closeoutMarketKeywordRead(_data: GrowthWorkspace, metrics: ReadonlyMap<string, QueryMetric>,
+  savedRanks?: readonly GrowthRankEvidence[], words: readonly BoundKeyword[] = publicPlanKeywords) {
+  return words.filter(word => isSeoKeywordLanguage(word.language)).map(word => keywordRead(word, metrics, savedRanks));
 }
 
 export function closeoutCoreRead(_data: GrowthWorkspace, metrics: ReadonlyMap<string, QueryMetric>, baselines: ReadonlyMap<string, QueryMetric>, otherPages: ReadonlyMap<string, AlternatePage[]>, queryCheckedThrough: string | null, savedRanks?: readonly GrowthRankEvidence[]) {

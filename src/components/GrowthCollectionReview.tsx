@@ -1,6 +1,7 @@
 "use client";
 import Link from "@/components/SeoLink";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { allowsDiscovery, discoveryMarkets } from "@/lib/seo-discovery-scope";
 import type { GrowthDiscoveryState } from "@/lib/growth-discovery";
 import type { SerpMonitorStatus } from "@/lib/serp-monitor-types";
 import type { GrowthCollectionState } from "@/lib/growth-collection";
@@ -43,7 +44,7 @@ export function GrowthCollectionReview({ supplement = false }: { supplement?: bo
     } catch (error) { setError(error instanceof Error ? error.message : "清单操作未完成"); setConfirmed(false); } finally { setBusy(false); }
   };
   const manage=async(action:"balance"|"configure"|"labs",country?:string)=>{
-    if(busy)return;if(action==="configure"&&(!manifest||!controls?.config||!capConfirmed))return;const scope=country?labs[country]:null;if(action==="labs"&&(!country||!scope||!labsConfirmed[country]))return;
+    if(busy)return;if(action==="configure"&&(!manifest||!controls?.config||!capConfirmed))return;const scope=country?labs[country]:null;if(action==="labs"&&(!country||!scope||!labsConfirmed[country]||country!==scope.manifest.country||!allowsDiscovery(scope.manifest)))return;
     setBusy(true);setError("");try{
       const url=action==="labs"?"/api/seo/growth/discovery":"/api/serp-monitor";
       const command=action==="balance"?{action:"sampleBalance"}:action==="configure"?{action:"configure",paidEnabled:false,expectedRevision:controls!.config.revision,maxRunCostMicros:newRunCap!}:{action:"approve",id:scope!.id,expectedVersion:scope!.version,manifestHash:scope!.manifest.hash,maxCostMicros:scope!.manifest.maxCostMicros};
@@ -59,8 +60,24 @@ export function GrowthCollectionReview({ supplement = false }: { supplement?: bo
     {controls?.config?<><p>连接：{controls.connection.configured?"已配置":"未配置"}；环境允许付费请求：{controls.gate.environmentEnabled?"是":"否"}；常设付费开关：{controls.config.paidEnabled?"开启":"关闭"}。</p><p>配置版本 {controls.config.revision}；单轮上限 {dollars(controls.config.maxRunCostMicros)}；月度上限 {dollars(controls.config.maxMonthCostMicros)}；月度已预留 {dollars(controls.budget.monthReservedCostMicros)}。</p>
     {manifest&&newRunCap!==undefined&&controls.config.maxRunCostMicros!==newRunCap?<><label className={styles.confirm}><input type="checkbox" checked={capConfirmed} onChange={event=>setCapConfirmed(event.target.checked)}/>{restoringReviewedCap ? "本期完成后恢复原单轮上限" : "按已获批准的同一完整清单更新单轮上限"}，从 {dollars(controls.config.maxRunCostMicros)} 调为 {dollars(newRunCap)}，保持付费计划关闭和原月度上限。</label><FeedbackButton pending={busy} pendingLabel="正在按原版本保存单轮上限…" disabled={!capConfirmed||controls.config.paidEnabled} onClick={()=>void manage("configure")}>仅更新单轮上限</FeedbackButton></>:null}
     {manifest&&!view?.run&&controls.config.revision!==manifest.configRevision?<p role="status">预算配置版本已变化。请重新核对并生成待审版本，确认原词、国家、页面、查询及费用完全相同后再批准新 hash。</p>:null}</>:<p>原预算尚未读回，费用配置按钮保持不可用。</p>}
-    <h2>四国独立 Labs 首批清单</h2><p>每个国家独立审核原版本、hash、首批条数和上限；批准不提交采集，也不增加下一页。</p>
-    {['US','JP','ES','BR'].map(country=>{const scope=labs[country];return <details key={country}><summary>{country} Labs · {scope?dollars(scope.manifest.maxCostMicros):"尚未读回"}{scope?.approval?" · 已批准":""}</summary>{scope?<><p className={styles.identity}>原记录 {scope.id}；版本 {scope.version}；hash {scope.manifest.hash}。</p><p>站点 {scope.manifest.site}；国家/语言 {scope.manifest.country}/{scope.manifest.language}；limit {scope.manifest.limit}；maxPages {scope.manifest.maxPages}；offset {scope.manifest.pages.map(page=>page.offset).join(", ")}；有效至 {scope.manifest.expiresAt}。</p>{scope.approval?<p>此确切首批清单已批准，上限 {dollars(scope.approval.maxCostMicros)}。</p>:<><label className={styles.confirm}><input type="checkbox" checked={Boolean(labsConfirmed[country])} onChange={event=>setLabsConfirmed(previous=>({...previous,[country]:event.target.checked}))}/>我已核对 {country} 原首批清单和 hash，批准上限 {dollars(scope.manifest.maxCostMicros)}。</label><FeedbackButton pending={busy} pendingLabel="正在保存独立 Labs 批准…" disabled={!labsConfirmed[country]} onClick={()=>void manage("labs",country)}>批准 {country} Labs 首批费用</FeedbackButton></>}</>:<p>未读取到原清单，不自动准备或批准。</p>}</details>;})}
+    <h2>Labs 英语和西班牙语新词发现</h2>
+    <p>分别审核原版本、hash、首批条数和费用上限。本页仅保存批准记录，不直接提交采集或增加后续页。其他语言仅保留历史记录。</p>
+    {['US','ES','JP','BR'].map(country => {
+      const scope = labs[country];
+      if (!scope && !discoveryMarkets.some(([code]) => code === country)) return null;
+      const active = scope && scope.manifest.country === country && allowsDiscovery(scope.manifest);
+      return <details key={country}>
+        <summary>{country} Labs · {scope ? dollars(scope.manifest.maxCostMicros) : "尚未读回"}{scope && !active ? " · 历史记录" : ""}{scope?.approval ? " · 已批准" : ""}</summary>
+        {scope ? <>
+          <p className={styles.identity}>原记录 {scope.id} · 版本 {scope.version} · hash {scope.manifest.hash}</p>
+          <p>站点 {scope.manifest.site} · 国家/语言 {scope.manifest.country}/{scope.manifest.language} · limit {scope.manifest.limit} · maxPages {scope.manifest.maxPages} · offset {scope.manifest.pages.map(page => page.offset).join(", ")} · 有效至 {scope.manifest.expiresAt}</p>
+          {scope.approval ? <p>此确切首批清单已批准，上限 {dollars(scope.approval.maxCostMicros)}。</p> : active ? <>
+            <label className={styles.confirm}><input type="checkbox" checked={Boolean(labsConfirmed[country])} onChange={event => setLabsConfirmed(previous => ({...previous,[country]:event.target.checked}))}/>我已核对 {country} 原首批清单和 hash，批准上限 {dollars(scope.manifest.maxCostMicros)}。</label>
+            <FeedbackButton pending={busy} pendingLabel="正在保存独立 Labs 批准…" disabled={!labsConfirmed[country]} onClick={() => void manage("labs",country)}>批准 {country} Labs 首批费用</FeedbackButton>
+          </> : null}
+        </> : <p>未读取到原清单，不自动准备或批准。</p>}
+      </details>;
+    })}
     {view ? <><p>采集期：{manifest?.periodLabel ?? periodKey}</p>
       {!state ? supplement ? <p>本期补采清单尚未保存。</p>
         : <><p>本期尚无冻结清单。生成清单会核对现有结果并保存待审版本。</p><FeedbackButton pending={busy} pendingLabel="正在核对已有结果…" onClick={() => void mutate("prepare")}>生成本期待审清单</FeedbackButton></> : <>

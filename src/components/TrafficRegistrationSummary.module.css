@@ -1,6 +1,6 @@
-.group { min-width: 0; padding: 18px 20px; border: 1px solid var(--overview-border, #e5e9f0); border-radius: 8px; background: #fff; }
+.group { min-width: 0; padding: var(--overview-inset, 20px); border: 1px solid var(--overview-border, var(--border)); border-radius: var(--fk-panel-radius); background: #fff; }
 .groupHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 16px; }
 .groupHeader h2 { margin: 0; font-size: 17px; font-weight: 650; }
-.groupHeader p { margin: 4px 0 0; color: #64748b; }
+.groupHeader p { margin: 4px 0 0; color: var(--muted); }
 @media (max-width: 600px) { .group { padding: 14px; } }
-.note { margin: 8px 0 0; color: #64748b; font-size: 12px; }
+.note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }

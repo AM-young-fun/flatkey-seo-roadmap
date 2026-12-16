@@ -9,7 +9,9 @@ import { Modal } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "./PageHeader";
 import { KeywordResearchEvidence } from "./KeywordResearchEvidence";
-import { useSeoCountry } from "./useSeoCountry";
+import { isSeoKeywordLanguage, isSeoKeywordText } from "@/lib/seo-keyword-scope";
+import { keywordTargetMarkets } from "@/lib/keyword-market";
+import { WORKFLOW_MARKETS, WORKFLOW_LANGUAGE_LABELS } from "@/lib/seo-workflow";
 import { useSeoRead, numberText, shanghaiStamp } from "./useSeoAnalytics";
 import { hydrateOverviewPayload, type OverviewPayload } from "@/lib/overview-payload";
 import type { DashboardResponse } from "@/lib/types";
@@ -22,7 +24,8 @@ import { SeoAnchor } from "@/components/SeoAnchor";
 
 
 type Worklist = { sites: { domain: string; keywords: KeywordMapping[]; candidates?: KeywordMapping[] }[] };
-const marketOptions = REGION_CODES.map(value => ({ value, label: REGIONS[value].label }));
+const planMarkets = REGION_CODES.filter(country => isSeoKeywordLanguage(WORKFLOW_MARKETS[country]));
+const planLanguages = planMarkets.map(value => ({ value, label: WORKFLOW_LANGUAGE_LABELS[WORKFLOW_MARKETS[value]] }));
 type RemotePlan = Omit<KeywordPlan, "optimizedAt"> & { country: OpportunityMarket; keyword: string; pageUrl: string; optimizedAt: string | null };
 const uiPlan = (value: RemotePlan): KeywordPlan => ({ role: value.role, targetRank: value.targetRank, ctr: value.ctr, notes: value.notes, updatedAt: value.updatedAt, optimizedAt: value.optimizedAt ?? "", changes: value.changes ?? "", baseline: value.baseline });
 const blankPlan = (): KeywordPlan => ({ role: "primary", targetRank: "", ctr: "", notes: "", updatedAt: "", optimizedAt: "", changes: "" });
@@ -51,7 +54,6 @@ export function KeywordOpportunities() {
   const worklist = useSeoRead<Worklist>("/api/seo/worklist");
   const plans = useSeoRead<{ storage: "server"; plans: RemotePlan[] }>("/api/seo/optimization-plans");
   const action = useActionFeedback("正在保存优化目标…"), saving = action.pending;
-  const [country] = useSeoCountry();
   const [query, setQuery] = useState(""), [targetUrl, setTargetUrl] = useState("");
   const urlQuery = useRef<string | null>(null);
   const [planCountry, setPlanCountry] = useState<OpportunityMarket>("US");
@@ -80,13 +82,16 @@ export function KeywordOpportunities() {
     const site = worklist.data?.sites.find(site => site.domain === "flatkey.ai");
     const keywords = hydrateOverviewPayload(dashboard.data).keywords;
     const mappings = [...(site?.keywords ?? []), ...(site?.candidates ?? [])];
-    for (const market of REGION_CODES) {
-      markets.set(market, buildKeywordOpportunities(keywords, mappings, market));
+    const normalize = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
+    for (const market of planMarkets) {
+      const scoped = keywords.filter(row => row.siteDomain === "flatkey.ai" && isSeoKeywordText(row.text) && keywordTargetMarkets(row).includes(market));
+      const words = new Set(scoped.map(row => normalize(row.text)));
+      markets.set(market, buildKeywordOpportunities(scoped, mappings.filter(row => words.has(normalize(row.keyword))), market));
     }
     return markets;
   }, [dashboard.data, worklist.data]);
-  const allRows = useMemo(() => combineKeywordMarkets(rowsByMarket), [rowsByMarket]);
-  const rows = country === "all" ? allRows : rowsByMarket.get(country) ?? [];
+  const rows = useMemo(() => combineKeywordMarkets(rowsByMarket), [rowsByMarket]);
+  const available = useMemo(() => new Map([...rowsByMarket].map(([country, items]) => [country, new Set(items.map(item => item.key))])), [rowsByMarket]);
   const scopedRows = useMemo(() => targetUrl ? rows.filter(row => row.urls.includes(targetUrl)) : rows, [rows, targetUrl]);
   const rankCounts = useMemo(() => rankRanges.map(range => scopedRows.filter(row => inRankRange(row, range)).length), [scopedRows]);
   const filtered = useMemo(() => {
@@ -97,14 +102,15 @@ export function KeywordOpportunities() {
     ), sort);
   }, [scopedRows, query, rankRange, sort]);
   const known = filtered.filter(row => row.volume != null), volume = known.reduce((sum, row) => sum + row.volume!, 0);
-  const volumeLabel = country === "all" ? "四国已知月搜索量" : "月搜索量";
-  const rankLabel = country === "all" ? "本站最佳排名" : "本站当前排名";
+  const volumeLabel = "英西语已知月搜索量";
+  const rankLabel = "本站最佳排名";
   const active = rowsByMarket.get(planCountry)?.find(row => row.key === selected);
   const pageCount = Math.max(1, Math.ceil(filtered.length / 25));
   const currentPage = Math.min(page, pageCount);
   const clicks = estimateMonthlyClicks(active?.volume ?? null, plan.ctr);
   function savedTarget(row: KeywordOpportunity) {
-    for (const market of country === "all" ? REGION_CODES : [country]) {
+    for (const market of planMarkets) {
+      if (!available.get(market)?.has(row.key)) continue;
       const url = (targetUrl ? [targetUrl] : row.urls).find(url => saved[planKey(market, row.keyword, url)]);
       if (url) return { market, url };
     }
@@ -118,7 +124,8 @@ export function KeywordOpportunities() {
   }
   function choose(row: KeywordOpportunity) {
     const existing = savedTarget(row);
-    const market = existing?.market ?? (country === "all" ? row.bestMarkets?.[0] ?? REGION_CODES[0] : country);
+    const market = existing?.market ?? row.bestMarkets?.[0] ?? planMarkets.find(country => available.get(country)?.has(row.key));
+    if (!market) return;
     setSelected(row.key);
     loadPlan(row, existing?.url ?? (targetUrl || row.urls[0] || ""), market);
   }
@@ -144,7 +151,7 @@ export function KeywordOpportunities() {
     setMessage("");
     try {
       const { updatedAt: _updatedAt, ...input } = snapshot;
-      const response = await fetch("/api/seo/optimization-plans", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, optimizedAt: input.optimizedAt || null, changes: input.changes ?? "", country: planCountry, keyword: active.keyword, pageUrl: flatkeyPage(targetPage) }) });
+      const response = await fetch("/api/seo/optimization-plans", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...input, optimizedAt: input.optimizedAt || null, changes: input.changes ?? "", country: planCountry, language: WORKFLOW_MARKETS[planCountry], keyword: active.keyword, pageUrl: flatkeyPage(targetPage) }) });
       const result = await response.json() as { plan?: RemotePlan; message?: string };
       if (!response.ok || !result.plan) throw new Error(result.message ?? "保存失败，请重试");
       const stored = uiPlan(result.plan);
@@ -160,13 +167,12 @@ export function KeywordOpportunities() {
   ].filter(([, message]) => message).map(([label, message]) => `${label} · ${message}`).join("；");
   const hasData = dashboard.data && !dashboard.data.usingDemoData;
   const snapshotAt = hasData ? dashboard.data?.displaySnapshot?.generatedAt : null;
-  const marketLabel = country === "all" ? "全部国家" : REGIONS[country].label;
   return <main className={workspace.shell}>
     <PageHeader active="opportunities" />
     <div className={styles.heading}>
       <div>
         <h1>关键词选题</h1>
-        <p>Flatkey · {marketLabel}</p>
+        <p>Flatkey · 英语和西班牙语</p>
       </div>
       <Link href="/opportunities">返回关键词列表</Link>
     </div>
@@ -175,7 +181,7 @@ export function KeywordOpportunities() {
         {targetUrl ? <div className={styles.context}>
           <span>目标页面</span>
           <SeoAnchor href={targetUrl} target="_blank" rel="noreferrer">{targetUrl}</SeoAnchor>
-          <Link href={country === "all" ? "/opportunities" : "/opportunities?country=" + country}>查看全部关键词</Link>
+          <Link href="/opportunities">查看全部关键词</Link>
         </div> : null}
         <div className={styles.filters}>
           <label className={styles.search}>搜索
@@ -212,7 +218,7 @@ export function KeywordOpportunities() {
         {hasData ? <details className={styles.rules}>
           <summary>排序与数据口径</summary>
           <p>优先展示已关联页面且排名在第 4–20 名的关键词，其次是第 21–50 名和第 1–3 名。每组按已知月搜索量从高到低排序。</p>
-          <p>{country === "all" ? "全部国家按美国、日本、西班牙、巴西四国最佳排名计入区间，月搜索量合计已知记录。" : "排名区间按本站最近有效 Google 实测排名统计。"}未知搜索量显示「—」，已确认零次显示 0。</p>
+          <p>排名区间采用美国、日本、西班牙、巴西四国中的最佳排名，月搜索量合计已知记录。未知搜索量显示「—」，已确认零次显示 0。</p>
         </details> : null}
       </div>
       {error ? <p role="alert" className={styles.status}>{error} <button type="button" className={styles.link} onClick={() => { dashboard.retry(); worklist.retry(); plans.retry(); }}>重试</button></p> : null}
@@ -233,14 +239,14 @@ export function KeywordOpportunities() {
           <td><button type="button" className={styles.keyword} onClick={() => choose(row)}>{row.keyword}</button></td>
           <td data-label={volumeLabel}>{numberText(row.volume)}</td>
           <td data-label={rankLabel}>
-            {country === "all" && row.rank === null ? "—" : rankText(row)}
+            {row.rank === null ? "—" : rankText(row)}
             {row.bestMarkets?.length ? <small>{row.bestMarkets.map(market => REGIONS[market].label).join("、")}</small> : null}
           </td>
           <td data-label="目标页面">{row.urls.length ? <><span title={row.urls[0]}>{new URL(row.urls[0]).pathname}</span>{row.urls.length > 1 ? <small>另 {row.urls.length - 1} 个页面</small> : null}</> : worklist.data ? "待关联" : "关联状态待核查"}</td>
           <td data-label="优化目标"><button type="button" className={styles.rowAction} onClick={() => choose(row)}>{savedTarget(row) ? "查看目标" : "设定目标"}</button></td>
         </tr>)}</tbody>
       </table></div> : null}
-      {hasData && !filtered.length ? <p className={styles.status}>没有匹配的关键词。可调整国家、排名区间或搜索词。</p> : null}
+      {hasData && !filtered.length ? <p className={styles.status}>没有匹配的关键词。可调整排名区间或搜索词。</p> : null}
       {hasData && filtered.length > 0 ? <nav className={styles.pagination} aria-label="关键词列表分页">
         <span>第 {currentPage} / {pageCount} 页</span>
         <button type="button" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>上一页</button>
@@ -254,7 +260,7 @@ export function KeywordOpportunities() {
     {active ? <section aria-label="优化目标">
       <p className={styles.note}>{REGIONS[planCountry].label}月搜索量 {numberText(active.volume)} · 本站当前排名 {rankText(active)} · {opportunityReason(active)}</p>
       <div className={styles.fields}>
-        {country === "all" ? <label>目标国家<UiSelect className={styles.fieldSelect} aria-label="目标国家" value={planCountry} disabled={saving} onChange={value => loadPlan(active, targetPage, value as OpportunityMarket)} options={marketOptions} /></label> : null}
+        <label>目标语言<UiSelect className={styles.fieldSelect} aria-label="目标语言" value={planCountry} disabled={saving} onChange={value => loadPlan(active, targetPage, value as OpportunityMarket)} options={planLanguages.filter(({ value }) => available.get(value)?.has(active.key))} /></label>
         <label className={styles.wide}>目标页面{active.urls.length ? <UiSelect className={styles.fieldSelect} aria-label="优化目标页面" value={targetPage} onChange={value => loadPlan(active, value, planCountry)} options={active.urls.map(value => ({ value, label: value }))} /> : <input aria-label="优化目标页面" value={targetPage} onChange={event => setTargetPage(event.target.value)} placeholder="https://flatkey.ai/…" />}</label>
         <label>关键词职责<UiSelect className={styles.fieldSelect} aria-label="关键词职责" value={plan.role} onChange={value => setPlan({ ...plan, role: value as KeywordPlan["role"] })} options={[{ value: "primary", label: "主攻词" }, { value: "supporting", label: "辅助词" }]} /></label>
         <label>目标排名<UiSelect className={styles.fieldSelect} aria-label="目标排名" value={plan.targetRank} onChange={value => setPlan({ ...plan, targetRank: value as KeywordPlan["targetRank"] })} options={[{ value: "", label: "选择目标" }, { value: "10", label: "进入前 10" }, { value: "5", label: "进入前 5" }, { value: "3", label: "进入前 3" }]} /></label>
@@ -274,11 +280,11 @@ export function KeywordOpportunities() {
         {plan.baseline ? <p className={styles.note}>目标首次保存时：本站排名 {plan.baseline.siteRank == null ? "—" : `第 ${plan.baseline.siteRank} 名`}，月搜索量 {numberText(plan.baseline.volume)}；快照生成于 {plan.baseline.snapshotGeneratedAt ? new Date(plan.baseline.snapshotGeneratedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) + " 北京时间" : "未知时间"}。目标页面的独立排名待核查，暂不计算页面排名变化。</p> : <p className={styles.note}>保存后保留当前站点排名和搜索量快照；目标页面的独立排名仍需核查。</p>}
         {plan.optimizedAt && flatkeyPage(targetPage) ? <div className={styles.trackingLinks}>{([7, 28, 56] as const).map(days => {
           const range = optimizationWindow(plan.optimizedAt!, days, propertyToday());
-          return range ? <Link key={days} href={"/pages?" + new URLSearchParams({ pageUrl: targetPage, category: "all", country, start: range.start, end: range.end, compareStart: range.compareStart, compareEnd: range.compareEnd })}>查看优化后 {days} 天效果{range.days < days ? `（已结束 ${range.days} 天）` : ""}</Link> : <span key={days}>优化后 {days} 天：尚无完整日</span>;
+          return range ? <Link key={days} href={"/pages?" + new URLSearchParams({ pageUrl: targetPage, category: "all", start: range.start, end: range.end, compareStart: range.compareStart, compareEnd: range.compareEnd })}>查看优化后 {days} 天效果{range.days < days ? `（已结束 ${range.days} 天）` : ""}</Link> : <span key={days}>优化后 {days} 天：尚无完整日</span>;
         })}</div> : null}
         <p className={styles.note}>效果窗口从优化次日开始，只查看已结束日，并与优化前等长区间对比。页面效果可查看实际访问、注册和 GSC 点击；排名沿用既有采集记录，未开启额外付费抓取。</p>
       </details>
-      <div className={styles.saveRow}><FeedbackButton className={styles.primary} pending={saving} pendingLabel="正在保存…" onClick={() => void savePlan()}>保存优化目标</FeedbackButton><Link href={"/opportunities?" + new URLSearchParams({ view: "new", keyword: active.keyword, country: planCountry, ...(targetPage ? { targetUrl: targetPage } : {}) })}>加入工作任务 →</Link><span role="status">{message}</span></div>
+      <div className={styles.saveRow}><FeedbackButton className={styles.primary} pending={saving} pendingLabel="正在保存…" onClick={() => void savePlan()}>保存优化目标</FeedbackButton><Link href={"/opportunities?" + new URLSearchParams({ view: "new", keyword: active.keyword, language: WORKFLOW_MARKETS[planCountry], ...(targetPage ? { targetUrl: targetPage } : {}) })}>加入工作任务 →</Link><span role="status">{message}</span></div>
     </section> : null}
     </Modal>
   </main>;

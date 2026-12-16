@@ -51,7 +51,7 @@ test("the single daily coordinator requires CRON_SECRET in all environments and 
   assert.equal(schedulerReceipts.length, 0);
   process.env.CRON_SECRET = "fictional-daily-secret";
   assert.equal((await POST(request("wrong"))).status, 401); assert.equal(checks, 0); assert.equal(ledgerReads.length, 0);
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-17T02:09:59Z") });
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-17T02:14:59Z") });
   const early = await GET(request("fictional-daily-secret"));
   assert.equal(early.status, 204);
   assert.equal(checks, 0); assert.equal(ledgerReads.length, 0); assert.equal(schedulerReceipts.length, 0);

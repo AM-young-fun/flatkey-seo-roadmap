@@ -1,7 +1,7 @@
-import { GROWTH_LANGUAGES } from "./seo-growth-markets";
+import { isSeoKeywordWork, keywordScopePublications, planningKeyword, seoKeywordLanguageMessage } from "./seo-keyword-scope";
 import { seoToday, shiftDay } from "./seo-date-range";
-import { isRoutineKeywordTask, ROUTINE_LANGUAGE_GROUPS, routineLanguageGroup, routineLanguageProblems } from "./seo-routine-languages";
-import { CLOSEOUT_START, CLOSEOUT_END, CLOSEOUT_MARKET_POLICY, closeoutBusinessWeeks, closeoutMarketTargets } from "./seo-quarter-targets";
+import { isRoutineKeywordTask, routineLanguageProblems } from "./seo-routine-languages";
+import { CLOSEOUT_START, CLOSEOUT_END, CLOSEOUT_MARKET_POLICY, closeoutBusinessWeeks } from "./seo-quarter-targets";
 import { isSeoWorkday } from "./seo-workday";
 import { isSeoExtraCapacity } from "./seo-extra-capacity";
 import { isExecutableWorkflowPlan, type WorkflowPlan, type WorkflowTask } from "./seo-workflow";
@@ -58,10 +58,6 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
   const api = [...mix.values()].reduce((total, row) => total + row.api, 0);
   if (targets.apiBlogs !== api || targets.gpuBlogs !== dates.length * 5 - api || targets.optimizedPages !== 0
     || targets.contentRefreshPages !== dates.length * 5) fail("quarter_content_targets", "源文API/GPU交替排产，Flatkey重写每天五篇，独立常规优化额度为零");
-  if (policy.marketPolicy !== CLOSEOUT_MARKET_POLICY) for (const group of ROUTINE_LANGUAGE_GROUPS) {
-    const declared = GROWTH_LANGUAGES.filter(language => routineLanguageGroup(language) === group).reduce((n, language) => n + targets.blogLanguages[language], 0);
-    if (declared !== dates.length) fail("quarter_content_language_targets", "Flatkey新博客五个语种组各按每工作日一篇分配");
-  }
   if (!isExecutableWorkflowPlan(plan.status)) return;
   if (plan.gaps.some(gap => ["apiBlogs", "gpuBlogs", "modelFitBlogs", "contentRefreshPages"].includes(gap.category)
     && (!gap.date || !mix.has(gap.date) || gap.siteDomain !== (gap.category === "modelFitBlogs" ? "modelfit.cc" : "flatkey.ai")))) {
@@ -76,6 +72,7 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
   const own = plan.taskIds.flatMap(id => store.get(id) ?? []);
   const routine = own.filter(task => !isSeoExtraCapacity(task.capacityClass));
   const additions = routine.filter(task => !existingIds.has(task.id));
+  const publications = keywordScopePublications(all);
   const catchUps = new Map((plan.catchUpDeliveries ?? []).map(row => [row.taskId, row]));
   const originalCatchUps = new Map((previous?.catchUpDeliveries ?? []).map(row => [row.taskId, row]));
   if (catchUps.size !== (plan.catchUpDeliveries?.length ?? 0) || [...originalCatchUps].some(([id, row]) =>
@@ -110,6 +107,7 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
   const content = [...routine, ...[...existingIds].filter(id => !plan.taskIds.includes(id)).flatMap(id => store.get(id) ?? [])
     .filter(task => !task.deletedAt && !isSeoExtraCapacity(task.capacityClass) && mix.has(capacityDay(task)))];
   for (const task of additions) {
+    if (isSeoKeywordWork(task, publications) && !planningKeyword(task)) fail("keyword_language_scope", seoKeywordLanguageMessage);
     if (Date.parse(task.dueAt) <= now.getTime()) fail("quarter_content_past_slot", "新增季度交付须安排尚未过去的制作时点");
     if (!(flatkeyBlog(task) || modelFitBlog(task) || flatkeyRefresh(task) || flatkeyLanding(task) || satelliteLanding(task))) {
       fail("quarter_content_scope", "季度常规制作只接纳博客、落地页和Flatkey旧文重写");
@@ -125,19 +123,12 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
     const current = [...new Set([...existingIds, ...plan.taskIds])].flatMap(id => store.get(id) ?? []).filter(isFlatkeyNew);
     const before = current.filter(task => existingIds.has(task.id));
     const capacity = closeoutBusinessWeeks(policy.quarterStart, policy.quarterEnd).reduce((sum, week) => sum + week.flatkeyBlogs + week.flatkeyLandings, 0);
-    const markets = closeoutMarketTargets(capacity);
-    if (additions.some(task => isFlatkeyNew(task) && !markets.some(market => task.country === market.country && task.language === market.language))) {
-      fail("quarter_content_market", "季度源内容须使用已核定的国家及原词语种");
-    }
-    for (const market of markets) {
-      const matches = (task: WorkflowTask) => task.country === market.country && task.language === market.language;
-      if (current.filter(matches).length > Math.max(market.target, before.filter(matches).length)) {
-        fail("quarter_content_market_capacity", `${market.label}季度名额已满，保留已承诺原任务`);
-      }
+    if (current.length > Math.max(capacity, before.length)) {
+      fail("quarter_content_market_capacity", "本季度新增内容名额已满，保留原承诺任务。");
     }
   } else {
     const research = routineLanguageProblems({ tasks: content.filter(task => flatkeyBlog(task) && isRoutineKeywordTask(task)),
-      committedIds: existingIds, capacity: dates.length * 5, dailySlots: new Map(dates.map(date => [date, 5])) });
+      committedIds: existingIds, publications, capacity: dates.length * 5, dailySlots: new Map(dates.map(date => [date, 5])) });
     if (research.length) fail(research[0].code, research[0].message);
   }
   const pageKey = (task: WorkflowTask) => task.pageUrl?.replace(/^https:\/\/www\./iu, "https://").replace(/\/$/u, "");

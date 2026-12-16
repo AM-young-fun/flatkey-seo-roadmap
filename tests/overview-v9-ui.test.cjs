@@ -9,26 +9,13 @@ let rangeReady = true, automaticRange = true;
 let activeRange = overviewRange;
 let listQuery = "";
 let listRead;
-let lastTrafficUrl;
+let _lastTrafficUrl;
 let overviewTrafficPeriod = "week";
-let overviewMarket = "br";
-let selectEnglish;
 let applyListRange;
 let nextWeekClick;
 Module._load = function(name, parent, ...rest) {
   if (parent?.filename.endsWith("/services/seo-closeout-overview.ts")) {
     if (name === "server-only" || name === "../prisma" || name === "./growth-workspace" || name === "./keyword-page-ranking") return {};
-  }
-  if (name === "react" && parent?.filename.endsWith("/OverviewMarketKeywordPlan.tsx")) {
-    const react = originalLoad.call(this, name, parent, ...rest);
-    return { ...react, useState: () => [react.useState(overviewMarket)[0], value => { overviewMarket = value; }] };
-  }
-  if (name === "react/jsx-runtime" && parent?.filename.endsWith("/OverviewMarketKeywordPlan.tsx")) {
-    const runtime = originalLoad.call(this, name, parent, ...rest);
-    return { ...runtime, jsxs(type, props, key) {
-      if (type === "button" && key === "us") selectEnglish = props.onClick;
-      return runtime.jsxs(type, props, key);
-    } };
   }
   if (name === "react" && parent?.filename.endsWith("/SeoTrafficPeriods.tsx")) {
     const react = originalLoad.call(this, name, parent, ...rest);
@@ -41,8 +28,8 @@ Module._load = function(name, parent, ...rest) {
       return runtime.jsx(type, props, key);
     } };
   }
-  if (name === "./AppLink" || name === "@/components/AppLink") return { __esModule:true, default:({ children,prefetch,...props }) => React.createElement("a",props,children) };
-  if (name === "./PageHeader" || name === "./UiSelect" || name === "./FeedbackButton") return { PageHeader:()=>React.createElement("nav",{ "aria-label":"主导航" }), UiSelect:()=>null, FeedbackButton:()=>null };
+  if (name === "./AppLink" || name === "@/components/AppLink") return { __esModule:true, default:({ children,prefetch:_prefetch,...props }) => React.createElement("a",props,children) };
+  if (name === "./PageHeader" || name === "./UiSelect" || name === "./FeedbackButton") return { PageHeader:()=>React.createElement("nav",{ "aria-label":"主导航" }), UiSelect:props=>React.createElement("select",{"aria-label":props["aria-label"]}), FeedbackButton:()=>null };
   if (name === "./SeoDateControl") return { useSeoRange:()=>({ range:activeRange, comparison:null, ready:rangeReady, isDefault:automaticRange }),
     SeoDateControl:({pending,value,cutoffOnly})=>React.createElement("button",{"aria-label":cutoffOnly ? "选择统计截止日期" : "选择时间", "aria-busy":pending||undefined},
       cutoffOnly ? "统计截至 " + value.range.end : value.range.start + " — " + value.range.end),
@@ -51,10 +38,9 @@ Module._load = function(name, parent, ...rest) {
   if (name === "next/navigation") return { useSearchParams:()=>new URLSearchParams(listQuery) };
   if (name === "next/link") return { useLinkStatus:()=>({pending:false}) };
   if (name === "./useFeedbackRouter") return { useFeedbackRouter:()=>({}) };
-  if (name === "./useSeoCountry") return { useSeoCountry:()=>["all"] };
   if (name === "./RankingTrend") return { RankingTrend:({ chartsOnly, overview }) => overview && chartsOnly ? React.createElement("h2", null, "上榜关键词数趋势") : null };
   if (name === "./useSeoAnalytics") return { useSeoRead:(url,_options) => {
-    if (parent?.filename.endsWith("/TrafficRegistrationSummary.tsx") ) lastTrafficUrl=url;
+    if (parent?.filename.endsWith("/TrafficRegistrationSummary.tsx") ) _lastTrafficUrl=url;
     return { data:fixtures.get(url) ?? null, error:null, loading:false, retry() {}, ...(url?.includes("workList=1") ? listRead : overviewReads.get(url)) };
   }, useOverviewRead:url => ({ data:null, error:null, loading:false, retry() {}, ...overviewReads.get(url) }), numberText:String, shanghaiStamp:String, analyticsUrl:(range,urls,country) => `/api/seo/analytics?start=${range.start}&end=${range.end}${country!=="all"?`&country=${country}`:""}` };
   if (name.endsWith(".module.css")) return new Proxy({}, {get:(_,key)=>key === "__esModule"?false:String(key)});
@@ -62,7 +48,6 @@ Module._load = function(name, parent, ...rest) {
 };
 for(const extension of [".ts",".tsx"]) require.extensions[extension]=(module,file)=>module._compile(ts.transpileModule(fs.readFileSync(file,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,file);
 const { keywordCircleLayout } = require("../src/components/growth-network-layout.ts");
-const { acquisitionComparisonPeriod, acquisitionTrend, clusterAcquisitionDays, completeAcquisitionTotal } = require("../src/lib/seo-acquisition-overview.ts");
 const { acquisitionComparisonRanges } = require("../src/lib/seo-date-range.ts");
 const { seoAcquisitionSites } = require("../src/lib/seo-earned-acquisition.ts");
 const { GoalPlot, LinePlot } = require("../src/components/OverviewCharts.tsx");
@@ -75,21 +60,32 @@ const { PageHeader } = require("../src/components/PageHeader.tsx");
 const { PreviewModeProvider } = require("../src/components/PreviewMode.tsx");
 
 test("backlinks is a standalone active item in the shared workspace menu",()=>{
-  const html=render(React.createElement(PageHeader,{active:"backlinks",marketControl:false}));
+  const html=render(React.createElement(PageHeader,{active:"backlinks"}));
   const nav=html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
   assert.match(nav,/优化效果[\s\S]*?href="\/backlinks"[^>]*aria-current="page"[^>]*>[\s\S]*?外链建设[\s\S]*?定时任务/);
   assert.equal(nav.match(/aria-current="page"/g)?.length,1);
 });
 
-test("credentials follow schedule in the main menu and logout is an independent sidebar action",()=>{
-  const html=render(React.createElement(PageHeader,{active:"credentials",marketControl:false}));
+test("result notifications are separate from the six main links and the credentials utility",()=>{
+  const html = render(React.createElement(PageHeader, { active: "results" }));
+  const nav = html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
+  assert.equal(nav.split('aria-label="工具与设置"')[0].match(/<a /g)?.length, 6);
+  assert.doesNotMatch(nav, /href="\/results"|aria-current/);
+  assert.match(html, /href="\/results"[^>]*aria-current="page"[^>]*aria-label="消息中心"/);
+  assert.match(html, /src="\/flatkey-mark.svg"/);
+  assert.doesNotMatch(html, /<select|全部国家/);
+  assert.match(html, /aria-controls="workspace-navigation" aria-expanded="false"/);
+});
+
+test("credentials follow schedule in the main menu and logout is an independent action",()=>{
+  const html=render(React.createElement(PageHeader,{active:"credentials"}));
   const nav=html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
   assert.match(nav,/定时任务[\s\S]*?aria-label="工具与设置"[\s\S]*?href="\/credentials"[\s\S]*?接入凭证/);
   assert.doesNotMatch(nav,/退出登录/);
   assert.match(html,/<form[^>]+action="\/api\/auth\/logout"[^>]*>[\s\S]*?退出登录/);
   assert.doesNotMatch(html,/GA4 全渠道实时报告|数据基础|<details/);
   const preview=render(React.createElement(PreviewModeProvider,{enabled:true},React.createElement(PageHeader,{active:"overview"})));
-  assert.doesNotMatch(preview,/退出登录/);
+  assert.doesNotMatch(preview,/退出登录|<select|全部国家/);
 });
 
 test("traffic reads stay in their own panel and goal failures have independent retry",()=> {
@@ -243,62 +239,91 @@ test("core rankings use the latest exact saved capture for the bound page and ma
   assert.equal(resolveKeywordPageRank(binding, [], { ...metric, impressions: 0 }), null);
 });
 
-test("market tabs combine plan and measured keywords by exact market, original term and page", () => {
+test("the overview reads reviewed Spanish bindings, reports gaps and retains the English plan", () => {
+  const { overviewMarketBindings, closeoutMarketKeywordRead } = require("../src/lib/services/seo-closeout-overview.ts");
+  const word = { keyword: "precios de Gemini API", url: "https://flatkey.ai/es/blog/gemini-api-pricing" };
+  const { marketWords, marketKeywordNote } = overviewMarketBindings([word, word]);
+  assert.equal(marketKeywordNote, undefined);
+  assert.deepEqual([...new Set(marketWords.map(row => row.language))], ["en", "es-ES"]);
+  assert.equal(marketWords.filter(row => row.keyword === word.keyword).length, 1);
+  const measured = closeoutMarketKeywordRead({}, new Map(), [], marketWords);
+  assert.equal(measured.find(row => row.keyword === word.keyword).url, word.url);
+  for (const url of ["https://domain.example/es/test", "https://flatkey.ai/pt/blog/test", "not-an-address"]) {
+    const result = overviewMarketBindings([{ ...word, url }]);
+    assert.match(result.marketKeywordNote, /待核实/);
+    assert.ok(result.marketWords.every(row => row.language === "en"));
+  }
+  const partial = overviewMarketBindings(null);
+  assert.match(partial.marketKeywordNote, /读取失败/);
+  const warning = render(React.createElement(OverviewKeywordProgress, { growth: { data: partial } }));
+  assert.match(warning, /西语核心词绑定读取失败/);
+  assert.doesNotMatch(warning, /api gemini preço|日本 · 日语|新加坡 · 简中/);
+});
+
+test("English and Spanish share a single keyword table with separate SERP and GSC positions for each page", () => {
   const growth = { data: { core: [
-    { country: "BR", language: "pt-BR", keyword: "api gemini preço", url: "https://flatkey.ai/pt/blog/gemini-api-pricing",
+    { country: "BR", language: "pt-BR", keyword: "api gemini preço", url: "https://flatkey.ai/pt/blog/gemini-api-pricing" },
+    { country: "US", language: "en", keyword: "gpu rental prices", url: "https://flatkey.ai/blog/gpu-rental-prices-guide",
       rank: 5, metrics: { impressions: 38, clicks: 1, ctr: 100 / 38, position: 7.5, end: "2026-12-05" }, otherPages: [] },
-    { country: "BR", language: "pt-BR", keyword: "aluguel gpu", url: "https://flatkey.ai/pt/compute",
+    { country: "US", language: "en", keyword: "gemini api pricing", url: "https://flatkey.ai/blog/gemini-api-pricing",
       rank: 10, metrics: { impressions: 1, clicks: 0, ctr: 0, end: "2026-12-05" }, otherPages: [] },
-    { country: "BR", language: "pt-BR", keyword: "aluguel de gpu", url: "https://flatkey.ai/pt/compute",
-      rank: null, metrics: { impressions: 7, clicks: 1, ctr: 100 / 7, position: 12, end: "2026-12-05" }, otherPages: [] },
+    { country: "ES", language: "es-ES", keyword: "precios api claude", url: "https://flatkey.ai/es/blog/claude-api-pricing-explained",
+      rank: null, ranking: { source: "gsc", position: 12, checkedAt: "2026-12-05", binding: { country: "ES", url: "https://flatkey.ai/es/blog/claude-api-pricing-explained" } },
+      metrics: { impressions: 7, clicks: 1, ctr: 100 / 7, position: 12, end: "2026-12-05" }, otherPages: [] },
+    { country: "ES", language: "es-ES", keyword: "precio de tokens", url: "https://flatkey.ai/es/pricing",
+      rank: 6, ranking: { source: "serp", position: 6, checkedAt: "2026-12-02", binding: { country: "ES", url: "https://flatkey.ai/es/pricing" } },
+      metrics: { impressions: 2, clicks: 1, ctr: 50, position: 8.9, end: "2026-12-05" }, otherPages: [] },
     { country: "US", language: "en", keyword: "h100 rental", url: "https://flatkey.ai/compute",
       rank: 78, metrics: { impressions: 987, clicks: 21, ctr: 2.1, end: "2026-12-05" }, otherPages: [] },
   ], marketKeywords: [
+    { country: "BR", language: "pt-BR", keyword: "seedance 2.5 api", url: "https://flatkey.ai/pt/models/seedance-2.5", rank: 2 },
+    { country: "ES", language: "es-ES", keyword: "seedance 2.5 api", url: "https://flatkey.ai/es/models/seedance-2.5", rank: 4 },
     { country: "US", language: "en", keyword: "h100 rental", url: "https://flatkey.ai/compute/gpus/h100",
       rank: 14, metrics: { impressions: 53, clicks: 5, ctr: 9.4, end: "2026-12-05" } },
   ] } };
   const renderKeywords = (read = growth) => render(React.createElement(OverviewKeywordProgress, { growth: read }));
   const getRow = (html, word) => [...html.matchAll(/<tr>.*?<\/tr>/g)].map(row => row[0]).find(row => row.includes(">" + word + "</th>"));
-  try {
-    const loading = renderKeywords({ loading: true, data: null });
-    assert.match(loading, /aria-label="巴西葡语核心关键词" aria-busy="true"/);
-    assert.match(getRow(loading, "api gemini preço"), /<td><span>读取中<\/span><\/td>/);
-    assert.doesNotMatch(loading, /没有排名/);
+  const loading = renderKeywords({ loading: true, data: null });
+  assert.match(loading, /aria-label="英语与西语核心关键词" aria-busy="true"/);
+  assert.match(getRow(loading, "gpu rental prices"), />读取中</);
+  assert.doesNotMatch(loading, /没有排名|未取得排名/);
 
-    const failed = renderKeywords({ error: "数据读取超时，请重试", data: null, retry() {} });
-    assert.match(failed, /role="alert".*重新加载/);
-    assert.match(getRow(failed, "api gemini preço"), /<td><span>读取失败<\/span><\/td>/);
-    assert.doesNotMatch(failed, /没有排名/);
+  const failed = renderKeywords({ error: "数据读取超时，请重试", data: null, retry() {} });
+  assert.match(failed, /role="alert".*重新加载/);
+  assert.match(getRow(failed, "gpu rental prices"), />读取失败</);
+  assert.doesNotMatch(failed, /没有排名|未取得排名/);
 
-    const portuguese = renderKeywords();
-    assert.doesNotMatch(portuguese, /读取中|读取失败|aria-busy="true"/);
-    assert.match(portuguese, /role="tablist" aria-label="核心关键词市场"/);
-    assert.match(portuguese, /aria-selected="true"[^>]*>巴西葡语/);
-    assert.match(portuguese, /优先级.*预估声量.*排名.*绑定页面.*展示.*点击.*CTR/);
-    assert.doesNotMatch(portuguese, /本轮动作|关键词覆盖|当前有效关键词排名/);
-    assert.equal((portuguese.match(/>api gemini preço<\/th>/g) || []).length, 1);
-    assert.match(getRow(portuguese, "api gemini preço"), /重点突破.*100.*>5<.*\/pt\/blog\/gemini-api-pricing.*>38<.*>1<.*>2.6%/);
-    assert.match(getRow(portuguese, "aluguel gpu"), />0<.*>0%/);
-    const gscRank = getRow(portuguese, "aluguel de gpu");
-    assert.match(gscRank, /<td><span title="GSC 近 28 日平均位置（截至 2026-12-05）">12<\/span><\/td>.*>7<.*>1<.*>14.3%/);
-    assert.doesNotMatch(getRow(portuguese, "api gemini preço"), />7.5<|GSC 近 28 日平均位置/);
-    assert.match(getRow(portuguese, "alternativa ao openrouter"), /<td><span>没有排名<\/span><\/td>/);
-    assert.doesNotMatch(portuguese, /待实查/);
-    assert.match(getRow(portuguese, "api de busca do google"), /staging-website.*仅测试页 · 待发布审批/);
-    assert.ok(!getRow(portuguese, "h100 rental"));
-
-    selectEnglish();
-    const english = renderKeywords();
-    assert.match(english, /aria-selected="true"[^>]*>美国英语/);
-    assert.ok(!getRow(english, "api gemini preço"));
-    const h100 = getRow(english, "h100 rental");
-    assert.match(h100, />14<.*\/compute\/gpus\/h100.*季度目标页.*>53<.*>5<.*>9.4%/);
-    assert.doesNotMatch(h100, />78<|>987</);
-  } finally { overviewMarket = "br"; }
+  const html = renderKeywords();
+  assert.doesNotMatch(html, /读取中|读取失败|aria-busy="true"|role="tab|核心关键词市场|没有排名/);
+  assert.equal(html.match(/<table /g)?.length, 1);
+  assert.match(html, /role="region" aria-label="英语与西语关键词明细"/);
+  assert.match(html, /<thead>.*关键词.*国家与语言.*优先级.*预估声量.*SERP 自然名次.*GSC 平均位置.*绑定页面.*展示.*点击.*CTR/);
+  assert.equal(html.match(/>gpu rental prices<\/th>/g)?.length, 1);
+  assert.match(getRow(html, "gpu rental prices"), /美国 · 英语.*重点突破.*200.*>5<.*>7.5<.*截至 2026-12-05.*\/blog\/gpu-rental-prices-guide.*>38<.*>1<.*>2.6%/);
+  assert.match(getRow(html, "gemini api pricing"), />0<.*>0%/);
+  assert.match(getRow(html, "precios api claude"), />未取得排名<.*GSC 近 28 个完整日平均位置.*>12<.*>7<.*>1<.*>14.3%/);
+  assert.match(getRow(html, "b200 rental"), />未取得排名</);
+  assert.doesNotMatch(html, /巴西 · 葡语|api gemini preço|\/pt\/models|日本 · 日语|新加坡 · 简中/);
+  assert.match(getRow(html, "precio de tokens"), /西班牙 · 西语.*>6<.*>8.9<.*\/es\/pricing/);
+  const rows = [...html.matchAll(/<tr>.*?<\/tr>/g)].map(row => row[0]);
+  const seedance = rows.filter(row => row.includes(">seedance 2.5 api</th>"));
+  assert.equal(seedance.length, 2);
+  assert.match(seedance[1], /西班牙 · 西语.*>4<.*\/es\/models\/seedance-2.5/);
+  assert.match(seedance[0], /美国 · 英语.*flatkey.ai\/models\/seedance-2.5/);
+  const h100 = rows.filter(row => row.includes(">h100 rental</th>"));
+  assert.equal(h100.length, 2);
+  assert.match(h100[0], />14<.*\/compute\/gpus\/h100.*>53<.*>5<.*>9.4%/);
+  assert.doesNotMatch(h100[0], />78<|>987</);
+  assert.match(h100[1], /季度目标.*>78<.*\/compute".*>987</);
+  assert.doesNotMatch(h100[1], /\/gpus\/h100|>53</);
 });
 
 test("the overview keeps the ranking trend, topic network and indexing without the retired panels", () => {
   const html = render(React.createElement(SeoOverview));
+  for (const id of ["flatkey-traffic-registration", "core-keywords", "topic-network"]) {
+    assert.match(html, new RegExp(`href="#${id}"`));
+    assert.equal(html.split(`id="${id}"`).length, 2);
+  }
   assert.match(html, /上榜关键词数趋势[\s\S]*?核心关键词明细[\s\S]*?话题关系图[\s\S]*?GSC 404 修复进度/);
   assert.doesNotMatch(html, /历史目标词监控趋势|排名页面模块|近七天任务完成进度|近七天任务逐日进度|近期优化效果|查看全部优化效果/);
 });

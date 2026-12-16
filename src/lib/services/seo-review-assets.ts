@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { parseReviewAsset, assetLabel, internalReviewAssetId, type ReviewAsset } from "../seo-review-assets";
-import { workflowApprovalSchema, type WorkflowApproval, type WorkflowKind, type WorkflowRecord, workflowApprovalItemStatus } from "../seo-workflow";
+import { WORKFLOW_SCHEMAS, workflowApprovalSchema, type WorkflowApproval, type WorkflowKind, type WorkflowRecord, workflowApprovalItemStatus } from "../seo-workflow";
 import { prepareWorkflowMutation, workflowHash, WorkflowError, type WorkflowActor } from "../seo-workflow-state";
 const KIND = "REVIEW_ASSET";
 type Reader = Pick<Prisma.TransactionClient, "seoReportVersion">;
@@ -37,7 +37,7 @@ export async function uploadReviewAsset(input: unknown, actor: WorkflowActor) {
   try{parsed=parseReviewAsset(input);}catch{throw new WorkflowError("invalid_image", "仅接受不超过1MB的有效PNG或JPEG截图",400);}
   return prisma.$transaction(async tx=>{
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('flatkey-seo-workflow-v1'))`;
-    const rows=await tx.seoWorkflowRecord.findMany();
+    const rows=await tx.seoWorkflowRecord.findMany({where:{kind:{in:Object.keys(WORKFLOW_SCHEMAS)}},select:{kind:true,payload:true}});
     const all=rows.map(row=>({kind:row.kind as WorkflowKind,record:row.payload as unknown as WorkflowRecord}));
     const prior=all.find(row=>row.kind==="approval"&&row.record.id===parsed.approvalId)?.record as WorkflowApproval|undefined;
     const item=prior?.items.find(row=>row.id===parsed.itemId);

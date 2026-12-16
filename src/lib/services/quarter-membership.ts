@@ -2,6 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { canonicalQuarterSelection, planQuarterMembership, quarterMembershipCommandSchema, quarterMembershipHash, quarterMembershipStatus, quarterWordKey, QUARTER_MEMBERSHIP_STATUS, QUARTER_NEW_MEMBERSHIP_STATUS, QUARTER_NEW_MEMBERSHIP_VERSION, QuarterMembershipError, type QuarterMembershipSelection, type QuarterMembershipRow, type QuarterMembershipTopic } from "../quarter-membership";
+import { planningKeyword, seoKeywordLanguageMessage } from "../seo-keyword-scope";
 import { readAppliedQuarterManifestAudit } from "../applied-quarter-manifest";
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 type AuditSummary = { version: QuarterMembershipSelection["version"]; requestId: string; selectionHash: string; sourceHash: string; expectedStateHash: string; afterHash: string; selection: QuarterMembershipSelection; changed: number; uniqueWords: number; membershipCount: number; actor: "human" };
@@ -56,6 +57,10 @@ export async function saveQuarterMembership(raw: unknown) {
       const rows = await readMembers(tx, selection);
       if (quarterMembershipHash(rows) !== summary.afterHash) throw new QuarterMembershipError("readback_changed", "原审批已应用，但成员此后已变化；保留原审计，不覆盖后续修改");
       return { status: "APPLIED", replay: true, auditId, ...summary, manifest: summary.selection, readbackVerified: true };
+    }
+    // Old manifests omit language. Readbacks and exact replays above remain valid.
+    if (selection.members.some(row => !planningKeyword(row))) {
+      throw new QuarterMembershipError("keyword_language_scope", seoKeywordLanguageMessage, 422);
     }
     if (selection.version === QUARTER_NEW_MEMBERSHIP_VERSION) {
       const { readGrowthStrategy } = await import("./growth-strategy");

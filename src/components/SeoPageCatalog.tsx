@@ -174,7 +174,7 @@ export function PageCatalog({ category, categoryLabel, range, comparison, catego
       <button type="button" className={styles.back} onClick={() => select(null)}><ArrowLeft size={14} aria-hidden="true" />返回页面列表</button>
       <h2 className={styles.detailTitle} tabIndex={-1} ref={detailHeading}>{pageName(selected)}</h2>
       <SeoAnchor className={styles.url} href={selected} target="_blank" rel="noreferrer">{selected} ↗</SeoAnchor>
-      <PageOptimizationActions key={`${selected}:${country}`} pageUrl={selected} site={site} country={country} />
+      <PageOptimizationActions key={`${selected}:${country}`} pageUrl={selected} site={site} />
       <div className={styles.metrics} aria-label="所选区间页面指标" role="group">{metrics.map(key => <div key={key}><span>{metricLabels[key]}</span><strong>{numberText(valueOf(selectedMetrics, key))}</strong>{partial(selectedMetrics, key) ? <small>部分数据</small> : null}</div>)}</div>
       <details className={styles.disclosure}><summary>流量趋势与 Google 搜索词</summary>
       <div className={styles.chartHeading}><h3>每日趋势</h3><div className={styles.tabs}>{(Object.keys(metricLabels) as Metric[]).map(key => <button key={key} aria-pressed={metric === key} onClick={() => setMetric(key)}>{key === "sessions" ? "访问" : key === "registrations" ? "注册" : "搜索点击"}</button>)}</div></div>

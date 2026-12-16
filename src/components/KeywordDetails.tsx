@@ -16,7 +16,6 @@ import { SerpQuerySnapshot } from "./SerpQuerySnapshot";
 import { KEYWORD_BUSINESSES, type KeywordBusiness } from "@/lib/keyword-business";
 import type { DashboardKeyword, RankingEvidence, RankingPageEvidence, RankSummary } from "@/lib/types";
 import { REGIONS, type SearchRegionCode } from "@/lib/seo";
-import { useSeoCountry } from "./useSeoCountry";
 import { dashboardStore } from "@/lib/dashboard-client";
 import { clientReadCache, ClientReadError } from "@/lib/client-read-cache";
 import type { DashboardResponse } from "@/lib/types";
@@ -24,7 +23,6 @@ import { keywordEvidence } from "@/lib/keyword-evidence";
 import { keywordRelevance, normalizeKeywordText } from "@/lib/keyword-relevance";
 import type { KeywordOkrItem } from "@/lib/keyword-okr";
 import { keywordPageTag, keywordRankingTag, keywordRankingResultTag } from "@/lib/keyword-status-tags";
-import { keywordMarketVolume } from "@/lib/keyword-market";
 import { keywordRankingPages } from "@/lib/keyword-ranking-pages";
 import { bestKeywordDetailRank, detailRegions, groupKeywordDetails, keywordDetailCountryRanks, validKeywordDetailRank,
   type KeywordCountryScope, type KeywordCountryRank, type KeywordDetailGroup } from "@/lib/keyword-details-group";
@@ -84,8 +82,8 @@ function KeywordHistory({ member, region }: { member: DashboardKeyword; region: 
   </details>;
 }
 
-function KeywordExpandedMember({member,country,audit,urls,pageLabel,pageColor,hold}:{member:DashboardKeyword;country:KeywordCountryScope;audit?:KeywordOkrItem;urls:string[];pageLabel:string;pageColor:string;hold:string|null}){
-  const regions=detailRegions(country),advice=audit?.latestPageAuditReason??audit?.reason;
+function KeywordExpandedMember({member,audit,urls,pageLabel,pageColor,hold}:{member:DashboardKeyword;audit?:KeywordOkrItem;urls:string[];pageLabel:string;pageColor:string;hold:string|null}){
+  const regions=detailRegions("all"),advice=audit?.latestPageAuditReason??audit?.reason;
   return <section className="keywordExpandedMember" aria-label={`${member.text}各国详情`}>
     <div className="keywordExpandedHeading"><strong>{siteName(member)}</strong><Tag color={pageColor}>{pageLabel}</Tag>{advice?<Tooltip title={advice}><button type="button" className="keywordAdvice" aria-label="页面建议"><Info size={14}/><span>页面建议</span></button></Tooltip>:null}</div>
     <div className="keywordExpandedTargets"><span>关联页面</span><div>{urls.length?<TargetPages urls={[...new Set(urls)]}/>:<span className="muted">—</span>}</div>{hold?<Tooltip title={hold}><span className="keywordMonitoringNote">暂不监控</span></Tooltip>:null}</div>
@@ -103,20 +101,17 @@ function KeywordExpandedMember({member,country,audit,urls,pageLabel,pageColor,ho
 
 type BusinessFilter = KeywordBusiness | "all";
 
-export function KeywordDetails({ embedded = false, initiallyOptimized = false, initialCountry = "all", initialSearch = "", initialBusiness = "FLATKEY_API", initialCrossLanguage = false }: { embedded?: boolean; initiallyOptimized?: boolean; initialCountry?: KeywordCountryScope; initialSearch?: string; initialBusiness?: BusinessFilter; initialCrossLanguage?: boolean }) {
+export function KeywordDetails({ embedded = false, initiallyOptimized = false, initialSearch = "", initialBusiness = "FLATKEY_API" }: { embedded?: boolean; initiallyOptimized?: boolean; initialSearch?: string; initialBusiness?: BusinessFilter }) {
   const [view, setView] = useState("FORMAL"), [optimizedOnly, setOptimizedOnly] = useState(initiallyOptimized);
   const preview = usePreviewMode();
   const capture = useOptimizedPageCapture(!preview);
   const optimizedPages = capture.data?.pages ?? [];
-  const [country, setCountry] = useSeoCountry(initialCountry);
-  const [includeCrossLanguage, setIncludeCrossLanguage] = useState(initialCrossLanguage);
   const [search, setSearch] = useState(initialSearch), [business, setBusiness] = useState<BusinessFilter>(initialBusiness);
   const businessCategory = business === "all" ? undefined : business;
-  const { data, error, loading, refresh, page, setPage } = useKeywordPage({pool:"FORMAL",country,site:"all",business,rank:view,pageStatus:optimizedOnly?"PAGE_OPTIMIZED":"ALL",q:search,crossLanguage:includeCrossLanguage?"1":"0"});
+  const { data, error, loading, refresh, page, setPage } = useKeywordPage({pool:"FORMAL",country:"all",site:"all",business,rank:view,pageStatus:optimizedOnly?"PAGE_OPTIMIZED":"ALL",q:search});
   const okr = {data:data?.okr,error:null,loading,refresh};
   useEffect(() => { const query = new URLSearchParams(window.location.search).get("q"); if (query) setSearch(query); }, []);
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState(""), [selected, setSelected] = useState<Key[]>([]);
-  useEffect(() => { setSelected([]); }, [country]);
   const okrItems = useMemo(() => new Map((okr.data?.keywords ?? []).map(item => [item.id, item])), [okr.data]);
   const isFlatkey = (member: DashboardKeyword) => (member.siteDomain ?? "flatkey.ai") === "flatkey.ai";
   const originalId = (id: string) => id.startsWith("flatkey.ai:") ? id.slice("flatkey.ai:".length) : id;
@@ -139,9 +134,9 @@ export function KeywordDetails({ embedded = false, initiallyOptimized = false, i
     const planned = urls.length ? urls : target?.workPlan?.action === "EXPAND" ? target.workPlan.pageUrls : [];
     return [...new Set([...planned, ...optimizedPagesForKeyword(member, optimizedPages).map(page => page.url)])];
   };
-  const pagesFor = (group: KeywordDetailGroup): DetailPage[] => group.members.flatMap(member => detailRegions(country).flatMap(region =>
+  const pagesFor = (group: KeywordDetailGroup): DetailPage[] => group.members.flatMap(member => detailRegions("all").flatMap(region =>
     validKeywordDetailRank(rankFor(member, region)) ? keywordRankingPages(rankFor(member, region), keywordEvidence(member, region), member.siteDomain ?? "flatkey.ai").map(page => ({ ...page, region, siteName: siteName(member), memberId: member.id })) : []
-  )).sort((a, b) => (country === "all" ? Date.parse(b.checkedAt ?? "") - Date.parse(a.checkedAt ?? "") : 0) || (a.rank ?? Infinity) - (b.rank ?? Infinity));
+  )).sort((a, b) => Date.parse(b.checkedAt ?? "") - Date.parse(a.checkedAt ?? "") || (a.rank ?? Infinity) - (b.rank ?? Infinity));
   const capturePagesFor = (group: KeywordDetailGroup) => [...new Map(group.members.flatMap(member => optimizedPagesForKeyword(member, optimizedPages)).map(page => [page.id, page])).values()];
   const attemptFor = (value: KeywordCountryRank) => optimizedPagesForKeyword(value.member, optimizedPages)
     .flatMap(page => page.attemptResults ?? []).filter(result => result.region === value.region && normalizeKeywordText(result.keyword) === normalizeKeywordText(value.member.text))
@@ -152,11 +147,11 @@ export function KeywordDetails({ embedded = false, initiallyOptimized = false, i
       (!value.rank?.checkedAt || Date.parse(attempt.checkedAt) > Date.parse(value.rank.checkedAt)) ? attempt : null;
   };
   const processingFor = (group: KeywordDetailGroup) => capturePagesFor(group).some(page => optimizedPageCaptureProcessing(page, capture.busy));
-  const tagFor = (group: KeywordDetailGroup, scope = country) => keywordRankingResultTag(bestKeywordDetailRank(group, scope)?.rank);
+  const tagFor = (group: KeywordDetailGroup, scope: KeywordCountryScope = "all") => keywordRankingResultTag(bestKeywordDetailRank(group, scope)?.rank);
   const members = [...loaded, ...targetOnly].filter(member => isFlatkey(member) ? okr.data?.initialized && okrFor(member)?.pool === "FORMAL" : keywordRelevance(member.siteDomain ?? "flatkey.ai", member.text).status !== "unrelated");
   const groups = groupKeywordDetails(members.map(member => withOptimizedKeywordRanks({ ...member, businessCategory: okrFor(member)?.businessCategory ?? member.businessCategory }, optimizedPages)), "all", businessCategory);
   const rows = groups.filter(group => !optimizedOnly || preview || group.members.some(member => pageFor(member).key === "OPTIMIZED"))
-    .filter(group => view === "FORMAL" || (view === "EVIDENCE" ? validKeywordDetailRank(bestKeywordDetailRank(group, country)?.rank) : tagFor(group).key === view))
+    .filter(group => view === "FORMAL" || (view === "EVIDENCE" ? validKeywordDetailRank(bestKeywordDetailRank(group, "all")?.rank) : tagFor(group).key === view))
     .filter(group => normalizeKeywordText(group.members.map(member => `${member.text} ${member.topicText ?? ""} ${okrFor(member)?.reason ?? ""}`).join(" ")).includes(normalizeKeywordText(search)));
   const detailedTable = embedded || optimizedOnly;
   async function excludeKeywords() {
@@ -188,33 +183,29 @@ export function KeywordDetails({ embedded = false, initiallyOptimized = false, i
         {page.optimizedAt ? <time dateTime={page.optimizedAt}>{/^\d{4}-\d{2}-\d{2}$/.test(page.optimizedAt) ? `${page.optimizedAt}（日期）` : `${localDate(page.optimizedAt)}（北京时间）`}</time> : <span className="muted">来源未记录优化时间</span>}
       </div>)}</div> : <span className="muted">—</span>;
     } },
-    ...(country !== "all" ? [{ title: `${REGIONS[country].label}月搜索量`, key: "volume", width: 145,
-      render: (_: unknown, group: KeywordDetailGroup) => number(keywordMarketVolume(group.members, country)),
-    }] : []),
-    { title: country === "all" ? (detailedTable ? "四国实际名次" : "四国最佳排名") : `${REGIONS[country].label}实际名次`, key: "rank", width: 235, render: (_, group) => {
-      const best = bestKeywordDetailRank(group, country);
-      return <div className="evidenceSummary">{processingFor(group) ? <small>{best?.rank?.checkedAt ? "上次有效排名 · 本次处理中" : "本次排名处理中"}</small> : null}{validKeywordDetailRank(best?.rank) ? <strong>{country === "all" ? "四国最佳：" : ""}#{best.rank.rank} · {REGIONS[best.region].label}{group.members.length > 1 ? ` · ${siteName(best.member)}` : ""}</strong> : <strong>{tagFor(group).label}</strong>}
-        {country === "all" && detailedTable ? keywordDetailCountryRanks(group, country).map(value => {
+    { title: detailedTable ? "四国实际名次" : "四国最佳排名", key: "rank", width: 235, render: (_, group) => {
+      const best = bestKeywordDetailRank(group, "all");
+      return <div className="evidenceSummary">{processingFor(group) ? <small>{best?.rank?.checkedAt ? "上次有效排名 · 本次处理中" : "本次排名处理中"}</small> : null}{validKeywordDetailRank(best?.rank) ? <strong>四国最佳：#{best.rank.rank} · {REGIONS[best.region].label}{group.members.length > 1 ? ` · ${siteName(best.member)}` : ""}</strong> : <strong>{tagFor(group).label}</strong>}
+        {detailedTable ? keywordDetailCountryRanks(group, "all").map(value => {
           const missing = missingAttemptFor(value), validEvidence = validKeywordDetailRank(value.rank) || value.rank?.rankStatus === "outside_top100";
           return <div className="evidenceSummary" key={value.region}>
             <small>{REGIONS[value.region].label}：{validKeywordDetailRank(value.rank) ? `#${value.rank.rank}${group.members.length > 1 ? ` · ${siteName(value.member)}` : ""}` : tagFor(group, value.region).label}</small>
             {validEvidence && value.rank?.checkedAt ? <small>有效采集：{localDate(value.rank.checkedAt)}</small> : null}
             {missing ? <small>本次未取得有效名次{validEvidence ? "，保留历史排名" : ""} · {localDate(missing.checkedAt)}</small> : null}
           </div>;
-        }) : best?.rank?.checkedAt ? <small>{localDate(best.rank.checkedAt)}</small> : null}{best?.rank && country !== "all" && coverage(best.rank) ? <small>{coverage(best.rank)}</small> : null}
+        }) : best?.rank?.checkedAt ? <small>{localDate(best.rank.checkedAt)}</small> : null}
       </div>;
 
     } },
-    { title: country === "all" ? "对应国家排名变化" : "较上次有效实测", key: "movement", width: 190, render: (_, group) => {
-      const best = bestKeywordDetailRank(group, country), processing = processingFor(group);
+    { title: "对应国家排名变化", key: "movement", width: 190, render: (_, group) => {
+      const processing = processingFor(group);
       return <div className="evidenceSummary">{processing ? <><strong>处理中</strong><small>本次完成后更新排名变化</small></> : null}
-        {country === "all" ? keywordDetailCountryRanks(group, country).map(value => <div className="evidenceSummary" key={value.region}>
+        {keywordDetailCountryRanks(group, "all").map(value => <div className="evidenceSummary" key={value.region}>
           <strong>{REGIONS[value.region].label} · {missingAttemptFor(value) ? "本次暂无可比结果" : rankMovement(value.rank)}</strong>
           {value.rank?.previousRank != null && value.rank.rank != null ? <small>#{value.rank.previousRank} → #{value.rank.rank}{group.members.length > 1 ? ` · ${siteName(value.member)}` : ""}</small> : null}
           {value.rank?.previousCheckedAt ? <small>对比：{localDate(value.rank.previousCheckedAt)}</small> : null}
           {processing && value.rank ? <small>上次记录：{rankMovement(value.rank)}</small> : null}
-        </div>) : <>{!processing ? <strong>{rankMovement(best?.rank ?? null)}</strong> : null}
-          {best?.rank ? <small>{processing ? `上次记录：${rankMovement(best.rank)} · ` : ""}{REGIONS[best.region].label} · {siteName(best.member)}{best.rank.previousPeriodLabel ? ` · 对比${best.rank.previousPeriodLabel}` : ""}</small> : null}</>}
+        </div>)}
       </div>;
 
     } },
@@ -240,20 +231,19 @@ export function KeywordDetails({ embedded = false, initiallyOptimized = false, i
     {capture.error ? <div className="loadError" role="alert"><span>{capture.error}</span><button onClick={() => void capture.refresh()}>重新加载优化页面</button></div> : null}
     {okr.data && !okr.data.initialized ? <p className="okrUninitialized">目标库尚未初始化。<Link href="/work">查看待处理工作</Link>，后台同步完成后显示正式目标词。</p> : null}
     <section className="keywordFilterPanel" aria-label="关键词筛选">
-      <div className="keywordSearchRow"><label className="searchField"><Search size={18} /><input aria-label="搜索关键词或话题" placeholder="搜索关键词或话题" value={search} onChange={event => setSearch(event.target.value)} /></label><button className="keywordFilterReset" onClick={() => { setCountry("all"); setIncludeCrossLanguage(false); setBusiness(initialBusiness); setView("FORMAL"); setOptimizedOnly(false); setSearch(""); setSelected([]); }}><RotateCcw size={14} />重置筛选</button></div>
+      <div className="keywordSearchRow"><label className="searchField"><Search size={18} /><input aria-label="搜索关键词或话题" placeholder="搜索关键词或话题" value={search} onChange={event => setSearch(event.target.value)} /></label><button className="keywordFilterReset" onClick={() => { setBusiness(initialBusiness); setView("FORMAL"); setOptimizedOnly(false); setSearch(""); setSelected([]); }}><RotateCcw size={14} />重置筛选</button></div>
     <div className="keywordFilterGrid">
       <label className="originSelectField"><span>业务分类</span><Select aria-label="业务分类" className="originSelect" value={business} onChange={value => { setBusiness(value); setView("FORMAL"); setOptimizedOnly(false); setNotice(""); setSelected([]); }} options={[{ value: "all", label: "全部业务" }, ...KEYWORD_BUSINESSES]} /></label>
       <label className="originSelectField"><span>排名状态</span><Select aria-label="DataForSEO 排名区间筛选" className="originSelect" value={view} onChange={setView} options={[{ value: "FORMAL", label: "全部排名" }, { value: "EVIDENCE", label: "有排名（1–100）" }, { value: "TOP_10", label: "前10名" }, { value: "TOP_30", label: "11–30名" }, { value: "TOP_50", label: "31–50名" }, { value: "TOP_100", label: "51–100名" }, { value: "UNRANKED", label: "100之外" }]} /></label>
     </div>
-    {country !== "all" ? <p className="chartNote">按来源语种匹配目标市场；未标语种的词参考该国已有数据。<label><input type="checkbox" checked={includeCrossLanguage} onChange={event => { setIncludeCrossLanguage(event.target.checked); setSelected([]); }} /> 包含在该国有数据的跨语种词</label></p> : null}
     </section>
-    <div className="reviewToolbar keywordResultBar"><p>{loading || okr.loading ? "正在加载…" : data ? <>共 <strong>{data.total.toLocaleString()}</strong> 个关键词</> : "关键词数量待核实"}<span>{country === "all" ? "四国综合 · 已去重" : `${REGIONS[country].label} · 已去重`}</span></p><div>{selected.length && business === "CLOUD_GPU" ? <button disabled={busy || data?.usingDemoData} onClick={() => void excludeKeywords()}>{busy ? "正在移除…" : `移除 ${selected.length} 个无关词`}</button> : null}</div></div>
+    <div className="reviewToolbar keywordResultBar"><p>{loading || okr.loading ? "正在加载…" : data ? <>共 <strong>{data.total.toLocaleString()}</strong> 个关键词</> : "关键词数量待核实"}<span>四国综合 · 已去重</span></p><div>{selected.length && business === "CLOUD_GPU" ? <button disabled={busy || data?.usingDemoData} onClick={() => void excludeKeywords()}>{busy ? "正在移除…" : `移除 ${selected.length} 个无关词`}</button> : null}</div></div>
     {notice ? <p className="cacheNotice" role="status">{notice}</p> : null}
     <section className="tablePanel"><Table className={detailedTable ? "keywordTable" : "keywordTable keywordTableCompact"} columns={detailedTable ? columns : compactColumns} dataSource={loading || okr.loading ? [] : rows} rowKey="id" loading={loading || okr.loading}
       rowSelection={business === "CLOUD_GPU" ? { selectedRowKeys: selected, onChange: keys => setSelected(keys.slice(0, 500)), getCheckboxProps: group => ({ disabled: group.members.some(isFlatkey) }) } : undefined}
       expandable={{ expandedRowRender: group => <div className="keywordExpandedDetails">
         {!detailedTable && capturePagesFor(group).length ? <KeywordRankActions pages={capturePagesFor(group)} capture={capture} /> : null}
-        {group.members.map(member=>{const page=pageFor(member);return <KeywordExpandedMember key={`${member.siteDomain}:${member.id}`} member={member} country={country} audit={okrFor(member)} urls={targetUrls(member)} pageLabel={page.key==="EXPAND"?"待优化":page.key==="BUILD"?"待建设":page.label.replace(/^候选·/,"")} pageColor={page.color} hold={paused(member)?holdReason(member):null}/>;})}
-      </div> }} pagination={{ current:page, pageSize:10, total:data?.total ?? 0, onChange:value=>{setPage(value);setSelected([]);}, showSizeChanger:false, showLessItems:!detailedTable, showTotal: embedded ? total => `共 ${total} 个关键词（已去重）` : undefined }} scroll={detailedTable ? { x: country === "all" ? 1640 : 1785 } : undefined} size="middle" /></section>
+        {group.members.map(member=>{const page=pageFor(member);return <KeywordExpandedMember key={`${member.siteDomain}:${member.id}`} member={member} audit={okrFor(member)} urls={targetUrls(member)} pageLabel={page.key==="EXPAND"?"待优化":page.key==="BUILD"?"待建设":page.label.replace(/^候选·/,"")} pageColor={page.color} hold={paused(member)?holdReason(member):null}/>;})}
+      </div> }} pagination={{ current:page, pageSize:10, total:data?.total ?? 0, onChange:value=>{setPage(value);setSelected([]);}, showSizeChanger:false, showLessItems:!detailedTable, showTotal: embedded ? total => `共 ${total} 个关键词（已去重）` : undefined }} scroll={detailedTable ? { x: 1640 } : undefined} size="middle" /></section>
   </Container>;
 }

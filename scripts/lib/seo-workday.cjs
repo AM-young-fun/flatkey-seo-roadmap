@@ -18,14 +18,8 @@ const holidays = [
   ["2027-10-01", "2027-10-07"],
 ];
 
-const makeupDays = new Set([
-  "2026-01-04", "2026-02-14", "2026-02-28", "2026-05-09", "2026-09-20", "2026-10-10",
-  "2027-01-31", "2027-02-14", "2027-05-08", "2027-09-26", "2027-10-09",
-]);
-
 function isSeoWorkday(now) {
   const date = dateFormat.format(now);
-  if (makeupDays.has(date)) return true;
   if (holidays.some(([start, end]) => date >= start && date <= end)) return false;
 
   const weekday = new Date(date + "T00:00:00Z").getUTCDay();

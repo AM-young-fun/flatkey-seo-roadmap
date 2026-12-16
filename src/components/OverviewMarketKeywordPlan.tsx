@@ -1,121 +1,88 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { isSeoKeywordLanguage } from "@/lib/seo-keyword-scope";
 import { marketKeywordBreakthroughCount, marketKeywordPlan } from "@/lib/overview-market-keyword-plan";
 import { keywordPageRankTitle } from "@/lib/keyword-page-ranking";
-import { displayRankPosition, NO_RANK } from "@/lib/rank-display";
+import { displayRankPosition } from "@/lib/rank-display";
 import type { OverviewKeywordSummary } from "@/lib/overview-summary";
-import { closeoutCoreKey } from "@/lib/seo-quarter-targets";
+import { closeoutCoreKey, closeoutMarketShares } from "@/lib/seo-quarter-targets";
 import { chartNumber } from "./OverviewCharts";
 import styles from "./OverviewCloseout.module.css";
 import { SeoAnchor } from "./SeoAnchor";
 
 type CoreKeywords = NonNullable<OverviewKeywordSummary["core"]>;
 type Measurements = NonNullable<OverviewKeywordSummary["marketKeywords"]>;
-const identity = (word: { keyword: string; country: string; language: string }) =>
-  closeoutCoreKey(word.country, word.language, word.keyword);
+type Binding = Pick<Measurements[number], "country" | "language" | "keyword" | "url">;
+type Row = Binding & { preview?: boolean; priority?: "breakthrough" | "content"; volume?: number };
+const identity = (word: Binding) => JSON.stringify([closeoutCoreKey(word.country, word.language, word.keyword), word.url]);
+const planned: Row[] = marketKeywordPlan.filter(market => isSeoKeywordLanguage(market.language)).flatMap(({ country, language, keywords }) =>
+  keywords.map((item, index): Row => ({
+    country, language, keyword: item.keyword, preview: item.preview, volume: item.volume,
+    url: item.preview ? item.destination : "https://flatkey.ai" + item.destination,
+    priority: index < marketKeywordBreakthroughCount ? "breakthrough" : "content",
+  })));
+
+function marketLabel({ country, language }: Binding) {
+  return closeoutMarketShares.find(market => market.country === country && market.language === language)?.label
+    ?? country + " · " + language;
+}
 
 export function OverviewMarketKeywordPlan({ core, measurements, rankStatus }: {
   core: CoreKeywords;
   measurements: Measurements;
   rankStatus: "loading" | "failed" | "ready";
 }) {
-  const [selected, setSelected] = useState(marketKeywordPlan[0].id);
-  const id = useId();
-  const buttons = useRef<Record<string, HTMLButtonElement | null>>({});
-  const coreByWord = new Map(core.map(word => [identity(word), word]));
-  const measuredByWord = new Map(measurements.map(word => [identity(word), word]));
-  const plannedWords = new Set<string>();
-
-  const markets = marketKeywordPlan.map(({ id, label, country, language, keywords }) => {
-    const planRows = keywords.map((item, index) => {
-      const key = closeoutCoreKey(country, language, item.keyword);
-      plannedWords.add(key);
-      const url = item.preview ? item.destination : "https://flatkey.ai" + item.destination;
-      const previous = coreByWord.get(key);
-      const corePage = previous?.url === url ? previous : undefined;
-      const measured = measuredByWord.get(key);
-      return {
-        key, keyword: item.keyword, url, preview: Boolean(item.preview),
-        priority: index < marketKeywordBreakthroughCount ? "breakthrough" : "content",
-        volume: item.volume, data: (measured?.url === url ? measured : undefined) ?? corePage,
-        alternate: previous && !corePage ? previous.url : undefined, otherPages: corePage?.otherPages,
-        market: null,
-      };
-    });
-
-    return { id, label, rows: [...planRows, ...core
-      .filter(word => word.country === country && word.language === language && !plannedWords.has(identity(word)))
-      .map(word => coreRow(word, null))] };
-  });
-  const otherRows = core.filter(word => !plannedWords.has(identity(word))
-    && !marketKeywordPlan.some(market => market.country === word.country && market.language === word.language));
-  if (otherRows.length) {
-    markets.push({ id: "other", label: "其他市场", rows: otherRows.map(word => coreRow(word, word.country + " · " + word.language)) });
+  const coreByPage = new Map(core.map(word => [identity(word), word]));
+  const measuredByPage = new Map(measurements.map(word => [identity(word), word]));
+  const rows = new Map(planned.map(word => [identity(word), word]));
+  for (const word of [...core, ...measurements]) {
+    if (!isSeoKeywordLanguage(word.language)) continue;
+    const key = identity(word);
+    if (!rows.has(key)) rows.set(key, word);
   }
-
-  const active = markets.find(market => market.id === selected) ?? markets[0];
-  const emptyRank = rankStatus === "loading" ? "读取中" : rankStatus === "failed" ? "读取失败" : NO_RANK;
+  const emptyRank = rankStatus === "loading" ? "读取中" : rankStatus === "failed" ? "读取失败" : "未取得排名";
 
   return <section className={styles.marketPlan}>
-    <p className={styles.context}>预估声量为 Ahrefs 12 月 7 日估算的月均搜索量。排名优先显示同市场实查名次，缺少时使用绑定页近 28 日的 GSC 平均位置。展示、点击和 CTR 使用同一词页和市场的 GSC 数据。</p>
-    <div className={styles.marketTabs} role="tablist" aria-label="核心关键词市场">
-      {markets.map(({ id: marketId, label, rows }, index) => {
-        const current = active.id === marketId;
-        return <button key={marketId} type="button" role="tab" id={id + "-" + marketId} aria-controls={id + "-" + marketId + "-panel"}
-          aria-selected={current} tabIndex={current ? 0 : -1} ref={button => { buttons.current[marketId] = button; }}
-          onClick={() => setSelected(marketId)} onKeyDown={event => {
-            const step = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
-            const next = event.key === "Home" ? markets[0] : event.key === "End" ? markets.at(-1)
-              : step ? markets[(index + step + markets.length) % markets.length] : undefined;
-            if (!next) return;
-            event.preventDefault();
-            setSelected(next.id);
-            buttons.current[next.id]?.focus();
-          }}>{label} <small>{rows.length}</small></button>;
-      })}
+    <p className={styles.context}>英语和西语共 {rows.size} 条，按国家、语言、原词和页面分别统计。SERP 显示实查自然名次，GSC 显示近 28 个完整日的平均位置、展示、点击和 CTR。预估声量取自 Ahrefs 12 月 7 日的月均搜索量估算。</p>
+    <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="英语与西语关键词明细">
+      <table className={styles.coreTable} aria-label="英语与西语核心关键词" aria-busy={rankStatus === "loading" || undefined}>
+        <thead><tr>{["关键词", "国家与语言", "优先级", "预估声量", "SERP 自然名次", "GSC 平均位置", "绑定页面", "展示", "点击", "CTR"].map(label =>
+          <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <tbody>{Array.from(rows, ([key, row]) => {
+          const target = coreByPage.get(key);
+          const data = measuredByPage.get(key) ?? target;
+          const metrics = data?.metrics;
+          const ranking = data?.ranking;
+          const serp = ranking === undefined ? data?.rank : ranking?.source === "serp" ? ranking.position : null;
+          const observedAt = ranking?.source === "serp" ? ranking.checkedAt : data?.rankObservedAt;
+          const average = ranking?.source === "gsc" ? ranking.position : metrics && metrics.impressions > 0 ? metrics.position : null;
+          return <tr key={key}>
+            <th scope="row">{row.keyword}</th>
+            <td><span className={styles.marketLabel}>{marketLabel(row)}</span></td>
+            <td>{row.priority ? <span className={styles.planPriority} data-priority={row.priority}>
+              {row.priority === "breakthrough" ? "重点突破" : "先做内容"}</span> : target ? "季度目标" : "核心词"}</td>
+            <td><Metric value={row.volume} /></td>
+            <td><span title={ranking?.source === "serp" ? keywordPageRankTitle(ranking) : undefined}>
+              {serp != null && Number.isFinite(serp) && serp >= 1 ? displayRankPosition(serp) : emptyRank}</span>
+              {serp != null && observedAt && <small>{observedAt.slice(0, 10)}</small>}</td>
+            <td><span title={ranking?.source === "gsc" ? keywordPageRankTitle(ranking) : undefined}>
+              {average != null && Number.isFinite(average) && average >= 1 ? displayRankPosition(average) : "—"}</span>
+              {metrics && <small>截至 {metrics.end}</small>}</td>
+            <td>{row.url ? <SeoAnchor href={row.url}>{new URL(row.url).pathname}</SeoAnchor> : <span className={styles.pending}>未绑定页面</span>}
+              {row.preview && <small>仅测试页 · 待发布审批</small>}
+              {!!target?.otherPages?.length && <details className={styles.otherPages}>
+                <summary>其他有展示的页面（{target.otherPages.length}）</summary>
+                <ul>{target.otherPages.map(page => <li key={page.url}><SeoAnchor href={page.url}>{new URL(page.url).pathname}</SeoAnchor></li>)}</ul>
+              </details>}
+            </td>
+            <td><Metric value={metrics?.impressions} /></td>
+            <td><Metric value={metrics?.clicks} /></td>
+            <td><Metric value={metrics?.ctr} unit="%" /></td>
+          </tr>;
+        })}</tbody>
+      </table>
     </div>
-    {markets.map(market => <div key={market.id} role="tabpanel" id={id + "-" + market.id + "-panel"}
-      aria-labelledby={id + "-" + market.id} hidden={market.id !== active.id}>
-      {market.id === active.id && <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={market.label + "关键词明细"}>
-        <table className={styles.coreTable} aria-label={market.label + "核心关键词"} aria-busy={rankStatus === "loading" || undefined}>
-          <thead><tr>{["关键词", "优先级", "预估声量", "排名", "绑定页面", "展示", "点击", "CTR"].map(label =>
-            <th key={label} scope="col">{label}</th>)}</tr></thead>
-          <tbody>{market.rows.map(row => {
-            const data = row.data;
-            const metrics = data?.metrics;
-            const rank = data?.ranking === undefined ? data?.rank ?? metrics?.position : data.ranking?.position;
-            const rankSource = data?.ranking ? keywordPageRankTitle(data.ranking) : data?.rank != null
-              ? data.rankObservedAt ?? undefined
-              : metrics?.position != null ? `GSC 近 28 日平均位置（截至 ${metrics.end}）` : undefined;
-            return <tr key={row.key}>
-              <th scope="row">{row.keyword}{row.market && <small>{row.market}</small>}</th>
-              <td>{row.priority ? <span className={styles.planPriority} data-priority={row.priority}>
-                {row.priority === "breakthrough" ? "重点突破" : "先做内容"}</span> : "—"}</td>
-              <td><Metric value={row.volume} /></td>
-              <td><span title={rankSource}>{rank == null ? emptyRank : displayRankPosition(rank)}</span></td>
-              <td>{row.url ? <SeoAnchor href={row.url}>{new URL(row.url).pathname}</SeoAnchor> : <span className={styles.pending}>未绑定页面</span>}
-                {row.preview && <small>仅测试页 · 待发布审批</small>}
-                {row.alternate && <small>季度目标页 <SeoAnchor href={row.alternate}>{new URL(row.alternate).pathname}</SeoAnchor></small>}
-                {!!row.otherPages?.length && <details className={styles.otherPages}>
-                  <summary>其他有展示的页面（{row.otherPages.length}）</summary>
-                  <ul>{row.otherPages.map(page => <li key={page.url}><SeoAnchor href={page.url}>{new URL(page.url).pathname}</SeoAnchor></li>)}</ul>
-                </details>}
-              </td>
-              <td><Metric value={metrics?.impressions} />{metrics && <small>截至 {metrics.end}</small>}</td>
-              <td><Metric value={metrics?.clicks} /></td>
-              <td><Metric value={metrics?.ctr} unit="%" /></td>
-            </tr>;
-          })}</tbody>
-        </table>
-      </div>}
-    </div>)}
   </section>;
-}
-
-function coreRow(word: CoreKeywords[number], market: string | null) {
-  return { key: identity(word), keyword: word.keyword, url: word.url, preview: false, priority: null, volume: null,
-    data: word, alternate: undefined, otherPages: word.otherPages, market };
 }
 
 function Metric({ value, unit = "" }: { value?: number | null; unit?: string }) {

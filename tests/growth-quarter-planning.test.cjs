@@ -23,17 +23,17 @@ test('the 1000-word calendar replaces the active cohort only after exact validat
  const { BUSINESS_DELIVERY_WEIGHTS } = require('../src/lib/growth-quarter-planning.ts');
  const { QUARTER_NEW_WORD_VERSION, QUARTER_NEW_MARKET_SHARES } = require('../src/lib/growth-quarter-calendar.ts');
  const { growthStrategyStoredSchema, evaluateGrowthGoals } = require('../src/lib/growth-strategy.ts');
- const countries = [['US','en'],['JP','ja'],['ES','es-ES'],['SG','zh-CN'],['BR','pt-BR']];
- const targets = countries.flatMap(([country,language]) => Array.from({length:200},(_,index)=>({
-  ...target,id:`new-${country}-${index}`,keywordId:`keyword-${country}-${index}`,keyword:`raw word ${country} ${index}`,country,language,languageStatus:'match',workState:'planned',taskIds:[],
+ const countries = [['US','en'],['US','en'],['ES','es-ES'],['US','en'],['ES','es-ES']];
+ const targets = countries.flatMap(([country,language], group) => Array.from({length:200},(_,index)=>({
+  ...target,id:`new-${country}-${group}-${index}`,keywordId:`keyword-${country}-${group}-${index}`,keyword:`raw word ${country} ${group} ${index}`,country,language,languageStatus:'match',workState:'planned',taskIds:[],
  })));
  const source = {...ws,targets};
  const proposal = {...plan(),version:QUARTER_NEW_WORD_VERSION,targetUnit:'normalized_original_word',sourceVersion:growthWorkspaceIdentity(source),
   targetIds:targets.map(row=>row.id),executionStart:'2026-11-27',
-  researchBudget:{total:1000,counts:allocateIntegerBudget(1000,QUARTER_NEW_MARKET_SHARES)},
+  researchBudget:{total:1000,counts:{US:600,ES:400}},
   deliveryBudget:{total:10,counts:allocateIntegerBudget(10,BUSINESS_DELIVERY_WEIGHTS)},
   workstreams:plan().workstreams.map((row,index)=>({...row,bucket:index?'api':'gpu'})),
-  calendar:targets.map((row,index)=>({targetId:row.id,intentId:row.country,primary:index%200===0,kind:'blog',
+  calendar:targets.map((row,index)=>({targetId:row.id,intentId:row.country+Math.floor(index/200),primary:index%200===0,kind:'blog',
    researchDate:'2026-11-27',deliveryDate:'2026-11-30',ahrefs:{keyword:row.keyword,country:row.country,source:'ahrefs_web',
     sourceReference:'ahrefs-export.csv',sourceSha256:'b'.repeat(64),sourceRow:index+1,observedAt:now.toISOString(),volume:20}})),
  };
@@ -43,6 +43,13 @@ test('the 1000-word calendar replaces the active cohort only after exact validat
  const mutate = (state, action, command, workspace = source, context = {}) => prepareGrowthStrategyMutation(
   state,{requestId:'quarter-calendar-migration',expectedVersion:state.version,action,...command},'human',workspace,[],['original-task'],now,context);
  const research = {...proposal,calendar:proposal.calendar.map(({targetId,researchDate,ahrefs})=>({targetId,researchDate,ahrefs,stage:'research_only'}))};
+ const historical = {...research,researchBudget:{total:1000,counts:allocateIntegerBudget(1000,QUARTER_NEW_MARKET_SHARES)}};
+ assert.equal(quarterPlanningInputSchema.safeParse(historical).success,true);
+ assert.throws(()=>mutate(legacy,'save_quarter_plan',{plan:historical}),{code:'quarter_research_language_totals'});
+ const mixed = structuredClone(source);
+ mixed.targets[0].country = 'BR';
+ mixed.targets[0].language = 'pt-BR';
+ assert.throws(()=>mutate(legacy,'save_quarter_plan',{plan:{...research,sourceVersion:growthWorkspaceIdentity(mixed)}}, mixed),{code:'keyword_language_scope'});
  const researchDraft = mutate(legacy,'save_quarter_plan',{plan:research});
  assert.equal(researchDraft.quarterPlanning.plan.calendar.length,1000);
  assert.deepEqual(researchDraft.baseline,legacy.baseline);
