@@ -38,10 +38,54 @@
 .changeEvidence ul { display: grid; gap: 6px; margin: 0; padding-left: 18px; font-size: 12px; overflow-wrap: anywhere; }
 .changeEvidence small { display: block; color: #526780; }
 
-.trafficItemTable th:first-child { overflow-wrap: anywhere; }
-.trafficItemFilters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; font-size: 12px; }
-.trafficItemFilters label { display: flex; align-items: center; gap: 6px; }
-.trafficItemFilters input, .trafficItemFilters select { font: inherit; min-height: 30px; }
+.trafficTabs { margin-bottom: 12px; }
+.trafficTabs button:hover { color: #205ba4; }
+.trafficTabs button[aria-selected="true"] {
+  color: #205ba4;
+  border-color: #cfdef1;
+  box-shadow: 0 1px 2px #20365314;
+}
+
+.trafficItemFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+  color: #526780;
+  font-size: 12px;
+  font-weight: 600;
+}
+.trafficSearch, .trafficSort { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.trafficSearch { flex: 0 1 228px; }
+.trafficSearch input { width: 100%; min-width: 0; }
+.trafficSearch, .trafficSort > span { white-space: nowrap; }
+.trafficSelect { width: 160px; }
+
+.trafficTableFrame { border: 1px solid #e2e8f0; border-radius: 8px; }
+.trafficTableFrame :is(th, td) { padding: 8px 12px; }
+.trafficTableFrame tr > :last-child { padding-right: 12px; }
+.trafficTableFrame thead { background: #f4f7fb; }
+.trafficTableFrame thead small { margin-top: 2px; font-weight: 400; }
+.trafficTableFrame tbody tr:last-child > * { border-bottom: 0; }
+.trafficTableFrame .comparisonTotal { background: #f8fafc; }
+.trafficTableFrame tbody tr:not(.comparisonTotal):hover { background: #f8fafc; }
+.trafficTableFrame th:first-child { width: 52%; overflow-wrap: anywhere; }
+.trafficTableFrame th:first-child a { color: #205ba4; text-decoration-color: #a5bede; text-underline-offset: 2px; }
+.trafficTableFrame th:first-child a:hover { text-decoration-color: currentColor; }
+.trafficTableFrame small.trafficPath { font-weight: 400; }
+.trafficValues { white-space: nowrap; }
+.trafficValues strong { color: #203653; font-weight: 650; }
+.trafficTableFrame small.trafficGain { color: #15734b; }
+.trafficTableFrame small.trafficLoss { color: #a53b42; }
+
+@media (max-width: 600px) {
+  .trafficItemFilters { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .trafficSearch, .trafficSort { display: grid; grid-template-columns: 48px minmax(0, 1fr); }
+  .trafficSelect { width: 100%; min-height: var(--ui-control-height); }
+  .trafficTableFrame :is(th, td), .trafficTableFrame tr > :last-child { padding-inline: 8px; }
+  .trafficTableFrame th:first-child { width: 44%; }
+}
 
 .trafficFooter {
   display: flex;
@@ -52,6 +96,7 @@
   padding-top: 10px;
 }
 .trafficFooter > nav { margin-top: 0; margin-inline-start: auto; }
+.trafficFooter > nav button:not(:disabled):hover { color: #205ba4; border-color: #cfdef1; background: #f4f7fb; }
 .trafficDiagnosticToggle {
   display: inline-flex;
   align-items: center;
