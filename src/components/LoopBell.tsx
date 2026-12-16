@@ -5,7 +5,7 @@ import Link from "@/components/AppLink";
 import { useEffect, useState } from "react";
 import styles from "./LoopBell.module.css";
 
-export function LoopBell({ active = false }: { active?: boolean }) {
+export function LoopBell({ active = false, onOpen }: { active?: boolean; onOpen?: () => void }) {
   const [unread, setUnread] = useState<number | null>(null);
   useEffect(() => {
     let request: AbortController | undefined;
@@ -17,15 +17,16 @@ export function LoopBell({ active = false }: { active?: boolean }) {
     async function load() {
       if (document.hidden) return;
       request?.abort();
-      request = new AbortController();
+      const current = new AbortController();
+      request = current;
       try {
-        const response = await fetch("/api/seo/loop?count=1", { cache: "no-store", signal: request.signal });
+        const response = await fetch("/api/seo/loop?count=1", { cache: "no-store", signal: current.signal });
         if (response.ok) {
           const { unread } = await response.json();
-          if (Number.isSafeInteger(unread)) setUnread(unread);
-        } else setUnread(null);
+          if (!current.signal.aborted && Number.isSafeInteger(unread)) setUnread(unread);
+        } else if (!current.signal.aborted) setUnread(null);
       } catch (err) {
-        if ((err as Error).name !== "AbortError") setUnread(null);
+        if (!current.signal.aborted && (err as Error).name !== "AbortError") setUnread(null);
       }
     }
     void load();
@@ -40,8 +41,17 @@ export function LoopBell({ active = false }: { active?: boolean }) {
     };
   }, []);
   return <Link href="/results" prefetch={false} className={styles.bell} aria-current={active ? "page" : undefined}
+    onClick={event => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+      onOpen?.();
+      if (active && !location.search && location.pathname === "/results") {
+        event.preventDefault();
+        window.scrollTo(0, 0);
+        window.dispatchEvent(new Event("seo-loop-refresh"));
+      }
+    }}
     aria-label={unread === null ? "消息中心" : "消息中心，" + unread + " 条未读"} title="消息中心">
     <Bell size={18} strokeWidth={1.8} aria-hidden />
-    {!!unread && <span aria-hidden>{unread > 99 ? "99+" : unread}</span>}
+    {!!unread && <span className={unread > 9 ? styles.badge + " " + styles.wide : styles.badge} data-unread-count={unread} aria-hidden>{unread > 99 ? "99+" : unread}</span>}
   </Link>;
 }

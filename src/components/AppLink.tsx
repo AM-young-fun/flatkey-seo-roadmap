@@ -9,7 +9,7 @@ function LinkFeedback() {
   useEffect(() => {
     if (pending) return interactionFeedback.begin("navigation", "正在打开页面…");
   }, [pending]);
-  return <span data-navigation-pending={pending || undefined} aria-hidden="true" />;
+  return <span hidden data-link-feedback="" data-navigation-pending={pending || undefined} aria-hidden="true" />;
 }
 
 // Let Next decide whether navigation is pending. Modified clicks, downloads,

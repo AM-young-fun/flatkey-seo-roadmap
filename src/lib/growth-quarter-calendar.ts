@@ -90,7 +90,13 @@ export function quarterCalendarProblem(calendar: CalendarRow[], targets: Calenda
   return null;
 }
 
-export function quarterCalendarDatesValid(calendar: CalendarRow[], start: string, end: string) {
-  return calendar.every(row => row.researchDate >= start && row.researchDate <= end && isWorkday(row.researchDate)
-    && (!hasQuarterDelivery(row) || row.researchDate <= row.deliveryDate && row.deliveryDate <= end && isWorkday(row.deliveryDate)));
+// Frozen plans used the previous company calendar. Keep their original dates and hashes
+// readable without admitting a weekend to any new plan or scheduler.
+const archivedMakeupDates = new Set([
+  "2026-01-04", "2026-02-14", "2026-02-28", "2026-05-09", "2026-09-20", "2026-10-10", "2027-01-31",
+]);
+export function quarterCalendarDatesValid(calendar: CalendarRow[], start: string, end: string, mode: "input" | "stored" = "input") {
+  const allowed = (date: string) => isWorkday(date) || (mode === "stored" && archivedMakeupDates.has(date));
+  return calendar.every(row => row.researchDate >= start && row.researchDate <= end && allowed(row.researchDate)
+    && (!hasQuarterDelivery(row) || row.researchDate <= row.deliveryDate && row.deliveryDate <= end && allowed(row.deliveryDate)));
 }

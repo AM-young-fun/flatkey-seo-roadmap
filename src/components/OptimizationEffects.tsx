@@ -1,5 +1,6 @@
 "use client";
 
+import { PageLoading } from "./PageLoading";
 import { FeedbackButton } from "./FeedbackButton";
 import Link from "@/components/AppLink";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -8,7 +9,7 @@ import { ArrowUpRight, ChevronRight, RefreshCw, Search } from "lucide-react";
 import { formatCtr, formatDelta, gscDate, gscPeriodEnd, optimizationRange, optimizationTrendDays, optimizationWeekComparison, type OptimizationEffect, type OptimizedEffectVersion } from "@/lib/seo-page-effects";
 import { keywordPageRankTitle } from "@/lib/keyword-page-ranking";
 import { displayRankPosition } from "@/lib/rank-display";
-import type { OptimizedPageRow, OptimizedPagesResponse } from "@/lib/optimized-page-list";
+import type { OptimizedPageRow, OptimizedPagesResponse, OptimizedRankedPageRow } from "@/lib/optimized-page-list";
 import { CLUSTER_SITES } from "@/lib/seo-cluster-sites";
 import { propertyToday, shiftDay } from "@/lib/seo-date-range";
 import type { SeoCountry } from "@/lib/seo";
@@ -166,6 +167,53 @@ function PageEffectDetail({ page, version, country }: { page: OptimizedPageRow["
     : <p className={effects.panel}>这条记录缺少优化日期，暂时无法计算前后变化。</p>;
 }
 
+const localeNames: Record<string, string> = {
+  en: "英语", es: "西班牙语", fr: "法语", de: "德语", ja: "日语", zh: "中文",
+  pt: "葡萄牙语", vi: "越南语", id: "印尼语", ru: "俄语",
+};
+
+function pageLocale(page: OptimizedPageRow["page"]) {
+  const segment = new URL(page.url).pathname.split("/")[1]?.toLowerCase().split("-")[0];
+  if (Object.hasOwn(localeNames, segment)) return localeNames[segment];
+  return page.site === "flatkey.ai" ? "英语" : null;
+}
+
+function EffectList({ rows, country, params }: {
+  rows: OptimizedRankedPageRow[]; country: SeoCountry; params: Pick<URLSearchParams, "get">;
+}) {
+  return <table className={effects.pages} aria-label="已优化页面">
+    <colgroup><col /><col className={effects.siteCol} /><col className={effects.wordCol} />
+      <col className={effects.rankCol} /><col className={effects.timeCol} /><col className={effects.actionCol} /></colgroup>
+    <thead><tr>{["页面", "站点 / 语言", "目标关键词", "排名", "优化时间", "操作"].map(label =>
+      <th scope="col" key={label}>{label}</th>)}</tr></thead>
+    <tbody>{rows.map(({ page, version, binding, ranking }) => {
+      const language = pageLocale(page);
+      const [date, time] = version.date ? dateLabel(version.date).split(" ") : [];
+      const word = ranking?.binding ?? binding;
+      const href = effectHref(country, params, version.id);
+      return <tr key={page.url}>
+        <td className={effects.rowPage}>
+          <Link className={effects.name} title={page.title} href={href} prefetch={false}>{page.title}</Link>
+          <SeoAnchor className={effects.address} href={page.url} title={page.url} target="_blank" rel="noreferrer">
+            <span>{page.url.replace(/^https?:\/\/[^/]+/, "") || "/"}</span><ArrowUpRight size={13} aria-hidden />
+          </SeoAnchor>
+        </td>
+        <td className={effects.site}>{siteName(page.site)}{language && <small>{language}</small>}</td>
+        <td className={effects.word} data-label="目标关键词">
+          {word ? <div><span title={word.keyword}>{word.keyword}</span><small>{word.country}</small></div> : <span className={effects.dim}>未绑定</span>}
+        </td>
+        <td className={effects.position} data-label="排名" title={keywordPageRankTitle(ranking)}>
+          {ranking ? <div><strong>{ranking.source === "serp" ? "第 " + displayRankPosition(ranking.position) + " 名" : "均位 " + displayRankPosition(ranking.position)}</strong>
+            <small>{ranking.source === "serp" ? "SERP" : "GSC"}</small></div>
+            : <span className={effects.dim}>{word ? "暂无数据" : "—"}</span>}
+        </td>
+        <td className={effects.date} data-label="优化时间">{date ? <time dateTime={version.date!} title="北京时间">{date}{time && <small>{time}</small>}</time> : "待核实"}</td>
+        <td className={effects.action}><Link className={effects.open} href={href} prefetch={false} aria-label={"查看详情 · " + page.title}>查看详情<ChevronRight size={15} aria-hidden /></Link></td>
+      </tr>;
+    })}</tbody>
+  </table>;
+}
+
 export function OptimizationEffects() {
   const params = useSearchParams();
   const time = useSeoListDateRange();
@@ -191,8 +239,10 @@ export function OptimizationEffects() {
       request.set("end", time.range.end);
     }
   }
-  const result = useSeoRead<OptimizedPagesResponse>(`/api/seo/optimized-pages${request.size ? "?" + request : ""}`);
-  const list = result.data?.view === "list" ? result.data : null;
+  const result = useSeoRead<OptimizedPagesResponse>(`/api/seo/optimized-pages${request.size ? "?" + request : ""}`, { keepPreviousData: !detail, showFeedback: false });
+  const visible = result.data ?? (detail ? null : result.previousData);
+  const list = visible?.view === "list" ? visible : null;
+  const changing = Boolean(query !== savedSearch || result.previousData);
   const item = result.data?.view === "detail" ? result.data.item : null;
   useEffect(() => {
     if (detail || query === savedSearch) return;
@@ -210,7 +260,7 @@ export function OptimizationEffects() {
     </div></div>
     {result.data?.partial ? <p className={effects.panel} role="status">部分优化记录暂时无法读取。</p> : null}
     {detail ? result.error ? <p className={effects.panel} role="alert">{result.error}</p>
-      : !result.data ? <p className={effects.panel} role="status">正在读取优化详情…</p>
+      : !result.data ? <PageLoading label="正在读取优化详情…" />
       : item ? <PageEffectDetail page={item.page} version={item.version} country={country} />
       : <p className={effects.panel}>找不到这条优化记录。</p>
       : <section className={effects.panel} aria-labelledby="optimized-pages-title">
@@ -220,22 +270,12 @@ export function OptimizationEffects() {
               <UiSelect aria-label="优化站点" value={site} onChange={value => updateOptimizationParams({ site: value === "all" ? null : value, listPage: null })} options={[{ value: "all", label: "全部站点" }, ...sites]} />
               <SeoListDateControl value={listDate} />
             </div>
-            {query !== savedSearch ? <p role="status">正在搜索已优化页面…</p>
-              : result.error ? <p role="alert">{result.error}</p>
-              : !list ? <p role="status">正在读取已优化页面…</p>
-              : list.rows.length ? <ul className={effects.list}>{list.rows.map(({ page, version, binding, ranking }) => <li className={effects.row} key={page.url}>
-              <div className={effects.rowPage}><strong>{page.title}</strong>
-                <SeoAnchor href={page.url} target="_blank" rel="noreferrer">{page.url} <ArrowUpRight size={12} aria-hidden="true" /></SeoAnchor></div>
-              <span className={effects.site}>{siteName(page.site)}</span>
-              <span className={effects.date}>{version.date ? dateLabel(version.date) : "日期待核实"}</span>
-              <div className={effects.rowRank}>
-                <span>关键词排名{binding ? ` · ${binding.country}` : ""}</span>
-                {binding && <span className={effects.rankKeyword}>{binding.keyword}</span>}
-                <strong title={keywordPageRankTitle(ranking)}>{displayRankPosition(ranking?.position)}</strong>
-              </div>
-              <Link className={`${styles.secondary} ${effects.open}`} href={effectHref(country, params, version.id)} prefetch={false}>查看详情 <ChevronRight size={15} aria-hidden="true" /></Link>
-            </li>)}</ul> : <p className={effects.note}>{savedSearch.trim() || site !== "all" || time.range ? "没有匹配的页面。" : "暂无已优化页面。"}</p>}
-            {list && query === savedSearch ? <SeoTablePagination pagination={list} onPage={page => updateOptimizationParams({ listPage: page === 1 ? null : String(page) })} /> : null}
+            {result.error ? <p role="alert">{result.error}</p>
+              : !list ? <PageLoading label="正在读取已优化页面…" />
+              : list.rows.length ? <div inert={changing} aria-busy={result.pending || changing || undefined}>
+                <EffectList rows={list.rows} country={country} params={params} />
+              </div> : <p className={effects.note}>{savedSearch.trim() || site !== "all" || time.range ? "没有匹配的页面。" : "暂无已优化页面。"}</p>}
+            {list && !changing ? <SeoTablePagination pagination={list} onPage={page => updateOptimizationParams({ listPage: page === 1 ? null : String(page) })} /> : null}
           </section>}
   </div>;
 }

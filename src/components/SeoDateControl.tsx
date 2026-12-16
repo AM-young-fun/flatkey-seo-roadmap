@@ -109,7 +109,7 @@ export function SeoDateControl({ value, showComparison = true, pending = false, 
   </div>;
 }
 
-const listPresets = { all: "全部", week: "本周", nextWeek: "下周", month: "本月" } as const;
+const listPresets = { all: "全部日期", week: "本周", nextWeek: "下周", month: "本月" } as const;
 export const listDateParamKeys = ["range", "rangeStart", "rangeEnd"] as const;
 export function useSeoListDateRange(week: "calendar" | "work" = "calendar") {
   const params = useSearchParams();
@@ -156,7 +156,7 @@ export function SeoListDateControl({ value, pending = false }: { value: ReturnTy
   };
   const label = preset === "custom" && range ? range.start + " — " + range.end : listPresets[preset === "custom" ? "all" : preset];
   return <div className={styles.root} ref={root}>
-    <button ref={trigger} type="button" className={styles.trigger} aria-label="筛选日期" aria-busy={pending || undefined} aria-expanded={open} onClick={() => {
+    <button ref={trigger} type="button" className={styles.trigger} aria-label="筛选日期" data-custom={preset === "custom" || undefined} aria-busy={pending || undefined} aria-expanded={open} onClick={() => {
       if (!open) { setStart(range?.start ?? today); setEnd(range?.end ?? today); setError(""); }
       setOpen(!open);
     }}>{label}{pending ? <LoaderCircle size={14} className="feedback-spinner" aria-hidden="true" /> : <span aria-hidden="true">⌄</span>}</button>

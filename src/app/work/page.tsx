@@ -1,5 +1,5 @@
 import { SeoWorkWorkspace } from "@/components/SeoWorkWorkspace";
-import { Suspense } from "react";
+import { WorkspaceFrame } from "@/components/WorkspaceFrame";
 import { redirect } from "next/navigation";
 import { executionViewRoutes, workspaceRedirectHref, type WorkspaceSearchParams } from "@/lib/seo-workspace-routes";
 
@@ -32,5 +32,5 @@ export default async function Page({ searchParams }: { searchParams: Promise<Wor
     ? executionViewRoutes[params.tab as keyof typeof executionViewRoutes] : undefined;
   if (destination) redirect(workspaceRedirectHref(destination, params));
 
-  return <Suspense fallback={<p role="status">正在读取工作任务…</p>}><SeoWorkWorkspace /></Suspense>;
+  return <WorkspaceFrame active="work" title="工作任务"><SeoWorkWorkspace framed /></WorkspaceFrame>;
 }

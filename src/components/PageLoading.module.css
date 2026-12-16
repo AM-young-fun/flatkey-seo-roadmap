@@ -1,25 +1,22 @@
-.cover {
-  position: fixed;
-  z-index: 90;
-  inset: 0 0 0 208px;
-  display: grid;
-  place-items: center;
-  background: var(--bg, #f6f8fb);
+.notice,.status { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; line-height:1.5; }
+.notice svg,.status svg { color:var(--ui-primary); }
+.notice {
+  position:fixed; z-index:90; inset:auto 20px 20px auto; max-width:calc(100% - 40px);
+  padding:10px 14px; border:1px solid var(--border); border-radius:8px; background:#fff;
+  box-shadow:0 4px 16px #182b4814; pointer-events:none;
 }
-.status { display: grid; justify-items: center; gap: 12px; color: var(--muted, #64748b); font-size: 14px; }
-.status svg { color: var(--ui-primary, #2563eb); }
-:global(body:has([data-page-loading="local"])) .cover[data-page-loading="shared"] { display: none; }
-@media (max-width: 1099px) { .cover { inset-inline-start: 0; } }
-
-.cover[data-page-loading="shared"] {
-  inset: auto 20px 20px auto;
-  max-width: calc(100% - 40px);
-  padding: 10px 14px;
-  border: 1px solid #dce5f0;
-  border-radius: 8px;
-  background: #fff;
-  box-shadow: 0 4px 16px #182b4820;
-  pointer-events: none;
+:global(body:has([data-page-loading="local"])) .notice { display:none; }
+.skeleton { box-sizing:border-box; min-width:0; width:100%; border-radius:var(--fk-panel-radius); background:#fff; padding:18px 20px 4px; border:1px solid var(--border); }
+.skeleton:only-child { border:0; padding:12px 0 0; }
+.status { padding-bottom:14px; }
+.row { display:grid; align-items:center; grid-template-columns:minmax(0,1fr) 14% 11%; gap:6%; padding:18px 0; border-top:1px solid var(--border); }
+.row i { display:block; border-radius:4px; height:10px; background:#edeef3; }
+.row > span i:first-child { width:68%; height:13px; }
+.row:nth-child(even) > span i:first-child { width:84%; }
+.row > span i+i { margin-top:10px; width:47%; background:#f3f3f7; }
+.row > i:last-child { height:18px; }
+@media(max-width:600px) {
+  .skeleton { padding:14px 12px 4px; }
+  .row { grid-template-columns:minmax(0,1fr) 20%; }
+  .row > i:last-child { display:none; }
 }
-.cover[data-page-loading="shared"] .status { display: flex; align-items: center; gap: 8px; }
-.cover[data-page-loading="shared"] svg { width: 17px; height: 17px; }

@@ -292,7 +292,7 @@ const workViews = {
   runs: "运行日志",
 } as const;
 
-export function SeoWorkWorkspace({ view = "tasks", embedded = false }: { view?: keyof typeof workViews; embedded?: boolean }) {
+export function SeoWorkWorkspace({ view = "tasks", embedded = false, framed = false }: { view?: keyof typeof workViews; embedded?: boolean; framed?: boolean }) {
   const [country] = useSeoCountry();
   const params = useSearchParams();
   const router = useRouter();
@@ -304,7 +304,7 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false }: { view?: 
   const language = isTaskList ? GROWTH_LANGUAGES.find(value => value === requestedLanguage) ?? "all" : requestedLanguage;
   const requestedStatus = params.get("status") ?? (isTaskList ? "active" : "all"), tab = view;
   const status = isTaskList ? taskFilterStatus(requestedStatus) : requestedStatus;
-  const Container = embedded ? "section" : "main";
+  const Container = embedded || framed ? "section" : "main";
   const requestedTaskType = params.get("taskType");
   const taskType = contentWorkTaskTypes.find(option => option.value === requestedTaskType)?.value ?? "all";
   const title = workViews[view], detailedFilters = !["issues", "runs"].includes(view);
@@ -388,8 +388,8 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false }: { view?: 
   const runs = data?.runs.filter(record => site === "all" || record.taskIds.some(id => siteTaskIds.has(id))) ?? [];
   const verified = publications.filter(record => record.status === "verified");
   const chosenWeek = current?.weekStart ?? (week === "next" ? shiftDay(monday, 7) : /^\d{4}-\d{2}-\d{2}$/.test(week) ? week : monday);
-  return <Container className={embedded ? styles.embedded : workspace.shell}>
-    {!embedded ? <PageHeader active={view === "tasks" ? "work" : view} /> : null}
+  return <Container className={embedded ? styles.embedded : framed ? undefined : workspace.shell}>
+    {!embedded && !framed ? <PageHeader active={view === "tasks" ? "work" : view} /> : null}
     {!embedded ? <div className={workspace.titleRow}>
       <h1 className={workspace.title}>{title}</h1>
       <div className={styles.toolbarActions}>
@@ -419,7 +419,7 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false }: { view?: 
       </div>
       <div aria-busy={listResult.pending || undefined}>
       {listResult.error ? <div className={styles.empty} role="alert"><h2>工作任务暂时无法读取</h2><p>{listResult.error}</p><FeedbackButton className={styles.secondary} onClick={listResult.retry} pending={listResult.pending} pendingLabel="正在读取…">重新读取</FeedbackButton></div>
-      : !shownList ? !listResult.hasSettled && <ReportLoading label="正在读取工作任务" /> : <div inert={Boolean(listResult.previousData)}>
+      : !shownList ? <ReportLoading label="正在读取工作任务" /> : <div inert={Boolean(listResult.previousData)}>
         {shownList.storage === "local_preview" ? <p className={styles.warning}>本地预览 · 操作仅保存到本地。</p> : null}
         {listResult.data?.workBoardPlan ? <WorkBoardPlan {...listResult.data.workBoardPlan} /> : null}
         {taskRows.length ? <div className={styles.records}>{taskRows.map(task => {

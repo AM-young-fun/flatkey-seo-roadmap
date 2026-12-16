@@ -45,6 +45,15 @@ test('the 1000-word calendar replaces the active cohort only after exact validat
  const research = {...proposal,calendar:proposal.calendar.map(({targetId,researchDate,ahrefs})=>({targetId,researchDate,ahrefs,stage:'research_only'}))};
  const historical = {...research,researchBudget:{total:1000,counts:allocateIntegerBudget(1000,QUARTER_NEW_MARKET_SHARES)}};
  assert.equal(quarterPlanningInputSchema.safeParse(historical).success,true);
+ const {quarterPlanningStoredSchema}=require('../src/lib/growth-quarter-planning.ts');
+ const frozen={plan:structuredClone(historical),revision:1,hash:'a'.repeat(64),submittedAt:now.toISOString(),approval:null};
+ frozen.plan.calendar[0].researchDate='2027-01-31';
+ assert.deepEqual(quarterPlanningStoredSchema.parse(frozen),frozen,'preserve the exact original calendar');
+ assert.equal(quarterPlanningInputSchema.safeParse(frozen.plan).success,false,'even a historical makeup Sunday is excluded for new plans');
+ frozen.plan.calendar[0].researchDate='2027-01-30';
+ assert.equal(quarterPlanningStoredSchema.safeParse(frozen).success,false,'unrelated weekends remain invalid');
+ frozen.plan.calendar[0].researchDate='2027-01-01';
+ assert.equal(quarterPlanningStoredSchema.safeParse(frozen).success,false,'public holidays remain invalid');
  assert.throws(()=>mutate(legacy,'save_quarter_plan',{plan:historical}),{code:'quarter_research_language_totals'});
  const mixed = structuredClone(source);
  mixed.targets[0].country = 'BR';
