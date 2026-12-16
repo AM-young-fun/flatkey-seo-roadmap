@@ -111,3 +111,46 @@ class ReviewedObservations(unittest.TestCase):
         self.assertRaises(ValueError,apply,start="2026-11-28")
         row["status"]="insufficient-query-sample"
         self.assertFalse(apply())
+
+    def test_ga4_date_and_channel_validation(self):
+        from traffic_review import sessions, exact, HOSTS
+        from analyze import shift
+        start="2026-12-01"
+        filters=[dict(filter=dict(fieldName="hostName",inListFilter=dict(values=HOSTS,caseSensitive=False))),exact("eventName","session_start")]
+        request=dict(dateRanges=[dict(startDate=start,endDate="2026-12-14")],dimensionFilter=dict(andGroup=dict(expressions=filters)),
+                     dimensions=[dict(name="date"),dict(name="sessionDefaultChannelGroup")],metrics=[dict(name="sessions")],limit="10000")
+        data=dict(metadata=dict(timeZone="America/Los_Angeles"),rowCount=14,rows=[])
+        for i in range(14):
+            data["rows"].append(dict(dimensionValues=[dict(value=shift(start,i).replace("-","")),dict(value="Organic Search")],metricValues=[dict(value="1")]))
+        def read(omit=False):
+            return sessions(dict(ok=True,checkedAt="2026-12-16T03:00:00Z",request=request,data=data),start,"2026-12-14",omit)
+        self.assertEqual(read()[1]["Organic Search"],7)
+        self.assertIsNone(read(True))
+        filters.append(dict(notExpression=exact("countryId","CN")))
+        self.assertEqual(read(True)[0][""],7)
+        data["metadata"]["subjectToThresholding"]=True
+        self.assertIsNone(read(True))
+        data["metadata"].pop("subjectToThresholding")
+        data["rows"].pop()
+        self.assertIsNone(read(True))
+
+    def test_supplement_requires_both_exact_gsc_responses(self):
+        from traffic_review import confirm
+        target=dict(id="x",scope="query-page-market",market="US",keyword="demo",url=self.url)
+        item=dict(id="x",url=self.url,title="demo · US",kind="点击下滑",reason="待核")
+        def make(start,end,clicks):
+            fs=[dict(dimension=k,operator="equals",expression=v) for k,v in [("page",self.url),("country","usa"),("query","demo")]]
+            req=dict(type="web",dataState="final",startDate=start,endDate=end,dimensions=[],aggregationType="byPage",
+                     dimensionFilterGroups=[dict(groupType="and",filters=fs)])
+            return dict(ok=True,request=req,checkedAt="2026-12-16T03:00:00Z",data=dict(responseAggregationType="byPage",
+                rows=[dict(impressions=10,clicks=clicks,ctr=clicks/10,position=1)]))
+        b=make("2026-12-01","2026-12-07",5)
+        a=make("2026-12-08","2026-12-14",1)
+        def verify():
+            return confirm(item,dict(before=b,after=a,target=target),"2026-12-01","2026-12-14")
+        self.assertTrue(verify())
+        self.assertIn("点击 5 → 1",item["reason"])
+        a["data"]["rows"]=[]
+        self.assertFalse(verify())
+        target["market"]="ES"
+        self.assertFalse(verify())

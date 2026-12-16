@@ -94,7 +94,7 @@ async function main() {
   if(gapReport.day!==today||gapReport.finalThrough!==end)throw Error('stale_release_request');
   if(!gapReport.pendingRequests.length)return;
   const la = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date());
-  if(gaps.length||site!==property||end>cutoff||cutoff!==shift(la,-1))throw Error('invalid_gsc_dates');
+  if(gaps.length||site!==property||end>cutoff||cutoff>shift(la,-1)||cutoff<shift(la,-2))throw Error('invalid_gsc_dates');
   const targets = select(gapReport);
   const checkedAt = new Date().toISOString();
   const receipt = { schemaVersion: 1, property, source: 'Google Search Console Search Analytics',

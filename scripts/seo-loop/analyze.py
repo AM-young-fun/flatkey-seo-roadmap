@@ -433,16 +433,21 @@ if __name__=="__main__":
     args=parser.parse_args()
     dt.date.fromisoformat(args.day)
     print(json.dumps(generate(args.root,args.day),ensure_ascii=False))
+    target=args.root/"data"/args.day
+    if args.review_pages:
+        import subprocess
+        if args.root.resolve()!=ROOT.resolve() or args.day!=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date().isoformat():
+            raise ValueError("live page and traffic review is limited to today's run directory")
+        if subprocess.run(["node",str(ROOT/"traffic-check.cjs")],check=False).returncode:
+            print("流量复核未完成，保留原始缺口。")
+    from traffic_review import enrich as traffic_review
+    traffic_review(target,args.day)
     bundle(args.root,args.day)
     from movements import generate as generate_movements
     generate_movements(args.root, args.day)
     from release_windows import enrich as release_review
-    target=args.root/"data"/args.day
     review=release_review(args.root, args.day, target)
     if review and args.review_pages and review["pendingRequests"]:
-        import subprocess
-        if args.root.resolve()!=ROOT.resolve() or args.day!=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date().isoformat():
-            raise ValueError("release collection is limited to the current workday")
         code=subprocess.run(["node",str(ROOT/"release-collect.cjs")],check=False).returncode
         review=release_review(args.root,args.day,target)
         if code:
