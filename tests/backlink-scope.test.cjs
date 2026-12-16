@@ -97,6 +97,51 @@ test("a competitor citation requires a stored exact page, matching market receip
   assert.equal(classifyBacklink(ref,scope).eligible,false);
 });
 
+test("independent tutorials linking a vendor homepage stay eligible, official authors and ad slots do not",()=>{
+  const period="2026-12-01", checkedAt="2026-12-10T11:20:00.000Z", rival="https://vendor.example/";
+  const sourceUrl="https://other-vendor.example/blog/tutorial";
+  const ref={...item,sourceUrl,rivalUrl:rival,profile:{...item.profile,screening:{...screening,origin:"rival"}},
+    competitor:{period,checkedAt,keyword,position:1,url:rival}};
+  const editor={...ref,channel:"editorial",profile:undefined,contact:"https://other-vendor.example/contact"};
+  const sample={url:sourceUrl,anchor:"Pricing",verified:true,rel:"nofollow"};
+  const scopeFor=(patch={})=>({targets:[{...targets[0],serp:{period,checkedAt,evidenceId:"a",pages:[
+    {position:1,url:rival,comparison:{sources:[{...sample,...patch}]}},
+    {position:2,url:sourceUrl}, // A second ranking page can also be a genuine citation.
+  ]}}]});
+  for(const data of [{},{kind:"independent"}]){
+    assert.equal(classifyBacklink(ref,scopeFor(data)).eligible,true);
+    assert.equal(sourcePriority(editor,scopeFor(data)),"P0");
+  }
+  for(const data of [{kind:"ad"},{kind:"official"},{verified:false}]){
+    assert.equal(classifyBacklink(ref,scopeFor(data)).eligible,false);
+    assert.equal(sourcePriority(editor,scopeFor(data)),null);
+  }
+  for(const bad of ["https://docs.vendor.example/article","https://flatkey.ai/test","https://www.flatkey.ai./test","https://other-vendor.example/advertise"]){
+    assert.equal(classifyBacklink({...ref,sourceUrl:bad},scopeFor({url:bad})).eligible,false);
+    assert.equal(sourcePriority({...editor,sourceUrl:bad},scopeFor({url:bad})),null);
+  }
+  assert.equal(classifyBacklink(ref,scopeFor({rel:"nofollow sponsored"})).eligible,false);
+  assert.equal(sourcePriority(editor,scopeFor({rel:"sponsored"})),"P0"); // A sponsored link does not establish an ad slot.
+  assert.equal(sourcePriority({...editor,contact:"https://ads.vendor.example/buy"},scopeFor()),null);
+  assert.equal(classifyBacklink({...item,sourceUrl},scopeFor({kind:"ad"})).eligible,false);
+  assert.equal(classifyBacklink(item,scopeFor({kind:"ad"})).eligible,true); // Separate daily discovery.
+  assert.equal(sourcePriority({...editor,competitor:{...ref.competitor,position:2}},scopeFor()),null);
+});
+
+test("old collectors preserve known exclusions on refresh without changing earlier samples",()=>{
+  const period="2026-12-01", rival="https://vendor.example/guide";
+  const source={url:item.sourceUrl,anchor:"test",rel:"nofollow",verified:true};
+  const compare=(prev,day,s)=>changeBacklinkBook(prev,{action:"compare",period,items:[
+    {url:rival,checkedAt:"2026-12-"+day+"T11:00:00.000Z",sampled:1,exact:1,domains:1,sources:[s],note:"test"},
+  ]},new Date("2026-12-16"));
+  const old=compare({items:[]},10,{...source,kind:"official"});
+  const before=structuredClone(old);
+  const latest=compare(old,11,source);
+  assert.deepEqual(old,before);
+  assert.equal(Object.values(latest.comparisons)[0].sources[0].kind,"official");
+  assert.throws(()=>compare(old,12,{...source,kind:"unrecognized"}));
+});
+
 const {inCoverage,paidPriority,sourcePriority,captureRanks,retainRanks,landingIssue}=require("../src/lib/backlink-scope.ts");
 test("free coverage includes both markets and GPU research, paid priority is the union of token core and real top ten",()=>{
   const core=targets[0],other={...core,token:false};

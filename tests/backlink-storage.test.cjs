@@ -359,6 +359,24 @@ test("only the collector can fill a missing ten, compare the exact page and send
   assert.equal((await send(review)).status,400);
   assert.equal((await send(compare)).status,200);
   assert.equal((await target()).serp.pages[0].comparedAt,checkedAt);
+  const reference=Object.values(row.payload.comparisons)[0].sources[0];
+  for (const kind of ["official","ad"]) {
+    reference.kind=kind;
+    assert.equal((await send(review)).status,400);
+    assert.equal(row.payload.items.length,0);
+  }
+  reference.kind="independent";
+  const editor={...candidate,id:"editor",channel:"editorial",profile:undefined,contact:"https://publisher.org/contact"};
+  const save=change=>post({version:row.version,change},site);
+  assert.equal((await save({action:"import",items:[editor]})).status,200);
+  assert.equal((await save({action:"advance",id:editor.id,next:"pending",note:"原文与表单待核"})).status,200);
+  Object.values(row.payload.comparisons)[0].sources[0].kind="official";
+  assert.equal((await save({action:"advance",id:editor.id,next:"approved",note:"test"})).status,400);
+  assert.equal(row.payload.items[0].stage,"pending");
+
+  // Isolate the free proposal in a separate copy of the fixture.
+  row.payload.items=[];
+  Object.values(row.payload.comparisons)[0].sources[0].kind="independent";
   const result = await send(review);
   assert.equal(result.status,200,await result.text());
   assert.equal(row.payload.items[0].stage,"pending");

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { dueForVisit, budgetFor, canQuoteArticle, isArticleQuote, publisher, money, stages, reviewDate, submissionMethods, visitLabels, type Backlink, type BacklinkBook, type BacklinkSeed, type Stage } from "./backlink-types";
 import { seoToday, shiftDay } from "./seo-date-range";
 import { screeningOptions } from "./backlink-types";
-import { backlinkPage, comparisonKey, inCoverage, snapshotKey, spanishGatewayPages, type BacklinkScopeData, type GoogleSnapshot } from "./backlink-scope";
+import { sourceFamily, backlinkPage, comparisonKey, inCoverage, snapshotKey, spanishGatewayPages, type BacklinkScopeData, type GoogleSnapshot } from "./backlink-scope";
 import { nextSerpPeriodKey, periodDue } from "./serp-periods";
 
 export type { BacklinkBook, Backlink, BacklinkSeed } from "./backlink-types";
@@ -21,10 +21,6 @@ const url = required.max(2048).refine(value => {
 }, "请输入完整的网页地址");
 const optionalUrl = z.union([url, z.literal("")]).optional();
 const publicHost=(raw:string)=>new URL(raw).hostname.replace(/^www\./,"").replace(/\.$/,"");
-function family(host:string) {
-  const parts=host.split(".");
-  return parts.slice(/\.(?:co|com|net|org|edu|gov)\.[a-z]{2}$/i.test(host)?-3:-2).join(".");
-}
 function choice<K extends keyof typeof screeningOptions>(name:K) {
   return z.enum(Object.keys(screeningOptions[name]) as (keyof (typeof screeningOptions)[K] & string)[]).optional();
 }
@@ -81,7 +77,7 @@ export const retain = z.strictObject({
 });
 const compare = z.strictObject({action:z.literal("compare"),period:z.iso.date(),items:z.array(z.strictObject({
   url, checkedAt:z.iso.datetime(), sampled:count, exact:count, domains:count, note:required.max(500),
-  sources:z.array(z.strictObject({url,anchor:text.max(320),rel:required.max(80),verified:z.boolean()})).max(5),
+  sources:z.array(z.strictObject({url,kind:z.enum(["official","independent","ad","unknown"]).optional(),anchor:text.max(320),rel:required.max(80),verified:z.boolean()})).max(5),
 })).min(1).max(40)});
 function publicResultKey(raw: string) {
   const parsed = new URL(raw);
@@ -206,6 +202,24 @@ const transitions: Record<Stage, Stage[]> = {
 };
 function reject(message: string): never { throw new BacklinkError(message); }
 
+// Shared intake forms can serve several domains. Never use an arbitrary contact
+// note or a provider's homepage as a key for a whole channel.
+function intakeKey(item: Backlink) {
+  const contact=item.contact.trim();
+  if (item.channel==="editorial" || item.profile?.method==="email") {
+    const email=contact.replace(/^mailto:/i,"").toLowerCase();
+    if (z.email().safeParse(email).success) return email;
+  }
+  if (url.safeParse(contact).success && new URL(contact).pathname!=="/") return articleKey(contact);
+}
+function requireUniqueChannel(item:Backlink, others:Backlink[]) {
+  const key=intakeKey(item);
+  if (!key) return;
+  const duplicate=others.some(other=>other.id!==item.id &&
+    (other.stage!=="candidate" && other.stage!=="closed" || other.watch || other.publication) && intakeKey(other)===key);
+  if (duplicate) reject("同一投稿表单或编辑邮箱已有在途或已提交记录，请核对原单。");
+}
+
 function requireDraft(item: Backlink) {
   if (!item.contact || !item.targetUrl || !item.draft || !item.pitch)
     reject("请先补齐联系入口、推荐落点、切入点和联系稿。");
@@ -232,14 +246,19 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
       if (/(^|\.)flatkey\.ai$/.test(host) || Date.parse(data.checkedAt)>now.getTime()
         || Date.parse(data.checkedAt)<first || data.exact>data.sampled || data.domains>data.exact || data.sources.length>data.exact
         || (data.exact>0 && (!data.domains || !data.sources.length))
-        || [...seenDomains].some(h=>family(h)===family(host) || family(h)==="flatkey.ai"
-          || !/\.[a-z]{2,}$/i.test(h) || /\.(?:local|internal|localhost)$/.test(h))
+        || data.sources.some(s=>sourceFamily(s.url)===sourceFamily(url) || sourceFamily(s.url)==="flatkey.ai")
+        || [...seenDomains].some(h=>!/\.[a-z]{2,}$/i.test(h) || /\.(?:local|internal|localhost)$/.test(h))
         || seenDomains.size>data.domains || (data.exact===data.sources.length && data.domains!==seenDomains.size)
         || new Set(data.sources.map(s=>s.url)).size!==data.sources.length)
         reject("请核对竞品页、实际引用样本、核查时间和去重数量。");
       if (prev && (Date.parse(prev.checkedAt)>=Date.parse(data.checkedAt)
         || prev.sources.some(s=>s.verified && !data.sources.some(x=>x.url===s.url))))
         reject("请保留已复核的来源，勿重复或倒序写入样本。");
+      // Older collectors do not send the optional source classification.
+      for (const source of data.sources) {
+        const prior=prev?.sources.find(s=>s.url===source.url);
+        if (!source.kind && prior?.kind) source.kind=prior.kind;
+      }
       comparisons[key]=data;
     }
     return {...book,comparisons};
@@ -283,6 +302,7 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
         if (row.channel !== "free" || row.category === "gpu" || row.priceCents || !row.profile)
           reject("批量送审只接受已核实免费条件的非 GPU 来源。");
         requireDraft(entry);
+        requireUniqueChannel(entry,[...book.items,...added]);
         entry.stage = "pending";
       }
       entry.history.push({at: now.toISOString(), label: op.review ? "免费候选待审核" : "导入候选", note: row.name});
@@ -323,6 +343,7 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
         reject("历史赞助记录不能再送审、批准或建联。");
       if (gpu && !["closed","candidate"].includes(op.next)) reject("GPU 仅准备建联材料。");
       if (op.next === "pending") requireDraft(item);
+      if (op.next === "pending" || op.next === "approved") requireUniqueChannel(item,book.items);
       if (op.next === "closed" && item.expenses.some(e => e.state === "reserved" || e.state === "pending"))
         reject("请先处理待审与已承诺费用。");
       if (op.next === "contacted" && op.date && op.date > today) reject("联系日期不能晚于今天。");

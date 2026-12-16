@@ -3,7 +3,7 @@
 import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { Input } from "antd";
 import { ArrowUpRight, ChevronDown, Plus, Search } from "lucide-react";
-import { classifyBacklink, inCoverage, paidPriority, landingIssue, isTopTen, targetCategory, type BacklinkScopeData, type BacklinkTarget } from "@/lib/backlink-scope";
+import { classifyBacklink, referenceIssue, inCoverage, paidPriority, landingIssue, isTopTen, targetCategory, type BacklinkScopeData, type BacklinkTarget } from "@/lib/backlink-scope";
 import { stages, type Backlink, type BacklinkResponse } from "@/lib/backlink-types";
 import { seoToday } from "@/lib/seo-date-range";
 import { seoTablePage } from "@/lib/seo-table-page";
@@ -183,11 +183,13 @@ function Comparison({page}:{page:ResultPage}) {
     {c.note&&<div className={styles.reason}>{c.note}</div>}
     {c.sources.length>0&&<details className={styles.sample}>
       <summary>查看引用样本（{c.sources.length}）</summary>
-      <ul className={styles.examples}>{c.sources.map((source,i)=><li key={i}>
+      <ul className={styles.examples}>{c.sources.map((source,i)=>{
+        const issue=referenceIssue(source,page.url,true);
+        return <li key={i}>
         <TargetLink url={source.url}/>
-        <div><span className={source.verified?styles.inScope:styles.gap}>{source.verified?"已现场核实":"未现场核实"}</span>
+        <div><span className={issue?styles.gap:styles.inScope}>{issue || (source.kind==="unknown"?"链接已核实，作者待核":"已现场核实")}</span>
           {" · "+(source.rel||"链接属性待核")+" · "+(source.anchor||"未取得锚文本")}</div>
-      </li>)}</ul>
+      </li>;})}</ul>
     </details>}
   </div>;
 }

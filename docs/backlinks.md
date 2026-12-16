@@ -30,8 +30,8 @@
 ```
 
 - 新线索限西语 `ES` 和英语 `US`，其余市场仅保留历史。方向可用 `gateway`、`token`、`directory`、`gpu`、`other`。渠道为编辑正文合作 `editorial`、免费自荐 `free`、建联调研 `research`。历史 `sponsor` 停用。
-- `rivalUrl`、`materials`、`owner`、`taskId` 选填。不导入公开标价 `priceCents`。旧标价仅在详情追溯，不计入正文报价。原任务只读取标题和状态，未读到时保留原 ID。工作任务中的外链审核记录可以反向打开对应来源。
-- 按主机名去掉 www. 后去重，GitHub 按仓库区分。导入跳过相同发布方。已审核资料需退回再修改。
+- `rivalUrl`、`materials`、`owner`、`taskId` 选填。不导入公开标价 `priceCents`。旧标价仅在详情追溯，不计入正文报价。编辑线索可先保存相关文章和站方联系表单，暂缺编辑邮箱或回价时保留待核。原任务只读取标题和状态，未读到时保留原 ID。工作任务中的外链审核记录可以反向打开对应来源。
+- 按主机名去掉 www. 后去重，GitHub 按仓库区分。导入跳过相同发布方。已审核资料需退回再修改。送审和通过时另核同一投稿表单或同一编辑邮箱的在途记录。共享表单服务不同地址、不同表单编号分别判断。
 
 ## 审核、费用与复查
 
@@ -56,7 +56,7 @@
 
 对原词缺完整前十的当期目标，用 `node scripts/backlink-collection.mjs supplement results.json` 登记免费补查。文件外层为 period 与 items，客户端按接口上限和请求大小自动分批。每项用 keyword、market、checkedAt、queryUrl、pages，分别填写原词、US 或 ES、实际采集 UTC 时间、Google 原词搜索地址和按顺位 1 至 10 排列的十个不同公开页面（每页仅 position 与 url）。搜索地址仅保留 q、gl、hl、pws，英语用 us/en，西语用 es/es，pws 为 0。人工核实自然结果并排除广告、纠词和摘要。补查只用于当期竞品反查，正式排名回执优先，跨期需重查。
 
-使用 compare 文件路径 保存逐页对比。文件外层为 period 和 items 数组，period 取 scope 当前期次。每项 url 为当期实际竞品页，checkedAt 为本次核对的 UTC 时间，sampled 是原始抽样条数，exact 是去重后精确落到该页的站外来源数，domains 是来源主机数。note 注明资料来源、原始日期、限制和排除原因。sources 最多 5 个样例，每项填 url、anchor、rel、verified。没有取到样本时分别写明已查未返回或根本未查，后者不提交比较。比较记录与投稿记录分开。只有真实已复核的样本才可新建竞品反查候选，sourceUrl 是该篇引用文章，rivalUrl 是该词排名页，profile.screening.origin 为 rival。另附 competitor 对象，填主词 keyword、排名 position、竞品 url、serp 的 period 和 checkedAt。
+使用 compare 文件路径 保存逐页对比。文件外层为 period 和 items 数组，period 取 scope 当前期次。每项 url 为当期实际竞品页，checkedAt 为本次核对的 UTC 时间，sampled 是原始抽样条数，exact 是去重后精确落到该页的站外来源数，domains 是来源主机数。note 注明资料来源、原始日期、限制和排除原因。sources 最多 5 个样例，每项填 url、anchor、rel、verified。可另填 kind 标注来源原文的身份，official 为已证实官方自发，ad 为广告，independent 为独立来源，unknown 为待核。核对作者和原文，勿用被引页面的官网身份代替发文方身份。旧回执不必补写，新核对省略 kind 时沿用同页已知标记。独立教程引用官方文档可用，官方自发、同站自引和广告排除。已核赞助属性的样本不能证明免费入口。没有取到样本时分别写明已查未返回或根本未查，后者不提交比较。比较记录与投稿记录分开。只有真实已复核的样本才可新建竞品反查候选，sourceUrl 是该篇引用文章，rivalUrl 是该词排名页，profile.screening.origin 为 rival。另附 competitor 对象，填主词 keyword、排名 position、竞品 url、serp 的 period 和 checkedAt。
 
 日常发现的免费渠道可以独立送审，沿同一套语种、落点和免费条件审核，不写 competitor，不计入有竞品引用的来源。审核通过后仍须分别登记实际提交和上线。impact 命令只返回当天到期、人工验收上线的免费来源及公开落点。按上线日跟进第 7、14、28、30、90 天的存活、引荐、注册、首次有效调用、付费或有效询价。来源无法确证时标明归因缺口，不按主副词分别累加。周四复盘将自然搜索与非广告引荐分开，转化沿同一页面、市场和窗口统计。
 

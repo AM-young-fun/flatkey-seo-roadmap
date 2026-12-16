@@ -4,7 +4,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Checkbox, Input, Tabs } from "antd";
 import { Copy, ExternalLink, Pencil } from "lucide-react";
 import { seoToday } from "@/lib/seo-date-range";
-import { backlinkPage, classifyBacklink, samePageTargets, type BacklinkScopeData } from "@/lib/backlink-scope";
+import { backlinkPage, classifyBacklink, referenceIssue, samePageTargets, type BacklinkScopeData } from "@/lib/backlink-scope";
 import { screeningOptions, type Screening } from "@/lib/backlink-types";
 import { categories, channels, markets, stages, relLabels, submissionMethods, visitLabels, dueForVisit,
   type Backlink, type BacklinkResponse, type BacklinkWatch, type SiteProfile, type Stage } from "@/lib/backlink-types";
@@ -52,20 +52,22 @@ export function BacklinkEditor({item,initial,save,saving,cancel,scope}: Actions 
   const [landing,setLanding]=useState(item?.targetUrl??initial?.targetUrl??"");
   const [related,setRelated]=useState(item?.relatedKeywords??[]);
   const [source,setSource]=useState(item?.sourceUrl??"");
+  const [bound,setBound]=useState(!!item?.competitor);
   const [rival,setRival]=useState(item?.rivalUrl??"");
   const key=backlinkPage(landing)?.key;
   const primary=scope?.targets.find(t=>t.market===market && key && backlinkPage(t.url)?.key===key &&
     t.keyword.toLowerCase()===keyword.trim().toLowerCase());
   const suggested=primary?samePageTargets(scope,market,landing,keyword):[];
-  const candidates=primary?.serp?.pages.flatMap(page=>page.comparison?.sources.filter(link=>link.verified)
+  const candidates=primary?.serp?.pages.flatMap(page=>page.comparison?.sources.filter(link=>!referenceIssue(link,page.url,channel==="free"))
     .map(link=>({source:link.url,rival:page.url,position:page.position}))??[])??[];
-  const selected=candidates.find(c=>c.source===source && c.rival===rival);
+  const attach=profile ? screening.origin==="rival" : bound;
+  const selected=attach && candidates.find(c=>c.source===source && c.rival===rival);
   function updateCheck(values:Screening) {
     if(profile) setProfile({...profile,screening:{...screening,...values}});
   }
   function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const competitor=screening.origin==="rival" && primary?.serp && selected ? {
+    const competitor=primary?.serp && selected ? {
       keyword:primary.keyword,position:selected.position,url:selected.rival,period:primary.serp.period,checkedAt:primary.serp.checkedAt,
     }:undefined;
     const values={...Object.fromEntries(new FormData(event.currentTarget)),market,category,channel,profile,competitor,relatedKeywords:related};
@@ -83,7 +85,7 @@ export function BacklinkEditor({item,initial,save,saving,cancel,scope}: Actions 
     <label>方向<UiSelect aria-label="来源方向" disabled={!!item&&(!!item.taskId||item.expenses.length>0||item.category==="gpu")} value={category} onChange={setCategory} options={options(categories)}/></label>
     <label className={s.wide}>渠道<UiSelect aria-label="来源渠道" value={channel} onChange={setChannel} options={options(channels).filter(o=>o.value!=="sponsor" || channel==="sponsor")}/></label>
     {channel==="sponsor"&&<p className={s.wide}>已停用广告赞助。另有已核实的正文或免费入口时，可改选对应渠道并重新送审。</p>}
-    {channel==="editorial"&&<p className={s.wide}>选择具体相关文章，核实没有自助投稿入口，准备发给编辑的单条正文链接询价稿。发信和付款分别授权。排除投流、广告位、加急和置顶。</p>}
+    {channel==="editorial"&&<p className={s.wide}>记录具体相关文章，暂缺邮箱可先保存联系表单待核。联系前核查自助投稿入口，询价只问一条正文链接。发信和付款分别授权。排除投流、广告位、加急和置顶。</p>}
     <label className={s.wide}>主关键词<Input required name="keyword" value={keyword} onChange={e=>setKeyword(e.target.value)}/></label>
     <label className={s.wide}>Flatkey 落点<Input required type="url" name="targetUrl" value={landing} onChange={e=>setLanding(e.target.value)}/></label>
     <div className={s.wide}><strong>同页关联词</strong>
@@ -95,18 +97,20 @@ export function BacklinkEditor({item,initial,save,saving,cancel,scope}: Actions 
       </div>)}
       {!suggested.length&&!related.length&&<small>未找到可同时覆盖的其他目标词。</small>}
     </div>
-    {profile&&<label className={s.wide}>已核实的竞品引用
-      <UiSelect aria-label="已核实的竞品引用" value={selected?String(candidates.indexOf(selected)):""}
-        options={[{value:"",label:candidates.length?"日常发现，或选择已核实的来源页":"暂无已核实的引用，可按日常发现登记"},
+    {(profile||channel==="editorial")&&<label className={s.wide}>已核实的竞品引用
+      <UiSelect aria-label="已核实的竞品引用" value={selected?String(candidates.indexOf(selected)):attach?"stale":""}
+        options={[...(attach&&!selected?[{value:"stale",disabled:true,label:"旧引用待核，请重选或确认日常发现"}]:[]),
+          {value:"",label:candidates.length?"日常发现，或选择已核实的来源页":"暂无已核实的引用，可按日常发现登记"},
           ...candidates.map((c,i)=>({value:String(i),label:"#"+c.position+" · "+c.source}))]}
         onChange={v=>{
+          setBound(!!v);
           if(!v){setRival("");updateCheck({origin:"manual"});return;}
           const c=candidates[Number(v)];setSource(c.source);setRival(c.rival);updateCheck({origin:"rival"});
         }}/>
     </label>}
     <label className={s.wide}>{channel==="editorial"?"相关文章网址":"来源文章或目录网址"}<Input name="sourceUrl" value={source} onChange={e=>setSource(e.target.value)} type="url" required/></label>
     <label className={s.wide}>原文引用的竞品网址<Input name="rivalUrl" type="url" value={rival} onChange={e=>setRival(e.target.value)}/></label>
-    {field("contact",channel==="editorial"?"编辑邮箱":"公开联系入口或邮箱")}{field("pitch","推荐切入点",false,2)}
+    {field("contact",channel==="editorial"?"编辑邮箱或站方联系表单":"公开联系入口或邮箱")}{field("pitch","推荐切入点",false,2)}
     {(channel==="free"||profile)&&(profile?<fieldset className={s.rulesForm}>
       <legend>{channel==="free"?"免费投稿条件":"合作条件"}</legend>
       <label>投稿方式<UiSelect aria-label="投稿方式" value={profile.method} onChange={method=>setProfile({...profile,method:method as SiteProfile["method"]})} options={options(submissionMethods)}/></label>
@@ -126,7 +130,7 @@ export function BacklinkEditor({item,initial,save,saving,cancel,scope}: Actions 
       {!item?.profile&&<Button className={s.text} onClick={()=>setProfile(undefined)}>取消添加条件</Button>}
     </fieldset>:<Button className={s.text} onClick={()=>setProfile({method:"form",evidenceUrl:"",checkedAt:seoToday(),requirements:"",turnaround:""})}>添加免费投稿条件</Button>)}
     {field("draft","联系稿或投稿文案",false,6)}{field("materials","核验材料与依据",false,4)}
-    <div className={s.actions}><Button type="submit" disabled={channel==="sponsor"} pending={saving} className="ui-button ui-button-primary">保存来源</Button>
+    <div className={s.actions}><Button type="submit" disabled={channel==="sponsor" || (attach&&!selected)} pending={saving} className="ui-button ui-button-primary">保存来源</Button>
     {cancel&&<Button className="ui-button" disabled={saving} onClick={cancel}>取消</Button>}</div>
   </form>;
 }
@@ -263,6 +267,8 @@ function Overview({item,data,save,saving}:Props) {
     <div className={s.hint}>{item.pitch||"请先补充推荐理由和联系稿。"}</div>
     {item.profile&&<SubmissionRules profile={item.profile} channel={item.channel}/>}
     {item.watch&&<Visits watch={item.watch} archived={!!pub||item.stage==="closed"}/>}
+    {item.channel==="editorial" && item.stage!=="closed" && !item.publication &&
+      <p className={s.hint}>联系前核实编辑邮箱和自助投稿入口。未收到编辑书面回价时，保留待核材料，费用留空。</p>}
     {item.channel!=="free"&&<Progress {...{item,save,saving}}/>}
     {item.draft&&<div className={s.section}><div className={s.row}><strong>{item.channel==="free"?"投稿草稿":"联系稿"}</strong><CopyText value={item.draft} label="复制文案"/></div><TextLinks text={item.draft}/></div>}
     {item.materials&&<div className={s.section}><strong>核验材料</strong><TextLinks text={item.materials}/></div>}

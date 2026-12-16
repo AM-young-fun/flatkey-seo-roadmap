@@ -1,8 +1,8 @@
-import type { Backlink, BacklinkSeed, Screening } from "./backlink-types";
+import { publisher, type Backlink, type BacklinkSeed, type Screening } from "./backlink-types";
 
 export type LinkComparison = {
   checkedAt:string; sampled:number; exact:number; domains:number;
-  sources:{url:string;anchor:string;rel:string;verified:boolean}[]; note:string;
+  sources:{url:string;anchor:string;rel:string;verified:boolean;kind?:"official"|"independent"|"ad"|"unknown"}[]; note:string;
 };
 export type GoogleSnapshot = {
   keyword: string;
@@ -92,7 +92,7 @@ export function paidPriority(t:BacklinkTarget) {
 export function sourcePriority(item:Entry,scope?:BacklinkScopeData) {
   if (item.channel==="sponsor") return null;
   const {target,targets}=classifyBacklink(item,scope);
-  if (!target || landingIssue(target) || item.market!==target.market || item.category==="gpu" || !inFocus(target) ||
+  if (!target || competitorIssue(item,target) || landingIssue(target) || item.market!==target.market || item.category==="gpu" || !inFocus(target) ||
       targets.length!==1+(item.relatedKeywords?.length??0)) return null;
   // A related word cannot promote an unrelated or unverified primary placement.
   return paidPriority(target);
@@ -168,18 +168,55 @@ export function bindComparisons(scope:BacklinkScopeData, comparisons?:Record<str
   return scope;
 }
 
+// Compare the referring publisher with the owner of the cited page. A third-party
+// tutorial remains eligible when it points at a vendor's own documentation.
+export function sourceFamily(raw:string) {
+  const host=new URL(raw).hostname.replace(/^www\./,"").replace(/\.$/,"");
+  if (host==="github.com") return publisher(raw);
+  if (/\.(github\.io|wordpress\.com|blogspot\.com|substack\.com|notion\.site)$/.test(host)) return host;
+  const parts=host.split(".");
+  return parts.slice(/\.(?:co|com|net|org|edu|gov)\.[a-z]{2}$/i.test(host)?-3:-2).join(".");
+}
+
+function adEntry(raw:string) {
+  if (!URL.canParse(raw)) return false;
+  const url=new URL(raw);
+  return /^(?:ads|advertise)\./i.test(url.hostname) ||
+    /^\/(?:[a-z]{2}\/)?(?:ads|advertis(?:e|ing)|sponsorships?|media-kit|publicidad|anunciate|patrocinios?)(?:\/|$)/i.test(url.pathname);
+}
+
+type Reference = LinkComparison["sources"][number];
+export function referenceIssue(source:Reference, rival:string, free:boolean) {
+  if (!source.verified) return "未现场核实";
+  if (source.kind==="official" || sourceFamily(source.url)==="flatkey.ai" || sourceFamily(source.url)===sourceFamily(rival))
+    return "官方自发或同站自引";
+  if (source.kind==="ad" || adEntry(source.url)) return "广告入口，排除";
+  if (free && /(?:^|[,\s])(?:sponsored|both)(?=$|[,\s])/i.test(source.rel)) return "赞助样本，另核免费入口";
+  return "";
+}
+
 export function competitorIssue(item:Entry, target?:BacklinkTarget) {
   const proof=item.competitor;
-  if (!proof && item.profile?.screening?.origin!=="rival") return "";
-  if (!proof || !target?.serp || item.profile?.screening?.origin!=="rival"
+  if (sourceFamily(item.sourceUrl)==="flatkey.ai" || (item.rivalUrl && sourceFamily(item.sourceUrl)===sourceFamily(item.rivalUrl)))
+    return "本站或被引方自引，不能作为站外来源";
+  if (adEntry(item.sourceUrl) || adEntry(item.contact)) return "广告入口，排除";
+  if (!proof && item.profile?.screening?.origin!=="rival") {
+    // Independent discovery does not inherit a rival binding. A known ad or
+    // official post cannot be recycled by stripping that binding, either.
+    const excluded=target?.serp?.pages.some(p=>p.comparison?.sources.some(s=>
+      s.url===item.sourceUrl && (s.kind==="official" || s.kind==="ad")));
+    return excluded ? "该原文已核实为官方自发或广告" : "";
+  }
+  const origin=item.profile?.screening?.origin;
+  if (!proof || !target?.serp || ((item.channel==="free" || origin) && origin!=="rival")
     || normalized(target.keyword)!==normalized(proof.keyword) || item.rivalUrl!==proof.url
     || proof.period!==target.serp.period || proof.checkedAt!==target.serp.checkedAt)
     return "请核对主词、市场、原期次和竞品排名页";
   const ranked=target.serp.pages.find(p=>p.position===proof.position && p.url===proof.url);
-  if (!ranked || page(ranked.url)) return "只可选用该词自然前十中的站外页面";
-  if (!ranked.comparison?.sources.some(s=>s.verified && s.url===item.sourceUrl))
-    return "未核实这个来源页指向该竞品排名页的直接链接";
-  return "";
+  if (!ranked || sourceFamily(ranked.url)==="flatkey.ai") return "只可选用该词自然前十中的站外页面";
+  const sample=ranked.comparison?.sources.find(s=>s.url===item.sourceUrl);
+  if (!sample) return "未核实这个来源页指向该竞品排名页的直接链接";
+  return referenceIssue(sample,ranked.url,item.channel==="free");
 }
 
 function screeningIssue(item:Entry, t:BacklinkTarget, check?:Screening) {

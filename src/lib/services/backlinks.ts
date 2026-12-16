@@ -116,10 +116,13 @@ async function applyChange(previous: Snapshot, input: z.infer<typeof mutation>,
     return (i.channel!=="free" && prior?.stage!==i.stage && (i.stage==="pending" || i.stage==="approved")) ||
       i.expenses.some(c=>c.state==="reserved" && prior?.expenses.find(v=>v.id===c.id)?.state!=="reserved");
   });
-  if (review.length || vet.length || bindings.length || previous.book.comparisons!==book.comparisons) {
+  const offers=book.items.filter(i=>i.expenses.length>(old.get(i.id)?.expenses.length??0));
+  if (review.length || vet.length || offers.length || bindings.length || previous.book.comparisons!==book.comparisons) {
     const scope=attachBook(await loadBacklinkTargets(localPreview,new Date(),book.spanishCore),book);
-    for (const item of vet) {
-      if(!sourcePriority(item,scope))
+    for (const item of [...offers,...vet]) {
+      const reason=competitorIssue(item,classifyBacklink(item,scope).target);
+      if(reason) throw new BacklinkError(reason);
+      if(!offers.includes(item) && !sourcePriority(item,scope))
         throw new BacklinkError("请先核实英西语主词和正式落点。GPU、历史待核排名及异常页面仅可备料。");
     }
     if (previous.book.comparisons!==book.comparisons) {

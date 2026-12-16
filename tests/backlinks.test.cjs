@@ -187,6 +187,19 @@ test("live reviews validate the funnel and schedule days 7, 14, 28, 30 and 90", 
   dates.forEach((day, index) => assert.equal(reviewDate(dates[0], day), dates[index + 1]));
 });
 
+test("channel deduplication compares actual forms and mailboxes, not the shared form host or unrelated drafts", () => {
+  const contact="https://forms.example/submit?id=42";
+  const submitted=advance(create({channel:"free",contact}),"pending","approved","contacted");
+  const next = address => create({channel:"free",sourceUrl:"https://other.example/article", contact:address},submitted);
+  rejected(() => advance(next("http://www.forms.example/submit/?utm_campaign=x&id=42#form"),"pending"));
+  assert.equal(advance(next("https://forms.example/submit?id=43"),"pending").items[0].stage,"pending");
+  const editor=replied({contact:"editor@publisher.example"});
+  const second=create({sourceUrl:"https://second.example/post",contact:"mailto:EDITOR@publisher.example"},editor);
+  assert.equal(second.items[0].stage,"candidate");
+  rejected(() => advance(second,"pending"));
+  assert.equal(advance(create({contact:"https://publisher.example/contact"}),"pending").items[0].stage,"pending");
+});
+
 test("sponsored or funded placements need sponsored attribution, including later offers", () => {
   const contacted = advance(create(), "pending", "approved", "contacted");
   const sponsor = structuredClone(contacted);
@@ -258,7 +271,7 @@ test("reference is flexible, reservation and payment occupy one amount, committe
 
 test("cap includes fees across publishers; cancellation frees funds, subsequent months stay independent", () => {
   const first = decide(decide(offer(replied()), "reserved"), "paid");
-  const second = replied({ sourceUrl: "https://second.example/article" }, first);
+  const second = replied({ sourceUrl: "https://second.example/article", contact: "editor@second.example" }, first);
   const tooMuch = offer(second, { amountCents: 14001 });
   rejected(() => decide(tooMuch, "reserved"));
   const pending = offer(decide(tooMuch, "cancelled"), { amountCents: 14000 });

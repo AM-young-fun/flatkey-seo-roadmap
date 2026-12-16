@@ -1,6 +1,6 @@
 "use client";
 
-import { sourcePriority } from "@/lib/backlink-scope";
+import { classifyBacklink, competitorIssue, sourcePriority } from "@/lib/backlink-scope";
 import { useState } from "react";
 import { budgetFor, canQuoteArticle, isArticleQuote, costStages, estimate, money, type Backlink, type BacklinkResponse, type Quote } from "@/lib/backlink-types";
 import { FeedbackButton as Button } from "./FeedbackButton";
@@ -164,6 +164,7 @@ function QuoteHistory({ item, data, save, saving, cost }: Props & { cost: Quote 
 export function BacklinkCosts(props: Props) {
   const { data: { book }, item, saving } = props;
   const priority=sourcePriority(item,props.data.scope);
+  const issue=competitorIssue(item,classifyBacklink(item,props.data.scope).target);
   const [month, setMonth] = useState(props.month);
   const validMonth = /^20\d\d-(0[1-9]|1[0-2])$/.test(month);
   const { left, paid, reserved, pending } = budgetFor(book, month);
@@ -172,7 +173,8 @@ export function BacklinkCosts(props: Props) {
   if (item.category === "gpu") return <p className={s.hint}>GPU 仅准备建联材料，暂不接受付费合作。</p>;
   return <div className={s.root}>
     <section className={s.budget}>
-      {canQuoteArticle(item) && <p><strong>{priority==="P0"?"P0 · Token 核心或本站前十，优先评估":priority==="P1"?"P1 · 其他核心，次优先":"暂缓核准 · 先核准英西语主词及原页状态"}</strong></p>}
+      {issue && <p className={s.warning}>{issue}</p>}
+      {!issue && canQuoteArticle(item) && <p><strong>{priority==="P0"?"P0 · Token 核心或本站前十，优先评估":priority==="P1"?"P1 · 其他核心，次优先":"暂缓核准 · 先核准英西语主词及原页状态"}</strong></p>}
       {item.channel === "editorial" ? <p>只收无自助入口的具体文章。先登记编辑邮件回复，再按引荐、注册与首次付费评估单条正文报价。付费链接须标注 sponsored。</p> :
         <p>此渠道不接受报价。投流、广告位、加急审核和付费置顶均不纳入外链合作。</p>}
       {!!item.priceCents && <p>历史公开标价 {money(item.priceCents)}，不计入正文报价。</p>}
@@ -190,7 +192,7 @@ export function BacklinkCosts(props: Props) {
         </>}
     </section>
     {item.stage === "closed" ? <p>该来源已关闭，仅保留历史记录。</p> :
-      canQuoteArticle(item) && book.budget && validMonth && !existing && <OfferForm key={month} {...props} month={month}/>}
+      !issue && canQuoteArticle(item) && book.budget && validMonth && !existing && <OfferForm key={month} {...props} month={month}/>}
     {costs.length > 0 && <section className={s.history}><strong>报价记录 · {costs.length}</strong>
       {costs.map(cost => <QuoteHistory key={cost.id + cost.state} {...props} cost={cost}/>)}
     </section>}
