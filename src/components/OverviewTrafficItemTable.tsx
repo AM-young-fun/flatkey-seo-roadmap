@@ -7,9 +7,15 @@ import { weeklyTrafficItems } from "@/lib/seo-weekly-traffic-items";
 import { chartNumber } from "./OverviewCharts";
 import { SeoAnchor } from "./SeoAnchor";
 import { SeoTablePagination } from "./SeoTablePagination";
+import { UiSelect } from "./UiSelect";
 import styles from "./SeoTrafficPeriods.module.css";
 
-const pageSize = 12;
+const pageSize = 5;
+const sortOptions = [
+  { value: "current", label: "本周总会话" },
+  { value: "gains", label: "总会话增长最多" },
+  { value: "losses", label: "总会话下降最多" },
+];
 const deltaText = (value: number) => (value > 0 ? "+" : "") + chartNumber(value);
 
 export function OverviewTrafficItemTable({ group, daily, footerAction }: {
@@ -36,15 +42,19 @@ export function OverviewTrafficItemTable({ group, daily, footerAction }: {
   };
   return <div className={styles.trafficItemTable}>
     <div className={styles.trafficItemFilters}>
-      <label>搜索{isModel ? "模型" : "文章"}<input type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} /></label>
-      {comparable && <label>排序<select value={order} onChange={event => { setOrder(event.target.value); setPage(1); }}>
-        <option value="current">本周总会话</option><option value="gains">总会话增长最多</option><option value="losses">总会话下降最多</option>
-      </select></label>}
+      <label className={styles.trafficSearch}>搜索{isModel ? "模型" : "文章"}
+        <input type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} />
+      </label>
+      {comparable && <div className={styles.trafficSort}>
+        <span aria-hidden="true">排序</span>
+        <UiSelect aria-label="排序" value={order} options={sortOptions} className={styles.trafficSelect}
+          onChange={value => { setOrder(value); setPage(1); }} />
+      </div>}
     </div>
-    <div className={styles.scroll} role="region" tabIndex={0} aria-label={heading + "的周环比表格"}>
+    <div className={`${styles.scroll} ${styles.trafficTableFrame}`} role="region" tabIndex={0} aria-label={heading + "的周环比表格"}>
       <table className={styles.comparisonTable}>
-        <thead><tr><th scope="col">{isModel ? "模型" : "文章"}</th><th scope="col">总会话 上周 → 本周</th>
-          <th scope="col">自然搜索 上周 → 本周</th></tr></thead>
+        <thead><tr><th scope="col">{isModel ? "模型" : "文章"}</th><th scope="col">总会话<small>上周 → 本周</small></th>
+          <th scope="col">自然搜索<small>上周 → 本周</small></th></tr></thead>
         <tbody><tr className={styles.comparisonTotal}><th scope="row">合计</th>
           {TRAFFIC_SUMMARY_SESSION_METRICS.map(metric => <ChangeCell key={metric}
             prior={knownTotal(daily.slice(0, 7), metric)} current={knownTotal(daily.slice(7), metric)} />)}
@@ -52,7 +62,7 @@ export function OverviewTrafficItemTable({ group, daily, footerAction }: {
           const href = new URL(row.path, "https://flatkey.ai").href;
           return <tr key={row.path}><th scope="row">
             <SeoAnchor href={href} target="_blank" rel="noreferrer">{row.label}</SeoAnchor>
-            {!isModel && <small>{row.path}</small>}</th>
+            {!isModel && <small className={styles.trafficPath}>{row.path}</small>}</th>
             {(["total", "organic"] as const).map(metric => <ChangeCell key={metric}
               prior={coverage.previous === 7 ? row.previous[metric] : null}
               current={coverage.current === 7 ? row.current[metric] : null} />)}
@@ -71,7 +81,9 @@ export function OverviewTrafficItemTable({ group, daily, footerAction }: {
 
 function ChangeCell({ prior, current }: { prior: number | null; current: number | null }) {
   const delta = prior === null || current === null ? null : current - prior;
-  return <td>{chartNumber(prior)} → {chartNumber(current)}
-    {delta !== null && <small>{deltaText(delta)} 次{prior ? "（" + deltaText(delta / prior * 100) + "%）" : ""}</small>}
+  return <td><span className={styles.trafficValues}>{chartNumber(prior)} → <strong>{chartNumber(current)}</strong></span>
+    {delta !== null && <small className={delta > 0 ? styles.trafficGain : delta < 0 ? styles.trafficLoss : undefined}>
+      {deltaText(delta)} 次{prior ? "（" + deltaText(delta / prior * 100) + "%）" : ""}
+    </small>}
   </td>;
 }

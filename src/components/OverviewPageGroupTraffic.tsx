@@ -87,7 +87,7 @@ export function OverviewPageGroupTraffic({ cutoff }: { cutoff: string }) {
   return <section className={styles.comparison} aria-labelledby={id + "-heading"} aria-busy={read.pending || undefined}>
     <h3 id={id + "-heading"}>页面流量周环比</h3>
     <p className={styles.period}>洛杉矶时间 · 上周 {previous.start} — {previous.end} · 本周 {range.start} — {range.end}</p>
-    <div className={styles.tabs} role="tablist" aria-label="页面流量">
+    <div className={`${styles.tabs} ${styles.trafficTabs}`} role="tablist" aria-label="页面流量">
       {TRAFFIC_SUMMARY_PAGE_GROUPS.map(([key, label]) => <button key={key} type="button" role="tab"
         id={id + "-" + key} aria-controls={id + "-" + key + "-panel"} aria-selected={selected === key}
         tabIndex={selected === key ? 0 : -1} ref={element => { tabRefs.current[key] = element; }}

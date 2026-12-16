@@ -531,7 +531,7 @@ test("page traffic defaults to one model table with its total and keeps article 
     assert.equal([...html.matchAll(/<table\b/g)].length, 1);
     assert.match(html, /role="tab"[^>]+aria-selected="true"[^>]*>模型详情<\/button>/);
     assert.match(html, /role="tab"[^>]+aria-selected="false"[^>]*>博客文章<\/button>/);
-    assert.match(html, /合计[\s\S]*14 → 14/);
+    assert.match(html.replace(/<[^>]+>/g, ""), /合计[\s\S]*14 → 14/);
     assert.match(html, /<button[^>]*aria-expanded="false"[^>]*>查看涨跌原因/);
     assert.doesNotMatch(html, /\/blog\/guide|逐日趋势/);
   } finally {
