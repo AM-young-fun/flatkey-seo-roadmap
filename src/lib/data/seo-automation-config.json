@@ -169,13 +169,13 @@
     },
     {
       "id": "efc7ab09-9b15-4a7e-869b-a3379227e21d",
-      "name": "Flatkey 外链 · 每周发现免费渠道",
+      "name": "Flatkey 外链 · 工作日扫描与免费投稿",
       "kind": "cron",
-      "status": "PAUSED",
-      "rrule": "FREQ=WEEKLY;BYDAY=MO;BYHOUR=10;BYMINUTE=35;BYSECOND=0",
+      "status": "ACTIVE",
+      "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=10;BYMINUTE=35;BYSECOND=0",
       "model": "gpt-6.1-sol",
       "reasoning_effort": "medium",
-      "updated_at": 1797414705220,
+      "updated_at": 1797423158295,
       "target": {
         "type": "project",
         "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
@@ -193,13 +193,13 @@
     },
     {
       "id": "dde28eb9-940c-44b7-94aa-e7c9516733f5",
-      "name": "Flatkey 外链 · 工作日投稿回访",
+      "name": "Flatkey 外链 · 工作日状态检查、回访验收与复盘",
       "kind": "cron",
-      "status": "PAUSED",
+      "status": "ACTIVE",
       "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=10;BYMINUTE=50;BYSECOND=0",
       "model": "gpt-6.1-sol",
       "reasoning_effort": "medium",
-      "updated_at": 1797414711826,
+      "updated_at": 1797423162402,
       "target": {
         "type": "project",
         "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
