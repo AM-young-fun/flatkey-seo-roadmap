@@ -29,6 +29,7 @@
 }
 
 .traffic,
+.delivery,
 .network :global(.graphPanel) {
   min-width: 0;
   margin: 0;
@@ -61,6 +62,21 @@
 }
 
 .trafficHeading > * { min-width: 0; }
+
+.delivery h2 { margin: 0; color: #203653; font-size: 17px; font-weight: 650; }
+.deliveryNote { margin: 5px 0 0; color: #64748b; font-size: 12px; line-height: 1.6; }
+.deliveryMetrics {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0 0;
+}
+.deliveryMetrics > div { min-width: 0; padding: 10px 12px; border-radius: 6px; background: #f4f7fb; }
+.deliveryMetrics dt { color: #526780; font-size: 12px; }
+.deliveryMetrics dd { margin: 3px 0 0; color: #203653; font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.deliveryWeek dd { font-size: 14px; }
+.deliveryWeek time { white-space: nowrap; }
+.deliveryWeek small { display: block; margin-top: 3px; color: #526780; font-size: 11px; font-weight: 500; }
 
 .network :global(.panelHeader) {
   gap: 10px 20px;
@@ -105,5 +121,10 @@
 @media (max-width: 600px) {
   .content { padding-top: 18px; }
   .content, .trends { gap: 12px; }
-  .traffic, .network :global(.graphPanel) { padding: 14px; }
+  .traffic, .delivery, .network :global(.graphPanel) { padding: 14px; }
+}
+
+@container (max-width: 580px) {
+  .deliveryMetrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .deliveryWeek { grid-column: 1 / -1; }
 }
