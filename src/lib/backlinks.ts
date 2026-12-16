@@ -2,8 +2,8 @@ import { z } from "zod";
 import { dueForVisit, budgetFor, publisher, money, stages, reviewDate, submissionMethods, visitLabels, type Backlink, type BacklinkBook, type BacklinkSeed, type Stage } from "./backlink-types";
 import { seoToday, shiftDay } from "./seo-date-range";
 import { screeningOptions } from "./backlink-types";
-import { backlinkPage, comparisonKey } from "./backlink-scope";
-import { periodDue } from "./serp-periods";
+import { backlinkPage, comparisonKey, inCoverage, snapshotKey, spanishGatewayPages, type BacklinkScopeData, type GoogleSnapshot } from "./backlink-scope";
+import { nextSerpPeriodKey, periodDue } from "./serp-periods";
 
 export type { BacklinkBook, Backlink, BacklinkSeed } from "./backlink-types";
 
@@ -80,6 +80,77 @@ const compare = z.strictObject({action:z.literal("compare"),period:z.iso.date(),
   url, checkedAt:z.iso.datetime(), sampled:count, exact:count, domains:count, note:required.max(500),
   sources:z.array(z.strictObject({url,anchor:text.max(320),rel:required.max(80),verified:z.boolean()})).max(5),
 })).min(1).max(40)});
+function publicResultKey(raw: string) {
+  const parsed = new URL(raw);
+  const host = publicHost(raw);
+  if (parsed.port || /[\s\\]/.test(raw) || !z.regexes.domain.test(host) ||
+      /\.(?:internal|localhost|local|invalid|example|lan|test|home|arpa|onion)$/.test(host) ||
+      (/^google\.(?:com|es)$/.test(host) && /^\/(?:url|search|aclk)\/?$/.test(parsed.pathname))) return;
+  parsed.hash = "";
+  parsed.hostname = host;
+  parsed.pathname = parsed.pathname.replace(/\/+$/, "");
+  for (const key of [...parsed.searchParams.keys()]) {
+    if (/^(utm_|gclid$|fbclid$)/i.test(key)) parsed.searchParams.delete(key);
+  }
+  parsed.searchParams.sort();
+  // Treat redirects between the HTTP and HTTPS forms of the same result as one slot.
+  return parsed.host + parsed.pathname + parsed.search;
+}
+
+function matchesGoogleQuery(item: GoogleSnapshot) {
+  const query = new URL(item.queryUrl);
+  const hosts = item.market === "US" ? ["google.com"] : ["google.com", "google.es"];
+  const params = query.searchParams;
+  return query.protocol === "https:" && !query.port && !query.hash && hosts.includes(publicHost(item.queryUrl)) &&
+    query.pathname === "/search" && params.size === 4 && params.get("q") === item.keyword &&
+    params.get("gl") === item.market.toLowerCase() && params.get("hl") === (item.market === "US" ? "en" : "es") &&
+    params.get("pws") === "0";
+}
+
+export const supplement = z.strictObject({
+  action: z.literal("supplement"),
+  period: z.iso.date(),
+  items: z.array(z.strictObject({
+    keyword: required.max(250), market: z.enum(["US", "ES"]), queryUrl: url, checkedAt: z.iso.datetime(),
+    pages: z.array(z.strictObject({ position: z.int().min(1).max(10), url })).length(10),
+  })).min(1).max(25),
+});
+
+export function supplementBook(book: BacklinkBook, scope: BacklinkScopeData, op: z.infer<typeof supplement>, now: Date) {
+  if (scope.rankingReadFailed || scope.period !== op.period) reject("请先确认当期正式排名回执可用。");
+  const start = periodDue(op.period).getTime();
+  const end = periodDue(nextSerpPeriodKey(op.period)).getTime();
+  const googleSnapshots = { ...book.googleSnapshots };
+  const seen = new Set<string>();
+  let changed = false;
+  for (const item of op.items) {
+    const key = snapshotKey(op.period, item.market, item.keyword);
+    const targets = scope.targets.filter(t => t.market === item.market && t.keyword === item.keyword &&
+      !t.previousRank && inCoverage(t));
+    if (!targets.length || targets.some(t => t.serp) || seen.has(key)) {
+      reject("仅补查当期缺完整前十的英西语原词，每词每市场限一份。");
+    }
+    seen.add(key);
+    const at = Date.parse(item.checkedAt);
+    if (at < start || at >= end || at > now.getTime() || !matchesGoogleQuery(item)) {
+      reject("请核对 Google 原词、市场、语言和本期实际采集时间。");
+    }
+    const pages = new Set(item.pages.map(p => publicResultKey(p.url)));
+    if (pages.has(undefined) || pages.size !== 10 || item.pages.some((p, i) => p.position !== i + 1)) {
+      reject("需按自然顺位 1 至 10 提供十个不同的公开页面。");
+    }
+    const existing = googleSnapshots[key];
+    if (existing) {
+      if (existing.checkedAt !== item.checkedAt || existing.queryUrl !== item.queryUrl ||
+          existing.pages.some((p, i) => p.url !== item.pages[i].url)) reject("本期已有补查，请沿用原快照。");
+      continue;
+    }
+    googleSnapshots[key] = item;
+    changed = true;
+  }
+  return changed ? { ...book, googleSnapshots } : book;
+}
+
 // Keep this allowlist separate from the interactive commands, even as those evolve.
 const proposal = seed.omit({ taskId: true, priceCents: true, owner: true }).extend({
   id: seed.shape.id.refine(v => v.startsWith("free-")), channel: z.literal("free"),
@@ -89,7 +160,7 @@ export const collectionInput = z.strictObject({
   version: z.int().nonnegative(),
   change: z.discriminatedUnion("action", [
     z.strictObject({action: z.literal("import"), review: z.literal(true), items: z.array(proposal).min(1).max(25)}),
-    visit, compare, retain,
+    visit, compare, retain, supplement,
   ]),
 });
 const changes = z.discriminatedUnion("action", [
@@ -173,7 +244,14 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
     for(const i of op.items) {
       if (words.has(key(i.keyword))) reject("西语核心词重复，保留原词和落点。请移除重复项后再保存。");
       words.add(key(i.keyword));
-      spanishCore.push({...i,market:"ES",language:"es",token:true,core:true,addedAt:now.toISOString()});
+      const gatewayPage = spanishGatewayPages.get(key(i.keyword));
+      if (gatewayPage ? gatewayPage !== i.url : [...spanishGatewayPages.values()].includes(i.url)) {
+        reject("网关品类词须与已核实的西语规范页对应。");
+      }
+      if (!gatewayPage && !/\b(?:precios?|costes?|costos?|tarifas?)\b/iu.test(i.keyword)) {
+        reject("请使用西语费用词或已核实的网关品类词。");
+      }
+      spanishCore.push({...i,market:"ES",language:"es",token:!gatewayPage,core:true,addedAt:now.toISOString()});
     }
     return {...book,spanishCore};
   }

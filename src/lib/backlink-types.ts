@@ -1,5 +1,5 @@
 import { seoToday, shiftDay } from "./seo-date-range";
-import type { BacklinkScopeData, BacklinkTarget, LinkComparison } from "./backlink-scope";
+import type { BacklinkScopeData, BacklinkTarget, GoogleSnapshot, LinkComparison } from "./backlink-scope";
 
 export const markets = { US: "美国", ES: "西班牙", BR: "巴西", GLOBAL: "全球" };
 export const categories = { gateway: "品类词", token: "Token 费用", directory: "垂直目录", gpu: "GPU", other: "其他" };
@@ -67,6 +67,7 @@ export type BacklinkBook = {
   landingChecks?:Record<string,import("./backlink-scope").LandingCheck>;
   trackedRanks?:import("./backlink-scope").TrackedRank[];
   comparisons?:Record<string,LinkComparison>;
+  googleSnapshots?:Record<string, GoogleSnapshot>;
   items: Backlink[]; budget?: {referenceCents: number; ceilingCents: number};
   spanishCore?: (BacklinkTarget & {addedAt:string})[];
 };

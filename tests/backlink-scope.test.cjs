@@ -136,3 +136,46 @@ test("a misdirected canonical preserves priority but pauses new free and paid de
     assert.equal(classifyBacklink(item,{targets:[t]}).eligible,false);
   }
 });
+
+test("Spanish gateway bindings stay separate from Token pricing priority", () => {
+  const { targetCategory } = require("../src/lib/backlink-scope.ts");
+  const first = {...example, keyword:"gateway de IA", url:"https://flatkey.ai/es/gateway"};
+  const second = {...example, keyword:"integración de api de ia", url:"https://flatkey.ai/es/blog/ai-api-gateway"};
+  const rows = add([first, second, example]).spanishCore;
+  assert.deepEqual(rows.map(targetCategory), ["gateway", "gateway", "token"]);
+  assert.deepEqual(rows.map(paidPriority), ["P1", "P1", "P0"]);
+  for (const invalid of [{...first,url:second.url}, {...example,url:first.url}, {...example,keyword:"ai gateway"}]) {
+    assert.throws(() => add([invalid]));
+  }
+});
+
+test("Google research is scoped to the verified market and period and never replaces a commercial receipt", () => {
+  const { bindGoogleSnapshots } = require("../src/lib/backlink-scope.ts");
+  const { supplementBook } = require("../src/lib/backlinks.ts");
+  const period = "2026-12-01", now = new Date("2026-12-16T01:12:34Z");
+  const target = add([{...example, keyword:"gateway de IA", url:"https://flatkey.ai/es/gateway"}]).spanishCore[0];
+  const scope = {targets:[target],period};
+  const item = {keyword:target.keyword,market:"ES",checkedAt:now.toISOString(),
+    queryUrl:"https://www.google.es/search?q=gateway+de+IA&gl=es&hl=es&pws=0",
+    pages:Array.from({length:10}, (_,i)=>({position:i+1, url:i ? "https://competitor.org/page/"+i : target.url}))};
+  const change = {action:"supplement", period, items:[item]};
+  const save = scope => supplementBook({items:[]},scope,change,now);
+  const {googleSnapshots} = save(scope);
+  const receipt = {checkedAt:now.toISOString(),period,evidenceId:"commercial",pages:item.pages};
+  for (const other of [
+    {...scope,targets:[{...target,serp:receipt}]}, {...scope,period:"2026-12-15"},
+    {...scope,targets:[{...target,market:"US"}]}, {...scope,targets:[{...target,previousRank:{position:1}}]},
+    {...scope,rankingReadFailed:true},
+  ]) {
+    assert.throws(()=>save(other));
+    const copy = structuredClone(other);
+    bindGoogleSnapshots(other,googleSnapshots);
+    assert.deepEqual(other,copy);
+  }
+  bindGoogleSnapshots(scope,googleSnapshots);
+  assert.equal(target.serp?.source,"google-free");
+  assert.equal(target.serp?.queryUrl,item.queryUrl);
+  assert.equal(isTopTen(target),false);
+  assert.equal(paidPriority(target),"P1");
+  assert.deepEqual(captureRanks(scope),[]);
+});

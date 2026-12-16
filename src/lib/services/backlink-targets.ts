@@ -121,6 +121,7 @@ export async function loadBacklinkTargets(localPreview = false, now = new Date()
   const notes: string[] = [];
   if (![...core.pages.values()].some(t => t.market === "ES")) notes.push("西语暂未绑定正式核心词。");
   let hits: BacklinkTarget[] = [];
+  let rankingReadFailed = false;
   if (localPreview) {
     notes.push("本地预览未读取正式排名。");
   } else {
@@ -128,11 +129,12 @@ export async function loadBacklinkTargets(localPreview = false, now = new Date()
       const ranked = appendRanks(core, await backlinkSerpEvidence(period, now), period, now);
       hits = ranked.hits;
       const missing = ["US", "ES"].filter(m => !ranked.covered.has(m)).map(m => m === "US" ? "美国" : "西班牙");
-      if (missing.length) notes.push(missing.join("、") + "本期未取得匹配核心词或本站前十词的有效回执。");
+      if (missing.length) notes.push(missing.join("、") + "本期未取得匹配核心词或本站前十词的有效回执。免费补查仅供反查来源。");
     } catch {
+      rankingReadFailed = true;
       notes.push("本期自然排名读取失败，暂仅展示正式核心词。");
     }
   }
   notes.push("下一期排名计划时间为北京时间 " + nextTime + "，付费采集仍需审批。");
-  return { targets: [...core.pages.values(), ...hits], period: period.key, warning: notes.join("") };
+  return { targets: [...core.pages.values(), ...hits], period: period.key, warning: notes.join(""), rankingReadFailed };
 }

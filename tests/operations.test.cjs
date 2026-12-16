@@ -190,7 +190,7 @@ test("backlink submissions and status reviews use separate weekday schedules", (
   const submissions = plans.find(p => p.id === "efc7ab09-9b15-4a7e-869b-a3379227e21d");
   const reviews = plans.find(p => p.id === "dde28eb9-940c-44b7-94aa-e7c9516733f5");
   assert.equal(submissions.name, "Flatkey 外链 · 工作日扫描与免费投稿");
-  assert.match(submissions.note, /每周首个工作日.*补查缺口.*免费条件后投稿.*付费送审.*日常发现单列/);
+  assert.match(submissions.note, /每周首个工作日.*补查缺口.*仅对本轮开始前用户已批准的具体表单逐条投稿.*新增候选与付费送审.*日常发现单列/);
   assert.equal(submissions.cadence, "工作日 10:35");
   assert.equal(submissions.nextAt, "2026-12-17T02:35:00.000Z");
   assert.equal(reviews.name, "Flatkey 外链 · 工作日状态检查、回访验收与复盘");

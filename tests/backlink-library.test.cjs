@@ -97,7 +97,12 @@ test("sorts by fit and limits output without counting unshown leads as exclusion
   assert.equal(data.stats.eligible, 3);
   assert.equal(data.groups[2].shown, 0);
   assert.equal(data.groups[2].eligible, 1);
-  assert.equal(success(t, { usable: Array.from({ length: 26 }, (_, i) => site(i + ".example")) }).leads.length, 12);
+  const usable = Array.from({ length: 26 }, (_, i) => site(i + ".example"));
+  assert.equal(success(t, { usable }).leads.length, 12);
+  const all = success(t, { usable, args: ["--limit", "all"] });
+  assert.equal(all.limit, "all");
+  assert.equal(all.stats.shown, 26);
+  assert.equal(all.leads.length, all.stats.eligible);
 });
 
 test("fails closed on unknown prior format or an excessive limit", t => {

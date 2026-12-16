@@ -42,9 +42,9 @@
 
 ## 选词与范围
 
-[选词与范围](/backlinks?view=scope) 默认显示美国英语和西班牙西语的核心词与本站自然前十词。登录后用「添加西语核心词」粘贴 JSON 数组，每项只接受 keyword、url、basis、sample 四个非空文本字段。每批最多 25 个 Token 费用词，原词重复会退回整批。url 为 https://flatkey.ai/es/ 下正式规范内页。basis 记录选词依据、市场、核查日期和缺口，sample 为可改写的西语稿。数据只存内部台账，不改变全站季度目标、网站或付费采集范围。无展示证据的业务词要标明来源。
+[选词与范围](/backlinks?view=scope) 默认显示美国英语和西班牙西语的核心词与本站自然前十词。登录后用「添加西语核心词」粘贴 JSON 数组，每项只接受 keyword、url、basis、sample 四个非空文本字段。每批最多 25 个词，原词重复会退回整批。西语费用词沿原 Token 分类，品类词支持 gateway de IA 对应 `/es/gateway`，integración de api de ia 对应 `/es/blog/ai-api-gateway`。url 为 https://flatkey.ai/es/ 下正式规范内页。basis 记录选词依据、市场、核查日期和缺口，sample 为可改写的西语稿。数据只存内部台账，不改变全站季度目标、网站或付费采集范围。无展示证据的业务词要标明来源。
 
-可切换美国英语、西班牙西语和巴西葡语。复用现行总览与季度核心词，排除仅有测试页的项。自然排名只读最近已到采集时刻的原期次，逐词匹配市场、语种和实际命中页。前十词须有同词自然位 1–10 的有效回执。GSC 平均位置不作前十证明。核心与前十可能重合。匹配来源数按可送审的活跃记录算，实际效果另查「上线复查」。
+只对美国英语和西班牙西语选词，保留其他语种的历史记录。复用现行总览与季度核心词，排除仅有测试页的项。自然排名只读最近已到采集时刻的原期次，逐词匹配市场、语种和实际命中页。前十词须有同词自然位 1–10 的有效回执。GSC 平均位置不作前十证明。核心与前十可能重合。匹配来源数按可送审的活跃记录算，实际效果另查「上线复查」。
 
 英语优先 Token 费用和本站自然前十，西语优先核心词。免费自荐必须匹配目标词、市场、语种和指定内页才能送审或通过。保留历史记录，全球渠道须先明确面向哪个市场，首页只计品牌曝光。旧稿退回修改后方可补证。GPU 只调研，巴葡仅供查看。退回、备注、已实际发生的投稿登记和回访不依赖后续排名。
 
@@ -54,15 +54,17 @@
 
 先读取 scope。每个目标的 serp.pages 对应该词的实际自然第 1–10 位。保留本站的位置，跳过本站的反查。缺完整回执的词标待补，历史前五、纠词、近似词、域名级引用均不能替代。按精确竞品 URL 关联已有导出和公开检索，记录实际指向该 URL 的站外文章。只有在线打开来源页并核到链接、锚文本、实际目标及 rel 后，才标 verified。历史抽样保留采集日期，不能视作当前存活量或全网总量。
 
+对原词缺完整前十的当期目标，用 `node scripts/backlink-collection.mjs supplement results.json` 登记免费补查。文件外层为 period 与 items，每批 1 至 25 个词。每项用 keyword、market、checkedAt、queryUrl、pages，分别填写原词、US 或 ES、实际采集 UTC 时间、Google 原词搜索地址和按顺位 1 至 10 排列的十个不同公开页面（每页仅 position 与 url）。搜索地址仅保留 q、gl、hl、pws，英语用 us/en，西语用 es/es，pws 为 0。人工核实自然结果并排除广告、纠词和摘要。补查只用于当期竞品反查，正式排名回执优先，跨期需重查。
+
 使用 compare 文件路径 保存逐页对比。文件外层为 period 和 items 数组，period 取 scope 当前期次。每项 url 为当期实际竞品页，checkedAt 为本次核对的 UTC 时间，sampled 是原始抽样条数，exact 是去重后精确落到该页的站外来源数，domains 是来源主机数。note 注明资料来源、原始日期、限制和排除原因。sources 最多 5 个样例，每项填 url、anchor、rel、verified。没有取到样本时分别写明已查未返回或根本未查，后者不提交比较。比较记录与投稿记录分开。只有真实已复核的样本才可新建竞品反查候选，sourceUrl 是该篇引用文章，rivalUrl 是该词排名页，profile.screening.origin 为 rival。另附 competitor 对象，填主词 keyword、排名 position、竞品 url、serp 的 period 和 checkedAt。
 
 日常发现的免费渠道可以独立送审，沿同一套语种、落点和免费条件审核，不写 competitor，不计入有竞品引用的来源。审核通过后仍须分别登记实际提交和上线。impact 命令只返回当天到期、人工验收上线的免费来源及公开落点。按上线日跟进第 7、14、28、30、90 天的存活、引荐、注册、首次有效调用、付费或有效询价。来源无法确证时标明归因缺口，不按主副词分别累加。周四复盘将自然搜索与非广告引荐分开，转化沿同一页面、市场和窗口统计。
 
 ## 免费投稿与两项独立采集
 
-先用 `node scripts/backlink-collection.mjs scope` 读取有资格的目标，返回本期日期、提示及原词、市场、语言、链接和可用名次，不返回内部稿件、GSC 数据、审核意见和任务标识。取 US/en 和 ES/es，核心词或本站已核自然前十词按语种主市场去重。用 queue 保存当日去重快照，再在本机运行 `node scripts/backlink-library.mjs queue.json prior.json`。仅在已安装 seo-ai-link 的本机读取线索，可用 `--user-library 目录` 指定用户修正库，默认显示 12 条，`--limit` 上限为 25。按行业、投稿方式、可用性及既往提交筛选。输出只供复核，不直接导入，不执行第三方脚本，不复制或分发原库。
+先用 `node scripts/backlink-collection.mjs scope` 读取有资格的目标，返回本期日期、提示及原词、市场、语言、链接和可用名次，不返回内部稿件、GSC 数据、审核意见和任务标识。取 US/en 和 ES/es，核心词或本站已核自然前十词按语种主市场去重。用 queue 保存当日去重快照，再在本机运行 `node scripts/backlink-library.mjs queue.json prior.json`。仅在已安装 seo-ai-link 的本机读取线索，可用 `--user-library 目录` 指定用户修正库，默认显示 12 条，`--limit` 接受 1 至 25，`--limit all` 按原顺序显示所有合格线索。按行业、投稿方式、可用性及既往提交筛选。输出只供复核，不直接导入，不执行第三方脚本，不复制或分发原库。
 
-每周发现候选时对照既有名单、历史投稿和公开产品页。逐一打开官方入口，确认免费档、业务相关性、收录方式和所需材料。有强制回链、付费、互赞、密钥测试或条件不明的先排除。按本站已确认的[冷启动素材](flatkey-cold-start/README.md)和各站的语言、长度、分类限制分别写稿。竞品页面仅作示例，实际链接属性以上线验收为准。保留原始来源和核对日，不把第三方资源库打包进产品。
+北京时间每个工作日 10:35 扫描原单，按序继续处理。每周首个工作日反查所有目标词的自然前十页面，其余工作日补查缺口。仅对本轮开始前用户已批准的具体免费表单逐条投稿，新增候选和付费渠道均先送审，日常发现单列。核实时对照既有名单、历史投稿和公开产品页。逐一打开官方入口，确认免费档、业务相关性、收录方式和所需材料。有强制回链、付费、互赞、密钥测试或条件不明的先排除。按本站已确认的[冷启动素材](flatkey-cold-start/README.md)和各站的语言、长度、分类限制分别写稿。竞品页面仅作示例，实际链接属性以上线验收为准。保留原始来源和核对日，不把第三方资源库打包进产品。
 
 用上面的导入字段，去掉 budget，在外层加 `"review":true`。每项用稳定的 free- 前缀 ID、free 渠道、非 GPU 方向，附 contact、pitch、draft 和以下 profile。method 可用 form、account、manual、pr、email、content。名单只进入[免费待审](/backlinks?view=free-review)，审批、登记实际提交和验收仍需分别操作。
 
@@ -86,9 +88,9 @@
 
 origin 选 skill、rival、search 或 manual，竞品线索还需附 rivalUrl。access 选 direct 或 account，PR 和账号投稿选 account。type 选 directory、community、owned 或 editorial。industry 选 ai、tech 或 general。只有核实 availability 为 free、destination 为 deep 才能送审。language 选 en、es 或 both，draftLanguage 须匹配对应市场。由核验人阅读原稿确认语言及内容，系统核对标注和稿内的目标链接。rel 可选 editorial、nofollow、ugc、sponsored、both 或 unknown。indexing 可选 allowed、noindex 或 unknown。禁止索引或仅有赞助链接的示例不通过。保留材料日期、竞品证据和限制，示例属性不代表最终上线结果。
 
-每日回访从有实际提交凭证的次日起算，只读检查到期的免费来源。优先查产品页、站内检索和目录。找到指向目标的实际链接记 found，附同一发布方的公开地址，转人工验收。明确拒绝记 rejected，查无展示记 waiting，受限或无法判断记 unknown。前两种或累计七次有效核查即暂停，unknown 不计有效次数。排队超过七天的可按站方周期另作人工跟进。第三方展示和 Google 索引是两项不同结果。[投稿回访](/backlinks?view=visits) 可查看每次证据。
+北京时间每个工作日 10:50 核对全部来源状态，复查已上线链接，无变化时也记录复盘。免费投稿从有实际提交凭证的次日起安排到期回访，只读检查。优先查产品页、站内检索和目录。找到指向目标的实际链接记 found，附同一发布方的公开地址，转人工验收。明确拒绝记 rejected，查无展示记 waiting，受限或无法判断记 unknown。前两种或累计七次有效核查即暂停，unknown 不计有效次数。排队超过七天的可按站方周期另作人工跟进。第三方展示和 Google 索引是两项不同结果。[投稿回访](/backlinks?view=visits) 可查看每次证据。
 
-两个本机任务从项目根目录运行 `node scripts/backlink-collection.mjs queue`，只返回版本、北京时间日期、发布方去重键和到期的公开查证目标。每周用 `propose 文件路径` 导入最多 25 条免费候选，每日用 `observe 文件路径` 记录查证（格式见下）。脚本复用原采集凭据，只请求正式平台的 /api/seo/backlinks/collection，写后重读。遇到版本冲突重读再核，不覆盖。采集端无权读取完整台账、修改已有文案、变更审批、确认上线或操作费用。
+两个本机任务从项目根目录运行 `node scripts/backlink-collection.mjs queue`，只返回版本、北京时间日期、发布方去重键和到期的公开查证目标。用 `propose 文件路径` 分批导入免费候选，每批最多 25 条，不设日周数量目标。每个工作日用 `observe 文件路径` 记录查证（格式见下）。脚本复用原采集凭据，只请求正式平台的 /api/seo/backlinks/collection，写后重读。遇到版本冲突重读再核，不覆盖。采集端无权读取完整台账、修改已有文案、变更审批、确认上线或操作费用。
 
 ```json
 {"today":"2026-12-16","checks":[{"id":"free-example","result":"found","url":"https://publisher.example/item/example","note":"已核对公开详情页的官网链接和目标"}]}
