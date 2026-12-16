@@ -8,7 +8,20 @@ export type SearchReceipt = {
   period:string; checkedAt:string; evidenceId:string;
   pages:{position:number;url:string;comparison?:LinkComparison}[];
 };
+export type TrackedRank = {
+  market:"US"|"ES"; keyword:string; url:string; position:number; period:string; checkedAt:string; evidenceId:string;
+};
+export type LandingCheck = { checkedAt:string; status:number; canonical:boolean; indexable:boolean; language:boolean };
+export function landingIssue(t:BacklinkTarget) {
+  const c=t.landing;
+  if (!c) return "";
+  return c.status!==200 ? "原页 HTTP "+c.status : !c.canonical ? "规范地址不符" :
+    !c.indexable ? "抓取或索引指令异常" : !c.language ? "页面语言不符" : "";
+}
+
 export type BacklinkTarget = {
+  landing?:LandingCheck;
+  previousRank?:TrackedRank;
   serp?:SearchReceipt;
   keyword:string; market:"US"|"ES"|"BR"; language:"en"|"es"|"pt-BR"; url:string;
   core:boolean; token:boolean; position?:number; checkedAt?:string; period?:string; evidenceId?:string;
@@ -46,10 +59,58 @@ export function isTopTen(t:BacklinkTarget) {
   return Number.isInteger(t.position) && (t.position??0)>0 && (t.position??0)<=10
     && Boolean(t.period && t.checkedAt && t.evidenceId);
 }
-export function inFocus(t:BacklinkTarget) {
+export function inCoverage(t:BacklinkTarget) {
   const dest=page(t.url);
   return t.market!=="BR" && byCountry[t.market]===t.language && dest?.lang===t.language && !dest.home
-    && targetCategory(t)!=="gpu" && (t.core || isTopTen(t));
+    && (t.core || isTopTen(t) || Boolean(t.previousRank));
+}
+
+export function inFocus(t:BacklinkTarget) {
+  return inCoverage(t) && targetCategory(t)!=="gpu" && (t.core || isTopTen(t));
+}
+
+export function paidPriority(t:BacklinkTarget) {
+  if (!inCoverage(t) || t.previousRank) return null;
+  return (t.core && t.token) || isTopTen(t) ? "P0" : "P1";
+}
+
+export function sourcePriority(item:Entry,scope?:BacklinkScopeData) {
+  const {target,targets}=classifyBacklink(item,scope);
+  if (!target || landingIssue(target) || item.market!==target.market || item.category==="gpu" || !inFocus(target) ||
+      targets.length!==1+(item.relatedKeywords?.length??0)) return null;
+  // A related word cannot promote an unrelated or unverified primary placement.
+  return paidPriority(target);
+}
+
+function trackedKey(t:Pick<BacklinkTarget,"market"|"keyword"|"url">) {
+  return JSON.stringify([t.market,normalized(t.keyword),page(t.url)?.key]);
+}
+
+export function captureRanks(scope:BacklinkScopeData, saved:TrackedRank[] = []) {
+  const ranks=new Map(saved.map(t=>[trackedKey(t),t]));
+  for (const t of scope.targets) {
+    if (!inCoverage(t) || t.market==="BR" || !isTopTen(t) || !t.position || !t.checkedAt ||
+        !t.evidenceId || !t.period || t.period!==scope.period) continue;
+    const key=trackedKey(t);
+    if ((ranks.get(key)?.checkedAt??"")>=t.checkedAt) continue;
+    const {market,url,keyword,position,period,checkedAt,evidenceId}=t;
+    ranks.set(key,{market,url,keyword,position,period,checkedAt,evidenceId});
+  }
+  return [...ranks.values()];
+}
+
+export function retainRanks(scope:BacklinkScopeData, saved:TrackedRank[] = []):BacklinkScopeData {
+  const current=new Set(scope.targets.map(trackedKey));
+  const carried:BacklinkTarget[]=[];
+  for (const rank of saved) {
+    const key=trackedKey(rank);
+    if (current.has(key)) continue;
+    current.add(key);
+    // No SERP, live position, paid eligibility or new submission rights are inherited.
+    carried.push({keyword:rank.keyword,market:rank.market,url:rank.url,language:byCountry[rank.market],
+      token:false,core:false,previousRank:rank});
+  }
+  return {...scope,targets:[...scope.targets,...carried]};
 }
 
 export function samePageTargets(scope:BacklinkScopeData|undefined, market:string, url:string, primary:string) {
@@ -133,6 +194,7 @@ export function classifyBacklink(item:Entry,scope?:BacklinkScopeData) {
   else if (!scope) reason="选词依据暂不可用";
   else if (!target) reason=related?.length?"请核对原词的目标页":"未找到同市场的确切原词";
   else if (!inFocus(target)) reason="仅限英语或西语核心词和自然前十词";
+  else if (landingIssue(target)) reason="先复核目标页 · "+landingIssue(target);
   else if (secondary.length!==(item.relatedKeywords?.length??0)) reason="关联词须去重并与主词同市场、同目标页";
   else reason=competitorIssue(item,target)||screeningIssue(item,target,item.profile?.screening);
   return {target,targets,label,language,eligible:!reason,reason};

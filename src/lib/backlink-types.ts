@@ -63,6 +63,9 @@ export type Backlink = BacklinkSeed & {
   metrics?: { visits: number; signups: number; payers: number; date: string };
 };
 export type BacklinkBook = {
+  // Latest confirmed top-ten receipt per word and page. Never a current rank on its own.
+  landingChecks?:Record<string,import("./backlink-scope").LandingCheck>;
+  trackedRanks?:import("./backlink-scope").TrackedRank[];
   comparisons?:Record<string,LinkComparison>;
   items: Backlink[]; budget?: {referenceCents: number; ceilingCents: number};
   spanishCore?: (BacklinkTarget & {addedAt:string})[];

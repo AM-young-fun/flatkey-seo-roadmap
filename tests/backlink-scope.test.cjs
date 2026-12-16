@@ -96,3 +96,43 @@ test("a competitor citation requires a stored exact page, matching market receip
   bindComparisons(scope,removed.comparisons);
   assert.equal(classifyBacklink(ref,scope).eligible,false);
 });
+
+const {inCoverage,paidPriority,sourcePriority,captureRanks,retainRanks,landingIssue}=require("../src/lib/backlink-scope.ts");
+test("free coverage includes both markets and GPU research, paid priority is the union of token core and real top ten",()=>{
+  const core=targets[0],other={...core,token:false};
+  const top={...other,core:false,position:10,period:"2026-12-01",checkedAt:"2026-12-10T10:00:00Z",evidenceId:"stored"};
+  assert.equal(paidPriority(core),"P0");
+  assert.equal(paidPriority(other),"P1");
+  assert.equal(paidPriority(top),"P0");
+  assert.equal(paidPriority({...top,position:11}),null);
+  assert.equal(paidPriority({...top,market:"US"}),null);
+  const gpu={...top,keyword:"h100 rental"};
+  assert.equal(inCoverage(gpu),true);
+  assert.equal(inFocus(gpu),false);
+  assert.equal(sourcePriority({...item,keyword:gpu.keyword},{targets:[gpu]}),null);
+  assert.equal(sourcePriority({...item,channel:"sponsor"},{targets}),"P0");
+  assert.equal(sourcePriority({...item,market:"GLOBAL"},{targets}),null);
+  assert.equal(sourcePriority({...item,targetUrl:url+"/misc"},{targets}),null);
+});
+test("rollover preserves bindings, never promotes a past rank to a current receipt",()=>{
+  const period="2026-12-01";
+  const t={...targets[0],core:false,position:5,period,checkedAt:"2026-12-10T10:00:00Z",evidenceId:"receipt"};
+  const saved=captureRanks({targets:[t,t,{...t,url:url+"-second"},{...t,period:"2026-11-17"}],period});
+  assert.equal(saved.length,2);
+  const later=retainRanks({targets:[],period:"2026-12-15"},saved);
+  const history=later.targets[0];
+  assert.equal(history.position,undefined);
+  assert.equal(history.previousRank.position,5);
+  assert.ok(inCoverage(history) && !isTopTen(history) && !inFocus(history));
+  assert.equal(paidPriority(history),null);
+  assert.equal(retainRanks({targets:[t]},saved).targets.length,2);
+});
+test("a misdirected canonical preserves priority but pauses new free and paid decisions",()=>{
+  for(const bad of [{status:307},{canonical:false},{indexable:false},{language:false}]){
+    const t={...targets[0],landing:{status:200,canonical:true,indexable:true,language:true,...bad}};
+    assert.ok(landingIssue(t));
+    assert.equal(paidPriority(t),"P0");
+    assert.equal(sourcePriority(item,{targets:[t]}),null);
+    assert.equal(classifyBacklink(item,{targets:[t]}).eligible,false);
+  }
+});

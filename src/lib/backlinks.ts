@@ -71,6 +71,11 @@ const visit = z.strictObject({
   action: z.literal("visit"), id, result: z.enum(Object.keys(visitLabels) as (keyof typeof visitLabels)[]), url: optionalUrl, note,
 });
 // Source samples are separate from candidates: a row here cannot create a publisher or approve outreach.
+export const retain = z.strictObject({
+  action:z.literal("retain"),period:z.iso.date(),
+  checks:z.array(z.strictObject({url,checkedAt:z.iso.datetime(),status:z.int().min(100).max(599),
+    canonical:z.boolean(),indexable:z.boolean(),language:z.boolean()})).max(250).optional()
+});
 const compare = z.strictObject({action:z.literal("compare"),period:z.iso.date(),items:z.array(z.strictObject({
   url, checkedAt:z.iso.datetime(), sampled:count, exact:count, domains:count, note:required.max(500),
   sources:z.array(z.strictObject({url,anchor:text.max(320),rel:required.max(80),verified:z.boolean()})).max(5),
@@ -84,11 +89,11 @@ export const collectionInput = z.strictObject({
   version: z.int().nonnegative(),
   change: z.discriminatedUnion("action", [
     z.strictObject({action: z.literal("import"), review: z.literal(true), items: z.array(proposal).min(1).max(25)}),
-    visit, compare,
+    visit, compare, retain,
   ]),
 });
 const changes = z.discriminatedUnion("action", [
-  compare,
+  compare, retain,
   z.strictObject({ action:z.literal("addSpanishCore"),items:z.array(z.strictObject({
     keyword:required.max(250),url:url.refine(raw=>{
       const target=backlinkPage(raw);
@@ -136,6 +141,7 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
   }
   const op = result.data;
   const today = seoToday(now);
+  if (op.action==="retain") return book; // Server derives every binding from saved receipts.
   if (op.action==="compare") {
     const comparisons={...book.comparisons};
     let first:number;

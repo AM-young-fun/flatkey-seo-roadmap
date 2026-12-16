@@ -8,8 +8,8 @@ import { URL } from "node:url";
 const endpoint = "https://flatkey-seo-roadmap.vercel.app/api/seo/backlinks/collection";
 const [command, file] = process.argv.slice(2);
 const readOnly=["queue","scope","impact"].includes(command);
-if ((!readOnly && !["compare","propose", "observe"].includes(command)) || (readOnly ? !!file : !file))
-  throw new Error("Usage: node scripts/backlink-collection.mjs queue | scope | impact | compare samples.json | propose candidates.json | observe checks.json");
+if ((!readOnly && !["retain","compare","propose", "observe"].includes(command)) || (readOnly ? !!file : !file))
+  throw new Error("Usage: node scripts/backlink-collection.mjs queue | scope | impact | retain audit.json | compare samples.json | propose candidates.json | observe checks.json");
 const token = process.env.SEO_IMPORT_TOKEN ||
   parseEnv(await readFile(".local/seo-analytics-sync.env", "utf8")).SEO_PREVIEW_UPSTREAM_TOKEN;
 if (!token) throw new Error("Missing local collector credential.");
@@ -48,7 +48,26 @@ if (readOnly) {
   const input = JSON.parse(await readFile(file,"utf8"));
   const before = state.version;
   const inspected = [];
-  if (command === "compare") {
+  if (command === "retain") {
+    const active=await request(undefined,true);
+    if (!active.period || active.period!==input.period || !Array.isArray(input.rows)) throw new Error("Refresh the original scope and audit first.");
+    const targets=new Set(active.targets.map(t=>t.url));
+    const checks=input.rows.filter(r=>targets.has(r.url) && Number.isInteger(r.status) && r.observedAt &&
+      (r.status!==200 || (typeof r.robotsAllowed==="boolean" && typeof r.noindex==="boolean" &&
+        Array.isArray(r.canonical) && r.htmlLang))).map(r=>{
+      const lang=active.targets.find(t=>t.url===r.url).language;
+      return {url:r.url,status:r.status,checkedAt:new Date(r.observedAt).toISOString(),
+        canonical:r.finalUrl===r.url && r.canonical?.length===1 && r.canonical[0]===r.url,
+        language:r.htmlLang?.toLowerCase().split("-")[0]===lang,indexable:r.robotsAllowed===true && r.noindex===false};
+    });
+    for(let start=0;start<Math.max(1,checks.length);start+=100){
+      state=await request({version:state.version,change:{action:"retain",period:active.period,checks:checks.slice(start,start+100)}});
+    }
+    const latest=await request(undefined,true);
+    const saved=new Map(latest.targets.map(t=>[t.url,t.auditAt]));
+    if(checks.some(c=>!saved.get(c.url) || saved.get(c.url)<c.checkedAt)) throw new Error("Audit readback mismatch.");
+    console.log(JSON.stringify({period:latest.period,checked:checks.length,blocked:latest.targets.filter(t=>t.landingIssue).length}));
+  } else if (command === "compare") {
     if (!input.period || !Array.isArray(input.items) || !input.items.length) throw new Error("Expected exact page samples.");
     const active=await request(undefined,true);
     const pages=new Map(active.targets.flatMap(t=>t.serp?.pages.map(p=>[p.url,p.comparedAt])??[]));

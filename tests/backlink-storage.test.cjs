@@ -152,7 +152,7 @@ const post = (data, origin = local, headers = { origin }) => POST(new Request(or
 const create = (version, publisher = "example") => ({
   version,
   change: { action: "create", values: {
-    name: publisher, market: "US", category: "gateway", channel: "editorial", keyword: "gateway",
+    name: publisher, market: "US", category: "gateway", channel: "editorial", keyword: "ai gateway",
     sourceUrl: "https://" + publisher + ".org/test", targetUrl: "https://flatkey.ai/gateway", contact: "", pitch: "", draft: "",
   } },
 });
@@ -262,4 +262,38 @@ test("two publishers cannot concurrently reserve more than the monthly limit", a
   assert.equal(over.status, 400);
   assert.match((await over.json()).message, /超过|超出/);
   assert.equal(row.version, 4);
+});
+
+test("only server receipts can be retained and exact landing failures suspend new budget commitments",async()=>{
+  loggedIn=true;
+  process.env.NODE_ENV="production";
+  process.env.DATABASE_URL="test";
+  process.env.RANKING_IMPORT_SECRET="temporary-retention-test-token";
+  const headers={authorization:"Bearer "+process.env.RANKING_IMPORT_SECRET};
+  const endpoint=site+"/api/seo/backlinks/collection";
+  const scope=async()=> (await collection.GET(new Request(endpoint+"?view=scope",{headers}))).json();
+  const sync=async change=>collection.POST(new Request(endpoint,{method:"POST",headers,body:JSON.stringify({version:row?.version??0,change})}));
+  const d=await scope();
+  assert.ok(d.targets.find(t=>t.keyword==="h100 rental").preparationOnly);
+  assert.equal(d.targets.find(t=>t.keyword==="gemini api pricing").paidPriority,"P0");
+  const url="https://flatkey.ai/gateway";
+  const check={url,checkedAt:"2026-01-01T00:00:00.000Z",canonical:false,indexable:true,language:true,status:307};
+  const save={action:"retain",period:d.period,checks:[check]};
+  assert.equal((await sync({...save,trackedRanks:[{position:1}]})).status,400);
+  assert.equal((await sync({...save,checks:[{...check,url:"https://flatkey.ai/pt/unrelated"}]})).status,400);
+  assert.equal((await sync(save)).status,200);
+  assert.equal((await sync(save)).status,200);
+  assert.equal(row.version,1);
+  assert.match((await scope()).targets.find(t=>t.keyword==="ai gateway").landingIssue,/307/);
+  const item={...create(0,"test").change.values,id:"test"};
+  const budget={referenceCents:1800,ceilingCents:2500};
+  assert.equal((await post({version:1,change:{action:"import",items:[item],budget}},site)).status,200);
+  const quote={month:"2026-12",amountCents:1200,extraCents:0,visits:100,rateBps:500,cacCents:400,evidence:"record"};
+  assert.equal((await post({version:2,change:{action:"offer",id:"test",quote}},site)).status,200);
+  const reserve=()=>post({version:row.version,change:{action:"decide",id:"test",quoteId:row.payload.items[0].expenses[0].id,next:"reserved",note:"test"}},site);
+  assert.equal((await reserve()).status,400);
+  assert.equal((await sync({...save,checks:[{...check,checkedAt:"2026-01-02T00:00:00.000Z",canonical:true,status:200}]})).status,200);
+  assert.equal((await sync(save)).status,200);
+  assert.equal((await reserve()).status,200);
+  assert.equal(row.payload.items[0].expenses[0].state,"reserved");
 });
