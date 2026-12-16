@@ -1,9 +1,11 @@
 .panel { padding:18px 20px; background:#fff; border:1px solid #e5e9f0; border-radius:8px; margin:16px 0; }
 .header { display:flex; gap:12px; justify-content:space-between; align-items:center; flex-wrap:wrap; }
 .header h2 { margin:0; font-size:15px; font-weight:650; }
-.header > div { display:flex; gap:8px; align-items:center; }
+.header > div { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .header button { border:1px solid #e5e9f0; border-radius:5px; background:white; padding:8px 12px; cursor:pointer; color:#526078; }
-.note { font-size:12px; color:#64748b; line-height:1.8; }
+.header button:not(:disabled):hover,.cohortLinks button:not(:disabled):hover { border-color:var(--ui-primary); color:var(--ui-primary); }
+.header button:disabled { color:var(--ui-disabled-text); cursor:wait; }
+.note { overflow-wrap:anywhere; font-size:12px; color:#64748b; line-height:1.8; }
 .table { overflow-x:auto; }
 .table table { width:100%; border-collapse:collapse; font-size:12px; }
 .table th,.table td { text-align:left; padding:10px 8px; border-bottom:1px solid #eef1f5; }
@@ -11,7 +13,7 @@
 .table td:not(:first-child),.table th:not(:first-child) { text-align:right; font-variant-numeric:tabular-nums; }
 .panel details { margin-top:14px; font-size:12px; color:#64748b; }
 .panel summary { cursor:pointer; }
-.panel a { color:#2563eb; margin-right:20px; }
+.panel a { color:var(--ui-primary); margin-right:20px; }
 .cohorts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .cohort { border:1px solid #e5e9f0; border-radius:8px; padding:14px 16px; }
 .cohortHeading { display:flex; justify-content:space-between; gap:8px; align-items:start; font-size:13px; }
@@ -19,7 +21,7 @@
 .cohortRate { font-size:28px; font-weight:650; font-variant-numeric:tabular-nums; margin:12px 0 4px; }
 .cohort .note { margin:4px 0; }
 .cohortLinks { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 12px; }
-.cohortLinks button { border:1px solid #dbe5f3; background:#f7faff; border-radius:5px; padding:6px 10px; font-size:12px; color:#2563eb; cursor:pointer; }
+.cohortLinks button { border:1px solid #dbe5f3; background:#f7faff; border-radius:5px; padding:6px 10px; font-size:12px; color:var(--ui-primary); cursor:pointer; }
 .cohortLinks button:disabled { color:#64748b; cursor:default; }
 @media(max-width:600px) { .panel { padding:16px 14px; } .header > div { width:100%; } }
 @media(max-width:600px) { .cohorts { grid-template-columns:1fr; } }

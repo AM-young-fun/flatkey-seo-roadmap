@@ -249,6 +249,40 @@ def generate(base,day):
     dump(root/"summary.json",stats)
     return stats
 
+def weekly_review(root,start):
+    """The next Friday's shortlist belongs only to this Friday–Thursday planning cycle."""
+    day=root.name
+    if dt.date.fromisoformat(start).weekday()!=4 or not shift(start,-7)<=day<start:
+        return None
+    for offset in range(7):
+        date=shift(day,-offset)
+        if date<shift(start,-7):break
+        path=root.parent/date/"weekly-candidates.json"
+        if not path.is_file():continue
+        review=value(path)
+        if review.get("start")!=start:continue
+        if not isinstance(review.get("actions"),list):raise ValueError("invalid weekly shortlist")
+        # Even an empty review supersedes all earlier suggestions for that week.
+        return date,review["actions"]
+    return None
+
+def write_weekly(root,result):
+    items=result["actions"]
+    if len({item["id"] for item in items})!=len(items):
+        raise ValueError("duplicate weekly action")
+    total=max(1,(len(items)+59)//60)
+    parts=[]
+    for index in range(total):
+        suffix="-part-"+str(index+1) if index else ""
+        name="weekly"+suffix
+        title=result["title"]+(f" · {index+1}/{total}" if total>1 else "")
+        dump(root/(name+".json"),dict(result,id=result["id"]+suffix,title=title,
+                                      actions=items[index*60:index*60+60]))
+        parts.append(name)
+    # Use the exact batch, never glob stale files left by an earlier, larger run.
+    dump(root/"weekly-batches.json",dict(day=result["day"],parts=parts))
+    return parts
+
 def bundle(base,day):
     root=base/"data"/day
     entry=value(root/"daily.json")
@@ -277,20 +311,17 @@ def bundle(base,day):
     result=report(day,"-weekly","下周排期与增长建议",f"英西语待做 {len(active)} 项 · 多语言交付 {len(deliveries)} 项 · 已验收 {stages['verified']} 项",
                   f"北京 {week['start']} 至 {week['end']} · 周五至周四",secs,actions)
     # Keep the current week's manually reviewed shortlist when the timetable refreshes.
-    candidates_file=root/"weekly-candidates.json"
-    if candidates_file.exists():
-        review=value(candidates_file)
-        if review["start"]==week["start"]:
-            existing={clean(t["keyword"]) for t in tasks if t.get("keyword")}
-            addresses={a["url"] for a in entry["actions"] if a.get("url")}
-            extras=[item for item in review["actions"] if item.get("url") and proper(item["url"])
-                    and allowed(locale(item["url"])) and compatible(item["title"])
-                    and clean(item["title"]) not in existing and item["url"] not in addresses]
-            result["sections"].append(section("候选研究与正式排期",f"另有 {len(extras)} 个英西语原页研究方向，与当期周计划内原词及巡检跟进网址去重。均未占用交付名额，先核同市场前十和已上线版本。"))
-            result["actions"].extend(extras)
-    if len(result["actions"])>60:
-        raise ValueError("Split a large weekly review before submitting.")
-    dump(root/"weekly.json",result)
+    review=weekly_review(root,week["start"])
+    if review is not None:
+        reviewed,shortlist=review
+        existing={clean(t["keyword"]) for t in tasks if t.get("keyword")}
+        addresses={a["url"] for a in entry["actions"] if a.get("url")}
+        extras=[item for item in shortlist if proper(item.get("url"))
+                and allowed(locale(item["url"])) and compatible(item["title"])
+                and clean(item["title"]) not in existing and item["url"] not in addresses]
+        result["sections"].append(section("候选研究与正式排期",f"{reviewed} 复核的清单与当期周计划内原词及巡检跟进网址去重后，另有 {len(extras)} 个英西语原页研究方向。均未占用交付名额，先核同市场前十和已上线版本。"))
+        result["actions"].extend(extras)
+    write_weekly(root,result)
     if (root/"astra-audit.json").exists():
         a=value(root/"astra-audit.json");b=a["publishedBlogs"];tools=a["tools"];items=[]
         checked=value(root/"astra-en-es.json") if (root/"astra-en-es.json").exists() else []

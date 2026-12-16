@@ -1,11 +1,12 @@
 "use client";
 
 import { ArrowUpRight, ChevronDown, Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ConfirmedSource, ConfirmedTarget, ConfirmedTargetPage } from "@/lib/confirmed-keyword-targets";
 import Link from "./AppLink";
 import { isSeoKeywordLanguage } from "@/lib/seo-keyword-scope";
 import { GrowthDirectionReview } from "./GrowthGoalSummary";
+import { PageLoading } from "./PageLoading";
 import { PageHeader } from "./PageHeader";
 import { SeoAnchor } from "./SeoAnchor";
 import { SeoTablePagination } from "./SeoTablePagination";
@@ -57,6 +58,29 @@ function TargetRow({ row, market }: { row: ConfirmedTarget; market: string }) {
 }
 
 export function ConfirmedKeywordTargets({ initial }: { initial: Scope }) {
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  const listStart = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    function closeOutside(event: Event) {
+      const menu = menuRef.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      const menu = menuRef.current;
+      if (menu?.open && event.key === "Escape") {
+        menu.open = false;
+        menu.querySelector("summary")?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, []);
   const [search, setSearch] = useState(initial.search);
   const [query, setQuery] = useState({ ...initial, language: isSeoKeywordLanguage(initial.language) ? initial.language : "all", source: "all", page: 1 });
   useEffect(() => {
@@ -68,8 +92,8 @@ export function ConfirmedKeywordTargets({ initial }: { initial: Scope }) {
   for (const key of ["site", "language", "source"] as const) if (query[key] !== "all") params.set(key, query[key]);
   if (query.search.trim()) params.set("q", query.search.trim());
   const read = useSeoRead<ConfirmedTargetPage>("/api/seo/growth?" + params, { showFeedback: false, keepPreviousData: true });
-  const { data } = read;
-  const filters = data ?? read.previousData;
+  const data = read.data ?? read.previousData;
+  const updating = Boolean(read.previousData);
   const change = (patch: Partial<typeof query>) => setQuery(current => ({ ...current, ...patch, page: 1 }));
   return <main className={workspace.shell}>
     <PageHeader active="opportunities" />
@@ -77,9 +101,10 @@ export function ConfirmedKeywordTargets({ initial }: { initial: Scope }) {
       <div className={styles.heading}>
         <h1 className={workspace.title}>关键词目标</h1>
         <Link href="/results?view=rankings">排名维护 <ArrowUpRight size={15} aria-hidden="true" /></Link>
-        <details className={styles.secondary}>
+        <details className={styles.secondary} ref={menuRef}>
           <summary>调研与其他视图 <ChevronDown size={15} aria-hidden="true" /></summary>
           <nav aria-label="其他关键词视图">
+            <Link href="/results?view=weekly">每周计划</Link>
             <Link href="/opportunities?tab=quarter">季度排期与每周调研</Link>
             <Link href="/opportunities?tab=hotspots">近期热点</Link>
             <Link href="/opportunities?tab=keywords">英西语关键词与候选</Link>
@@ -88,22 +113,24 @@ export function ConfirmedKeywordTargets({ initial }: { initial: Scope }) {
         </details>
       </div>
       <GrowthDirectionReview />
-      <div className={styles.filters}>
+      <div className={styles.filters} ref={listStart} tabIndex={-1}>
         <label><Search size={16} aria-hidden="true" />
           <input type="search" aria-label="搜索关键词、话题或目标页" placeholder="搜索关键词、话题或目标页" value={search} maxLength={240}
             onChange={event => setSearch(event.target.value)} />
         </label>
         <UiSelect aria-label="目标站点" value={query.site} onChange={site => change({ site })}
-          options={[{ value: "all", label: "全部站点" }, ...(filters?.sites.map(site => ({ value: site.domain, label: site.name })) ?? [])]} />
+          options={[{ value: "all", label: "全部站点" }, ...(data?.sites.map(site => ({ value: site.domain, label: site.name })) ?? [])]} />
         <UiSelect aria-label="关键词语言" value={query.language} onChange={language => change({ language })}
-          options={[{ value: "all", label: "英语和西班牙语" }, ...[...new Set(filters?.markets.map(market => market.language).filter(isSeoKeywordLanguage))].map(value => ({
-            value, label: filters?.markets.find(market => market.language === value)?.label.split(" · ").slice(1).join(" · ") || value,
+          options={[{ value: "all", label: "英语和西班牙语" }, ...[...new Set(data?.markets.map(market => market.language).filter(isSeoKeywordLanguage))].map(value => ({
+            value, label: data?.markets.find(market => market.language === value)?.label.split(" · ").slice(1).join(" · ") || value,
           }))]} />
         <UiSelect aria-label="目标来源" value={query.source} onChange={source => change({ source })}
           options={[{ value: "all", label: "全部来源" }, ...Object.entries(sourceNames).map(([value, label]) => ({ value, label }))]} />
       </div>
-      {read.error ? <p role="alert">读取失败，{read.error} <button onClick={read.retry}>重试</button></p>
-        : !data ? <p role="status">正在读取目标词…</p> : <>
+      {read.error ? <p role="alert">读取失败，{read.error} <button className="ui-button" type="button" disabled={read.pending} onClick={read.retry}>{read.pending ? "正在重试…" : "重试"}</button></p>
+        : !data ? <PageLoading label="正在读取目标词…" /> : <>
+          {updating && <p role="status" className={styles.count}>正在更新目标词…</p>}
+          <div aria-busy={updating} inert={updating} className={updating ? styles.updating : undefined}>
           <p className={styles.count} role="status">已确认 {data.pagination.total.toLocaleString("zh-CN")} 个目标，按站点、市场和语言区分
             {data.incomplete.length ? " · " + data.incomplete.join("、") + "暂未读齐" : ""}{data.rankPartial && " · 部分排名来源待核"}</p>
           {data.rows.length ? <section className={styles.list} aria-label="已确认的关键词目标">
@@ -112,7 +139,12 @@ export function ConfirmedKeywordTargets({ initial }: { initial: Scope }) {
               market={data.markets.find(item => item.country === row.country && item.language === row.language)?.label
                 ?? ([row.country, row.language].filter(Boolean).join(" · ") || "市场待核")} />)}
           </section> : <p>当前筛选没有符合条件的目标词。</p>}
-          <SeoTablePagination pagination={data.pagination} onPage={page => setQuery(current => ({ ...current, page }))} />
+          <SeoTablePagination pagination={data.pagination} onPage={page => {
+            setQuery(current => ({ ...current, page }));
+            listStart.current?.focus({ preventScroll: true });
+            listStart.current?.scrollIntoView({ block: "start" });
+          }} />
+          </div>
         </>}
     </div>
   </main>;

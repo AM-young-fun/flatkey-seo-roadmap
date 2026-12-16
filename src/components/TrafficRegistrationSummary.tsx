@@ -1,5 +1,7 @@
 "use client";
 
+import { OverviewRetry } from "./OverviewCharts";
+
 import { shiftDay } from "@/lib/seo-date-range";
 import type { TrafficOverview } from "@/lib/seo-traffic-overview";
 import { SeoDateControl, type useSeoRange } from "./SeoDateControl";
@@ -28,6 +30,6 @@ export function TrafficRegistrationSummary({ dates, read }: {
     {!data && !read.error ? <p className={styles.note} role="status">正在读取流量与注册归档…</p> : null}
     {archiveLag && <p className={styles.note}>洛杉矶 {data.latestClosedEnd} 截止窗口待归档，当前展示截至 {cutoff} 的六站数据。</p>}
     {data && <SeoTrafficPeriods overview={data} cutoff={displayDates.range.end} />}
-    {read.error ? <div className="loadError" role="alert"><span>{read.error}</span><button type="button" onClick={read.retry}>重新加载</button></div> : null}
+    {read.error ? <OverviewRetry read={read} /> : null}
   </section>;
 }

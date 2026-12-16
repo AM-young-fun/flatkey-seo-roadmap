@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { FeedbackButton } from "./FeedbackButton";
+import { useMemo, useRef, useState } from "react";
 import type { pageQueryView } from "@/lib/seo-analytics";
 import type { DateRange } from "@/lib/seo-date-range";
 import type { SeoCountry } from "@/lib/seo";
@@ -12,12 +13,17 @@ type Sort = keyof typeof columns;
 const pageSize = 25;
 
 export function SeoPageQueries({ range, url, country, site }: { range: DateRange; url: string; country: SeoCountry; site?: string }) {
-  const { data, error, retry } = useSeoRead<ReturnType<typeof pageQueryView>>(
+  const { data, error, retry, pending } = useSeoRead<ReturnType<typeof pageQueryView>>(
     analyticsUrl(range, [url], country, site) + "&pageQueries=1",
   );
   const [sort, setSort] = useState<Sort>("impressions");
   const [ascending, setAscending] = useState(false);
   const [page, setPage] = useState(1);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const changePage = (next: number) => {
+    setPage(next);
+    heading.current?.focus();
+  };
   const rows = useMemo(() => [...(data?.rows ?? [])].sort((left, right) => {
     const a = left[sort], b = right[sort];
     if (a == null || b == null) return Number(a == null) - Number(b == null);
@@ -27,8 +33,8 @@ export function SeoPageQueries({ range, url, country, site }: { range: DateRange
   const current = Math.min(page, Math.max(1, pageCount));
 
   return <section className={styles.querySection} aria-label="该页面的 Google 搜索词">
-    <h3>该页面的 Google 搜索词</h3>
-    {error ? <p role="alert">{error} <button onClick={retry}>重试</button></p>
+    <h3 ref={heading} tabIndex={-1}>该页面的 Google 搜索词</h3>
+    {error ? <div role="alert" className="loadError"><span>{error}</span><FeedbackButton onClick={retry} pending={pending} pendingLabel="正在读取…">重试搜索词</FeedbackButton></div>
       : !data ? <p className={styles.note}>正在读取搜索词…</p>
       : rows.length === 0 ? <p className={styles.note}>所选周期暂无该页面的搜索词记录。</p>
       : <>
@@ -50,9 +56,9 @@ export function SeoPageQueries({ range, url, country, site }: { range: DateRange
           )}</tbody>
         </table></div>
         {pageCount > 1 ? <div className={styles.footer}><span>{numberText(rows.length)} 条</span><div>
-          <button disabled={current <= 1} onClick={() => setPage(current - 1)}>上一页</button>
+          <button disabled={current <= 1} onClick={() => changePage(current - 1)}>上一页</button>
           <span>第 {current} / {pageCount} 页</span>
-          <button disabled={current >= pageCount} onClick={() => setPage(current + 1)}>下一页</button>
+          <button disabled={current >= pageCount} onClick={() => changePage(current + 1)}>下一页</button>
         </div></div> : null}
       </>}
   </section>;

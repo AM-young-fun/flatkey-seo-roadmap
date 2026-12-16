@@ -9,6 +9,14 @@ export const chartNumber = (value: number | null | undefined) => value == null ?
 export function ChartPanel({ id, title, note, children, className = "" }: { id?: string; title: string; note?: string; children: ReactNode; className?: string }) {
   return <section id={id} className={`${styles.panel} ${className}`}><header><h2>{title}</h2>{note ? <p>{note}</p> : null}</header>{children}</section>;
 }
+export function OverviewRetry({ read, label = "重新加载" }: {
+  read: { error: string | null; pending: boolean; retry: () => void }; label?: string;
+}) {
+  return <div className="loadError" role="alert"><span>{read.error}</span>
+    <button type="button" disabled={read.pending} aria-busy={read.pending || undefined}
+      onClick={read.retry}>{read.pending ? "正在读取…" : label}</button>
+  </div>;
+}
 export function EmptyPlot({ reason }: { reason: string }) {
   return <div className={styles.empty} role="img" aria-label={`暂无可绘制数据：${reason}`}><svg viewBox="0 0 300 85" aria-hidden="true"><path d="M15 8V70H290 M15 28H290 M15 49H290" /></svg><span>{reason}</span></div>;
 }

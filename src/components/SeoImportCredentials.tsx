@@ -1,10 +1,10 @@
 "use client";
+import Link from "./AppLink";
 import { useBusyIndicator } from "./useBusyIndicator";
 import { actionFailed, actionSucceeded } from "@/lib/interaction-feedback";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, Copy, KeyRound, RefreshCw } from "lucide-react";
-import { PageHeader } from "./PageHeader";
 import { UiSelect } from "./UiSelect";
 import workspace from "./SeoWorkspace.module.css";
 import styles from "./SeoImportCredentials.module.css";
@@ -160,10 +160,8 @@ export function SeoImportCredentials() {
     }
   }
 
-  return <main className={workspace.shell}>
-    <PageHeader active="credentials" />
-    <div className={workspace.titleRow}><div><h1 className={workspace.title}>接入凭据</h1><p className={styles.subtitle}>管理采集任务的连接权限。</p></div></div>
-    <div className={styles.content}>
+  return <>
+    <div className={workspace.titleRow}><div><h1 className={workspace.title}>接入凭证</h1><p className={styles.subtitle}>管理采集任务的导入凭据和数据读取密钥。</p></div><Link className="ui-button" href="/collect">采集数据导入</Link></div>
       <p className={styles.scope}>将凭据填入任务配置 <code>SEO_IMPORT_TOKEN</code>，仅用于数据导入，不授予审批或发布权限。</p>
       {data?.legacy.configured ? <aside className={styles.legacy}><strong>现有任务凭据继续有效</strong><p>旧配置继续有效。确认新凭据可用后，再迁移对应任务。</p></aside> : null}
       <section className={styles.card} aria-labelledby="create-credential-title">
@@ -171,7 +169,7 @@ export function SeoImportCredentials() {
         <form onSubmit={createToken} className={styles.form}>
           <label className={styles.nameField} htmlFor="credential-name">名称<input id="credential-name" value={name} onChange={event => setName(event.target.value)} placeholder="例如：每日数据采集" maxLength={80} autoComplete="off" required disabled={busy !== null || Boolean(secret)} /></label>
           <div className={styles.expiryField}><label htmlFor="credential-expiry">有效期</label><UiSelect id="credential-expiry" aria-label="有效期" value={expiresInDays} onChange={setExpiresInDays} disabled={busy !== null || Boolean(secret)} options={[{ value: "30", label: "30 天" }, { value: "90", label: "90 天（推荐）" }, { value: "365", label: "365 天" }, { value: "never", label: "长期有效" }]} /></div>
-          <button className={styles.primary} type="submit" disabled={!data || loading || busy !== null || Boolean(secret)}>{busy === "create" ? "正在生成…" : "生成凭据"}</button>
+          <button className={styles.primary} type="submit" disabled={!name.trim() || !data || loading || busy !== null || Boolean(secret)} aria-busy={busy === "create" || undefined}>{busy === "create" ? "正在生成…" : "生成凭据"}</button>
         </form>
         {secret ? <div className={styles.secret} aria-labelledby="new-credential-title">
           <h3 id="new-credential-title">“{secret.name}”已生成，请立即保存</h3>
@@ -195,10 +193,9 @@ export function SeoImportCredentials() {
           return <li key={token.id} className={styles.token}>
             <div className={styles.tokenHeading}><div><h3>{token.name}</h3><code>{token.prefix}…</code></div><span className={styles.status} data-status={state}>{state === "revoked" ? "已停用" : state === "expired" ? "已过期" : "可使用"}</span></div>
             <dl className={styles.dates}><div><dt>创建时间</dt><dd>{dateLabel(token.createdAt, "待确认")}</dd></div><div><dt>最近使用</dt><dd>{dateLabel(token.lastUsedAt, "尚未使用")}</dd></div><div><dt>到期时间</dt><dd>{dateLabel(token.expiresAt, "长期有效")}</dd></div></dl>
-            {token.revokedAt ? <p className={styles.hint}>停用于 {dateLabel(token.revokedAt, "待确认")}</p> : confirmId === token.id ? <div className={styles.confirmation}><p>确认停用“{token.name}”？使用这份凭据的任务将无法继续连接，请先确认已完成更换。</p><div className={styles.actions}><button type="button" className={styles.danger} disabled={busy !== null} onClick={() => void revokeToken(token)}>{busy === "revoke" ? "正在停用…" : "确认停用"}</button><button type="button" className={styles.secondary} disabled={busy !== null} onClick={() => setConfirmId(null)}>取消</button></div></div> : <button type="button" className={styles.stop} disabled={busy !== null} onClick={() => { setConfirmId(token.id); setActionError(""); }}>停用</button>}
+            {token.revokedAt ? <p className={styles.hint}>停用于 {dateLabel(token.revokedAt, "待确认")}</p> : confirmId === token.id ? <div className={styles.confirmation}><p>确认停用“{token.name}”？使用这份凭据的任务将无法继续连接，请先确认已完成更换。</p><div className={styles.actions}><button type="button" className={styles.danger} disabled={busy !== null || loading} onClick={() => void revokeToken(token)}>{busy === "revoke" ? "正在停用…" : "确认停用"}</button><button type="button" className={styles.secondary} disabled={busy !== null} onClick={() => setConfirmId(null)}>取消</button></div></div> : <button type="button" className={styles.stop} aria-label={`停用 ${token.name}`} disabled={busy !== null || loading} onClick={() => { setConfirmId(token.id); setActionError(""); }}>停用</button>}
           </li>;
         })}</ul> : null}
       </section>
-    </div>
-  </main>;
+  </>;
 }

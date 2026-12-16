@@ -8,7 +8,7 @@ import type { PageGroupChanges } from "@/lib/seo-page-group-changes";
 import { TRAFFIC_SUMMARY_PAGE_GROUPS, type TrafficSummaryTrend } from "@/lib/seo-traffic-summary";
 import { OverviewTrafficItemTable } from "./OverviewTrafficItemTable";
 import { SeoAnchor } from "./SeoAnchor";
-import { chartNumber } from "./OverviewCharts";
+import { chartNumber, OverviewRetry } from "./OverviewCharts";
 import { useSeoRead } from "./useSeoAnalytics";
 import styles from "./SeoTrafficPeriods.module.css";
 
@@ -108,8 +108,7 @@ export function OverviewPageGroupTraffic({ cutoff }: { cutoff: string }) {
           查看涨跌原因 <ChevronDown size={14} aria-hidden="true" />
         </button>
       } />
-        : read.error ? <div className="loadError" role="alert"><span>{read.error}</span>
-          <button type="button" onClick={read.retry}>重试页面流量</button></div>
+        : read.error ? <OverviewRetry read={read} label="重试页面流量" />
           : <p className={styles.note} role="status">正在读取页面流量…</p>)}
     </div>)}
     {daily && <div id={id + "-diagnostics"} className={styles.trafficDiagnostics} hidden={!showEvidence}>
@@ -125,8 +124,8 @@ export function OverviewPageGroupTraffic({ cutoff }: { cutoff: string }) {
           })} />
         </div>
         {group && evidence.data ? <Evidence group={group} coverage={evidence.data.coverage} />
-          : evidence.error ? <div className="loadError" role="alert"><span>{evidence.error}</span>
-            <button type="button" onClick={evidence.retry}>重试分析证据</button></div>
+          : evidence.error ? <OverviewRetry read={evidence} label="重试分析证据" />
+          : evidence.data ? <p className={styles.note}>所选分类暂无涨跌证据。</p>
           : <p className={styles.note} role="status">正在读取页面和搜索词涨跌证据…</p>}
         <p className={styles.note}>GA4 会话已排除已知机器人和爬虫，明细之和可能与独立估算的合计略有差异。搜索词点击、展示和排名来自 GSC。</p>
       </>}

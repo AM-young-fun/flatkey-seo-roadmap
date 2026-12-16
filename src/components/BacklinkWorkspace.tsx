@@ -8,6 +8,7 @@ import { categories, channels, markets, stages, screeningOptions, submissionMeth
   type Backlink, type BacklinkResponse } from "@/lib/backlink-types";
 import { seoToday } from "@/lib/seo-date-range";
 import { seoTablePage } from "@/lib/seo-table-page";
+import { PageLoading } from "./PageLoading";
 import { PageHeader } from "./PageHeader";
 import { UiSelect } from "./UiSelect";
 import { FeedbackButton as Button } from "./FeedbackButton";
@@ -35,7 +36,8 @@ function shiftMonth(month: string, step: number) {
 
 async function request(init?: RequestInit): Promise<BacklinkResponse> {
   const res = await fetch(endpoint, { cache:"no-store", ...init });
-  const value = await res.json();
+  const value = await res.json().catch(() => null);
+  if (res.status === 401 || res.redirected && !value) throw new Error("登录已失效，请重新登录后再试。");
   if (!res.ok || !value?.book) throw new Error(value?.message || "台账读取失败，请刷新重试。");
   return value;
 }
@@ -60,7 +62,8 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   const [category,setCategory] = useState("");
   const [channel,setChannel] = useState("");
   const [stage,setStage] = useState("");
-  const [search,setSearch] = useState(taskId);
+  const [search,setSearch] = useState("");
+  const caption = useRef<HTMLDivElement>(null);
   const [file,setFile] = useState<{items: unknown[];budget?:BacklinkResponse["book"]["budget"];review?:boolean}>();
   const picker = useRef<HTMLInputElement>(null);
   const locked = useRef(false);
@@ -68,14 +71,27 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setError("外链台账读取超时，请重试。");
+      setLoading(false);
+    }, 60_000);
     setLoading(true); setError(""); setNotice("");
     request({signal:controller.signal}).then(next => {
       if (controller.signal.aborted) return;
       setData(next);
-      if (!refresh && taskId) setSelected(next.book.items.find(i=>i.taskId===taskId)?.id ?? "");
-    }).catch(err=> { if (!controller.signal.aborted) setError(err.message); })
-      .finally(()=>{ if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+      if (taskId && new URL(location.href).searchParams.get("taskId") === taskId) {
+        const target = next.book.items.find(i=>i.taskId===taskId);
+        if (target) setSelected(target.id);
+        else setError("未找到任务对应的外链来源，可在下方搜索台账。");
+      }
+    }).catch(err=> {
+      if (!controller.signal.aborted) setError(err instanceof TypeError ? "网络异常，请检查连接后重试。" : err.message);
+    }).finally(()=>{
+      window.clearTimeout(timeout);
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => { window.clearTimeout(timeout); controller.abort(); };
   },[taskId,refresh]);
 
   const book = data?.book ?? {items:[]};
@@ -104,6 +120,15 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   const discoveryCounts={all:results.length,competitor:competitorCount,daily:results.length-competitorCount};
   const filtered=freeReview&&discovery!=="all"?results.filter(i=>Boolean(i.competitor)===(discovery==="competitor")):results;
   const pagination = seoTablePage(filtered,page);
+  function changeMonth(next: string) {
+    setMonth(next);
+    if (tab==="cost") setPage(1);
+  }
+  function changePage(next: number) {
+    setPage(next);
+    caption.current?.focus({preventScroll:true});
+    caption.current?.scrollIntoView({block:"start"});
+  }
   function reset() {
     setPage(1);setSearch("");setStage("");setCategory("");setChannel("");setScopeFilter("");setDiscovery("all");
   }
@@ -120,6 +145,11 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   }
   function close() {
     if (locked.current) return;
+    const url = new URL(location.href);
+    if (url.searchParams.has("taskId")) {
+      url.searchParams.delete("taskId");
+      history.replaceState(null,"",url);
+    }
     setSelected("");setError("");setNotice("");setFile(undefined);setInitial(undefined);
   }
   function createSource(defaults?:SourceDefaults) {
@@ -169,23 +199,24 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
     <div className={frame.titleRow}>
       <h1 className={frame.title}>外链建设</h1>
       <div className={s.actions}>
-        <Button className="ui-button" aria-label="刷新台账" title="刷新台账" disabled={loading||saving} onClick={()=>setRefresh(x=>x+1)}><RefreshCw size={15}/></Button>
+        <Button className="ui-button" aria-label="刷新台账" title="刷新台账" disabled={saving} pending={loading} pendingLabel="" onClick={()=>setRefresh(x=>x+1)}><RefreshCw size={15}/></Button>
         <input type="file" hidden accept=".json,application/json" ref={picker} onChange={e=>{const f=e.target.files?.[0];if(f)void parseFile(f);e.target.value="";}}/>
         <Button className="ui-button" disabled={!data||loading} onClick={()=>picker.current?.click()}><FileUp size={15}/>导入名单</Button>
         <Button className="ui-button ui-button-primary" disabled={!data||loading} onClick={()=>createSource()}><Plus size={16}/>新增来源</Button>
       </div>
     </div>
     {!selected&&!file&&alert}
-    {loading && <p role="status" className={s.empty}>正在读取外链台账…</p>}
-    {data&&!loading&&<>
+    {loading && !data && <PageLoading label="正在读取外链台账…"/>}
+    {error && !data && <Button className="ui-button" onClick={()=>setRefresh(x=>x+1)}>重试</Button>}
+    {data&&<div inert={loading} aria-busy={loading}>
       <div className={s.grid}>
         <section className={s.budget} aria-label="月度预算">
           <div className={s.row}>
             <strong><Wallet size={15}/> 月度预算</strong>
             <div className={s.month}>
-              <Button aria-label="上个月" onClick={()=>setMonth(shiftMonth(month,-1))}><ChevronLeft size={14}/></Button>
-              <Button title="返回本月" onClick={()=>setMonth(today.slice(0,7))}>{month}</Button>
-              <Button aria-label="下个月" onClick={()=>setMonth(shiftMonth(month,1))}><ChevronRight size={14}/></Button>
+              <Button aria-label="上个月" onClick={()=>changeMonth(shiftMonth(month,-1))}><ChevronLeft size={14}/></Button>
+              <Button title="返回本月" onClick={()=>changeMonth(today.slice(0,7))}>{month}</Button>
+              <Button aria-label="下个月" onClick={()=>changeMonth(shiftMonth(month,1))}><ChevronRight size={14}/></Button>
             </div>
           </div>
           {book.budget ? <>
@@ -200,10 +231,10 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
           ["todo","待审核",rows.filter(pending).length,found.length?found.length+" 条待验收":"当月报价 "+money(budget.pending)],
           ["due","到期跟进",rows.filter(due).length,"含上线后复查"],
           ["live","已验收上线",live.length,new Set(live.map(i=>new URL(i.sourceUrl).hostname.replace(/^www\./,""))).size+" 个来源域名"]] as const).map(([key,label,n,subtitle])=>
-          <Button className={s.stat} key={key} onClick={()=>selectTab(key)}><span>{label}</span><b>{n}</b><small>{subtitle}</small></Button>)}
+          <Button className={s.stat} key={key} aria-pressed={tab===key} onClick={()=>selectTab(key)}><span>{label}</span><b>{n}</b><small>{subtitle}</small></Button>)}
       </div>
       <section className={s.panel}>
-        <div className={s.tabs}>{(Object.keys(filters) as Filter[]).map(k=><Button key={k} aria-pressed={tab===k} onClick={()=>selectTab(k)}>
+        <div className={s.tabs} role="group" aria-label="外链视图">{(Object.keys(filters) as Filter[]).map(k=><Button key={k} aria-pressed={tab===k} onClick={()=>selectTab(k)}>
           {filters[k]}{k==="free-review"&&<span className={s.tabCount}>{freeCandidates.length}</span>}
         </Button>)}</div>
         {tab==="scope"?<BacklinkScope data={data} onShow={show} onCreate={createSource} save={save} saving={saving}/>:<>
@@ -221,7 +252,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
               {discoveryFilters[key]} <b>{discoveryCounts[key]}</b>
             </Button>)}
         </div>}
-        <div className={s.caption}><span>{tab==="cost"?month+" · ":""}共 {filtered.length} 条
+        <div className={s.caption} ref={caption} tabIndex={-1}><span>{tab==="cost"?month+" · ":""}共 {filtered.length} 条
           {freeReview&&(!counts?" · 暂无选词依据":" · 符合范围的去重来源 "+counts.sourceCount+" 个 · 候选匹配 "+counts.wordCount+" 词")}
         </span><span>{data.storage==="local"?"本机独立台账":"Flatkey"} · 仅内部记录，不投稿、发信或付款</span></div>
         {tab==="visits"&&<p className={s.hint}>全部免费投稿 {submitted.length} 条 · 到期回访 {submitted.filter(i=>dueForVisit(i,today)).length} 条 · 待人工验收 {found.length} 条 · 已验收 {submitted.filter(i=>i.publication).length} 条</p>}
@@ -256,10 +287,10 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
             </tr>;
           })}</tbody>
         </table>:<div className={s.empty}>{!rows.length?"导入已整理的候选名单，或新增第一条外链来源。":hasFilter?"没有匹配的来源，请调整筛选条件。":tab==="cost"?"所选月份还没有报价。":"当前没有待处理记录。"}</div>}
-        <SeoTablePagination pagination={pagination} onPage={setPage}/>
+        <SeoTablePagination pagination={pagination} onPage={changePage}/>
         </>}
       </section>
-    </>}
+    </div>}
     <Drawer title={item?.name??"新增来源"} open={!!selected} onClose={close} size={640} destroyOnHidden mask={{closable:!saving}} keyboard={!saving}>
       {alert}
       {item&&data?<BacklinkDetail key={item.id} {...{data,item,month,save,saving,focusCost}}/>:selected==="_new"?<BacklinkEditor initial={initial} scope={data?.scope} save={save} saving={saving}/>:null}
