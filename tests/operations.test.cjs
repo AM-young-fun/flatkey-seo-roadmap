@@ -185,14 +185,18 @@ test("local collection metadata displays partial coverage and keeps historical G
  assert.match(status.plans.find(row=>row.id==="seo-16-00-ga4-search-console").currentExecution,/部分完成/);
 });
 
-test("free discovery and daily follow-up are separate local schedules", () => {
+test("backlink submissions and status reviews use separate weekday schedules", () => {
   const plans = configuredAutomationPlans(new Date("2026-12-16T04:00:00Z"));
-  const weekly = plans.find(p => p.id === "efc7ab09-9b15-4a7e-869b-a3379227e21d");
-  const daily = plans.find(p => p.id === "dde28eb9-940c-44b7-94aa-e7c9516733f5");
-  assert.equal(weekly.cadence, "周一 10:35");
-  assert.equal(weekly.nextAt, observedNext(weekly.id, "2026-12-21T02:35:00.000Z"));
-  assert.equal(daily.cadence, "工作日 10:50");
-  assert.equal(daily.nextAt, observedNext(daily.id, "2026-12-17T02:50:00.000Z"));
+  const submissions = plans.find(p => p.id === "efc7ab09-9b15-4a7e-869b-a3379227e21d");
+  const reviews = plans.find(p => p.id === "dde28eb9-940c-44b7-94aa-e7c9516733f5");
+  assert.equal(submissions.name, "Flatkey 外链 · 工作日扫描与免费投稿");
+  assert.match(submissions.note, /每周首个工作日.*补查缺口.*免费条件后投稿.*付费送审.*日常发现单列/);
+  assert.equal(submissions.cadence, "工作日 10:35");
+  assert.equal(submissions.nextAt, "2026-12-17T02:35:00.000Z");
+  assert.equal(reviews.name, "Flatkey 外链 · 工作日状态检查、回访验收与复盘");
+  assert.match(reviews.note, /全部来源.*人工终验.*已上线链接.*无变化也记录复盘/);
+  assert.equal(reviews.cadence, "工作日 10:50");
+  assert.equal(reviews.nextAt, "2026-12-17T02:50:00.000Z");
 });
 
 test("displayed slots and predictions stay synchronized across Shanghai weekdays and month ends", () => {
