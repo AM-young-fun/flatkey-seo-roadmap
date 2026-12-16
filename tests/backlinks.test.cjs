@@ -17,6 +17,7 @@ const source = {
   pitch: "Routing example", draft: "Could you review this example?",
 };
 const quote = {
+  editorial: { email: source.contact, noSelfSubmission: true, placement: "single_in_body" },
   month: "2026-12", amountCents: 74_000, extraCents: 1_000, visits: 2500,
   rateBps: 200, cacCents: 2000, evidence: "Comparable click records, one placement",
 };
@@ -29,6 +30,7 @@ const create = (values = {}, book = { items: [], budget }) =>
   changeBacklinkBook(book, { action: "create", values: { ...source, ...values } }, now);
 const apply = (book, change, at = now) => changeBacklinkBook(book, { id: book.items[0].id, ...change }, at);
 const advance = (book, ...steps) => steps.reduce((state, next) => apply(state, { action: "advance", next, note: "Recorded " + next }), book);
+const replied = (values, book) => advance(create(values, book), "pending", "approved", "contacted", "replied");
 const offer = (book, overrides = {}) => apply(book, { action: "offer", quote: { ...quote, ...overrides } });
 const decide = (book, next) => apply(book, { action: "decide", quoteId: book.items[0].expenses[0].id, next, note: "Recorded " + next });
 const rejected = fn => assert.throws(fn, error => error instanceof BacklinkError && error.status === 400);
@@ -85,11 +87,12 @@ test("failed readings do not consume seven checks and rejection stops without ch
 
 test("private candidate imports preserve prior work, cannot inject commitments or override the configured budget", () => {
   const empty = readBacklinkBook(null);
-  rejected(() => offer(create({}, empty)));
-  const seed = { ...source, id: "example", taskId: "seo-example-backlink-review", priceCents: 5400 };
+  rejected(() => offer(replied({}, empty)));
+  const seed = { ...source, id: "example", taskId: "seo-example-backlink-review" };
   const ingest = (book, items, policy = budget) => changeBacklinkBook(book, { action: "import", items, budget: policy }, now);
   rejected(() => ingest(empty, [seed], { referenceCents: 200, ceilingCents: 100 }));
   rejected(() => ingest(empty, [{ ...seed, stage: "approved", expenses: [] }]));
+  for (const ad of [{priceCents: 5400}, {channel: "sponsor"}]) rejected(() => ingest(empty, [{...seed, ...ad}]));
   const book = ingest(empty, [seed, { ...seed, id: "duplicate", sourceUrl: "https://www.publisher.example/other" }]);
   assert.equal(book.items.length, 1);
   assert.equal(book.items[0].stage, "candidate");
@@ -184,28 +187,75 @@ test("live reviews validate the funnel and schedule days 7, 14, 28, 30 and 90", 
   dates.forEach((day, index) => assert.equal(reviewDate(dates[0], day), dates[index + 1]));
 });
 
+test("channel deduplication compares actual forms and mailboxes, not the shared form host or unrelated drafts", () => {
+  const contact="https://forms.example/submit?id=42";
+  const submitted=advance(create({channel:"free",contact}),"pending","approved","contacted");
+  const next = address => create({channel:"free",sourceUrl:"https://other.example/article", contact:address},submitted);
+  rejected(() => advance(next("http://www.forms.example/submit/?utm_campaign=x&id=42#form"),"pending"));
+  assert.equal(advance(next("https://forms.example/submit?id=43"),"pending").items[0].stage,"pending");
+  const editor=replied({contact:"editor@publisher.example"});
+  const second=create({sourceUrl:"https://second.example/post",contact:"mailto:EDITOR@publisher.example"},editor);
+  assert.equal(second.items[0].stage,"candidate");
+  rejected(() => advance(second,"pending"));
+  assert.equal(advance(create({contact:"https://publisher.example/contact"}),"pending").items[0].stage,"pending");
+});
+
 test("sponsored or funded placements need sponsored attribution, including later offers", () => {
   const contacted = advance(create(), "pending", "approved", "contacted");
-  const sponsor = advance(create({ channel: "sponsor" }), "pending", "approved", "contacted");
-  for (const placement of [sponsor, decide(offer(contacted), "reserved")]) {
-    rejected(() => apply(placement, verification));
-    for (const rel of ["sponsored", "both"]) assert.equal(apply(placement, { ...verification, rel }).items[0].stage, "live");
+  const sponsor = structuredClone(contacted);
+  sponsor.items[0].channel = "sponsor"; // Existing paid placements must retain attribution checks.
+  const funded = decide(offer(advance(contacted, "replied")), "reserved");
+  rejected(() => apply(funded, { ...verification, rel: "sponsored" })); // Correct domain but wrong article.
+  for (const placement of [sponsor, funded]) {
+    const check = { ...verification, url: source.sourceUrl + "#routing" };
+    rejected(() => apply(placement, check));
+    for (const rel of ["sponsored", "both"]) assert.equal(apply(placement, { ...check, rel }).items[0].stage, "live");
   }
   rejected(() => decide(offer(apply(contacted, verification)), "reserved"));
 });
 
+test("only confirmed editor email replies about one in-body link qualify for pricing", () => {
+  rejected(() => create({ channel: "sponsor" }));
+  rejected(() => offer(create()));
+  rejected(() => offer(advance(create(), "pending", "approved", "contacted")));
+  for (const values of [{ channel: "free" }, { channel: "research" }, { market: "GLOBAL" }, { sourceUrl: "https://publisher.example/" }])
+    rejected(() => offer(replied(values)));
+  for (const data of [{ email: "" }, { email: "https://publisher.example" }, { noSelfSubmission: false }, { placement: "banner" }])
+    rejected(() => offer(replied(), { editorial: { ...quote.editorial, ...data } }));
+  rejected(() => offer(replied(), { editorial: undefined }));
+  assert.deepEqual(offer(replied()).items[0].expenses[0].editorial, quote.editorial);
+});
+
+test("legacy ads cannot progress or inflate pending quotes, actual spending remains on the ledger", () => {
+  const legacy = offer(replied());
+  delete legacy.items[0].expenses[0].editorial;
+  rejected(() => decide(legacy, "reserved"));
+  assert.equal(budgetFor(legacy, quote.month).pending, 0);
+  assert.equal(decide(legacy, "cancelled").items[0].expenses[0].state, "cancelled");
+  legacy.items[0].channel = "sponsor";
+  rejected(() => offer(legacy, { month: "2027-01" }));
+  legacy.items[0].expenses[0].state = "reserved";
+  assert.equal(budgetFor(legacy, quote.month).reserved, 75000);
+  assert.equal(budgetFor(decide(legacy, "paid"), quote.month).paid, 75000);
+  const ad = create();
+  ad.items[0].channel = "sponsor";
+  ad.items[0].priceCents = 59900;
+  rejected(() => advance(ad, "pending"));
+  assert.equal(advance(ad, "closed").items[0].priceCents, 59900);
+});
+
 test("quote inputs require whole cents, valid months and attributable conversion evidence before approval", () => {
   for (const invalid of [{ amountCents: 1.5 }, { amountCents: 0 }, { extraCents: -1 }, { rateBps: 10001 }, { month: "2026-13" }, { evidence: "" }])
-    rejected(() => offer(create(), invalid));
-  for (const field of ["visits", "cacCents", "rateBps"]) rejected(() => decide(offer(create(), { [field]: 0 }), "reserved"));
-  const pending = offer(create());
+    rejected(() => offer(replied(), invalid));
+  for (const field of ["visits", "cacCents", "rateBps"]) rejected(() => decide(offer(replied(), { [field]: 0 }), "reserved"));
+  const pending = offer(replied());
   rejected(() => decide(pending, "paid"));
   rejected(() => offer(pending));
   rejected(() => advance(pending, "closed"));
 });
 
 test("reference is flexible, reservation and payment occupy one amount, committed costs cannot be silently removed", () => {
-  const pending = offer(create());
+  const pending = offer(replied());
   assert.deepEqual(budgetFor(pending, quote.month), { paid: 0, reserved: 0, pending: 75000, used: 0, left: 90000 });
   const reserved = decide(pending, "reserved");
   assert.ok(budgetFor(reserved, quote.month).used > budget.referenceCents);
@@ -220,8 +270,8 @@ test("reference is flexible, reservation and payment occupy one amount, committe
 });
 
 test("cap includes fees across publishers; cancellation frees funds, subsequent months stay independent", () => {
-  const first = decide(decide(offer(create()), "reserved"), "paid");
-  const second = create({ sourceUrl: "https://second.example/" }, first);
+  const first = decide(decide(offer(replied()), "reserved"), "paid");
+  const second = replied({ sourceUrl: "https://second.example/article", contact: "editor@second.example" }, first);
   const tooMuch = offer(second, { amountCents: 14001 });
   rejected(() => decide(tooMuch, "reserved"));
   const pending = offer(decide(tooMuch, "cancelled"), { amountCents: 14000 });

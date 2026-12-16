@@ -11,6 +11,8 @@
 .root p { margin: 0; }
 .root label { display: grid; gap: 5px; min-width: 0; font-weight: 500; }
 .root input, .root textarea { width: 100%; min-width: 0; max-width: 100%; font-weight: 400; }
+.root label.attestation { grid-template-columns: auto 1fr; gap: 8px; align-items: start; }
+.root .attestation input { width: auto; margin-top: 4px; }
 .root textarea { resize: vertical; }
 .root input[aria-invalid="true"], .root textarea[aria-invalid="true"] { border-color: #c73333; }
 .fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr)); align-items: start; }

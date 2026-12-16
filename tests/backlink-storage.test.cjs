@@ -247,7 +247,9 @@ test("two publishers cannot concurrently reserve more than the monthly limit", a
   const budget = { referenceCents: 1800, ceilingCents: 2500 };
   const imported = await post({ version: 0, change: { action: "import", items, budget } }, site);
   assert.equal(imported.status, 200);
-  const quote = { month: "2026-11", amountCents: 1200, extraCents: 51, visits: 100, rateBps: 500, cacCents: 400, evidence: "测试" };
+  for (const item of row.payload.items) item.stage = "replied";
+  const quote = { editorial: { email: "editor@publisher.example", noSelfSubmission: true, placement: "single_in_body" },
+    month: "2026-11", amountCents: 1200, extraCents: 51, visits: 100, rateBps: 500, cacCents: 400, evidence: "测试" };
   for (const { id } of items) {
     const offer = await post({ version: row.version, change: { action: "offer", id, quote } }, site);
     assert.equal(offer.status, 200);
@@ -288,7 +290,8 @@ test("only server receipts can be retained and exact landing failures suspend ne
   const item={...create(0,"test").change.values,id:"test"};
   const budget={referenceCents:1800,ceilingCents:2500};
   assert.equal((await post({version:1,change:{action:"import",items:[item],budget}},site)).status,200);
-  const quote={month:"2026-12",amountCents:1200,extraCents:0,visits:100,rateBps:500,cacCents:400,evidence:"record"};
+  row.payload.items[0].stage="replied";
+  const quote={editorial:{email:"editor@publisher.example",noSelfSubmission:true,placement:"single_in_body"},month:"2026-12",amountCents:1200,extraCents:0,visits:100,rateBps:500,cacCents:400,evidence:"record"};
   assert.equal((await post({version:2,change:{action:"offer",id:"test",quote}},site)).status,200);
   const reserve=()=>post({version:row.version,change:{action:"decide",id:"test",quoteId:row.payload.items[0].expenses[0].id,next:"reserved",note:"test"}},site);
   assert.equal((await reserve()).status,400);
@@ -356,7 +359,45 @@ test("only the collector can fill a missing ten, compare the exact page and send
   assert.equal((await send(review)).status,400);
   assert.equal((await send(compare)).status,200);
   assert.equal((await target()).serp.pages[0].comparedAt,checkedAt);
+  const reference=Object.values(row.payload.comparisons)[0].sources[0];
+  for (const kind of ["official","ad"]) {
+    reference.kind=kind;
+    assert.equal((await send(review)).status,400);
+    assert.equal(row.payload.items.length,0);
+  }
+  reference.kind="independent";
+  const editor={...candidate,id:"editor",channel:"editorial",profile:undefined,contact:"https://publisher.org/contact"};
+  const save=change=>post({version:row.version,change},site);
+  assert.equal((await save({action:"import",items:[editor]})).status,200);
+  assert.equal((await save({action:"advance",id:editor.id,next:"pending",note:"原文与表单待核"})).status,200);
+  Object.values(row.payload.comparisons)[0].sources[0].kind="official";
+  assert.equal((await save({action:"advance",id:editor.id,next:"approved",note:"test"})).status,400);
+  assert.equal(row.payload.items[0].stage,"pending");
+
+  // Isolate the free proposal in a separate copy of the fixture.
+  row.payload.items=[];
+  Object.values(row.payload.comparisons)[0].sources[0].kind="independent";
   const result = await send(review);
   assert.equal(result.status,200,await result.text());
   assert.equal(row.payload.items[0].stage,"pending");
+  assert.equal((await save({action:"advance",id:candidate.id,next:"approved",note:"approved"})).status,200);
+  const snapshot=structuredClone(row.payload.items);
+  const update={...compare,items:[{...compare.items[0],sampled:100,exact:97,sources:
+    Array.from({length:96},(_,i)=>({...compare.items[0].sources[0],url:source+"/"+i}))}]};
+  const beforeVersion=row.version;
+  assert.equal((await send(update)).status,200);
+  assert.equal(row.version,beforeVersion+1);
+  assert.equal((await send(update,beforeVersion)).status,409);
+  assert.equal((await send(update)).status,200);
+  assert.equal(row.version,beforeVersion+1);
+  assert.deepEqual(row.payload.items,snapshot);
+  const page=(await target()).serp.pages[0];
+  assert.equal(page.storedSources,97);
+  assert.equal(page.exactSources,97);
+  assert.equal(page.comparedAt,checkedAt);
+  assert.equal((await send({...update,oversize:"x".repeat(128*1024)})).status,413);
+  const compact=await (await GET(new Request(site+"/api/seo/backlinks?compact=1"))).json();
+  assert.equal(Object.values(compact.book.comparisons)[0].sources.length,97);
+  const compactPage=compact.scope.targets.find(t=>t.keyword===item.keyword&&t.market==="US").serp.pages[0];
+  assert.equal(compactPage.comparison,undefined);
 });

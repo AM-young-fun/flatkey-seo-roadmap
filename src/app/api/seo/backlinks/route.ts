@@ -17,7 +17,7 @@ async function respond(request: Request, write: boolean) {
       throw new WorkflowError("backlinks_forbidden", "该环境不能操作正式外链台账。", 403);
     }
     const input = write ? await readWorkflowBody(request, 128 * 1024) : undefined;
-    return Response.json(await backlinkWorkspace(localPreview, input), { headers: workflowHeaders });
+    return Response.json(await backlinkWorkspace(localPreview, input, new URL(request.url).searchParams.get("compact")==="1"), { headers: workflowHeaders });
   } catch (error) {
     if (error instanceof BacklinkError) {
       return Response.json({ message: error.message }, { status: error.status, headers: workflowHeaders });

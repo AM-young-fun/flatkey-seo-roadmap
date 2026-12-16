@@ -65,14 +65,15 @@ export async function readSpanishKeywordBindings(localPreview: boolean) {
     .map(({ keyword, url }) => ({ keyword, url }));
 }
 
-function attachBook(scope:BacklinkScopeData,book:BacklinkBook) {
+function attachBook(scope:BacklinkScopeData,book:BacklinkBook,compact=false) {
   const combined=retainRanks(scope,book.trackedRanks);
   for (const t of combined.targets) {
     const check=book.landingChecks?.[t.url];
     if (check) t.landing=check;
   }
   bindGoogleSnapshots(combined, book.googleSnapshots);
-  return bindComparisons(combined,book.comparisons);
+  // The current UI joins the single copy of each comparison from book on read.
+  return compact ? combined : bindComparisons(combined,book.comparisons);
 }
 
 async function applyChange(previous: Snapshot, input: z.infer<typeof mutation>,
@@ -104,6 +105,7 @@ async function applyChange(previous: Snapshot, input: z.infer<typeof mutation>,
         JSON.stringify(landingChecks)===JSON.stringify(book.landingChecks??{})) return previous;
     return {version:previous.version+1,book:{...book,trackedRanks,landingChecks}};
   }
+  if (book===previous.book) return previous; // Idempotent comparison replay.
   // Only new decisions use today's scope. Historic records remain readable and
   // real submission receipts or observations must still be recordable after a rank change.
   const old=new Map(previous.book.items.map(i=>[i.id,i]));
@@ -116,10 +118,13 @@ async function applyChange(previous: Snapshot, input: z.infer<typeof mutation>,
     return (i.channel!=="free" && prior?.stage!==i.stage && (i.stage==="pending" || i.stage==="approved")) ||
       i.expenses.some(c=>c.state==="reserved" && prior?.expenses.find(v=>v.id===c.id)?.state!=="reserved");
   });
-  if (review.length || vet.length || bindings.length || previous.book.comparisons!==book.comparisons) {
+  const offers=book.items.filter(i=>i.expenses.length>(old.get(i.id)?.expenses.length??0));
+  if (review.length || vet.length || offers.length || bindings.length || previous.book.comparisons!==book.comparisons) {
     const scope=attachBook(await loadBacklinkTargets(localPreview,new Date(),book.spanishCore),book);
-    for (const item of vet) {
-      if(!sourcePriority(item,scope))
+    for (const item of [...offers,...vet]) {
+      const reason=competitorIssue(item,classifyBacklink(item,scope).target);
+      if(reason) throw new BacklinkError(reason);
+      if(!offers.includes(item) && !sourcePriority(item,scope))
         throw new BacklinkError("请先核实英西语主词和正式落点。GPU、历史待核排名及异常页面仅可备料。");
     }
     if (previous.book.comparisons!==book.comparisons) {
@@ -196,7 +201,7 @@ async function readTasks(book: BacklinkBook): Promise<Tasks> {
   return tasks;
 }
 
-export async function backlinkWorkspace(localPreview: boolean, input?: unknown): Promise<BacklinkResponse> {
+export async function backlinkWorkspace(localPreview: boolean, input?: unknown, compact=false): Promise<BacklinkResponse> {
   const directory = localPreview ? previewDirectory() : null;
   if (!directory && !process.env.DATABASE_URL) {
     throw new WorkflowError("backlinks_unavailable", "外链台账尚未接通数据库。", 503);
@@ -209,7 +214,7 @@ export async function backlinkWorkspace(localPreview: boolean, input?: unknown):
     directory ? {} : readTasks(snapshot.book).catch(() => ({})),
     loadBacklinkTargets(localPreview,new Date(),snapshot.book.spanishCore).catch(()=>({targets:[],warning:"选词依据暂不可用。"})),
   ]);
-  return { ...snapshot, scope:attachBook(scope,snapshot.book), tasks, storage: directory ? "local" : "database" };
+  return { ...snapshot, scope:attachBook(scope,snapshot.book,compact), tasks, storage: directory ? "local" : "database" };
 }
 
 // Never expose contacts, budgets, review notes, tasks or other private workspace fields.
@@ -250,6 +255,7 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
         landingIssue:landingIssue(t),auditAt:landing?.checkedAt,serp:serp && {
         period:serp.period,checkedAt:serp.checkedAt,source:serp.source,queryUrl:serp.queryUrl,pages:serp.pages.map(p=>({
           position:p.position,url:p.url,comparedAt:p.comparison?.checkedAt,
+          storedSources:p.comparison?.sources.length,exactSources:p.comparison?.exact,
         })),
       }};
     })};

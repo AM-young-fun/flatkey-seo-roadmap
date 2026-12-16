@@ -3,7 +3,7 @@ import type { BacklinkScopeData, BacklinkTarget, GoogleSnapshot, LinkComparison 
 
 export const markets = { US: "美国", ES: "西班牙", BR: "巴西", GLOBAL: "全球" };
 export const categories = { gateway: "品类词", token: "Token 费用", directory: "垂直目录", gpu: "GPU", other: "其他" };
-export const channels = { editorial: "编辑推荐", free: "免费自荐", sponsor: "赞助合作", research: "建联调研" };
+export const channels = { editorial: "编辑正文合作", free: "免费自荐", sponsor: "历史赞助（已停用）", research: "建联调研" };
 export const stages = {
   candidate: "待准备", pending: "待审核", approved: "待联系", contacted: "已联系",
   replied: "已回复", live: "已上线", closed: "已关闭",
@@ -54,6 +54,8 @@ export type Quote = {
   id: string; month: string; amountCents: number; extraCents: number; visits: number;
   rateBps: number; cacCents: number; evidence: string; state: keyof typeof costStages;
   decision?: string; receipt?: string;
+  // Legacy costs have no editor confirmation. Keep them for accounting only.
+  editorial?: { email: string; noSelfSubmission: true; placement: "single_in_body" };
 };
 export type Backlink = BacklinkSeed & {
   stage: Stage; owner?: string; nextDate?: string; expenses: Quote[];
@@ -85,6 +87,14 @@ export function publisher(value: string) {
 export function money(cents: number) {
   return (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: cents % 100 ? 2 : 0 });
 }
+export function canQuoteArticle(item: Backlink) {
+  return item.channel === "editorial" && item.category !== "gpu" && (item.market === "US" || item.market === "ES") &&
+    (item.stage === "replied" || item.stage === "live") && new URL(item.sourceUrl).pathname !== "/";
+}
+export function isArticleQuote(item: Backlink, cost: Quote) {
+  return item.channel === "editorial" && cost.editorial?.placement === "single_in_body" &&
+    cost.editorial.noSelfSubmission && !!cost.editorial.email;
+}
 export function budgetFor(book: BacklinkBook, month: string) {
   let paid = 0, reserved = 0, pending = 0;
   for (const item of book.items) for (const cost of item.expenses) {
@@ -92,7 +102,7 @@ export function budgetFor(book: BacklinkBook, month: string) {
     const amount = cost.amountCents + cost.extraCents;
     if (cost.state === "paid") paid += amount;
     if (cost.state === "reserved") reserved += amount;
-    if (cost.state === "pending") pending += amount;
+    if (cost.state === "pending" && isArticleQuote(item, cost)) pending += amount;
   }
   return { paid, reserved, pending, used: paid + reserved, left: (book.budget?.ceilingCents ?? 0) - paid - reserved };
 }

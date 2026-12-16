@@ -16,6 +16,11 @@ function run(t, command, input, status=0) {
     const queue = {publishers:["prior.example"],due:[],version:0};
     const targets = items.map(({market, keyword}) => ({market,keyword}));
     targets[0].serp = {source:"google-free", pages:items[0].pages};
+    const receipts=new Map();
+    if (items[0].sources) targets[0].serp.pages=items.map(({url,checkedAt,exact,sources})=>{
+      receipts.set(url,new Set(sources.slice(0,5).map(s=>s.url)));
+      return {url,comparedAt:checkedAt,storedSources:receipts.get(url).size,exactSources:exact};
+    });
     global.fetch = async (url,options) => {
       if (url.endsWith("?view=scope")) return Response.json({period,targets});
       if (options.body) {
@@ -30,6 +35,16 @@ function run(t, command, input, status=0) {
             return Response.json({message:"review needed"},{status:Number(process.env.STATUS)});
           }
           queue.publishers.push(key);
+        } else if(change.action==="compare") {
+          assert.ok(Buffer.byteLength(options.body)<128*1024);
+          assert.ok(change.items.length<=40);
+          for (const item of change.items) {
+            const page=targets[0].serp.pages.find(p=>p.url===item.url);
+            const seen=receipts.get(item.url);
+            assert.equal(page.exactSources,item.exact);
+            for (const source of item.sources) seen.add(source.url);
+            page.storedSources=seen.size;
+          }
         } else {
           assert.equal(change.action,"supplement");
           assert.ok(change.items.length<=25);
@@ -72,4 +87,21 @@ test("resume by publisher, retain validation failures and stop on conflicts",t=>
   assert.equal(conflict.status,1);
   assert.match(conflict.stderr,/409 review needed/);
   assert.equal(conflict.stdout,"");
+});
+
+test("large citation pages split on UTF-8 bytes, resume at equal timestamps and keep all pages",t=>{
+  const items=Array.from({length:86},(_,i)=>({
+    url:"https://rival.org/page/"+i,checkedAt:"2026-12-10T12:00:00Z",note:"test",
+    sampled:i?9:1050,exact:i?9:1050,domains:1,
+    sources:Array.from({length:i?9:1050},(_,j)=>({
+      url:"https://publisher.org/articles/"+j,anchor:"词".repeat(i?1:260),rel:"nofollow",verified:true,
+    })),
+  }));
+  const result=run(t,"compare",{period:"2026-12-01",items});
+  assert.equal(result.status,0,result.stderr);
+  const summary=JSON.parse(result.stdout.split("\n")[0]);
+  assert.ok(summary.version>5);
+  assert.equal(summary.compared,86);
+  assert.equal(summary.stored,1050+85*9);
+  assert.equal(summary.remaining,0);
 });
