@@ -225,3 +225,34 @@ test("Google research is scoped to the verified market and period and never repl
   assert.equal(paidPriority(target),"P1");
   assert.deepEqual(captureRanks(scope),[]);
 });
+
+test("comparison detail batches retain legacy evidence, merge exact URLs and permit same-time resume",()=>{
+  const period="2026-12-01",url="https://rival.example/article",first="2026-12-03T12:00:00Z",second="2026-12-04T12:00:00Z";
+  const sources=Array.from({length:97},(_,i)=>({url:"https://publisher.example/post/"+i,verified:true,anchor:"A",rel:"nofollow"}));
+  const write=(book,rows,checkedAt=first,extra={})=>changeBacklinkBook(book,{action:"compare",period,items:[
+    {url,checkedAt,sampled:102,exact:97,domains:1,sources:rows,note:"test",...extra},
+  ]},new Date("2026-12-16"));
+  const current=book=>Object.values(book.comparisons)[0].sources;
+  const legacy=write({items:[]},sources.slice(0,5));
+  current(legacy).forEach(s=>delete s.observedAt);
+  const before=structuredClone(legacy);
+  const partial=write(legacy,sources.slice(4,55));
+  assert.equal(current(partial).length,55);
+  assert.deepEqual(legacy,before);
+  assert.equal(write(partial,sources.slice(4,55)),partial);
+  const full=write(partial,sources.slice(55));
+  assert.equal(current(full).length,97);
+  assert.equal(write(full,sources),full);
+  assert.throws(()=>write(full,[{...sources[0],verified:false}]));
+  assert.throws(()=>write(full,[sources[0]],second,{exact:96}));
+  assert.throws(()=>write(full,[sources[0]],second,{domains:2}));
+  assert.throws(()=>write(full,[{...sources[0],url:"https://extra.example/"}]));
+  const updated=write(full,[{...sources[0],verified:false}],second);
+  assert.equal(current(updated)[0].verified,false);
+  assert.equal(current(updated)[1].observedAt,first);
+  const again=write(updated,[{...sources[1],anchor:"B"}],second);
+  assert.equal(current(again)[1].anchor,"B");
+  assert.equal(current(again)[1].observedAt,second);
+  assert.equal(current(again).length,97);
+  assert.throws(()=>write(again,sources,first));
+});

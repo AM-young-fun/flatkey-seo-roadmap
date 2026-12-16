@@ -2,7 +2,7 @@ import { publisher, type Backlink, type BacklinkSeed, type Screening } from "./b
 
 export type LinkComparison = {
   checkedAt:string; sampled:number; exact:number; domains:number;
-  sources:{url:string;anchor:string;rel:string;verified:boolean;kind?:"official"|"independent"|"ad"|"unknown"}[]; note:string;
+  sources:{url:string;anchor:string;rel:string;verified:boolean;observedAt?:string;kind?:"official"|"independent"|"ad"|"unknown"}[]; note:string;
 };
 export type GoogleSnapshot = {
   keyword: string;

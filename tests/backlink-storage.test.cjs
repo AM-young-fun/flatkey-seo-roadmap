@@ -380,4 +380,24 @@ test("only the collector can fill a missing ten, compare the exact page and send
   const result = await send(review);
   assert.equal(result.status,200,await result.text());
   assert.equal(row.payload.items[0].stage,"pending");
+  assert.equal((await save({action:"advance",id:candidate.id,next:"approved",note:"approved"})).status,200);
+  const snapshot=structuredClone(row.payload.items);
+  const update={...compare,items:[{...compare.items[0],sampled:100,exact:97,sources:
+    Array.from({length:96},(_,i)=>({...compare.items[0].sources[0],url:source+"/"+i}))}]};
+  const beforeVersion=row.version;
+  assert.equal((await send(update)).status,200);
+  assert.equal(row.version,beforeVersion+1);
+  assert.equal((await send(update,beforeVersion)).status,409);
+  assert.equal((await send(update)).status,200);
+  assert.equal(row.version,beforeVersion+1);
+  assert.deepEqual(row.payload.items,snapshot);
+  const page=(await target()).serp.pages[0];
+  assert.equal(page.storedSources,97);
+  assert.equal(page.exactSources,97);
+  assert.equal(page.comparedAt,checkedAt);
+  assert.equal((await send({...update,oversize:"x".repeat(128*1024)})).status,413);
+  const compact=await (await GET(new Request(site+"/api/seo/backlinks?compact=1"))).json();
+  assert.equal(Object.values(compact.book.comparisons)[0].sources.length,97);
+  const compactPage=compact.scope.targets.find(t=>t.keyword===item.keyword&&t.market==="US").serp.pages[0];
+  assert.equal(compactPage.comparison,undefined);
 });

@@ -56,7 +56,24 @@
 
 对原词缺完整前十的当期目标，用 `node scripts/backlink-collection.mjs supplement results.json` 登记免费补查。文件外层为 period 与 items，客户端按接口上限和请求大小自动分批。每项用 keyword、market、checkedAt、queryUrl、pages，分别填写原词、US 或 ES、实际采集 UTC 时间、Google 原词搜索地址和按顺位 1 至 10 排列的十个不同公开页面（每页仅 position 与 url）。搜索地址仅保留 q、gl、hl、pws，英语用 us/en，西语用 es/es，pws 为 0。人工核实自然结果并排除广告、纠词和摘要。补查只用于当期竞品反查，正式排名回执优先，跨期需重查。
 
-使用 compare 文件路径 保存逐页对比。文件外层为 period 和 items 数组，period 取 scope 当前期次。每项 url 为当期实际竞品页，checkedAt 为本次核对的 UTC 时间，sampled 是原始抽样条数，exact 是去重后精确落到该页的站外来源数，domains 是来源主机数。note 注明资料来源、原始日期、限制和排除原因。sources 最多 5 个样例，每项填 url、anchor、rel、verified。可另填 kind 标注来源原文的身份，official 为已证实官方自发，ad 为广告，independent 为独立来源，unknown 为待核。核对作者和原文，勿用被引页面的官网身份代替发文方身份。旧回执不必补写，新核对省略 kind 时沿用同页已知标记。独立教程引用官方文档可用，官方自发、同站自引和广告排除。已核赞助属性的样本不能证明免费入口。没有取到样本时分别写明已查未返回或根本未查，后者不提交比较。比较记录与投稿记录分开。只有真实已复核的样本才可新建竞品反查候选，sourceUrl 是该篇引用文章，rivalUrl 是该词排名页，profile.screening.origin 为 rival。另附 competitor 对象，填主词 keyword、排名 position、竞品 url、serp 的 period 和 checkedAt。
+使用 compare 文件路径 保存逐页对比。文件外层为 period 和 items 数组，period 取 scope 当前期次。每项 url 为当期实际竞品页，checkedAt 为本次核对的 UTC 时间，sampled 是原始抽样条数，exact 是去重后精确落到该页的站外来源数，domains 是来源主机数。note 注明资料来源、原始日期、限制和排除原因。sources 写入全部已获取引用明细，不截取前几条。每项填 url、anchor、rel、verified。可另填 kind 标注来源原文的身份，official 为已证实官方自发，ad 为广告，independent 为独立来源，unknown 为待核。核对作者和原文，勿用被引页面的官网身份代替发文方身份。旧回执不必补写，新核对省略 kind 时沿用同页已知标记。独立教程引用官方文档可用，官方自发、同站自引和广告排除。已核赞助属性的样本不能证明免费入口。没有取到样本时分别写明已查未返回或根本未查，后者不提交比较。比较记录与投稿记录分开。只有真实已复核的样本才可新建竞品反查候选，sourceUrl 是该篇引用文章，rivalUrl 是该词排名页，profile.screening.origin 为 rival。另附 competitor 对象，填主词 keyword、排名 position、竞品 url、serp 的 period 和 checkedAt。
+
+`node scripts/backlink-collection.mjs compare samples.json` 可直接读取全量文件或本次新增明细。按期次、竞品页和引用原文 URL 合并。每个页面的 sampled、exact 和 domains 均填该期去重后的页面累计统计（sampled 为原始条数）。同一次核查分片共用 checkedAt 和整页统计，不能用分片行数代替总数。命令自动拆分超大页面，单次请求最多 40 个页面分片及 128 KiB。中断后可用原文件重跑，已存的相同证据不重复写入，不删除未附的旧来源。版本冲突时先重新读取，核实冲突后再续传。新复查只更新本次附上的原文证据，原审核与提交状态保持。
+
+用 scope 中的 storedSources 与 exactSources 核对各排名页已存和应存明细数。命令返回本批涉及页面的已存总数 stored 及剩余总数 remaining。只有剩余为零才能把已发现来源记为全部回填，不能据此推断已覆盖全网。下例只示意一页的第一批，余下一条用同一统计和日期补入另一来源。实际期次、排名页和时间均取真实回执。
+
+```json
+{
+  "period": "2026-12-01",
+  "items": [{
+    "url": "https://vendor.example/guide",
+    "checkedAt": "2026-12-10T12:00:00Z",
+    "sampled": 3, "exact": 2, "domains": 2,
+    "note": "已核到的两条独立来源，分批回填",
+    "sources": [{"url":"https://publisher.example/review","anchor":"Gateway","rel":"nofollow","verified":true,"kind":"independent"}]
+  }]
+}
+```
 
 日常发现的免费渠道可以独立送审，沿同一套语种、落点和免费条件审核，不写 competitor，不计入有竞品引用的来源。审核通过后仍须分别登记实际提交和上线。impact 命令只返回当天到期、人工验收上线的免费来源及公开落点。按上线日跟进第 7、14、28、30、90 天的存活、引荐、注册、首次有效调用、付费或有效询价。来源无法确证时标明归因缺口，不按主副词分别累加。周四复盘将自然搜索与非广告引荐分开，转化沿同一页面、市场和窗口统计。
 

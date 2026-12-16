@@ -15,7 +15,7 @@ import { FeedbackButton as Button } from "./FeedbackButton";
 import { SeoAnchor } from "./SeoAnchor";
 import { SeoTablePagination } from "./SeoTablePagination";
 import { BacklinkEditor, BacklinkDetail } from "./BacklinkDetail";
-import { sourcePriority } from "@/lib/backlink-scope";
+import { bindComparisons, sourcePriority } from "@/lib/backlink-scope";
 import { BacklinkScope, ScopeLabel, reviewCounts, scopeOptions, scopeMatches, type SourceDefaults } from "./BacklinkScope";
 import frame from "./SeoWorkspace.module.css";
 import s from "./Backlinks.module.css";
@@ -26,7 +26,7 @@ const freePending = (item: Backlink) => item.channel === "free" && item.stage ==
 const discoveryFilters = {all:"全部发现方式",competitor:"竞品反查",daily:"日常发现"};
 const needsAcceptance = (item: Backlink) =>
   (item.stage==="contacted"||item.stage==="replied") && item.watch?.checks.at(-1)?.result==="found";
-const endpoint = "/api/seo/backlinks";
+const endpoint = "/api/seo/backlinks?compact=1";
 const options = (label: string, map: Record<string,string>) => [{value: "", label}, ...Object.entries(map).map(([value,label]) => ({value,label}))];
 
 function shiftMonth(month: string, step: number) {
@@ -39,6 +39,7 @@ async function request(init?: RequestInit): Promise<BacklinkResponse> {
   const value = await res.json().catch(() => null);
   if (res.status === 401 || res.redirected && !value) throw new Error("登录已失效，请重新登录后再试。");
   if (!res.ok || !value?.book) throw new Error(value?.message || "台账读取失败，请刷新重试。");
+  if (value.scope) bindComparisons(value.scope,value.book.comparisons);
   return value;
 }
 

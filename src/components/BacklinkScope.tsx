@@ -176,20 +176,23 @@ function isFlatkey(page:ResultPage) {
 
 function Comparison({page}:{page:ResultPage}) {
   const {comparison:c}=page;
+  const [expanded,setExpanded]=useState(false);
   if(!c) return <span className={styles.gap}>待反查</span>;
   return <div>
     <strong>抽样 {c.sampled} 条 · 同页命中 {c.exact} 条 · 来源域 {c.domains} 个</strong>
     <small>核对日期 {Number.isFinite(Date.parse(c.checkedAt))?seoToday(new Date(c.checkedAt)):"待核"}</small>
     {c.note&&<div className={styles.reason}>{c.note}</div>}
-    {c.sources.length>0&&<details className={styles.sample}>
-      <summary>查看引用样本（{c.sources.length}）</summary>
-      <ul className={styles.examples}>{c.sources.map((source,i)=>{
+    {c.sources.length<c.exact&&<small className={styles.gap}>待补来源明细 {c.exact-c.sources.length} 条</small>}
+    {c.sources.length>0&&<details className={styles.sample} onToggle={e=>setExpanded(e.currentTarget.open)}>
+      <summary>查看引用明细（{c.sources.length} / {c.exact}）</summary>
+      {expanded&&<ul className={styles.examples}>{c.sources.map((source,i)=>{
         const issue=referenceIssue(source,page.url,true);
         return <li key={i}>
         <TargetLink url={source.url}/>
         <div><span className={issue?styles.gap:styles.inScope}>{issue || (source.kind==="unknown"?"链接已核实，作者待核":"已现场核实")}</span>
           {" · "+(source.rel||"链接属性待核")+" · "+(source.anchor||"未取得锚文本")}</div>
-      </li>;})}</ul>
+        <small>核对日期 {seoToday(new Date(source.observedAt??c.checkedAt))}</small>
+      </li>;})}</ul>}
     </details>}
   </div>;
 }

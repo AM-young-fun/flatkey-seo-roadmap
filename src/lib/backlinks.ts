@@ -2,7 +2,7 @@ import { z } from "zod";
 import { dueForVisit, budgetFor, canQuoteArticle, isArticleQuote, publisher, money, stages, reviewDate, submissionMethods, visitLabels, type Backlink, type BacklinkBook, type BacklinkSeed, type Stage } from "./backlink-types";
 import { seoToday, shiftDay } from "./seo-date-range";
 import { screeningOptions } from "./backlink-types";
-import { sourceFamily, backlinkPage, comparisonKey, inCoverage, snapshotKey, spanishGatewayPages, type BacklinkScopeData, type GoogleSnapshot } from "./backlink-scope";
+import { sourceFamily, backlinkPage, comparisonKey, type LinkComparison, inCoverage, snapshotKey, spanishGatewayPages, type BacklinkScopeData, type GoogleSnapshot } from "./backlink-scope";
 import { nextSerpPeriodKey, periodDue } from "./serp-periods";
 
 export type { BacklinkBook, Backlink, BacklinkSeed } from "./backlink-types";
@@ -76,8 +76,8 @@ export const retain = z.strictObject({
     canonical:z.boolean(),indexable:z.boolean(),language:z.boolean()})).max(250).optional()
 });
 const compare = z.strictObject({action:z.literal("compare"),period:z.iso.date(),items:z.array(z.strictObject({
-  url, checkedAt:z.iso.datetime(), sampled:count, exact:count, domains:count, note:required.max(500),
-  sources:z.array(z.strictObject({url,kind:z.enum(["official","independent","ad","unknown"]).optional(),anchor:text.max(320),rel:required.max(80),verified:z.boolean()})).max(5),
+  url, checkedAt:z.iso.datetime(), sampled:z.int().nonnegative(), exact:z.int().nonnegative(), domains:z.int().nonnegative(), note:required.max(500),
+  sources:z.array(z.strictObject({url,kind:z.enum(["official","independent","ad","unknown"]).optional(),anchor:text.max(320),rel:required.max(80),verified:z.boolean()})),
 })).min(1).max(40)});
 function publicResultKey(raw: string) {
   const parsed = new URL(raw);
@@ -236,32 +236,50 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
   if (op.action==="retain") return book; // Server derives every binding from saved receipts.
   if (op.action==="compare") {
     const comparisons={...book.comparisons};
+    let changed=false;
     let first:number;
     try { first=periodDue(op.period).getTime(); } catch { return reject("请核实采集期次。"); }
     for(const {url,...data} of op.items) {
       const key=comparisonKey(op.period,url);
       const prev=comparisons[key];
       const host=publicHost(url);
-      const seenDomains=new Set(data.sources.map(s=>publicHost(s.url)));
-      if (/(^|\.)flatkey\.ai$/.test(host) || Date.parse(data.checkedAt)>now.getTime()
-        || Date.parse(data.checkedAt)<first || data.exact>data.sampled || data.domains>data.exact || data.sources.length>data.exact
-        || (data.exact>0 && (!data.domains || !data.sources.length))
-        || data.sources.some(s=>sourceFamily(s.url)===sourceFamily(url) || sourceFamily(s.url)==="flatkey.ai")
-        || [...seenDomains].some(h=>!/\.[a-z]{2,}$/i.test(h) || /\.(?:local|internal|localhost)$/.test(h))
-        || seenDomains.size>data.domains || (data.exact===data.sources.length && data.domains!==seenDomains.size)
-        || new Set(data.sources.map(s=>s.url)).size!==data.sources.length)
-        reject("请核对竞品页、实际引用样本、核查时间和去重数量。");
-      if (prev && (Date.parse(prev.checkedAt)>=Date.parse(data.checkedAt)
-        || prev.sources.some(s=>s.verified && !data.sources.some(x=>x.url===s.url))))
-        reject("请保留已复核的来源，勿重复或倒序写入样本。");
-      // Older collectors do not send the optional source classification.
+      const checked=Date.parse(data.checkedAt);
+      if (/(^|\.)flatkey\.ai$/.test(host) || checked>now.getTime() || checked<first ||
+          data.exact>data.sampled || data.domains>data.exact || (data.exact>0 && (!data.domains || !data.sources.length)) ||
+          data.sources.some(s=>sourceFamily(s.url)===sourceFamily(url) || sourceFamily(s.url)==="flatkey.ai" ||
+            !/\.[a-z]{2,}$/i.test(publicHost(s.url)) || /\.(?:local|internal|localhost)$/.test(publicHost(s.url))) ||
+          new Set(data.sources.map(s=>s.url)).size!==data.sources.length)
+        reject("请核对竞品页、实际引用来源、核查时间和去重数量。");
+      if (prev && (checked<Date.parse(prev.checkedAt) || data.exact<prev.exact || data.domains<prev.domains ||
+          data.sampled<prev.sampled)) reject("请沿用同一期次页面的累计数量，勿倒序写入。");
+
+      // A single page can span requests. Retain omitted URLs and their original
+      // observation time, including legacy rows that only had a page timestamp.
+      const sources=new Map<string,LinkComparison["sources"][number]>();
+      for (const source of prev?.sources??[]) sources.set(source.url,source);
+      let modified=!prev || checked!==Date.parse(prev.checkedAt) || data.sampled!==prev.sampled ||
+        data.exact!==prev.exact || data.domains!==prev.domains;
       for (const source of data.sources) {
-        const prior=prev?.sources.find(s=>s.url===source.url);
-        if (!source.kind && prior?.kind) source.kind=prior.kind;
+        const prior=sources.get(source.url);
+        const kind=source.kind??prior?.kind;
+        if (prior && checked===Date.parse(prior.observedAt??prev.checkedAt)) {
+          if (source.anchor!==prior.anchor || source.rel!==prior.rel || source.verified!==prior.verified || kind!==prior.kind)
+            reject("同一时间的来源证据冲突，请核实后按新的实际时间复查。");
+          continue;
+        }
+        sources.set(source.url,{...source,...(kind?{kind}:{}),observedAt:data.checkedAt});
+        modified=true;
       }
-      comparisons[key]=data;
+      const seenDomains=new Set([...sources.keys()].map(publicHost));
+      if (sources.size>data.exact || seenDomains.size>data.domains ||
+          data.domains-seenDomains.size>data.exact-sources.size)
+        reject("累计命中数或来源域数与已存明细不符，请核实后续传。");
+      if (!modified) continue;
+      const merged=[...sources.values()].map(s=>s.observedAt ? s : {...s,observedAt:prev.checkedAt});
+      comparisons[key]={...data,sources:merged};
+      changed=true;
     }
-    return {...book,comparisons};
+    return changed ? {...book,comparisons} : book;
   }
   if (op.action==="addSpanishCore") {
     const key=(s:string)=>s.normalize("NFKC").trim().toLowerCase().replace(/\s+/g," ");

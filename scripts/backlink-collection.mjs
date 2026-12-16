@@ -45,6 +45,26 @@ function publisher(url) {
   return host === "github.com" ? host + parsed.pathname.split("/").slice(0,3).join("/").toLowerCase() : host;
 }
 
+// The transport limits apply to one request, never to a page's evidence.
+function* comparisonChunks(row) {
+  const { sources,...page }=row;
+  if (!Array.isArray(sources) || new Set(sources.map(s=>s.url)).size!==sources.length)
+    throw new Error("Expected unique source URLs for "+row.url);
+  const empty=Buffer.byteLength(JSON.stringify({...page,sources:[]}));
+  let part=[], bytes=empty;
+  for (const source of sources) {
+    const size=Buffer.byteLength(JSON.stringify(source));
+    if (empty+size>125*1024) throw new Error("One reference exceeds the request limit.");
+    if (bytes+size+1>125*1024 && part.length) {
+      yield {...page,sources:part};
+      part=[]; bytes=empty;
+    }
+    bytes+=size+(part.length?1:0);
+    part.push(source);
+  }
+  yield {...page,sources:part};
+}
+
 let state = await request();
 if (readOnly) {
   console.log(JSON.stringify(state, null, 2));
@@ -111,20 +131,46 @@ if (readOnly) {
   } else if (command === "compare") {
     if (!input.period || !Array.isArray(input.items) || !input.items.length) throw new Error("Expected exact page samples.");
     const active=await request(undefined,true);
-    const pages=new Map(active.targets.flatMap(t=>t.serp?.pages.map(p=>[p.url,p.comparedAt])??[]));
+    const byPage=scope=>new Map(scope.targets.flatMap(t=>t.serp?.pages.map(p=>[p.url,p])??[]));
+    const pages=byPage(active);
     if (input.period!==active.period || input.items.some(i=>!pages.has(i.url))) throw new Error("Refresh the original SERP first.");
-    const items=input.items.filter(i=>!pages.get(i.url) || Date.parse(pages.get(i.url))<Date.parse(i.checkedAt));
-    for (let start=0;start<items.length;) {
-      const batch=items.slice(start,start+40);
-      while(batch.length && Buffer.byteLength(JSON.stringify(batch))>125*1024) batch.pop();
-      if(!batch.length) throw new Error("One sample exceeds the limit.");
+    const expected=new Map();
+    const chunks=[];
+    for (const row of input.items) {
+      const prior=expected.get(row.url);
+      const at=prior?.checkedAt??pages.get(row.url).comparedAt;
+      if (at && Date.parse(at)>Date.parse(row.checkedAt)) throw new Error("Older comparison for "+row.url);
+      // Equal timestamps can be a retry after any chunk was committed.
+      for (const chunk of comparisonChunks(row)) chunks.push(chunk);
+      const urls=prior?.urls??new Set();
+      for(const s of row.sources) urls.add(s.url);
+      expected.set(row.url,{urls,checkedAt:row.checkedAt,exact:row.exact});
+    }
+    for(let start=0;start<chunks.length;) {
+      const batch=[];
+      let bytes=2;
+      while(start<chunks.length && batch.length<40) {
+        const size=Buffer.byteLength(JSON.stringify(chunks[start]))+1;
+        if (bytes+size>126*1024) break;
+        bytes+=size;
+        batch.push(chunks[start++]);
+      }
+      if(!batch.length) throw new Error("One reference exceeds the request limit.");
       state=await request({version:state.version,change:{action:"compare",period:input.period,items:batch}});
-      start+=batch.length;
     }
     const after=await request(undefined,true);
-    const saved=new Map(after.targets.flatMap(t=>t.serp?.pages.map(p=>[p.url,p.comparedAt])??[]));
-    if (items.some(i=>saved.get(i.url)!==i.checkedAt)) throw new Error("Sample readback mismatch.");
-    console.log(JSON.stringify({before, version:state.version, compared:items.length}));
+    const saved=byPage(after);
+    let stored=0, remaining=0;
+    for(const [url,row] of expected) {
+      const page=saved.get(url);
+      if (after.period!==input.period || !Number.isSafeInteger(page?.storedSources) ||
+          Date.parse(page.comparedAt)!==Date.parse(row.checkedAt) || page.exactSources!==row.exact ||
+          page.storedSources<row.urls.size || page.storedSources>row.exact)
+        throw new Error("Comparison readback mismatch: "+url);
+      stored+=page.storedSources;
+      remaining+=page.exactSources-page.storedSources;
+    }
+    console.log(JSON.stringify({before,version:state.version,compared:expected.size,stored,remaining}));
   } else if (command === "propose") {
     if (!input.review || !Array.isArray(input.items) || Object.keys(input).some(k=>!["review","items"].includes(k)))
       throw new Error("Expected a review-only import.");
