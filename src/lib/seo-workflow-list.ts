@@ -2,10 +2,11 @@ import { isSeoKeywordLanguage, isSeoKeywordWork, isSeoKeywordText } from "./seo-
 import { groupApprovalPages, pendingTaskApproval } from "./seo-approval-display";
 import { dateInListRange, listDateRange, seoToday, validRange, type ListDatePreset } from "./seo-date-range";
 import { GROWTH_COUNTRIES, GROWTH_LANGUAGES } from "./seo-growth-markets";
-import { approvalItemNeedsHuman, approvalReviewReadiness, isContentWorkBoardTask, workflowApprovalEffectiveItemStatus, workflowTaskHasProgress, WORKFLOW_SITES, type WorkflowSnapshot, type WorkflowTask } from "./seo-workflow";
+import { approvalItemNeedsHuman, approvalReviewReadiness, isContentWorkBoardTask, workflowApprovalEffectiveItemStatus, workflowTaskHasProgress, WORKFLOW_SITES, type LoopWork, type WorkflowSnapshot, type WorkflowTask } from "./seo-workflow";
 
 export type WorkflowListReview = { id: string; title: string; key: string; languages: string[] };
 export type WorkflowListTask = Pick<WorkflowTask, "id" | "weekStart" | "title" | "siteDomain" | "business" | "country" | "language" | "kind" | "workClass" | "pageType" | "pageUrl" | "keyword" | "owner" | "dueAt" | "nextAction" | "failureReason"> & {
+  loopGroup?: LoopWork["group"];
   displayStatus: ReturnType<typeof workTaskStatus>;
   review: WorkflowListReview | null;
 };
@@ -27,6 +28,10 @@ export const workTaskTypes = [
   { value: "cluster", label: "集群交付" },
   { value: "promotion", label: "推广与内链" },
   { value: "review", label: "复盘" },
+  { value: "growth", label: "增长与下跌" },
+  { value: "delivery", label: "多语交付" },
+  { value: "models", label: "模型验收" },
+  { value: "hotfix", label: "热点验收" },
 ];
 
 export const contentWorkTaskTypes = workTaskTypes.filter(option =>
@@ -43,7 +48,8 @@ export const workTaskStatusOptions = [
   { value: "completed", label: "已验收" },
 ];
 
-export function editorialTaskType(task: Pick<WorkflowTask, "kind" | "workClass" | "pageType" | "pageUrl">) {
+export function editorialTaskType(task: Pick<WorkflowTask, "kind" | "workClass" | "pageType" | "pageUrl" | "loopWork"> & {loopGroup?: LoopWork["group"]}) {
+  if (task.loopWork || task.loopGroup) return task.loopWork?.group ?? task.loopGroup!;
   if (task.workClass === "content_refresh") return "content-refresh";
   if (task.workClass === "internal_linking") return "internal-linking";
   const blog = task.pageType === "blog" || /\/blog(?:\/|$)/.test(task.pageUrl ?? "");
@@ -81,6 +87,7 @@ export function parseWorkflowWorkPageQuery(params: URLSearchParams) {
 // Original task-list rules run against the canonical snapshot. Their output is
 // presentation data and is never an input to an approval or write transaction.
 export function workTaskStatus(task: WorkflowTask, data?: Pick<WorkflowSnapshot, "approvals" | "publications" | "workWeek"> | null) {
+  if (task.loopWork) return task.status === "verified" ? "completed" : task.status === "planned" ? "scheduled" : "accepted";
   const approvals = data?.approvals ?? [];
   const pending = pendingTaskApproval(task, approvals);
   if (!pending && approvals.some(approval => approval.siteDomain === task.siteDomain && approval.items.some(item =>
@@ -133,7 +140,7 @@ export function workflowWorkList(snapshot: WorkflowSnapshot): WorkflowWorkList {
     tasks: snapshot.tasks.map(task => {
       const { id, weekStart, title, siteDomain, business, country, language, kind, pageType, pageUrl, keyword, owner, dueAt, nextAction, failureReason } = task;
       return { id, weekStart, title, siteDomain, business, country, language, kind, ...(task.workClass ? { workClass: task.workClass } : {}), pageType, pageUrl, keyword, owner, dueAt, nextAction, failureReason,
-        displayStatus: workTaskStatus(task, snapshot), review: reviews.get(task.id) ?? null };
+        ...(task.loopWork ? { loopGroup: task.loopWork.group } : {}), displayStatus: workTaskStatus(task, snapshot), review: reviews.get(task.id) ?? null };
     }),
   };
 }
@@ -146,7 +153,9 @@ export function workflowWorkPage(snapshot: WorkflowSnapshot, filter: NonNullable
   const pendingRollback = new Set(list.workWeek?.pendingRollbackTaskIds);
   const outOfScope = new Set(snapshot.tasks.filter(t => isSeoKeywordWork(t, snapshot.publications)
     && (!isSeoKeywordLanguage(t.language) || t.keyword && !isSeoKeywordText(t.keyword))).map(t => t.id));
-  const scoped = list.tasks.filter(task => isContentWorkBoardTask(task)
+  const signalMatches = new Set(snapshot.tasks.filter(task => task.loopWork?.signals.some(s =>
+    [s.title,s.kind,s.reason,s.next,s.taskId].some(v => v?.toLowerCase().includes(filter.query.toLowerCase())))).map(t=>t.id));
+  const scoped = list.tasks.filter(task => (task.loopGroup || isContentWorkBoardTask(task))
     && (!outOfScope.has(task.id) || task.displayStatus === "completed" || task.review || pendingRollback.has(task.id))
     && (filter.site === "all" || task.siteDomain === filter.site)
     && (filter.country === "all" || task.country === filter.country) && (filter.language === "all" || task.language === filter.language)
@@ -157,7 +166,7 @@ export function workflowWorkPage(snapshot: WorkflowSnapshot, filter: NonNullable
     if ((filter.taskType !== "all" && editorialTaskType(task) !== filter.taskType)
       || !(filter.preset === "week" && overdue.has(task.id) || dateInListRange(task.dueAt, range))
       || (filter.status !== "all" && (filter.status === "active" ? task.displayStatus === "completed" : task.displayStatus !== filter.status))
-      || ![task.title, task.keyword, task.pageUrl, task.owner, task.review?.title].some(value => value?.toLowerCase().includes(query))) return false;
+      || !signalMatches.has(task.id) && ![task.title, task.keyword, task.pageUrl, task.owner, task.review?.title].some(value => value?.toLowerCase().includes(query))) return false;
     if (!task.review) return true;
     if (seen.has(task.review.key)) return false;
     seen.add(task.review.key);

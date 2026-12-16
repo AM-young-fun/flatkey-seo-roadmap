@@ -13,7 +13,7 @@ function holidayCarry(now=new Date()){
     const previousDay=day.format(date);
     const add=(stage)=>{if(!entries.has(stage))entries.set(stage,{stage,missed:previousDay})};
     if(date.getUTCDate()===1 || (weekday===1 && date.getUTCDate()<=3))add("monthly-review");
-    if(weekday===1)add("backlink-weekly");
+    // Backlinks are paused. Do not enqueue missed outreach on weekdays either.
     if(weekday===3)add("weekly-research");
     if(weekday===4){add("growth");add("weekly-review")}
   }

@@ -180,7 +180,9 @@ export function reviewGrowthHistoricalPeriods(ranks: GrowthRankEvidence[], revie
 export function buildGrowthWorkspace(input: GrowthWorkspaceInput, selectedSite?: string): GrowthWorkspace {
   const sites = GROWTH_SITES.map(site => ({ ...site })), goalSites = new Set(sites.filter(site => site.keywordGoals).map(site => site.domain));
   const now = stamp(input.generatedAt), topicIndex = new Map(input.topics.map(topic => [topic.id, topic]));
-  const liveTasks = input.tasks.filter(task => !task.deletedAt && task.channel !== "github" && task.channel !== "product" && goalSites.has(task.siteDomain));
+  const liveTasks = input.tasks.filter(task => !task.deletedAt
+    && !(task.kind === "review" && task.id.startsWith("seo-improve-"))
+    && task.channel !== "github" && task.channel !== "product" && goalSites.has(task.siteDomain));
   const liveTaskOrder = new Map(liveTasks.map((task, index) => [task.id, { task, index }]));
   const inventory = new Map(input.inventory.map(item => [item.url, item.lastSeen]));
   const targets = new Map<string, GrowthTarget>();

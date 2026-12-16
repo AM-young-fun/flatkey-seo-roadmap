@@ -291,6 +291,11 @@ for (const mode of ["preview", "database"]) {
     const history = await (await get({}, "?archive=1")).json();
     assert.deepEqual(history.reports.map(report => report.id), [second.id, first.id, inRange.id]);
     assert.equal(history.unread, 2);
+    // Older follow-up work remains actionable without polluting the inbox.
+    const selected = await (await get({}, "?archive=1&reportId="+older.id)).json();
+    assert.deepEqual(selected.reports.map(report=>report.id), [older.id]);
+    assert.equal(selected.unread,2);
+    assert.equal((await get({}, "?archive=1&reportId=invalid")).status,400);
     const [latest, prior] = history.reports;
     assert.equal(prior.read, true);
     assert.equal(latest.read, false);

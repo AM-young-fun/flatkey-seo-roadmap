@@ -7,7 +7,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { seoLoopStoredSchema, seoLoopRankingsSchema, type SeoLoopCommand, type SeoLoopEntry, type SeoLoopReport } from "@/lib/seo-loop";
 import { seoToday, shiftDay } from "@/lib/seo-date-range";
-import { workflowWeek } from "@/lib/seo-workflow";
+import { workScopes, prepareLoopWork } from "@/lib/seo-loop-work";
+import { workflowWeek, type WorkflowTask } from "@/lib/seo-workflow";
 import { WorkflowError, workflowHash } from "@/lib/seo-workflow-state";
 
 const kind = "seo_loop";
@@ -103,13 +104,63 @@ async function verifyTaskLinks(report: SeoLoopReport) {
   if (ids.size) throw new WorkflowError("task_not_found", "关联任务不存在或已删除，请核对 Flatkey 原任务 ID", 400);
 }
 
+// Locks and task events are shared with the ordinary workflow writer. The
+// report, task list, and action links must never commit independently.
+async function mirrorWork(tx: Prisma.TransactionClient, next: Row, previous?: Row, decisionId?: string) {
+  const scopes = workScopes(next.payload).filter(s => !decisionId || s.actions.some(a => a.id === decisionId));
+  // A correction may remove the last signal for a page. Keep the prior event
+  // history but take that review out of the active queue, without claiming QA.
+  if (!decisionId && previous?.payload.taskLinks) {
+    const keys=new Set(scopes.map(scope=>scope.key));
+    for (const scope of workScopes(previous.payload)) {
+      if (!keys.has(scope.key)) scopes.push({...scope, actions:[]});
+    }
+  }
+  if (!scopes.length) return;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('flatkey-seo-workflow-claims-v1'))`;
+  const existing = await tx.seoWorkflowRecord.findMany({
+    where: { kind: "task", siteDomain, OR: scopes.map(s => ({recordId: {startsWith:s.key}})) },
+    select:{payload:true}, orderBy:[{createdAt:"desc"},{recordId:"desc"}],
+  });
+  const tasks = existing.map(row => row.payload as unknown as WorkflowTask);
+  const links:Record<string,string> = decisionId ? {...next.payload.taskLinks} : {};
+  const creates:Prisma.SeoWorkflowRecordCreateManyInput[] = [];
+  const events:Prisma.SeoWorkflowEventCreateManyInput[] = [];
+  const now = new Date();
+  for (const scope of scopes) {
+    const current=tasks.find(t=>t.id===scope.key || t.id.startsWith(scope.key+"-"));
+    const { id, work }=prepareLoopWork(scope,next.payload,current,now,decisionId);
+    if (!id) continue;
+    for (const item of scope.actions) links[item.id]=id;
+    if (!work) continue;
+    const {key,kind,record,requestHash,mutation}=work;
+    const data={version:record.version, status:record.status, payload:record as unknown as Prisma.InputJsonValue};
+    if (record.version===1) creates.push({key,kind,recordId:id,siteDomain,weekStart:record.weekStart,...data});
+    else {
+      const updated=await tx.seoWorkflowRecord.updateMany({where:{key,kind,siteDomain,version:record.version-1},data});
+      if (updated.count!==1) conflict();
+    }
+    events.push({requestId:mutation.requestId,requestHash,recordKey:key,kind,version:record.version,payload:data.payload});
+  }
+  if (creates.length) await tx.seoWorkflowRecord.createMany({data:creates});
+  if (events.length) await tx.seoWorkflowEvent.createMany({data:events});
+  next.payload.taskLinks=links;
+}
+
 async function saveDatabase(command: SeoLoopCommand) {
   const recordId = idOf(command), key = kind + ":" + recordId;
   const row = await prisma.seoWorkflowRecord.findUnique({
     where: { key, kind, siteDomain }, select: { recordId: true, status: true, version: true, payload: true },
   });
   const previous = row ? decode(row) : undefined;
-  const next = apply(previous, command);
+  let next = apply(previous, command);
+  const shouldSync = command.action === "publish"
+    ? workScopes(next.payload).length > 0 || !!previous?.payload.taskLinks
+    : command.action === "decision" && workScopes(next.payload).some(scope => scope.actions.some(a => a.id === command.actionId));
+  // Upgrade old reports when the exact stored evidence is replayed. Preserve
+  // read state, notes and the original publication time.
+  if (next===previous && shouldSync && command.action==="publish" && !next.payload.taskLinks)
+    next={...next,version:next.version+1,payload:{...next.payload}};
   if (next === previous) return { id: recordId, version: next.version, changed: false };
   if (command.action === "publish" && command.report.actions.length) {
     await verifyTaskLinks(command.report);
@@ -119,19 +170,20 @@ async function saveDatabase(command: SeoLoopCommand) {
     });
     carryDecisions(next, previous, history.map(decode));
   }
-  const data = { status: next.status, version: next.version, payload: next.payload as Prisma.InputJsonValue };
   const weekStart = workflowWeek(new Date(next.payload.report.day + "T12:00:00+08:00"));
   const save = async (tx: Prisma.TransactionClient) => {
+    if (shouldSync) await mirrorWork(tx, next, previous, command.action==="decision" ? command.actionId : undefined);
+    const data = { status: next.status, version: next.version, payload: next.payload as Prisma.InputJsonValue };
     const result = previous
       ? await tx.seoWorkflowRecord.updateMany({ where: { key, kind, siteDomain, version: previous.version }, data })
       : await tx.seoWorkflowRecord.createMany({ skipDuplicates: true, data: { key, kind, recordId, siteDomain, weekStart, ...data } });
     if (result.count !== 1) conflict();
   };
-  // A human update only changes the small report row. If a collector changes the
-  // ranking evidence, commit both records together, or neither on any failure.
-  if (command.action === "publish" && previous?.payload.rankingsHash !== next.payload.rankingsHash) {
+  const changeRanks=command.action === "publish" && previous?.payload.rankingsHash !== next.payload.rankingsHash;
+  if (shouldSync || changeRanks) {
     await prisma.$transaction(async tx => {
       await save(tx);
+      if (!changeRanks || command.action !== "publish") return;
       const key = rankKind + ":" + recordId;
       if (!next.payload.rankingsHash) {
         await tx.seoWorkflowRecord.deleteMany({ where: { key, kind: rankKind, siteDomain } });
@@ -142,7 +194,7 @@ async function saveDatabase(command: SeoLoopCommand) {
         where: { key }, update: ranks,
         create: { key, kind: rankKind, recordId, siteDomain, weekStart, status: "saved", ...ranks },
       });
-    });
+    }, { maxWait:10_000, timeout:30_000 });
   } else {
     await save(prisma);
   }
@@ -201,7 +253,14 @@ export async function updateSeoLoop(localPreview: boolean, command: SeoLoopComma
 // The issue date and import time are independent of human read/decision updates.
 // Only small seo_loop rows are involved here. Ranking arrays use a separate kind.
 type View = "count" | "reports" | "rankings" | "archive";
-async function recent(view: Exclude<View, "count">) {
+async function recent(view: Exclude<View, "count">, exactId?:string) {
+  if (exactId) {
+    const row = await prisma.seoWorkflowRecord.findUnique({
+      where: { key: kind + ":" + exactId, kind, siteDomain },
+      select: { recordId:true, status:true, version:true, payload:true },
+    });
+    return row ? [decode(row)] : [];
+  }
   if (view === "archive") {
     const rows = await prisma.seoWorkflowRecord.findMany({
       where: { kind, siteDomain, recordId: period() }, select: { recordId: true, status: true, version: true, payload: true },
@@ -230,14 +289,15 @@ async function readRanks(localPreview: boolean, recordId: string, expected: stri
   return ranks.data;
 }
 
-export async function listSeoLoop(localPreview: boolean, view: View = "reports") {
+export async function listSeoLoop(localPreview: boolean, view: View = "reports", exactId?:string) {
   const preview = localPreview ? (await previewRows(previewFile())).sort(compareIssues) : null;
   const recordId = period();
   const archive = preview?.filter(row => row.recordId >= recordId.gte && row.recordId < recordId.lt);
-  const issues = view === "count" ? [] : !preview ? await recent(view)
+  const issues = view === "count" ? [] : !preview ? await recent(view, exactId)
+    : exactId ? preview.filter(row=>row.recordId === exactId)
     : view === "archive" ? archive ?? [] : view === "rankings" ? preview.filter(row => row.payload.rankingsHash).slice(0, 1)
     : preview.slice(0, 30);
-  const visible = archive ?? (view === "archive" ? issues : null);
+  const visible = archive ?? (!exactId && view === "archive" ? issues : null);
   const unread = visible ? visible.filter(row => row.status === "unread").length
     : await prisma.seoWorkflowRecord.count({ where: { kind, siteDomain, recordId, status: "unread" } });
   if (view === "count") return { unread };
@@ -252,5 +312,23 @@ export async function listSeoLoop(localPreview: boolean, view: View = "reports")
     }
     reports.push(entry);
   }
-  return { unread, reports };
+  const taskLinks=Object.fromEntries(issues.filter(row=>row.payload.taskLinks).map(row=>[row.recordId,row.payload.taskLinks!]));
+  return { unread, reports, ...(Object.keys(taskLinks).length ? {taskLinks} : {}) };
+}
+
+// This authenticated queue contains only pending internal reviews. It is
+// independent of plan capacity and the rolling report archive.
+export async function listLoopWork(localPreview: boolean) {
+  if (localPreview) return {work:[]};
+  const rows = await prisma.seoWorkflowRecord.findMany({
+    where: { kind: "task", siteDomain, recordId: { startsWith: "seo-improve-" }, status: { in: ["planned", "researching"] } },
+    select: {payload:true},
+  });
+  const work = rows.flatMap(row => {
+    const t = row.payload as unknown as WorkflowTask;
+    if (!t.loopWork || t.loopWork.withdrawn || t.deletedAt || t.kind !== "review" || t.source !== "automation" || t.siteDomain !== siteDomain) return [];
+    return [{taskId:t.id, title:t.title, pageUrl:t.pageUrl, group:t.loopWork.group,
+      status:t.status, dueAt:t.dueAt, signals:t.loopWork.signals}];
+  }).sort((a,b) => Date.parse(a.dueAt)-Date.parse(b.dueAt) || a.taskId.localeCompare(b.taskId));
+  return {work};
 }

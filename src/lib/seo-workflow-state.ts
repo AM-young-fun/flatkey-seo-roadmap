@@ -603,7 +603,7 @@ function assertOptimization(value: WorkflowOptimization, previous: WorkflowOptim
   }
 }
 
-export function prepareWorkflowMutation(input: unknown, all: WorkflowStoredRow[], actor: WorkflowActor, now = new Date(), articleLeaseTaskId?: string) {
+export function prepareWorkflowMutation(input: unknown, all: WorkflowStoredRow[], actor: WorkflowActor, now = new Date(), articleLeaseTaskId?: string, fromLoop = false) {
   const mutation = workflowMutationSchema.parse(input), kind = ACTION_KIND[mutation.action];
   const parsed = WORKFLOW_SCHEMAS[kind].parse(mutation.record);
   const checkTimes = (value: unknown) => {
@@ -629,6 +629,8 @@ export function prepareWorkflowMutation(input: unknown, all: WorkflowStoredRow[]
   if (kind === "task") {
     const task = record as WorkflowTask;
     const oldTask = previous as WorkflowTask | undefined;
+    if ((task.loopWork || oldTask?.loopWork || task.id.startsWith("seo-improve-")) && !fromLoop && !deletingTask)
+      reject("loop_work_managed", "请从工作任务中的原始信号更新处理记录。");
     // The server selects the new contract for new content; clients cannot opt out
     // by dropping the field. Original persisted records retain their old contract.
     if ((contentKinds.has(task.kind) || task.workClass) && (!oldTask && now >= new Date("2026-11-23T00:00:00Z") || oldTask?.workflowContract === "growth-v1.5")) task.workflowContract = "growth-v1.5";
@@ -812,13 +814,13 @@ function operationalWorkflowSnapshot(snapshot: WorkflowSnapshot, all: WorkflowSt
     if (task.weekStart < FIRST_OPERATIONAL_WEEK) return ["rackrate.org", "modelfit.cc"].includes(task.siteDomain)
       && !!task.pageUrl && pageBelongsToSite(task.pageUrl, task.siteDomain)
       && legacyPostReviewVersions.has(JSON.stringify([task.id, task.contentVersion, task.siteDomain, task.pageUrl, task.language]));
-    if (isCodexTrackedTask(task)) return workList;
+    if (isCodexTrackedTask(task) || task.loopWork) return workList && !task.loopWork?.withdrawn;
     return task.source === "human" || plans.some(plan => executablePlanIncludesTask(plan, task)) ||
       task.kind === "technical" && issueTasks.has(task.id);
   })
     .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt) || a.id.localeCompare(b.id));
   const activeTasks = scheduledTasks.filter(task => {
-    if (dueDay(task) > range.end || isCodexTrackedTask(task)) return false;
+    if (dueDay(task) > range.end || task.loopWork || isCodexTrackedTask(task)) return false;
     const isMoeContinuation = task.id === moeBlogTaskId && ["ready", "drafting"].includes(task.status);
     if (isMoeContinuation && !canClaimMoeBlogContinuation(task, tasks.find(row => row.id === moeBlogResearchId),
       plans.find(plan => plan.id === moeBlogPlanId), now)) return false;
@@ -871,7 +873,8 @@ function operationalWorkflowSnapshot(snapshot: WorkflowSnapshot, all: WorkflowSt
       timeZone: "Asia/Shanghai",
       asOf: now.toISOString(),
       catchUpDate: seoCatchUpDate(now),
-      overdueTaskIds: activeTasks.filter(task => dueDay(task) < today).map(task => task.id),
+      overdueTaskIds: [...activeTasks.filter(task => dueDay(task) < today),
+        ...visibleTasks.filter(task => task.loopWork && task.status !== "verified" && dueDay(task) < today)].map(task => task.id),
       pendingRollbackTaskIds: activeTasks.filter(task => pendingRollbacks.has(task.id)).map(task => task.id),
       reviewOrReleaseTaskIds: [...reviewOrReleaseTaskIds],
       dependencyStatuses: Object.fromEntries(tasks.filter(task => dependencies.has(task.id)).map(task => [task.id, task.status])),

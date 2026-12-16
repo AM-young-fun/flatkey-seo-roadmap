@@ -79,12 +79,48 @@ def allowed(tag):
 def planned(ts):
     return [t for t in ts if allowed(t.get("language")) and compatible(t.get("keyword") or "")]
 
+def repeated_window(root,gsc):
+    # One report per run day, but a repeated GSC cutoff is not a fresh measurement.
+    for file in sorted(root.parent.glob("20??-??-??/gsc.json"), reverse=True):
+        if file.parent.name >= root.name or not (file.parent/"daily.json").is_file():
+            continue
+        prior=value(file)
+        if prior.get("property")==gsc["property"] and not prior.get("gaps"):
+            return file.parent.name if prior.get("end","")>=gsc["end"] else None
+    return None
+
+
+def click_evidence(before,after,gsc,reused=None):
+    expected=[shift(gsc["end"],i) for i in range(-13,1)]
+    left,right=expected[:7],expected[7:]
+    missing=[d for src,days in ((before,left),(after,right)) for d in days if d not in src["dates"]]
+    problems=[]
+    if reused:problems.append(f"与 {reused} 回执相比，定稿截止日未推进")
+    if gsc["days"][-14:]!=expected or gsc["gaps"]:problems.append("定稿区间缺日或重复")
+    if missing:problems.append("同市场、原词和网址在 "+"、".join(missing)+" 缺行")
+    evidence=(f"GSC Web 洛杉矶 {left[0]} 至 {left[-1]} 与 {right[0]} 至 {right[-1]}，"
+              f"有记录 {7-sum(d in missing for d in left)}/7 与 {7-sum(d in missing for d in right)}/7 天。"
+              f"已返回行合计点击 {before['clicks']} → {after['clicks']}，展示 {before['impressions']} → {after['impressions']}。")
+    if problems:
+        direction="下滑" if before["clicks"]>after["clicks"] else "增长"
+        return (f"待核，不能判定真实{direction}。"+"，".join(problems)+"。"+evidence,
+                "按原词、原市场及原页核验定稿日期、缺行与页面总量。缺行不补零，待证据齐全再判断原因，暂不改稿或加推。")
+    return (evidence, "先拆解展示、点击率、需求、页面版本及注册。复用原任务，证据充分时送审加推或改进。")
+
+
+class GscGap(ValueError):
+    pass
+
+
 def sources(base,day):
     root=base/"data"/day
     gsc=value(root/"gsc.json")
     days=gsc["days"]
-    if gsc["gaps"] or days!=[shift(gsc["end"],n) for n in range(-27,1)] or gsc["end"]>gsc["cutoff"]:
-        raise ValueError("GSC final coverage missing. Reuse prior results and report the gap.")
+    expected=[shift(gsc["end"],n) for n in range(-27,1)]
+    if (gsc["gaps"] or days!=expected or gsc["end"]>gsc["cutoff"] or
+            gsc["start"]!=expected[0] or gsc["property"]!="sc-domain:flatkey.ai"):
+        missing=sorted((set(expected)-set(days))|set(gsc["gaps"]))
+        raise GscGap("定稿日期重复、缺失或来源范围不匹配。缺日 "+("、".join(missing) or "待核"))
     pages=set(value(root/"sitemap.json")["urls"])
     cat=value(root/"catalog.json")
     # Preserve historical pages and observed market, not inferred historic language.
@@ -108,12 +144,19 @@ def sources(base,day):
     current=collections.defaultdict(group_metrics)
     excluded=collections.Counter()
     for date in days:
-        gs=value(base/"gsc-final"/(date+".json"))
-        if not (gs["complete"] and gs["date"]==date and gs["dimensions"]==["country","page","query"] and
+        source=base/"gsc-final"/(date+".json")
+        if not source.is_file():raise GscGap(date+" 缺少定稿日回执")
+        gs=value(source)
+        if not (gs["complete"] and gs["date"]==date and gs.get("startDate")==gs.get("endDate")==date
+                and gs["dimensions"]==["country","page","query"] and
                 gs["dataState"]=="final" and gs["type"]=="web" and gs["aggregationType"]=="byPage"
-                and gs["property"]=="sc-domain:flatkey.ai"):raise ValueError("Incompatible GSC data")
+                and gs["property"]=="sc-domain:flatkey.ai"):raise GscGap(date+" 统计日或来源口径不匹配")
+        seen=set()
         for r in gs["rows"]:
-            iso,url,word=r["keys"]
+            raw=tuple(r["keys"])
+            if raw in seen:raise GscGap(date+" 原始查询重复")
+            seen.add(raw)
+            iso,url,word=raw
             market=MARKETS.get(iso.lower())
             if not market or not proper(url) or not safe(word) or not allowed(locale(url)) or not compatible(word):excluded["other"]+=1;continue
             k=(market,clean(word),url)
@@ -123,13 +166,22 @@ def sources(base,day):
                 excluded["otherLocale"]+=1;continue
             original.setdefault(k[:2],word)
             add(metrics[k],r)
-            if date in days[-7:]:add(current[k],r)
-            if date in days[-14:-7]:add(previous[k],r)
+            if date in days[-14:]:
+                bucket=current[k] if date in days[-7:] else previous[k]
+                add(bucket,r)
+                bucket.setdefault("dates",set()).add(date)
     return gsc,pages,rank,known,original,metrics,previous,current,excluded,cat
 
 def generate(base,day):
     root=base/"data"/day
-    gsc,pages,rank,known,words,metrics,before,now,skips,cat=sources(base,day)
+    try:
+        gsc,pages,rank,known,words,metrics,before,now,skips,cat=sources(base,day)
+    except GscGap as error:
+        # Do not replace the last good report or its workflow identifiers with partial totals.
+        reason="待核，不能判定真实下滑或增长。"+str(error)
+        dump(root/"daily-evidence-gap.json",dict(day=day,status="unverified",reason=reason))
+        raise GscGap(reason) from error
+    reused=repeated_window(root,gsc)
     plans=value(root/"plans.json")
     if plans["asOf"]!=day or plans["runDate"]!=day:raise ValueError("wrong plan date")
     week,nxt=plans["weeks"]
@@ -155,7 +207,7 @@ def generate(base,day):
         r=rank.get((c,q)) if k in rankKeys else None
         m=metrics.get(k)
         prev=old.get((c,q))
-        prior=(prev["rank"] if prev["checkedAt"]<r["checkedAt"] else prev["prior"]) if r and prev else None
+        prior=(prev["rank"] if prev["checkedAt"]<r["checkedAt"] else prev["prior"]) if r and prev and prev["url"] == url and prev["checkedAt"] <= r["checkedAt"] else None
         source=("SERP + GSC" if m else "SERP") if r else "GSC"
         table.append(dict(keyword=words[c,q],market=c,url=url,rank=r["rank"] if r else None,
                           impressions=metric(m,"impressions"),clicks=metric(m,"clicks"),position=metric(m,"position"),
@@ -188,6 +240,12 @@ def generate(base,day):
         c,url=r["market"],r["url"]
         if any(a["url"]==url for a in issues):continue
         omitted=r in missing
+        repeated=old.get((c,clean(r["keyword"])),{}).get("checkedAt")==r["checkedAt"]
+        if not omitted and repeated:
+            issues.append(action("排名下降",r["keyword"]+" · "+c,
+                "待核，不能判定真实下滑。重复使用上期自然实查，未取得独立新名次。",
+                "保留原任务及上期判断。等原期次新回执，不额外发起查词。",url,link(url)))
+            continue
         issues.append(action("技术检查" if omitted else "排名下降",r["keyword"]+" · "+c,
             (f"英语原词实查第 {r['rank']} 名，实际命中其他语言页。核对英语承接页，保留历史命中地址。" if not allowed(locale(url)) else f"实查第 {r['rank']} 名，实际命中页未出现在本次网站地图。" if omitted else f"原词从第 {r['prior']} 名移至第 {r['rank']} 名。"),
             "核对原地址、真实可用性、跳转及收录。模型列表隐藏与控制台支持分开核验。" if omitted else "核对同市场排名页、内容版本和竞争页，沿原任务验证原因。",url,link(url)))
@@ -206,8 +264,7 @@ def generate(base,day):
         delta=a["clicks"]-b["clicks"]
         if abs(delta)>=3 and a["impressions"]+b["impressions"]>=15:
             opportunities.append((abs(delta),k,"增长加推" if delta>0 else "点击下滑",
-                f"连续两段 7 天有回执，点击 {b['clicks']} → {a['clicks']}，展示 {b['impressions']} → {a['impressions']}。",
-                "先拆解曝光、点击率、需求、页面版本及注册。复用原任务，证据充分时送审加推或改进。"))
+                *click_evidence(b,a,gsc,reused)))
     for k,m in sorted(metrics.items()):
         if m["impressions"]>=100 and not m["clicks"] and metric(m,"position")<=20:
             opportunities.append((m["impressions"]/100,k,"点击率",f"28 天同市场原词 {m['impressions']} 次展示，0 点击，平均位置 {metric(m,'position')}。",
@@ -247,6 +304,9 @@ def generate(base,day):
     dump(root/"daily.json",entry)
     stats=dict(day=day,ranked=len(live),organicUrls=len({r['url'] for r in live}),matching=sum(r["source"]=="SERP + GSC" for r in live),signals=len(metrics),gscOnly=len(discoveries),screened=len(fresh),visible=len(visible),total=len(table),newActions=len(issues),kinds=dict(collections.Counter(a['kind'] for a in issues)),absent=len(hold),excluded=dict(skips))
     dump(root/"summary.json",stats)
+    gap=root/"daily-evidence-gap.json"
+    if gap.exists():
+        dump(gap,dict(value(gap),status="resolved",verifiedThrough=gsc["end"]))
     return stats
 
 def weekly_review(root,start):
@@ -322,29 +382,7 @@ def bundle(base,day):
         result["sections"].append(section("候选研究与正式排期",f"{reviewed} 复核的清单与当期周计划内原词及巡检跟进网址去重后，另有 {len(extras)} 个英西语原页研究方向。均未占用交付名额，先核同市场前十和已上线版本。"))
         result["actions"].extend(extras)
     write_weekly(root,result)
-    if (root/"astra-audit.json").exists():
-        a=value(root/"astra-audit.json");b=a["publishedBlogs"];tools=a["tools"];items=[]
-        checked=value(root/"astra-en-es.json") if (root/"astra-en-es.json").exists() else []
-        liveBlogs=[x for x in b["rows"] if allowed(locale(x["pageUrl"]))]
-        for x in liveBlogs:
-            finished=x["status"]=="verified"
-            items.append(action("热点 · 已验收" if finished else "热点 · 发布对账",x["keyword"],
-              x["market"]+" · 官网已核实上线 · "+("原任务已验收" if finished else "工作台为计划中，正式话题和关键词仍待绑定"),
-              "复查上线后第 7、14、28 天点击、注册与首次调用。" if finished else "核对原稿版本、正式原词和话题，沿原任务补齐发布回执。禁止重新发稿。",
-              x["pageUrl"],x["id"]))
-        for code,title in [("api-cost-calculator","API 成本计算器"),("video-timestamp-review","视频时间戳复核"),("persistent-request-builder","长任务请求构建器")]:
-            receipt="、".join(("测试" if r["domain"].startswith("staging") else "正式")+r["language"]+" "+str(r["status"] or "待核") for r in checked if r["code"]==code)
-            items.append(action("热点 · 工具验收","Astra · "+title,receipt or "待核对英语和西语的测试与正式地址。",
-               "核对英语和西语的真实输入、复制和导出、工具市场和获取 API Key。正式版获批并验收后再将博客、工具和同语种产品页互链。",SITE+"/tools/astra/"+code,
-               (a.get("taskIds") or {}).get(code)))
-        for x in a.get("research",[]):
-            if not allowed(x.get("language")) or not compatible(x["keyword"]):continue
-            items.append(action("热点 · 研究",x["keyword"],"已登记选题，须核对现有草稿、当前任务及同语种已发布文章。",
-             "核当地搜索结果与相同意图。复用草稿，仅在发布依据齐全时推进。",None,x["id"]))
-        dump(root/"astra.json",report(day,"-hotspot-astra","GPT-6.3 Astra · 热点专题",f"英语已上线 {len(liveBlogs)} 篇 · 需对账 {sum(x['status']!='verified' for x in liveBlogs)} 篇 · 3 个工具待验收","英语和西语 · 官网工具与博客",[
-          section("博客","工作台与 Blogger 分别核验。正式发布按原地址和原版本计一次。"),
-          section("工具",f"英西语测试站同语页面返回 200 共 {sum(r['status']==200 and (r.get('lang') or '').startswith(r['language']) and bool(r.get('h1')) for r in checked if r['domain'].startswith('staging'))} 项。正式站 {sum(r['status']==404 for r in checked if r['domain']== 'flatkey.ai')} 个抽查地址返回 404。确认正式可用后再补链接。")
-        ],items))
+    # Model examples and Astra releases require the independent asset_review.py checks.
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
@@ -354,3 +392,6 @@ if __name__=="__main__":
     dt.date.fromisoformat(args.day)
     print(json.dumps(generate(args.root,args.day),ensure_ascii=False))
     bundle(args.root,args.day)
+    from movements import generate as generate_movements
+    generate_movements(args.root, args.day)
+    print("rtk proxy node .local/seo-rank-loop/dashboard.cjs publish daily")

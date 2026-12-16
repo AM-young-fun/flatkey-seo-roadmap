@@ -179,7 +179,10 @@ test("configuration, verified runs and missing receipts are separate", () => {
 
 test("every enabled recurrence is on weekdays only with holiday checks and no early starts", () => {
   const active = config.tasks.filter(t => t.status === "ACTIVE");
-  assert.equal(active.length,11);
+  assert.equal(active.length,9);
+  const links = config.tasks.filter(t => t.name.startsWith("Flatkey 外链"));
+  assert.equal(links.length,2);
+  assert.ok(links.every(t => t.status === "PAUSED"));
   for(const t of active){
     assert.equal(t.workdaysOnly,true);
     assert.match(t.rrule,/BYDAY=(MO|TU|WE|TH|FR)(,(MO|TU|WE|TH|FR))*(;|$)/);

@@ -12,5 +12,5 @@ test("carry the holiday checks forward once, preserving the original calendar da
   assert.deepEqual(holidayCarry(new Date("2027-01-04T11:00:00+08:00")),[{stage:"monthly-review",missed:"2027-01-01"}]);
   assert.deepEqual(holidayCarry(new Date("2027-01-05T11:00:00+08:00")),[]);
   const stages=holidayCarry(new Date("2027-02-15T11:00:00+08:00")).map(r=>r.stage);
-  assert.deepEqual(stages,["backlink-weekly","weekly-research","growth","weekly-review"]);
+  assert.deepEqual(stages,["weekly-research","growth","weekly-review"]);
 });

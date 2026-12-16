@@ -45,6 +45,7 @@ export const seoLoopCommandSchema = z.discriminatedUnion("action", [
 ]);
 export const seoLoopStoredSchema = z.strictObject({
   report: seoLoopReportSchema,
+  taskLinks: z.record(actionId, workflowRecordIdSchema).optional(),
   decisions: z.record(actionId, z.strictObject(decisionFields).refine(hasNote, missingNote)),
   publishedAt: z.iso.datetime(),
   rankingsHash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
@@ -57,4 +58,4 @@ export type SeoLoopDecision = z.infer<typeof decision>;
 export type SeoLoopCommand = z.infer<typeof seoLoopCommandSchema>;
 export type SeoLoopStored = z.infer<typeof seoLoopStoredSchema>;
 export type SeoLoopEntry = SeoLoopReport & { version: number; read: boolean; decisions: SeoLoopStored["decisions"] };
-export type SeoLoopResponse = { unread: number; reports: SeoLoopEntry[] };
+export type SeoLoopResponse = { taskLinks?: Record<string, Record<string,string>>; unread: number; reports: SeoLoopEntry[] };
