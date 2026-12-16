@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from analyze import (ROOT, MARKETS, LOCALE, action, add, allowed, clean, compatible, dump,
+from analyze import (link_verified_pages, ROOT, MARKETS, LOCALE, action, add, allowed, clean, compatible, dump,
                      group_metrics, locale, metric, proper, report, safe, section, shift,
                      repeated_window, sources, value, weekly_review)
 
@@ -264,10 +264,10 @@ def generate(base, day, output=None):
             actions.append(action(kind,title,note + rank_note + "".join(descriptions),next_step(kind),
                                   url,tid,key=key))
     return write_reports(output, day, end, gsc["cutoff"], keys, evidence, checks, actions, complete, existing, reused, list(unbound.values()),
-                         daily_hash=hashlib.sha256(source).hexdigest())
+                         daily_hash=hashlib.sha256(source).hexdigest(), plans=plan)
 
 
-def write_reports(output, day, end, cutoff, keys, evidence, checks, actions, complete, existing=(), reused=None, unbound=(), daily_hash=None):
+def write_reports(output, day, end, cutoff, keys, evidence, checks, actions, complete, existing=(), reused=None, unbound=(), daily_hash=None, plans=None):
     coverage = {}
     for i, n in enumerate(DURATIONS):
         groups = Counter(row["comparisons"][i]["status"] for row in evidence)
@@ -288,6 +288,8 @@ def write_reports(output, day, end, cutoff, keys, evidence, checks, actions, com
             previous["reason"] = (note + previous["reason"])[:490]
         else:
             actions.append(action(kind,query+" · "+market,note,next_step(kind),url,row["taskId"],key=row["key"]))
+    if plans is not None:
+        link_verified_pages(actions, plans, end)
     counts = Counter(a["kind"] for a in actions)
     gaps = []
     for row in checks:

@@ -172,6 +172,46 @@ def sources(base,day):
                 bucket.setdefault("dates",set()).add(date)
     return gsc,pages,rank,known,original,metrics,previous,current,excluded,cat
 
+def link_verified_pages(actions, plans, final_day):
+    """Link a verified page revision without inventing a query or granting a new slot."""
+    from zoneinfo import ZoneInfo
+    by_url = collections.defaultdict(list)
+    open_pages = {t.get("pageUrl") for week in plans.get("weeks", []) for t in week.get("flatkeyTasks", [])
+                  if t.get("status") not in ("verified", "cancelled", "rejected")}
+    for row in plans.get("publications", []):
+        url = row.get("pageUrl")
+        if (row.get("siteDomain") != "flatkey.ai" or not proper(url) or url in open_pages
+                or row.get("kind") in ("translation", "backfill_translation")
+                or row.get("status") not in ("verified", "published")):
+            continue
+        by_url[url].append(row)
+    for item in actions:
+        if item.get("taskId") or not item.get("url"):
+            continue
+        rows = by_url.get(item["url"], [])
+        if len(rows) != 1:
+            continue
+        pub = rows[0]
+        market = pub.get("country")
+        lang = pub.get("language")
+        if (market not in ("US","ES") or not item["title"].endswith(" · "+market)
+                or not allowed(lang) or lang[:2].lower() != LOCALE[market] or locale(item["url"]) != LOCALE[market]
+                or pub["status"] != "verified" or not pub.get("contentVersion") or not pub.get("taskId")
+                or not pub.get("publishedAt")):
+            continue
+        stamp = dt.datetime.fromisoformat(pub["publishedAt"].replace("Z","+00:00"))
+        if stamp.tzinfo is None or stamp.astimezone(dt.timezone(dt.timedelta(hours=8))).date().isoformat() > plans["asOf"]:
+            continue
+        day = stamp.astimezone(ZoneInfo("America/Los_Angeles")).date().isoformat()
+        note = f"原页于洛杉矶 {day} 更新。"
+        if clean(item["title"][:-5]) != clean(pub.get("keyword") or ""):
+            note += "仅关联同页制作单，保留各自原词。"
+        if final_day < shift(day,7):
+            note += f"首个完整七天截至 {shift(day,7)}，待定稿后复核，当前变化不能归因于改版。"
+        item["taskId"] = pub["taskId"]
+        item["next"] = (note + item["next"])[:490]
+
+
 def generate(base,day):
     root=base/"data"/day
     try:
@@ -300,6 +340,7 @@ def generate(base,day):
         section("观察范围",f"当前列表展示 {len(visible)} / {len(table)} 组，先列自然名次，再按点击和展示列 GSC 观察。已保留完整本地明细。URL 含参数、未核实网页及跨语种非目标记录不作为新增任务。GSC 未返回的查询不计零，页面总量另查。"),
         section("工作周",f"本周 {week['start']} 至 {week['end']}，Flatkey 英西语共 {len(planned(week['flatkeyTasks']))} 项，下周 {len(planned(nxt['flatkeyTasks']))} 项。同一网址先查在途任务，系统不会修改已确认排期。")
     ],issues)
+    link_verified_pages(issues,plans,gsc["end"])
     entry["rankings"]=visible
     dump(root/"daily.json",entry)
     stats=dict(day=day,ranked=len(live),organicUrls=len({r['url'] for r in live}),matching=sum(r["source"]=="SERP + GSC" for r in live),signals=len(metrics),gscOnly=len(discoveries),screened=len(fresh),visible=len(visible),total=len(table),newActions=len(issues),kinds=dict(collections.Counter(a['kind'] for a in issues)),absent=len(hold),excluded=dict(skips))
@@ -360,7 +401,7 @@ def bundle(base,day):
     for d,ts in sorted(groups.items(),key=lambda a:a[0] or ''):
         secs.append(section((d or "待核日期")+f" · {len(ts)} 项","、".join(t["keyword"] or t["title"] for t in ts if t["status"]!="verified") or "本日事项已验收。"))
     candidates=[a for a in entry["actions"] if not a["taskId"]]
-    secs.append(section("新增建议",f"{len(candidates)} 个方向尚未匹配唯一在途任务。先查原页、待审和预留意图。研究通过后再分配确认可用的名额，热点走独立通道。"))
+    secs.append(section("新增建议",f"{len(candidates)} 个方向尚未匹配唯一原单。先查原页、待审和预留意图。研究通过后再分配确认可用的名额，热点走独立通道。"))
     actions=[action("周计划审核","核定下周安排与增量研究",f"原计划待跟进 {len(active)} 项，增量线索 {len(candidates)} 项。","对照正式排期与周四复盘，确认应沿原任务补证的页面、独立加推及需调整的事项。选择跟进不会自动发布或改期。",key=week["start"])]
     for t in active:
         actions.append(action("原排期",t["title"],f"{t['dueDate']} · {t['country']} · {t['status']} · {t['keyword'] or '待核原词'}",
