@@ -46,8 +46,8 @@ export function SeoOverview() {
     <div className={styles.content}>
       <h1 className={styles.title}>流量与 SEO 总览</h1>
       <OverviewGoalSection traffic={goal} />
-      <TrafficRegistrationSummary dates={context} read={traffic} />
       <OverviewWeeklyDelivery />
+      <TrafficRegistrationSummary dates={context} read={traffic} />
       <OverviewKeywordProgress growth={growth} />
       <OverviewTopicNetwork />
       <OverviewExecutionProgress />

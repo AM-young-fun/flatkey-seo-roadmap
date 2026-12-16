@@ -120,14 +120,24 @@ test("rolling panels keep a fixed LA cutoff while unrelated archive reads load",
   rangeReady=true; activeRange={start:"2026-11-21",end:"2026-11-27"};
   const html=render(React.createElement(SeoTrafficPeriods,{overview:{...overviewRange,modules:{complete:false,sessions:{}},moduleDays:[],daily:[]}}));
   assert.match(html,/近 7 天/);assert.match(html,/近 30 天/);
-  assert.doesNotMatch(html,/完整自然月|周度环比/);
+  assert.doesNotMatch(html,/完整自然月|周度环比|六站周流量趋势/);
  } finally {rangeReady=true;automaticRange=true;activeRange=overviewRange;overviewReads.clear();}
 });
 
-test("overview omits the standalone cluster breakdown", () => {
-  const html = render(React.createElement(SeoOverview));
-  assert.match(html, /SEO 总成果流量趋势[\s\S]*上榜关键词数趋势/);
-  assert.doesNotMatch(html, /集群站点流量趋势/);
+test("overview places the latest delivery card after goals and before traffic", () => {
+  const url = "/api/seo/overview-progress?view=weekly-delivery";
+  overviewReads.set(url, { data: { weeks: [
+    { start: "2026-12-11", end: "2026-12-17", inProgress: true, blog: 297, landing: 9 },
+    { start: "2026-12-04", end: "2026-12-10", inProgress: false, blog: 300, landing: 8 },
+  ] } });
+  try {
+    const html = render(React.createElement(SeoOverview));
+    assert.match(html, /收官季目标进度[\s\S]*最近一周博客与落地页交付[\s\S]*SEO 总成果流量趋势[\s\S]*上榜关键词数趋势/);
+    assert.match(html, /2026-12-17[\s\S]*本周进行中[\s\S]*<dt>博客<\/dt><dd>297<\/dd>[\s\S]*<dt>落地页<\/dt><dd>9<\/dd>/);
+    assert.doesNotMatch(html, /datetime="2026-12-04"|集群站点流量趋势/);
+  } finally {
+    overviewReads.delete(url);
+  }
 });
 
 test("work date filtering keeps the filters interactive and only retains stale rows while the list loads",()=>{

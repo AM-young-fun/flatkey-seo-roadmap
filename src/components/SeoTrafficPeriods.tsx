@@ -115,23 +115,6 @@ function ModuleShares({ range, overview }: { range: DateRange; overview: Traffic
   </section>;
 }
 
-function WeeklyTrafficTrend({ end }: { end: string }) {
-  const read = useSeoRead<{ weeks: Array<DateRange & { sessions: number | null }> }>(
-    "/api/seo/acquisition-period?" + new URLSearchParams({ view: "weekly-trend", end }),
-    { showFeedback: false, ttlMs: 120_000 },
-  );
-  return <section className={styles.weeklyTrend} aria-label="六站周流量趋势" aria-busy={read.pending || undefined}>
-    <h3>六站周流量趋势</h3>
-    <p className={styles.note}>最近 8 个完整周，按洛杉矶时间周日至周六统计。合计六站自然搜索和非广告引荐，缺站周留空。</p>
-    {read.error ? <div className="loadError" role="alert"><span>{read.error}</span>
-      <button type="button" onClick={read.retry}>重试周流量</button></div>
-      : read.pending && !read.data ? <p className={styles.note} role="status">正在读取周流量…</p>
-        : <LinePlot rows={read.data?.weeks.map(week => ({
-          label: week.end.slice(5), detailLabel: `${week.start} — ${week.end}`, value: week.sessions,
-        })) ?? []} unit="次会话" detailUnit="次" series={["SEO 成果会话"]} interval="周" />}
-  </section>;
-}
-
 const periods = [
   { key: "week", tab: "近 7 天", title: "滚动 7 天环比", note: "洛杉矶完整日 · 六站 SEO 成果" },
   { key: "month", tab: "近 30 天", title: "滚动 30 天环比", note: "洛杉矶完整日 · 六站 SEO 成果" },
@@ -192,6 +175,5 @@ export function SeoTrafficPeriods({ overview, cutoff }: { overview: TrafficOverv
       </div>}
     </div>)}
     <OverviewPageGroupTraffic cutoff={end} />
-    <WeeklyTrafficTrend end={end} />
   </>;
 }
