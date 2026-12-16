@@ -31,6 +31,11 @@ export function workTaskIdFromRoute(segment: string) {
   return segment.replace(/%3a/gi, ":");
 }
 
+export function backlinkTaskHref(task: { id: string; siteDomain: string }) {
+  return task.siteDomain === "flatkey.ai" && task.id.endsWith("-backlink-review")
+    ? `/backlinks?taskId=${encodeURIComponent(task.id)}` : null;
+}
+
 export function workTaskHref(task: { id: string; weekStart?: string }, filters?: URLSearchParams) {
   const query = new URLSearchParams(task.weekStart ? { week: task.weekStart } : undefined);
   for (const key of taskFilterKeys) {

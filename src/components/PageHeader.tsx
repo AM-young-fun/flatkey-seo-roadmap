@@ -2,7 +2,7 @@
 
 import Link from "@/components/AppLink";
 import { useEffect, useState } from "react";
-import { ChartNoAxesCombined, CircleCheck, Clock3, KeyRound, LayoutDashboard, ListTodo, LogOut, Search, TrendingUp } from "lucide-react";
+import { ChartNoAxesCombined, CircleCheck, Clock3, KeyRound, LayoutDashboard, Link2, ListTodo, LogOut, Search, TrendingUp } from "lucide-react";
 import { usePreviewMode } from "./PreviewMode";
 import { dashboardStore } from "@/lib/dashboard-client";
 import { clientReadCache } from "@/lib/client-read-cache";
@@ -16,10 +16,11 @@ const workspaceLinks = [
   ["work", "/work", "工作任务", ListTodo],
   ["opportunities", "/opportunities", "关键词目标", Search],
   ["optimization-effects", "/optimization-effects", "优化效果", TrendingUp],
+  ["backlinks", "/backlinks", "外链建设", Link2],
   ["automations", "/automations", "定时任务", Clock3],
 ] as const;
 export function PageHeader({ active, marketControl = true }: {
-  active: "loading" | "overview" | "keywords" | "manage" | "traffic" | "pages" | "records" | "clusters" | "work" | "approvals" | "opportunities" | "rankings" | "deliveries" | "optimizations" | "issues" | "runs" | "credentials" | "automations" | "optimization-effects";
+  active: "loading" | "overview" | "keywords" | "manage" | "traffic" | "pages" | "records" | "clusters" | "work" | "approvals" | "opportunities" | "rankings" | "deliveries" | "optimizations" | "issues" | "runs" | "credentials" | "automations" | "optimization-effects" | "backlinks";
   marketControl?: boolean;
 }) {
   const preview = usePreviewMode();

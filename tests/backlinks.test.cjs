@@ -1,0 +1,195 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const ts = require("typescript");
+require.extensions[".ts"] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, file);
+
+const { BacklinkError, readBacklinkBook, changeBacklinkBook } = require("../src/lib/backlinks.ts");
+const { budgetFor, estimate, reviewDate } = require("../src/lib/backlink-types.ts");
+const now = new Date("2026-11-30T16:30:00Z"); // Already December 1 in Beijing.
+const budget = { referenceCents: 70_000, ceilingCents: 90_000 };
+const source = {
+  name: "Sample publisher", category: "gateway", channel: "editorial", market: "US",
+  keyword: "sample gateway", sourceUrl: "https://publisher.example/article",
+  targetUrl: "https://flatkey.ai/gateway", contact: "editor@publisher.example",
+  pitch: "Routing example", draft: "Could you review this example?",
+};
+const quote = {
+  month: "2026-12", amountCents: 74_000, extraCents: 1_000, visits: 2500,
+  rateBps: 200, cacCents: 2000, evidence: "Comparable click records, one placement",
+};
+const verification = {
+  action: "verify", url: "https://publisher.example/updated", date: "2026-12-01",
+  anchor: "Flatkey", rel: "nofollow", note: "Checked destination and attribution",
+};
+const measurement = { action: "measure", visits: 34, signups: 5, payers: 2, note: "Same cohort" };
+const create = (values = {}, book = { items: [], budget }) =>
+  changeBacklinkBook(book, { action: "create", values: { ...source, ...values } }, now);
+const apply = (book, change, at = now) => changeBacklinkBook(book, { id: book.items[0].id, ...change }, at);
+const advance = (book, ...steps) => steps.reduce((state, next) => apply(state, { action: "advance", next, note: "Recorded " + next }), book);
+const offer = (book, overrides = {}) => apply(book, { action: "offer", quote: { ...quote, ...overrides } });
+const decide = (book, next) => apply(book, { action: "decide", quoteId: book.items[0].expenses[0].id, next, note: "Recorded " + next });
+const rejected = fn => assert.throws(fn, error => error instanceof BacklinkError && error.status === 400);
+
+test("private candidate imports preserve prior work, cannot inject commitments or override the configured budget", () => {
+  const empty = readBacklinkBook(null);
+  rejected(() => offer(create({}, empty)));
+  const seed = { ...source, id: "example", taskId: "seo-example-backlink-review", priceCents: 5400 };
+  const ingest = (book, items, policy = budget) => changeBacklinkBook(book, { action: "import", items, budget: policy }, now);
+  rejected(() => ingest(empty, [seed], { referenceCents: 200, ceilingCents: 100 }));
+  rejected(() => ingest(empty, [{ ...seed, stage: "approved", expenses: [] }]));
+  const book = ingest(empty, [seed, { ...seed, id: "duplicate", sourceUrl: "https://www.publisher.example/other" }]);
+  assert.equal(book.items.length, 1);
+  assert.equal(book.items[0].stage, "candidate");
+  assert.equal(book.items[0].taskId, seed.taskId);
+  assert.deepEqual(book.items[0].expenses, []);
+  assert.deepEqual(book.budget, budget);
+  const reviewed = advance(book, "pending");
+  const another = { ...seed, id: "another", sourceUrl: "https://another.example/" };
+  rejected(() => ingest(reviewed, [another], { ...budget, ceilingCents: budget.ceilingCents + 1 }));
+  rejected(() => ingest(reviewed, [{ ...another, id: seed.id }]));
+  const updated = ingest(reviewed, [{ ...seed, draft: "Unsaved replacement" }, another]);
+  assert.equal(updated.items.length, 2);
+  assert.deepEqual(updated.items.find(row => row.id === seed.id), reviewed.items[0]);
+});
+
+test("sources require legitimate URLs and may not inject approvals, task ids or spend", () => {
+  assert.deepEqual(readBacklinkBook(null).items, []);
+  for (const invalid of [
+    { sourceUrl: "javascript:alert(1)" }, { sourceUrl: "https://user:pass@publisher.example" },
+    { targetUrl: "https://flatkey.ai.example/" }, { targetUrl: "https://notflatkey.ai/" },
+    { stage: "approved" }, { taskId: "invented" }, { expenses: [] },
+  ]) rejected(() => create(invalid));
+  assert.throws(() => apply(create(), { action: "note", note: "Test", id: "absent" }), { status: 404 });
+});
+
+test("one record per publisher even after closing, with a separate identity per GitHub repo", () => {
+  const book = advance(create(), "closed");
+  rejected(() => create({ sourceUrl: "https://www.PUBLISHER.example./other?ref=2", market: "BR" }, book));
+  const github = create({ sourceUrl: "https://github.com/org/list#about" }, book);
+  rejected(() => create({ sourceUrl: "https://github.com/Org/List/blob/main/README.md" }, github));
+  const other = create({ sourceUrl: "https://github.com/org/another" }, github);
+  assert.equal(other.items.length, 3);
+  rejected(() => apply(other, { action: "edit", values: source }));
+});
+
+test("review locks submitted material, a return unlocks editing and requires a new approval", () => {
+  for (const field of ["draft", "pitch", "contact"]) rejected(() => advance(create({ [field]: " " }), "pending"));
+  const candidate = create();
+  rejected(() => advance(candidate, "approved"));
+  const pending = advance(candidate, "pending");
+  rejected(() => advance(pending, "contacted"));
+  const approved = advance(pending, "approved");
+  const change = { action: "edit", values: { ...source, draft: "Revised" } };
+  for (const locked of [pending, approved]) {
+    rejected(() => apply(locked, change));
+    const revised = apply(advance(locked, "candidate"), change);
+    assert.equal(revised.items[0].draft, "Revised");
+    assert.equal(locked.items[0].draft, source.draft);
+    rejected(() => advance(revised, "contacted"));
+  }
+});
+
+test("GPU is preparation-only; task-linked sources cannot switch target or publisher", () => {
+  const gpu = create({ category: "gpu", channel: "research" });
+  assert.equal(apply(gpu, { action: "note", note: "Prepare questions" }).items[0].history[0].note, "Prepare questions");
+  rejected(() => advance(gpu, "pending"));
+  rejected(() => offer(gpu));
+  rejected(() => apply(gpu, { action: "edit", values: source }));
+  const linked = create();
+  linked.items[0].taskId = "example-review";
+  for (const values of [{ targetUrl: "https://flatkey.ai/" }, { sourceUrl: "https://another.example/" }])
+    rejected(() => apply(linked, { action: "edit", values: { ...source, ...values } }));
+});
+
+test("contact and publication require actual evidence and a matching source, with Beijing follow-ups", () => {
+  const approved = advance(create(), "pending", "approved");
+  rejected(() => apply(approved, verification));
+  rejected(() => apply(approved, { action: "advance", next: "contacted", note: "  " }));
+  rejected(() => apply(approved, { action: "advance", next: "contacted", note: "Receipt", date: "2026-12-02" }));
+  const contacted = advance(approved, "contacted");
+  assert.equal(contacted.items[0].nextDate, "2026-12-08");
+  const reply = advance(contacted, "replied");
+  rejected(() => apply(reply, measurement));
+  for (const invalid of [{ url: "https://other.example/" }, { note: "" }, { date: "2026-12-02" }, { anchor: "" }])
+    rejected(() => apply(reply, { ...verification, ...invalid }));
+  const live = apply(reply, verification);
+  assert.equal(live.items[0].publication.url, verification.url);
+  assert.equal(live.items[0].nextDate, "2026-12-08");
+  const closed = advance(live, "closed");
+  rejected(() => advance(closed, "candidate"));
+  rejected(() => apply(closed, { action: "note", note: "Follow up" }));
+});
+
+test("live reviews validate the funnel and schedule days 7, 14, 28, 30 and 90", () => {
+  const live = apply(advance(create(), "pending", "approved", "contacted"), verification);
+  rejected(() => apply(live, { ...measurement, signups: 35 }));
+  rejected(() => apply(live, { ...measurement, payers: 6 }));
+  const reviewed = apply(live, measurement, new Date("2026-12-07T16:00:00Z"));
+  assert.deepEqual(reviewed.items[0].metrics, { visits: 34, signups: 5, payers: 2, date: "2026-12-08" });
+  assert.equal(reviewed.items[0].nextDate, "2026-12-15");
+  const dates = ["2026-12-01", "2026-12-08", "2026-12-15", "2026-12-29", "2026-12-31", "2027-03-01"];
+  dates.forEach((day, index) => assert.equal(reviewDate(dates[0], day), dates[index + 1]));
+});
+
+test("sponsored or funded placements need sponsored attribution, including later offers", () => {
+  const contacted = advance(create(), "pending", "approved", "contacted");
+  const sponsor = advance(create({ channel: "sponsor" }), "pending", "approved", "contacted");
+  for (const placement of [sponsor, decide(offer(contacted), "reserved")]) {
+    rejected(() => apply(placement, verification));
+    for (const rel of ["sponsored", "both"]) assert.equal(apply(placement, { ...verification, rel }).items[0].stage, "live");
+  }
+  rejected(() => decide(offer(apply(contacted, verification)), "reserved"));
+});
+
+test("quote inputs require whole cents, valid months and attributable conversion evidence before approval", () => {
+  for (const invalid of [{ amountCents: 1.5 }, { amountCents: 0 }, { extraCents: -1 }, { rateBps: 10001 }, { month: "2026-13" }, { evidence: "" }])
+    rejected(() => offer(create(), invalid));
+  for (const field of ["visits", "cacCents", "rateBps"]) rejected(() => decide(offer(create(), { [field]: 0 }), "reserved"));
+  const pending = offer(create());
+  rejected(() => decide(pending, "paid"));
+  rejected(() => offer(pending));
+  rejected(() => advance(pending, "closed"));
+});
+
+test("reference is flexible, reservation and payment occupy one amount, committed costs cannot be silently removed", () => {
+  const pending = offer(create());
+  assert.deepEqual(budgetFor(pending, quote.month), { paid: 0, reserved: 0, pending: 75000, used: 0, left: 90000 });
+  const reserved = decide(pending, "reserved");
+  assert.ok(budgetFor(reserved, quote.month).used > budget.referenceCents);
+  assert.equal(budgetFor(reserved, quote.month).left, 15000);
+  rejected(() => advance(reserved, "closed"));
+  rejected(() => decide(reserved, "reserved"));
+  const paid = decide(reserved, "paid");
+  assert.deepEqual(budgetFor(paid, quote.month), { paid: 75000, reserved: 0, pending: 0, used: 75000, left: 15000 });
+  assert.equal(paid.items[0].expenses[0].receipt, "Recorded paid");
+  rejected(() => decide(paid, "paid"));
+  rejected(() => decide(paid, "cancelled"));
+});
+
+test("cap includes fees across publishers; cancellation frees funds, subsequent months stay independent", () => {
+  const first = decide(decide(offer(create()), "reserved"), "paid");
+  const second = create({ sourceUrl: "https://second.example/" }, first);
+  const tooMuch = offer(second, { amountCents: 14001 });
+  rejected(() => decide(tooMuch, "reserved"));
+  const pending = offer(decide(tooMuch, "cancelled"), { amountCents: 14000 });
+  const exact = decide(pending, "reserved");
+  assert.equal(budgetFor(exact, quote.month).left, 0);
+  assert.equal(budgetFor(decide(exact, "cancelled"), quote.month).left, 15000);
+  const renewal = decide(offer(exact, { month: "2027-01" }), "reserved");
+  assert.equal(budgetFor(renewal, "2027-01").left, 15000);
+  assert.equal(budgetFor(renewal, quote.month).left, 0);
+});
+
+test("quote estimate respects acquisition value, outstanding budget and additional fees", () => {
+  const estimateWith = (fields, left = 90000) => estimate({ ...quote, ...fields }, left, budget.ceilingCents);
+  assert.equal(estimateWith({ visits: 300 }).maximum, 11000);
+  assert.equal(estimateWith({ visits: 0 }).maximum, 0);
+  const adjusted = estimateWith({ amountCents: 14000 }, 15000);
+  assert.equal(adjusted.maximum, 14000);
+  assert.equal(adjusted.newTotal, budget.ceilingCents);
+  assert.equal(adjusted.exceeds, false);
+  assert.equal(estimateWith({ amountCents: 14001 }, 15000).exceeds, true);
+});

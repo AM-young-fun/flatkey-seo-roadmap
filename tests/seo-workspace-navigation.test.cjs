@@ -3,7 +3,14 @@ const { test } = require("node:test");
 const fs = require("node:fs");
 const ts = require("typescript");
 require.extensions[".ts"] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, file);
-const { workspaceRedirectHref, executionViewRoutes, workTaskHref, workTaskIdFromRoute, workTaskListHref, workPlanTaskFilters } = require("../src/lib/seo-workspace-routes.ts");
+const { workspaceRedirectHref, executionViewRoutes, workTaskHref, workTaskIdFromRoute, workTaskListHref, workPlanTaskFilters, backlinkTaskHref } = require("../src/lib/seo-workspace-routes.ts");
+
+test("only Flatkey backlink reviews return to their own backlink records", () => {
+  const task = { id: "task:example-backlink-review", siteDomain: "flatkey.ai" };
+  assert.equal(backlinkTaskHref(task), "/backlinks?taskId=task%3Aexample-backlink-review");
+  assert.equal(backlinkTaskHref({ ...task, id: "task:example-optimization" }), null);
+  assert.equal(backlinkTaskHref({ ...task, siteDomain: "example.org" }), null);
+});
 
 test("legacy execution views return to their actionable workspace", () => {
   assert.equal(executionViewRoutes.deliveries, "/deliveries");

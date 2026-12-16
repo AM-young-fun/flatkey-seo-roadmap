@@ -74,6 +74,13 @@ const { SeoWorkWorkspace } = require("../src/components/SeoWorkWorkspace.tsx");
 const { PageHeader } = require("../src/components/PageHeader.tsx");
 const { PreviewModeProvider } = require("../src/components/PreviewMode.tsx");
 
+test("backlinks is a standalone active item in the shared workspace menu",()=>{
+  const html=render(React.createElement(PageHeader,{active:"backlinks",marketControl:false}));
+  const nav=html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
+  assert.match(nav,/优化效果[\s\S]*?href="\/backlinks"[^>]*aria-current="page"[^>]*>[\s\S]*?外链建设[\s\S]*?定时任务/);
+  assert.equal(nav.match(/aria-current="page"/g)?.length,1);
+});
+
 test("credentials follow schedule in the main menu and logout is an independent sidebar action",()=>{
   const html=render(React.createElement(PageHeader,{active:"credentials",marketControl:false}));
   const nav=html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
