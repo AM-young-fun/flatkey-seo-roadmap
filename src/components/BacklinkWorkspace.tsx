@@ -153,7 +153,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
     setSelected("");setError("");setNotice("");setFile(undefined);setInitial(undefined);
   }
   function createSource(defaults?:SourceDefaults) {
-    if (locked.current) return;
+    if (locked.current || loading) return;
     close();setInitial(defaults);setSelected("_new");
   }
   async function save(change: Record<string, unknown>) {
@@ -208,7 +208,8 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
     {!selected&&!file&&alert}
     {loading && !data && <PageLoading label="正在读取外链台账…"/>}
     {error && !data && <Button className="ui-button" onClick={()=>setRefresh(x=>x+1)}>重试</Button>}
-    {data&&<div inert={loading} aria-busy={loading}>
+    {data && loading && !selected && <PageLoading label="正在刷新台账，仍可筛选和查看来源…" shared/>}
+    {data&&<div>
       <div className={s.grid}>
         <section className={s.budget} aria-label="月度预算">
           <div className={s.row}>
@@ -237,7 +238,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
         <div className={s.tabs} role="group" aria-label="外链视图">{(Object.keys(filters) as Filter[]).map(k=><Button key={k} aria-pressed={tab===k} onClick={()=>selectTab(k)}>
           {filters[k]}{k==="free-review"&&<span className={s.tabCount}>{freeCandidates.length}</span>}
         </Button>)}</div>
-        {tab==="scope"?<BacklinkScope data={data} onShow={show} onCreate={createSource} save={save} saving={saving}/>:<>
+        {tab==="scope"?<BacklinkScope data={data} onShow={show} onCreate={createSource} save={save} saving={saving} refreshing={loading}/>:<>
         <div className={s.filters}>
           <Input allowClear className={s.search} prefix={<Search size={15} color="#79889e"/>} value={search} placeholder="搜索来源、关键词、网址或负责人" aria-label="搜索外链" onChange={e=>{setSearch(e.target.value);setPage(1);}}/>
           <UiSelect aria-label="方向" options={options("全部方向",categories)} value={category} onChange={v=>{setCategory(v);setPage(1);}}/>
@@ -291,11 +292,14 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
         </>}
       </section>
     </div>}
-    <Drawer title={item?.name??"新增来源"} open={!!selected} onClose={close} size={640} destroyOnHidden mask={{closable:!saving}} keyboard={!saving}>
+    <Drawer title={item?.name??(selected==="_new"?"新增来源":"来源详情")} open={!!selected} onClose={close} size={640} destroyOnHidden mask={{closable:!saving}} keyboard={!saving}>
       {alert}
-      {item&&data?<BacklinkDetail key={item.id} {...{data,item,month,save,saving,focusCost}}/>:selected==="_new"?<BacklinkEditor initial={initial} scope={data?.scope} save={save} saving={saving}/>:null}
+      {loading && selected && <p className={s.hint} role="status">正在刷新台账，更新完成后可编辑。</p>}
+      <fieldset disabled={loading} className={s.detailFrame}>
+        {item&&data?<BacklinkDetail key={item.id} {...{data,item,month,save,saving,focusCost}}/>:selected==="_new"?<BacklinkEditor initial={initial} scope={data?.scope} save={save} saving={saving}/>:selected&&!loading?<p role="status">当前来源已不在台账中，请关闭后查看最新列表。</p>:null}
+      </fieldset>
     </Drawer>
-    <Modal open={!!file} onCancel={close} onOk={()=>file&&save({action:"import",...file})} title="导入外链候选" okText="确认导入" cancelText="取消" confirmLoading={saving}>
+    <Modal open={!!file} onCancel={close} onOk={()=>file&&save({action:"import",...file})} title="导入外链候选" okButtonProps={{disabled:loading}} okText="确认导入" cancelText="取消" confirmLoading={saving}>
       {alert}<p>文件含 {file?.items.length} 条来源。将按发布方去重，跳过已有记录，保留审核、费用和历史。{file?.budget&&!book.budget?"月度参考 "+money(file.budget.referenceCents)+"，总上限 "+money(file.budget.ceilingCents)+"，首次导入后锁定。":""}</p>
       {file?.review&&<p className={s.hint}>新增来源将直接进入「免费待审」，由你逐条审核。导入和审核通过均不会对外投稿、发信或付款。</p>}
     </Modal>
