@@ -16,6 +16,28 @@ class MovementTests(unittest.TestCase):
         self.values = {day: dict(impressions=10, clicks=int(day>self.pivot), weighted=80)
                        for day in self.dates}
 
+    def test_link_source_only_on_one_verified_same_market_page(self):
+        url="https://flatkey.ai/blog/key"
+        pub=dict(siteDomain="flatkey.ai",pageUrl=url,status="verified",kind="optimization",
+                 country="US",language="en",keyword="api cost",contentVersion="exact",taskId="original",
+                 publishedAt="2026-12-11T10:32:17+08:00")
+        def build(rows,tid=None,active=(),title="api key · US"):
+            action=dict(title=title,next="查证原词。",url=url,taskId=tid)
+            analyze.link_verified_pages([action],dict(publications=rows,asOf="2026-12-16",
+                weeks=[dict(flatkeyTasks=active)]),"2026-12-14")
+            return action
+        item=build([pub])
+        self.assertEqual(item["taskId"],"original")
+        for note in ["2026-12-10","2026-12-17","仅关联同页","不能归因"]:
+            self.assertIn(note,item["next"])
+        self.assertNotIn("仅关联同页",build([pub],title="api cost · US")["next"])
+        self.assertEqual(build([pub],tid="active")["taskId"],"active")
+        self.assertIsNone(build([pub],active=[dict(pageUrl=url,status="planned")])["taskId"])
+        self.assertIsNone(build([pub,pub])["taskId"])
+        for field in [dict(language="pt"),dict(country="ES"),dict(contentVersion=None),dict(status="published"),
+                      dict(siteDomain="rackrate.org"),dict(kind="translation"),dict(publishedAt="2027-01-01T01:00:00Z")]:
+            self.assertIsNone(build([{**pub,**field}])["taskId"])
+
     def test_same_date_windows_and_weighted_positions(self):
         a = m.compare(self.values, self.dates, self.pivot, 7)
         self.assertEqual((a["start"], a["beforeEnd"], a["afterStart"], a["end"]),
