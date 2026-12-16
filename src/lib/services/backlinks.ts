@@ -4,8 +4,8 @@ import { mkdir, readFile, rename, rmdir, unlink, writeFile } from "node:fs/promi
 import { isAbsolute, join } from "node:path";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { BacklinkError, changeBacklinkBook, collectionInput, readBacklinkBook, retain } from "@/lib/backlinks";
-import { bindComparisons, classifyBacklink, competitorIssue, inFocus, inCoverage, paidPriority, sourcePriority, landingIssue, targetCategory, retainRanks, captureRanks, backlinkPage, type BacklinkScopeData } from "@/lib/backlink-scope";
+import { BacklinkError, changeBacklinkBook, collectionInput, readBacklinkBook, retain, supplement, supplementBook } from "@/lib/backlinks";
+import { bindComparisons, bindGoogleSnapshots, classifyBacklink, competitorIssue, inFocus, inCoverage, paidPriority, sourcePriority, landingIssue, targetCategory, retainRanks, captureRanks, backlinkPage, type BacklinkScopeData } from "@/lib/backlink-scope";
 import { loadBacklinkTargets } from "./backlink-targets";
 import { dueForVisit, publisher } from "@/lib/backlink-types";
 import { seoToday } from "@/lib/seo-date-range";
@@ -71,11 +71,23 @@ function attachBook(scope:BacklinkScopeData,book:BacklinkBook) {
     const check=book.landingChecks?.[t.url];
     if (check) t.landing=check;
   }
+  bindGoogleSnapshots(combined, book.googleSnapshots);
   return bindComparisons(combined,book.comparisons);
 }
 
-async function applyChange(previous: Snapshot, input: z.infer<typeof mutation>, localPreview=false): Promise<Snapshot> {
+async function applyChange(previous: Snapshot, input: z.infer<typeof mutation>,
+  source: "workspace" | "preview" | "collection"): Promise<Snapshot> {
   if (previous.version !== input.version) conflict();
+  const localPreview = source === "preview";
+  if (source === "collection") {
+    const free = supplement.safeParse(input.change);
+    if (free.success) {
+      const now = new Date();
+      const scope = await loadBacklinkTargets(false, now, previous.book.spanishCore);
+      const book = supplementBook(previous.book, scope, free.data, now);
+      return book === previous.book ? previous : { version: previous.version + 1, book };
+    }
+  }
   const book=changeBacklinkBook(previous.book,input.change);
   const sync=retain.safeParse(input.change);
   if(sync.success) {
@@ -144,7 +156,7 @@ async function savePreview(directory: string, input: z.infer<typeof mutation>) {
     throw error;
   }
   try {
-    const next = await applyChange(await readSnapshot(directory), input, true);
+    const next = await applyChange(await readSnapshot(directory), input, "preview");
     await writeFile(temporary, JSON.stringify(next), { flag: "wx", mode: 0o600 });
     await rename(temporary, join(directory, "book.json"));
     return next;
@@ -154,8 +166,8 @@ async function savePreview(directory: string, input: z.infer<typeof mutation>) {
   }
 }
 
-async function saveDatabase(input: z.infer<typeof mutation>) {
-  const next = await applyChange(await readSnapshot(null), input);
+async function saveDatabase(input: z.infer<typeof mutation>, source: "workspace" | "collection" = "workspace") {
+  const next = await applyChange(await readSnapshot(null), input, source);
   if (next.version===input.version) return next;
   const data = { version: next.version, weekStart: workflowWeek(), payload: next.book as Prisma.InputJsonValue };
   // Concurrent first writes must also conflict rather than overwrite each other.
@@ -236,7 +248,7 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
         preparationOnly:targetCategory(t)==="gpu", live:linked.has(t), freeCandidate:pending.has(t),
         retained:previousRank && {period:previousRank.period,position:previousRank.position,checkedAt:previousRank.checkedAt},
         landingIssue:landingIssue(t),auditAt:landing?.checkedAt,serp:serp && {
-        period:serp.period,checkedAt:serp.checkedAt,pages:serp.pages.map(p=>({
+        period:serp.period,checkedAt:serp.checkedAt,source:serp.source,queryUrl:serp.queryUrl,pages:serp.pages.map(p=>({
           position:p.position,url:p.url,comparedAt:p.comparison?.checkedAt,
         })),
       }};
@@ -244,7 +256,7 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
   }
   const { version, book } = input === undefined
     ? await readSnapshot(null)
-    : await saveDatabase(collectionInput.parse(input));
+    : await saveDatabase(collectionInput.parse(input), "collection");
   const today = seoToday();
   return {
     version, today, publishers: book.items.map(item => publisher(item.sourceUrl)),

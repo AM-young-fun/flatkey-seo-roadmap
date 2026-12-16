@@ -4,7 +4,16 @@ export type LinkComparison = {
   checkedAt:string; sampled:number; exact:number; domains:number;
   sources:{url:string;anchor:string;rel:string;verified:boolean}[]; note:string;
 };
+export type GoogleSnapshot = {
+  keyword: string;
+  market: "US" | "ES";
+  queryUrl: string;
+  checkedAt: string;
+  pages: { position: number; url: string }[];
+};
 export type SearchReceipt = {
+  source?: "google-free";
+  queryUrl?: string;
   period:string; checkedAt:string; evidenceId:string;
   pages:{position:number;url:string;comparison?:LinkComparison}[];
 };
@@ -27,7 +36,7 @@ export type BacklinkTarget = {
   core:boolean; token:boolean; position?:number; checkedAt?:string; period?:string; evidenceId?:string;
   basis?:string; sample?:string;
 };
-export type BacklinkScopeData = { targets:BacklinkTarget[]; warning?:string; period?:string };
+export type BacklinkScopeData = { targets:BacklinkTarget[]; warning?:string; period?:string; rankingReadFailed?:boolean };
 type Entry = BacklinkSeed & Partial<Pick<Backlink,"expenses"|"stage">>;
 const languages = { en:"英语", es:"西语", "pt-BR":"葡语", other:"语种待核" };
 const byCountry = {US:"en",ES:"es",BR:"pt-BR"} as const;
@@ -48,9 +57,15 @@ function page(raw:string) {
   } catch { return; }
 }
 
+export const spanishGatewayPages = new Map([
+  ["gateway de ia", "https://flatkey.ai/es/gateway"],
+  ["integración de api de ia", "https://flatkey.ai/es/blog/ai-api-gateway"],
+]);
+
 export function targetCategory(t:BacklinkTarget):Backlink["category"] {
   if (/\b(?:gpu[s]?|[ahb](?:100|200)|h20|rtx|vram|cuda|nvidia)\b/i.test(t.keyword)
     || /\/(?:compute|gpus?)(?:[/-]|$)/i.test(page(t.url)?.path??"")) return "gpu";
+  if (t.market === "ES" && spanishGatewayPages.get(normalized(t.keyword)) === t.url) return "gateway";
   return t.token?"token":/\bgateway\b/i.test(t.keyword)?"gateway":"other";
 }
 
@@ -117,6 +132,26 @@ export function samePageTargets(scope:BacklinkScopeData|undefined, market:string
   const dest=page(url);
   return scope?.targets.filter(t=>dest && t.market===market && inFocus(t) && page(t.url)?.key===dest.key
     && normalized(t.keyword)!==normalized(primary))??[];
+}
+
+export function snapshotKey(period: string, market: string, keyword: string) {
+  return JSON.stringify([period, market, normalized(keyword)]);
+}
+
+// A free search can fill the research list, never the site's rank or eligibility.
+export function bindGoogleSnapshots(scope: BacklinkScopeData, snapshots?: Record<string, GoogleSnapshot>) {
+  if (!snapshots || !scope.period || scope.rankingReadFailed) return;
+  for (const t of scope.targets) {
+    if (t.serp || t.previousRank || !inCoverage(t)) continue;
+    const key = snapshotKey(scope.period, t.market, t.keyword);
+    const match = snapshots[key];
+    if (!match) continue;
+    t.serp = {
+      source: "google-free", period: scope.period, checkedAt: match.checkedAt, queryUrl: match.queryUrl,
+      evidenceId: "google-free:" + key + ":" + match.checkedAt,
+      pages: match.pages.map(p => ({ ...p })),
+    };
+  }
 }
 
 export function comparisonKey(period:string,url:string) {

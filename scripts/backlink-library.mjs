@@ -11,9 +11,9 @@ const { positionals, values } = parseArgs({
   options: { "user-library": { type: "string" }, limit: { type: "string", default: "12" } },
 });
 const [queueFile, priorFile] = positionals;
-const limit = Number(values.limit);
-if (positionals.length !== 2 || !Number.isInteger(limit) || limit < 1 || limit > 25) {
-  throw new Error("Usage: node scripts/backlink-library.mjs <queue.json> <prior.json> [--user-library DIR] [--limit 1..25]");
+const limit = values.limit === "all" ? "all" : Number(values.limit);
+if (positionals.length !== 2 || (limit !== "all" && (!Number.isInteger(limit) || limit < 1 || limit > 25))) {
+  throw new Error("Usage: node scripts/backlink-library.mjs <queue.json> <prior.json> [--user-library DIR] [--limit 1..25|all]");
 }
 
 function parse(text, label) {
@@ -120,7 +120,7 @@ candidates.sort((a, b) => {
   for (const [i, v] of a.priority.entries()) if (v !== b.priority[i]) return v - b.priority[i];
   return a.lead.publisher.localeCompare(b.lead.publisher, "en");
 });
-const leads = candidates.slice(0, limit).map(item => item.lead);
+const leads = (limit === "all" ? candidates : candidates.slice(0, limit)).map(item => item.lead);
 const groups = industries.map(industry => ({
   industry, eligible: candidates.filter(item => item.lead.industry === industry).length,
   shown: leads.filter(lead => lead.industry === industry).length,

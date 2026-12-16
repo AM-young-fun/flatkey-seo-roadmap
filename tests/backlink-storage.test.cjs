@@ -40,7 +40,7 @@ Module._load = function (name, ...args) {
   if (name === "server-only") return {};
   if (name === "next/headers") return { cookies: async () => ({ get: () => undefined }) };
   if (name === "./auth") return { isAuthEnabled: () => true, isValidAuthToken: async () => loggedIn };
-  if (name === "@/lib/prisma") return { prisma: { seoWorkflowRecord: table } };
+  if (name === "@/lib/prisma") return { prisma: { seoWorkflowRecord: table, async $queryRaw() { return []; } } };
   if (name.startsWith("@/")) return originalLoad.call(this, path.resolve(__dirname, "../src", name.slice(2)) + ".ts", ...args);
   return originalLoad.call(this, name, ...args);
 };
@@ -296,4 +296,67 @@ test("only server receipts can be retained and exact landing failures suspend ne
   assert.equal((await sync(save)).status,200);
   assert.equal((await reserve()).status,200);
   assert.equal(row.payload.items[0].expenses[0].state,"reserved");
+});
+
+test("only the collector can fill a missing ten, compare the exact page and send verified candidates for review", async () => {
+  loggedIn = true;
+  process.env.NODE_ENV = "production";
+  process.env.DATABASE_URL = "test";
+  process.env.RANKING_IMPORT_SECRET = "collector-credential-used-only-in-test";
+  const headers = {authorization:"Bearer " + process.env.RANKING_IMPORT_SECRET};
+  const endpoint = site + "/api/seo/backlinks/collection";
+  const scope = async () => (await collection.GET(new Request(endpoint+"?view=scope",{headers}))).json();
+  const send = (change, version = row?.version ?? 0) => collection.POST(new Request(endpoint, {
+    method:"POST", headers, body:JSON.stringify({version, change}),
+  }));
+  const {period, targets} = await scope();
+  const original = targets.find(t => t.keyword === "ai gateway" && t.market === "US");
+  assert.ok(original && !original.serp);
+  const checkedAt = new Date().toISOString();
+  const item = {keyword:original.keyword,market:original.market,checkedAt,
+    queryUrl:"https://www.google.com/search?q=ai+gateway&gl=us&hl=en&pws=0",
+    pages:Array.from({length:10}, (_,i)=>({position:i+1,url:i===2 ? original.url : "https://rival.org/page/"+i}))};
+  const change = {action:"supplement",period,items:[item]};
+  assert.equal((await post({version:0,change},site)).status,400);
+  assert.equal((await send({...change,period:"2020-01-01"})).status,400);
+  assert.equal((await send({...change,items:[item,item]})).status,400);
+  const badPages = ["http://127.0.0.1/", "https://site.local/abc", "https://test.example/", "http://rival.org/page/0", "https://x:y@rival.org", "file:///tmp/test",
+    "https://www.google.com/url?q=abc", "https://www.rival.org/page/0/?utm_source=copy#fragment"];
+  for (const patch of [
+    {market:"ES"}, {keyword:"test"}, {position:1}, {checkedAt:"2020-01-01T00:00:00Z"},
+    {checkedAt:new Date(Date.now()+86400000).toISOString()}, {pages:item.pages.slice(0,9)},
+    {pages:item.pages.map(p=>({...p,position:1}))},
+    ...["q=other","hl=es","gl=gb","pws=1"].map(param=>({queryUrl:item.queryUrl.replace(new RegExp(param.split("=")[0]+"=[^&]+"),param)})),
+    {queryUrl:item.queryUrl.replace("google.com","google.com.example.org")},
+    ...badPages.map(url=>({pages:[...item.pages.slice(0,9),{position:10,url}]})),
+  ]) assert.equal((await send({...change,items:[{...item,...patch}]})).status,400,JSON.stringify(patch));
+  assert.equal(row,null);
+  const receipt = await send(change);
+  assert.equal(receipt.status,200,await receipt.text());
+  assert.equal((await send(change,0)).status,409);
+  assert.equal((await send(change)).status,200);
+  assert.equal(row.version,1);
+  const changed = {...item,pages:[...item.pages.slice(0,9),{position:10,url:"https://another.org/page"}]};
+  assert.equal((await send({...change,items:[changed]})).status,400);
+  const target = async () => (await scope()).targets.find(t=>t.keyword===item.keyword && t.market===item.market);
+  const saved = await target();
+  assert.equal(saved.position,undefined);
+  assert.equal(saved.paidPriority,original.paidPriority);
+  assert.deepEqual(saved.serp,{source:"google-free",period,checkedAt,queryUrl:item.queryUrl,pages:item.pages});
+  const rival = item.pages[0].url, source = "https://publisher.org/resources";
+  const compare = {action:"compare",period,items:[{url:rival,checkedAt,sampled:1,exact:1,domains:1,
+    sources:[{url:source,anchor:"AI Gateway",rel:"nofollow",verified:true}],note:"verified example"}]};
+  const candidate = {id:"free-gateway-example",name:"Gateway example",market:"US",keyword:item.keyword,
+    targetUrl:original.url,sourceUrl:source,rivalUrl:rival,competitor:{keyword:item.keyword,position:1,url:rival,checkedAt,period},
+    category:"gateway",channel:"free",contact:"form",pitch:"AI Gateway",draft:"See "+original.url,
+    profile:{method:"form",evidenceUrl:"https://publisher.org/submit",checkedAt:checkedAt.slice(0,10),
+      requirements:"free",turnaround:"unknown",screening:{origin:"rival",availability:"free",access:"direct",
+        type:"directory",industry:"tech",destination:"deep",language:"en",draftLanguage:"en",exampleUrl:source,fit:"AI API"}}};
+  const review = {action:"import",review:true,items:[candidate]};
+  assert.equal((await send(review)).status,400);
+  assert.equal((await send(compare)).status,200);
+  assert.equal((await target()).serp.pages[0].comparedAt,checkedAt);
+  const result = await send(review);
+  assert.equal(result.status,200,await result.text());
+  assert.equal(row.payload.items[0].stage,"pending");
 });

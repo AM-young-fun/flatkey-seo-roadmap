@@ -8,8 +8,8 @@ import { URL } from "node:url";
 const endpoint = "https://flatkey-seo-roadmap.vercel.app/api/seo/backlinks/collection";
 const [command, file] = process.argv.slice(2);
 const readOnly=["queue","scope","impact"].includes(command);
-if ((!readOnly && !["retain","compare","propose", "observe"].includes(command)) || (readOnly ? !!file : !file))
-  throw new Error("Usage: node scripts/backlink-collection.mjs queue | scope | impact | retain audit.json | compare samples.json | propose candidates.json | observe checks.json");
+if ((!readOnly && !["retain","supplement","compare","propose", "observe"].includes(command)) || (readOnly ? !!file : !file))
+  throw new Error("Usage: node scripts/backlink-collection.mjs queue | scope | impact | retain audit.json | supplement results.json | compare samples.json | propose candidates.json | observe checks.json");
 const token = process.env.SEO_IMPORT_TOKEN ||
   parseEnv(await readFile(".local/seo-analytics-sync.env", "utf8")).SEO_PREVIEW_UPSTREAM_TOKEN;
 if (!token) throw new Error("Missing local collector credential.");
@@ -67,6 +67,21 @@ if (readOnly) {
     const saved=new Map(latest.targets.map(t=>[t.url,t.auditAt]));
     if(checks.some(c=>!saved.get(c.url) || saved.get(c.url)<c.checkedAt)) throw new Error("Audit readback mismatch.");
     console.log(JSON.stringify({period:latest.period,checked:checks.length,blocked:latest.targets.filter(t=>t.landingIssue).length}));
+  } else if (command === "supplement") {
+    if (!input.period || !Array.isArray(input.items) || !input.items.length || input.items.length > 25)
+      throw new Error("Expected one batch of up to 25 Google search receipts.");
+    const change = {action:"supplement", period:input.period, items:input.items};
+    if (Buffer.byteLength(JSON.stringify(change)) > 126 * 1024) throw new Error("Split the search receipts into smaller batches.");
+    state = await request({version:state.version, change});
+    const after = await request(undefined,true);
+    for (const item of input.items) {
+      const receipt = after.targets.find(t => t.market === item.market && t.keyword === item.keyword && !t.retained)?.serp;
+      if (receipt?.source !== "google-free" || receipt.period !== input.period || receipt.checkedAt !== item.checkedAt ||
+          receipt.queryUrl !== item.queryUrl || receipt.pages.length !== 10 ||
+          receipt.pages.some((p,i) => p.position !== item.pages[i].position || p.url !== item.pages[i].url))
+        throw new Error("Google supplement readback mismatch. Refresh the original scope before retrying.");
+    }
+    console.log(JSON.stringify({before, version:state.version, verified:input.items.length}));
   } else if (command === "compare") {
     if (!input.period || !Array.isArray(input.items) || !input.items.length) throw new Error("Expected exact page samples.");
     const active=await request(undefined,true);

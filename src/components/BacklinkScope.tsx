@@ -199,7 +199,10 @@ function Results({entry,onShow}:{entry:Entry;onShow:ScopeProps["onShow"]}) {
   return <div className={styles.results}>
     <div className={styles.summary}>
       <strong>{target.keyword} · {marketNames[target.market]} · 自然前十</strong>
-      <span>采集日期 {seoToday(new Date(serp.checkedAt))}（北京时间） · 期次 {serp.period}</span>
+      <span>{serp.source === "google-free" ? "Google 免费补查" : "当期排名采集"} · <time dateTime={serp.checkedAt}>
+        {new Date(serp.checkedAt).toLocaleString("sv-SE", { timeZone: "Asia/Shanghai" })}
+      </time>（北京时间） · 期次 {serp.period}</span>
+      {serp.queryUrl && <SeoAnchor href={serp.queryUrl} target="_blank" rel="noopener noreferrer">打开原词搜索</SeoAnchor>}
       <span>站外 {other.length} 页 · 已反查 {other.filter(p=>p.comparison).length} 页</span>
     </div>
     <ol className={styles.resultList}>{serp.pages.map(p=>{
@@ -242,6 +245,7 @@ function TargetRow({entry,onCreate,onShow,refreshing}:{entry:Entry}&Pick<ScopePr
           aria-label={(open?"收起":"查看")+" "+t.keyword+" 自然前十"} onClick={()=>setOpen(!open)}>
           {open?"收起前十":"查看前十"}<ChevronDown size={14}/>
         </Button>:<small className={styles.noReceipt}>缺完整前十回执</small>}
+        {serp?.source === "google-free" && <small>Google 免费补查 · {seoToday(new Date(serp.checkedAt))}</small>}
         {external&&<small>已反查 {external.filter(p=>p.comparison).length} / {external.length} 页</small>}
       </td>
       <td data-label="目标页">{t.url?<TargetLink url={t.url}/>:<span className={styles.gap}>缺正式目标页</span>}
@@ -298,7 +302,7 @@ function SpanishCoreImport({save,saving,reset}:Pick<ScopeProps,"save"|"saving">&
   </div>;
   return <form className={styles.importer} onSubmit={submit}>
     <label htmlFor="spanish-core"><strong>添加西语核心词</strong></label>
-    <p id="spanish-core-help" className={styles.note}>粘贴 JSON 数组，每批最多 25 条。每项填写西语原词 keyword、正式西语页 url、选词依据 basis 和西语推荐稿 sample。仅新增，同词不可覆盖。保存至内部外链台账，不会对外提交。</p>
+    <p id="spanish-core-help" className={styles.note}>粘贴 JSON 数组，每批最多 25 条。每项填写西语原词 keyword、正式西语页 url、选词依据 basis 和西语推荐稿 sample。支持西语费用词和已核实的网关品类词。原词重复时保留原绑定。</p>
     <Input.TextArea id="spanish-core" aria-label="西语核心词 JSON 数组" aria-describedby="spanish-core-help" name="spanishCore"
       placeholder='[{"keyword":"…","url":"…","basis":"…","sample":"…"}]' rows={6} spellCheck={false} autoComplete="off" required readOnly={saving}
       onChange={()=>setError("")}/>
