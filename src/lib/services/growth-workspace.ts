@@ -9,7 +9,7 @@ import type { GrowthTarget, GrowthTargetRankDetails, GrowthWorkspace } from "@/l
 import { approvedDiagnosticWordLanguages } from "@/lib/growth-word-language-evidence";
 import { siteSourceReadiness } from "@/lib/seo-cluster-sites";
 import { buildGrowthCollectionManifest, growthCollectionMonitoringQuote } from "@/lib/growth-collection";
-import { serpPeriod } from "@/lib/serp-periods";
+import { serpPeriod, type SerpPeriod } from "@/lib/serp-periods";
 import { HOTSPOT_CONFIRMED_REVIEW_STATUS, HOTSPOT_KEYWORD_CONFIRMED } from "@/lib/growth-hotspot-admission";
 import { buildGrowthHotspotView, publishedGrowthHotspotTaskIds } from "@/lib/growth-hotspots";
 import { growthStrategyStoredSchema } from "@/lib/growth-strategy";
@@ -38,9 +38,9 @@ const providerMarkets: Record<string, { location: number; language: string[] }> 
 /** Read saved normalized results from every original run scope. Historical
  * views keep the full archive; the dashboard bounds the same evidence by its
  * eligibility window. Trim competitors before transferring the results. */
-async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = prisma, asOf?: Date, taskIds?: string[], includeAllSites = false): Promise<GrowthRankEvidence[]> {
+async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = prisma, asOf?: Date, taskIds?: string[], includeAllSites = false, backlinkPeriod?: SerpPeriod): Promise<GrowthRankEvidence[]> {
   if (taskIds?.length === 0) return [];
-  const evidenceSites = GROWTH_SITES.filter(site => includeAllSites || site.keywordGoals);
+  const evidenceSites = GROWTH_SITES.filter(site => backlinkPeriod ? site.domain === "flatkey.ai" : includeAllSites || site.keywordGoals);
   const cutoff = asOf && new Date(asOf.getTime() - 14 * 86_400_000);
   const tasks = await db.$queryRaw<SavedTask[]>(Prisma.sql`
     SELECT t.id, t.keyword, t.region, t."targetsJson", t.state, t."checkedAt", t."providerTaskId",
@@ -56,6 +56,8 @@ async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = 
         ) item WHERE item->>'domain' IN (${Prisma.join(evidenceSites.flatMap(site => [site.domain, "www." + site.domain]))})), '[]'::jsonb)) AS "normalizedJson"
     FROM "SerpMonitorTask" t JOIN "SerpMonitorRun" r ON r.id = t."runId" WHERE t."checkedAt" IS NOT NULL
       ${cutoff ? Prisma.sql`AND t."checkedAt" BETWEEN ${cutoff} AND ${asOf}` : Prisma.empty}
+      ${backlinkPeriod ? Prisma.sql`AND r."periodKey" = ${backlinkPeriod.key} AND t.region IN ('US', 'ES')
+        AND t."checkedAt" >= ${new Date(backlinkPeriod.dueAt)}` : Prisma.empty}
       ${taskIds ? Prisma.sql`AND t.id IN (${Prisma.join(taskIds)})` : Prisma.empty}
     ORDER BY t."checkedAt" DESC, t.id
   `);
@@ -85,6 +87,11 @@ async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = 
         complete: complete && normalized.completeDepth === true }];
     });
   });
+}
+
+/** Reuse exact provider receipts without loading the dashboard or initiating a collection. */
+export function backlinkSerpEvidence(period: SerpPeriod, asOf: Date) {
+  return savedSerpEvidence(prisma, asOf, undefined, false, period);
 }
 
 async function savedDiscoveryEvidence(db: Prisma.TransactionClient | typeof prisma = prisma): Promise<GrowthRankEvidence[]> {

@@ -4,7 +4,9 @@ import { mkdir, readFile, rename, rmdir, unlink, writeFile } from "node:fs/promi
 import { isAbsolute, join } from "node:path";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { changeBacklinkBook, collectionInput, readBacklinkBook } from "@/lib/backlinks";
+import { BacklinkError, changeBacklinkBook, collectionInput, readBacklinkBook } from "@/lib/backlinks";
+import { classifyBacklink, inFocus } from "@/lib/backlink-scope";
+import { loadBacklinkTargets } from "./backlink-targets";
 import { dueForVisit, publisher } from "@/lib/backlink-types";
 import { seoToday } from "@/lib/seo-date-range";
 import type { BacklinkBook, BacklinkResponse } from "@/lib/backlink-types";
@@ -56,9 +58,25 @@ async function readSnapshot(directory: string | null): Promise<Snapshot> {
   }
 }
 
-function applyChange(previous: Snapshot, input: z.infer<typeof mutation>): Snapshot {
+async function applyChange(previous: Snapshot, input: z.infer<typeof mutation>, localPreview=false): Promise<Snapshot> {
   if (previous.version !== input.version) conflict();
-  return { version: previous.version + 1, book: changeBacklinkBook(previous.book, input.change) };
+  const book=changeBacklinkBook(previous.book,input.change);
+  // Validate only newly reviewed free sources. Historic records remain readable and
+  // real submission receipts or observations must still be recordable after a rank change.
+  const stages=new Map(previous.book.items.map(i=>[i.id,i.stage]));
+  const review=book.items.filter(i=>i.channel==="free" && stages.get(i.id)!==i.stage
+    && (i.stage==="pending" || i.stage==="approved"));
+  if (review.length) {
+    const scope=await loadBacklinkTargets(localPreview,new Date(),book.spanishCore);
+    for (const item of review) {
+      const match=classifyBacklink(item,scope);
+      if (!match.eligible || !match.target) throw new BacklinkError(item.name+" · "+match.reason);
+      const t=match.target;
+      const rank=t.position?" · "+t.period+" 第 "+t.position+" 位 · "+t.evidenceId:"";
+      item.history[0].note+=" · "+t.market+" "+t.keyword+" · "+t.url+rank;
+    }
+  }
+  return {version:previous.version+1,book};
 }
 
 async function savePreview(directory: string, input: z.infer<typeof mutation>) {
@@ -72,7 +90,7 @@ async function savePreview(directory: string, input: z.infer<typeof mutation>) {
     throw error;
   }
   try {
-    const next = applyChange(await readSnapshot(directory), input);
+    const next = await applyChange(await readSnapshot(directory), input, true);
     await writeFile(temporary, JSON.stringify(next), { flag: "wx", mode: 0o600 });
     await rename(temporary, join(directory, "book.json"));
     return next;
@@ -83,7 +101,7 @@ async function savePreview(directory: string, input: z.infer<typeof mutation>) {
 }
 
 async function saveDatabase(input: z.infer<typeof mutation>) {
-  const next = applyChange(await readSnapshot(null), input);
+  const next = await applyChange(await readSnapshot(null), input);
   const data = { version: next.version, weekStart: workflowWeek(), payload: next.book as Prisma.InputJsonValue };
   // Concurrent first writes must also conflict rather than overwrite each other.
   const result = input.version === 0
@@ -120,14 +138,24 @@ export async function backlinkWorkspace(localPreview: boolean, input?: unknown):
   const snapshot = !change ? await readSnapshot(directory)
     : directory ? await savePreview(directory, change) : await saveDatabase(change);
   // A failed auxiliary status lookup cannot turn a committed write into a failure.
-  const tasks = directory ? {} : await readTasks(snapshot.book).catch(() => ({}));
-  return { ...snapshot, tasks, storage: directory ? "local" : "database" };
+  const [tasks,scope] = await Promise.all([
+    directory ? {} : readTasks(snapshot.book).catch(() => ({})),
+    loadBacklinkTargets(localPreview,new Date(),snapshot.book.spanishCore).catch(()=>({targets:[],warning:"选词依据暂不可用。"})),
+  ]);
+  return { ...snapshot, scope, tasks, storage: directory ? "local" : "database" };
 }
 
 // Never expose contacts, budgets, review notes, tasks or other private workspace fields.
-export async function backlinkCollection(input?: unknown) {
+export async function backlinkCollection(input?: unknown, scopeOnly=false) {
   if (!process.env.DATABASE_URL || process.env.NODE_ENV !== "production" || process.env.VERCEL_ENV === "preview")
     throw new WorkflowError("backlinks_forbidden", "仅正式环境支持采集。", 403);
+  if (scopeOnly && input===undefined) {
+    const {book}=await readSnapshot(null);
+    const {targets,period,warning}=await loadBacklinkTargets(false,new Date(),book.spanishCore);
+    // Keep private drafts, GSC metrics, evidence IDs and internal notes in the human workspace.
+    return {period,warning,targets:targets.filter(inFocus).map(({keyword,market,language,url,core,token,position,checkedAt})=>
+      ({keyword,market,language,url,core,token,position,checkedAt}))};
+  }
   const { version, book } = input === undefined
     ? await readSnapshot(null)
     : await saveDatabase(collectionInput.parse(input));

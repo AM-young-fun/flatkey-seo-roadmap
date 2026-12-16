@@ -86,11 +86,19 @@ test("collection accepts only proposals and due visits, hides internal data, req
   process.env.VERCEL_ENV="preview";
   assert.equal((await read()).status,403);
   process.env.VERCEL_ENV="production";
-  const item={name:"Sample",id:"free-sample",category:"directory",channel:"free",market:"GLOBAL",
-    keyword:"gateway",sourceUrl:"https://example.org/apply",targetUrl:"https://flatkey.ai/",
+  const item={name:"Sample",id:"free-sample",category:"token",channel:"free",market:"US",
+    keyword:"gemini api pricing",sourceUrl:"https://example.org/apply",targetUrl:"https://flatkey.ai/blog/gemini-api-pricing",
     contact:"private contact",pitch:"private pitch",draft:"private draft",
-    profile:{method:"form",evidenceUrl:"https://example.org/free",checkedAt:"2026-01-01",requirements:"free",turnaround:"unknown"}};
+    profile:{method:"form",evidenceUrl:"https://example.org/free",checkedAt:"2026-01-01",requirements:"free",turnaround:"unknown",
+      screening:{origin:"search",availability:"free",access:"direct",type:"community",industry:"tech",destination:"deep",language:"both",
+        draftLanguage:"en",exampleUrl:"https://example.org/post",fit:"Explains token cost"}}};
   const proposal={action:"import",review:true,items:[item]};
+  const target={keyword:"precio de prueba",url:"https://flatkey.ai/es/blog/ejemplo",basis:"private evidence",sample:"private message"};
+  const core={action:"addSpanishCore",items:[target]};
+  assert.equal((await send(core)).status,400);
+  for (const bad of [{market:"GLOBAL"},{targetUrl:"https://flatkey.ai/"},{keyword:"gemini pricing"},
+    {profile:{...item.profile,screening:undefined}},{profile:{...item.profile,screening:{...item.profile.screening,availability:"paid"}}}])
+    assert.equal((await send({...proposal,items:[{...item,...bad}]})).status,400);
   for (const change of [{action:"advance",id:item.id,next:"approved",note:"yes"},
     {action:"offer",id:item.id}, {...proposal,budget:{referenceCents:1,ceilingCents:1}},
     {...proposal,items:[{...item,priceCents:1}]}, {...proposal,review:false}])
@@ -106,6 +114,26 @@ test("collection accepts only proposals and due visits, hides internal data, req
   assert.equal((await send(proposal)).status,409);
   assert.equal((await send({action:"visit",id:item.id,result:"waiting",note:"No listing"},1)).status,400);
   assert.equal(row.version,1);
+  const saved=await post({version:1,change:core},site);
+  assert.equal(saved.status,200);
+  const workspace=await saved.json();
+  assert.equal(workspace.scope.targets.find(t=>t.keyword===target.keyword).sample,target.sample);
+  assert.equal((await post({version:2,change:core},site)).status,400);
+  const scopeUrl=endpoint+"?view=scope";
+  assert.equal((await collection.GET(new Request(scopeUrl))).status,403);
+  const scope=await (await collection.GET(new Request(scopeUrl,{headers}))).json();
+  assert.ok(scope.targets.some(t=>t.keyword===target.keyword && t.market==="ES"));
+  assert.ok(scope.targets.every(t=>t.market!=="BR" && !t.sample && !t.basis && !t.evidenceId));
+  assert.doesNotMatch(JSON.stringify(scope),/private|example.org/);
+  const approval={action:"advance",id:item.id,next:"approved",note:"test"};
+  row.payload.items[0].market="GLOBAL";
+  assert.equal((await post({version:2,change:approval},site)).status,400);
+  assert.equal(row.version,2);
+  row.payload.items[0].market="US";
+  assert.equal((await post({version:2,change:approval},site)).status,200);
+  assert.equal(row.payload.items[0].stage,"approved");
+  assert.match(row.payload.items[0].history[0].note,/gemini api pricing/);
+  assert.equal(row.payload.items[0].watch,undefined);
 });
 const get = (origin = local, headers = {}) => GET(new Request(origin + "/api/seo/backlinks", { headers }));
 const post = (data, origin = local, headers = { origin }) => POST(new Request(origin + "/api/seo/backlinks", {

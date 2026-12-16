@@ -1,6 +1,7 @@
 import { seoToday, shiftDay } from "./seo-date-range";
+import type { BacklinkScopeData, BacklinkTarget } from "./backlink-scope";
 
-export const markets = { US: "美国", BR: "巴西", GLOBAL: "全球" };
+export const markets = { US: "美国", ES: "西班牙", BR: "巴西", GLOBAL: "全球" };
 export const categories = { gateway: "品类词", token: "Token 费用", directory: "垂直目录", gpu: "GPU", other: "其他" };
 export const channels = { editorial: "编辑推荐", free: "免费自荐", sponsor: "赞助合作", research: "建联调研" };
 export const stages = {
@@ -15,9 +16,25 @@ export const submissionMethods = {
 export const visitLabels = {
   waiting: "尚未展示", found: "发现链接，待验收", rejected: "对方拒绝", unknown: "暂时无法核实",
 };
+export const screeningOptions = {
+  origin: { skill:"seo-ai-link 本地线索", rival:"竞品引用", search:"公开检索", manual:"人工补录" },
+  availability: { free:"明确免费", paid:"需要付费", reciprocal:"回链、徽章或其他交换", blocked:"不可用", unknown:"待核实" },
+  access: { direct:"无需登录", account:"需要账号", unknown:"待核实" },
+  type: { directory:"目录或产品发布", community:"社区或论坛", owned:"自主发布", editorial:"编辑推荐", unknown:"待核实" },
+  industry: { ai:"AI 产品", tech:"开发与技术", general:"综合平台", other:"其他行业", unknown:"待核实" },
+  destination: { home:"仅首页", product:"仅产品页", deep:"支持指定内页", none:"不能留链接", unknown:"待核实" },
+  language: { en:"英语", es:"西语", both:"英语和西语", other:"其他语言", unknown:"待核实" },
+  draftLanguage: { en:"英语", es:"西语", other:"其他语言", unknown:"待核实" },
+  rel: { ...relLabels, unknown:"待核实" },
+  indexing: { allowed:"未见禁止索引", noindex:"禁止索引", unknown:"待核实" },
+} as const;
+export type Screening = { [K in keyof typeof screeningOptions]?: keyof (typeof screeningOptions)[K] } & {
+  exampleUrl?: string; fit?: string;
+};
 export type SiteProfile = {
   method: keyof typeof submissionMethods; evidenceUrl: string; checkedAt: string;
   requirements: string; turnaround: string; caution?: string;
+  screening?: Screening;
 };
 export type BacklinkWatch = {
   submittedAt: string;
@@ -43,8 +60,12 @@ export type Backlink = BacklinkSeed & {
   publication?: { url: string; anchor: string; rel: keyof typeof relLabels; date: string };
   metrics?: { visits: number; signups: number; payers: number; date: string };
 };
-export type BacklinkBook = { items: Backlink[]; budget?: {referenceCents: number; ceilingCents: number} };
+export type BacklinkBook = {
+  items: Backlink[]; budget?: {referenceCents: number; ceilingCents: number};
+  spanishCore?: (BacklinkTarget & {addedAt:string})[];
+};
 export type BacklinkResponse = {
+  scope?: BacklinkScopeData;
   version: number; book: BacklinkBook; storage: "local" | "database";
   tasks: Record<string, {title: string; status: string}>;
 };
