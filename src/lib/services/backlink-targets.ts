@@ -1,12 +1,12 @@
 import "server-only";
-import { backlinkPage, type BacklinkTarget, type BacklinkScopeData } from "@/lib/backlink-scope";
-import { growthWordKey, reviewGrowthLanguage, type GrowthRankEvidence } from "@/lib/growth-workspace";
+import { backlinkPage, type BacklinkTarget, type BacklinkScopeData, type SearchReceipt } from "@/lib/backlink-scope";
+import { growthWordKey, reviewGrowthLanguage } from "@/lib/growth-workspace";
 import { isOwnedBrandKeyword } from "@/lib/keyword-market-policy";
 import { marketKeywordPlan } from "@/lib/overview-market-keyword-plan";
 import { closeoutCoreKeywords } from "@/lib/seo-quarter-targets";
 import { GROWTH_MARKET_LANGUAGES } from "@/lib/seo-growth-markets";
 import { nextSerpPeriodKey, periodDue, serpPeriod, type SerpPeriod } from "@/lib/serp-periods";
-import { backlinkSerpEvidence } from "./growth-workspace";
+import { backlinkSerpEvidence, type BacklinkRankEvidence } from "./growth-workspace";
 
 const language = { US: "en", ES: "es", BR: "pt-BR" } as const;
 const wordKey = (market: string, keyword: string) => market + ":" + growthWordKey(keyword);
@@ -52,9 +52,10 @@ function coreTargets(spanishBacklinkCore: BacklinkTarget[]) {
   return { words, pages };
 }
 
-function appendRanks(core: ReturnType<typeof coreTargets>, rows: GrowthRankEvidence[], period: SerpPeriod, now: Date) {
+function appendRanks(core: ReturnType<typeof coreTargets>, rows: BacklinkRankEvidence[], period: SerpPeriod, now: Date) {
   const hits = new Map<string, BacklinkTarget>();
   const latest = new Map<string, string>();
+  const results = new Map<string, SearchReceipt | null>();
   const covered = new Set<string>();
   const start = Math.max(Date.parse(period.dueAt), now.getTime() - 14 * 86_400_000);
 
@@ -72,10 +73,24 @@ function appendRanks(core: ReturnType<typeof coreTargets>, rows: GrowthRankEvide
   for (const row of receipts) {
     const market = row.country;
     const key = wordKey(market, row.keyword);
-    if ((market !== "US" && market !== "ES") || !row.complete || !row.checkedAt || latest.get(key) !== row.checkedAt) continue;
-    if (!core.words.has(key) && reviewGrowthLanguage(row.keyword, market, row.language).status !== "match") continue;
-    covered.add(market);
-    if (row.captureState !== "ranked" || row.rank == null || !row.url) continue;
+    if ((market !== "US" && market !== "ES") || !row.checkedAt || !row.evidenceId || latest.get(key) !== row.checkedAt) continue;
+    // A frozen word-to-page assignment is explicit language evidence even for
+    // technical terms that cannot be classified by vocabulary alone. Always
+    // use the actual ranking URL below, even when it differs from that page.
+    if (!core.words.has(key)) {
+      if (!row.complete || row.rank == null || row.rank > 10) continue;
+      const published = row.approvedUrls?.some(url => backlinkPage(url)?.lang === language[market]);
+      if (!published && reviewGrowthLanguage(row.keyword, market, row.language).status !== "match") continue;
+    }
+    if (row.complete || row.firstTen) covered.add(market);
+    // Receipt-level completeness at ten positions is independent of whether
+    // Flatkey ranked and whether all 100 organic results were returned.
+    const prior = results.get(key);
+    if (!row.firstTen || (prior && prior.evidenceId !== row.evidenceId)) results.set(key, null);
+    else if (prior === undefined) results.set(key, {
+      period: period.key, checkedAt: row.checkedAt, evidenceId: row.evidenceId, pages: row.firstTen,
+    });
+    if (!row.complete || row.captureState !== "ranked" || row.rank == null || !row.url) continue;
     const page = backlinkPage(row.url);
     if (!page || page.home || page.lang !== language[market]) continue;
     const ranking = { position: row.rank, checkedAt: row.checkedAt, evidenceId: row.evidenceId, period: period.key };
@@ -89,6 +104,10 @@ function appendRanks(core: ReturnType<typeof coreTargets>, rows: GrowthRankEvide
         token: tokenTopic(row.keyword, page.path), ...ranking,
       });
     }
+  }
+  for (const target of [...core.pages.values(), ...hits.values()]) {
+    const receipt = results.get(wordKey(target.market, target.keyword));
+    if (receipt && (!target.evidenceId || target.evidenceId === receipt.evidenceId)) target.serp = receipt;
   }
   return { covered, hits: [...hits.values()].sort((a, b) => a.position! - b.position! || a.keyword.localeCompare(b.keyword)) };
 }
@@ -109,11 +128,11 @@ export async function loadBacklinkTargets(localPreview = false, now = new Date()
       const ranked = appendRanks(core, await backlinkSerpEvidence(period, now), period, now);
       hits = ranked.hits;
       const missing = ["US", "ES"].filter(m => !ranked.covered.has(m)).map(m => m === "US" ? "美国" : "西班牙");
-      if (missing.length) notes.push(missing.join("、") + "本期未取得有效自然排名回执。");
+      if (missing.length) notes.push(missing.join("、") + "本期未取得匹配核心词或本站前十词的有效回执。");
     } catch {
       notes.push("本期自然排名读取失败，暂仅展示正式核心词。");
     }
   }
-  notes.push("下一期采集时间为北京时间 " + nextTime + "。");
+  notes.push("下一期排名计划时间为北京时间 " + nextTime + "，付费采集仍需审批。");
   return { targets: [...core.pages.values(), ...hits], period: period.key, warning: notes.join("") };
 }

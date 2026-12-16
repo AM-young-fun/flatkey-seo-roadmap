@@ -96,6 +96,9 @@ test("collection accepts only proposals and due visits, hides internal data, req
   const target={keyword:"precio de prueba",url:"https://flatkey.ai/es/blog/ejemplo",basis:"private evidence",sample:"private message"};
   const core={action:"addSpanishCore",items:[target]};
   assert.equal((await send(core)).status,400);
+  assert.equal((await send({action:"compare",period:"2026-12-01",items:[{url:"https://rival.example/unranked",
+    checkedAt:"2026-12-10T00:00:00.000Z",sampled:0,exact:0,domains:0,sources:[],note:"no receipt"}]})).status,400);
+  assert.equal(row,null);
   for (const bad of [{market:"GLOBAL"},{targetUrl:"https://flatkey.ai/"},{keyword:"gemini pricing"},
     {profile:{...item.profile,screening:undefined}},{profile:{...item.profile,screening:{...item.profile.screening,availability:"paid"}}}])
     assert.equal((await send({...proposal,items:[{...item,...bad}]})).status,400);
@@ -134,6 +137,13 @@ test("collection accepts only proposals and due visits, hides internal data, req
   assert.equal(row.payload.items[0].stage,"approved");
   assert.match(row.payload.items[0].history[0].note,/gemini api pricing/);
   assert.equal(row.payload.items[0].watch,undefined);
+  const impact=()=>collection.GET(new Request(endpoint+"?view=impact",{headers}));
+  assert.deepEqual((await (await impact()).json()).live,[]);
+  Object.assign(row.payload.items[0],{stage:"live",publication:{url:"https://example.org/post?private=123",date:"2025-01-01"},nextDate:"2025-01-08"});
+  const live=(await (await impact()).json()).live;
+  assert.equal(live.length,1);
+  assert.equal(live[0].sourceUrl,"https://example.org/post");
+  assert.doesNotMatch(JSON.stringify(live),/private|draft|history|contact|anchor/);
 });
 const get = (origin = local, headers = {}) => GET(new Request(origin + "/api/seo/backlinks", { headers }));
 const post = (data, origin = local, headers = { origin }) => POST(new Request(origin + "/api/seo/backlinks", {

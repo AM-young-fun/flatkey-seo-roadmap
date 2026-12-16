@@ -138,3 +138,82 @@ test("switches at the original due time and keeps cores when no receipt exists o
   assert.match(unavailable.warning, /读取失败/);
   assert.deepEqual(unavailable.targets, due.targets);
 });
+
+function fullReceipt(keyword, region = "US") {
+  const task = receipt(keyword, "https://example.org/1", 1, region);
+  task.normalizedJson.organicResults = Array.from({ length: 10 }, (_, i) => ({
+    rankGroup: i + 1, url: "https://example.org/post/" + (i + 1),
+  })).reverse();
+  return task;
+}
+
+test("keeps the original positions and Flatkey slots, including an exact ten with no Flatkey ranking or full top 100", async () => {
+  const main = fullReceipt("gemini api pricing");
+  main.normalizedJson.organicResults.find(x => x.rankGroup === 3).url = usPricing;
+  main.normalizedJson.organicResults.push({ rankGroup: 11, url: "https://example.org/post/11" });
+  const missing = fullReceipt(spanishBacklinkCore[0].keyword, "ES");
+  missing.state = "INCOMPLETE";
+  missing.id = "es-original";
+  missing.normalizedJson.completeDepth = false;
+  missing.targetsJson = [];
+  tasks = [main, missing];
+  const { targets } = await load();
+  assert.match(queries[0].sql, /item->'rankGroup' BETWEEN '1'::jsonb AND '10'::jsonb/);
+  const us = targets.find(t => t.keyword === main.keyword);
+  assert.equal(us.position, 3);
+  assert.equal(us.serp.pages[2].url, usPricing);
+  assert.deepEqual(us.serp.pages.map(x => x.position), [1,2,3,4,5,6,7,8,9,10]);
+  const es = targets.find(t => t.market === "ES");
+  assert.equal(es.position, undefined);
+  assert.deepEqual(es.serp, {
+    period: "2026-12-01", checkedAt: checkedAt.toISOString(), evidenceId: "es-original",
+    pages: Array.from({ length: 10 }, (_, i) => ({ position: i + 1, url: "https://example.org/post/" + (i + 1) })),
+  });
+});
+
+test("withholds the whole comparison for gaps, conflicts, invalid URLs and superseded receipts", async () => {
+  const gap = fullReceipt("ai gateway");
+  gap.normalizedJson.organicResults[3].rankGroup = 11;
+  const conflict = fullReceipt("gemini api pricing");
+  conflict.normalizedJson.organicResults.push({ rankGroup: 4, url: "https://example.org/other" });
+  const unsafe = fullReceipt("claude api pricing");
+  unsafe.normalizedJson.organicResults[0].url = "javascript:alert(1)";
+  const earlier = fullReceipt("deepseek api pricing");
+  const newer = structuredClone(earlier);
+  newer.checkedAt = new Date(earlier.checkedAt.getTime() + 1000);
+  newer.normalizedJson.captureComplete = false;
+  const corrected = fullReceipt("ai api gateway");
+  corrected.normalizedJson.queryStatus = "AUTOCORRECTED";
+  const wrong = fullReceipt(spanishBacklinkCore[0].keyword, "ES");
+  wrong.requestJson.language_code = "en";
+  tasks = [gap, conflict, unsafe, earlier, newer, corrected, wrong];
+  const { targets, warning } = await load();
+  assert.doesNotMatch(warning, /读取失败/);
+  assert.ok(targets.every(t => !t.serp));
+});
+
+test("approved main and supplemental published targets recover unknown-language technical words only in their own market", async () => {
+  function frozen(keyword, region, scope) {
+    const task = fullReceipt(keyword, region);
+    task.scope = scope;
+    task.queryKey = [region, region === "ES" ? "es-ES" : "en", keyword.toLowerCase()].join(":");
+    const prefix = "https://flatkey.ai/" + (region === "ES" ? "es/" : "");
+    task.targetsJson[0].targetUrls = [prefix + "blog/original"];
+    task.normalizedJson.organicResults.find(x => x.rankGroup === 7).url = prefix + "blog/actual";
+    return task;
+  }
+  const us = frozen("ZXY 700 API", "US", "GROWTH_APPROVED");
+  const es = frozen("ZXY 800 API", "ES", "GROWTH_APPROVED_SUPPLEMENT");
+  const wrongPage = frozen("ZXY 900 API", "ES", "GROWTH_APPROVED");
+  wrongPage.targetsJson[0].targetUrls = ["https://flatkey.ai/blog/en"];
+  const wrongKey = frozen("ZXY 600 API", "US", "GROWTH_APPROVED");
+  wrongKey.queryKey = "ES:es-ES:zxy 600 api";
+  const otherSite = frozen("ZXY 500 API", "US", "GROWTH_APPROVED");
+  otherSite.targetsJson[0].siteDomain = "rackrate.org";
+  tasks = [us, es, wrongKey, wrongPage, otherSite, frozen("ZXY 400 API", "US", "SCHEDULED")];
+  const hits = (await load()).targets.filter(t => !t.core);
+  assert.deepEqual(hits.map(t => [t.keyword, t.market, t.url, t.position, t.serp.pages[6].url]), [
+    [us.keyword, "US", "https://flatkey.ai/blog/actual", 7, "https://flatkey.ai/blog/actual"],
+    [es.keyword, "ES", "https://flatkey.ai/es/blog/actual", 7, "https://flatkey.ai/es/blog/actual"],
+  ]);
+});

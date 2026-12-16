@@ -56,3 +56,43 @@ test("top-ten qualifier is independent from core, requires a receipt and exclude
   assert.equal(inFocus({...ranked,keyword:"precio gpu"}),false);
   assert.equal(inFocus({...targets[0],market:"BR",language:"pt-BR",url:"https://flatkey.ai/pt/blog/example"}),false);
 });
+
+test("one outreach task may cover several exact same-page terms but only one source and one cost",()=>{
+  const second={...targets[0],keyword:"otra consulta"};
+  const scope={targets:[...targets,second,{...second,url:url+"-other",keyword:"otro tema"}]};
+  const one={...item,relatedKeywords:[second.keyword]};
+  const m=classifyBacklink(one,scope);
+  assert.equal(m.eligible,true);
+  assert.deepEqual(m.targets.map(t=>t.keyword),[keyword,second.keyword]);
+  for(const relatedKeywords of [[keyword],["otro tema"],[second.keyword,second.keyword],["unknown"]])
+    assert.equal(classifyBacklink({...one,relatedKeywords},scope).eligible,false);
+  assert.equal(inFocus({...second,token:false}),true);
+});
+
+test("a competitor citation requires a stored exact page, matching market receipt and live source",()=>{
+  const {bindComparisons}=require("../src/lib/backlink-scope.ts");
+  const period="2026-12-01", checkedAt="2026-12-10T11:20:00.000Z", rival="https://rival.example/price";
+  const pages=Array.from({length:10},(_,i)=>({position:i+1,url:i===3?rival:"https://rival.example/"+i}));
+  const scope={targets:[{...targets[0],serp:{period,checkedAt,evidenceId:"a",pages}}]};
+  const ref={...item,rivalUrl:rival,profile:{...item.profile,screening:{...screening,origin:"rival"}},
+    competitor:{period,checkedAt,keyword,position:4,url:rival}};
+  const example={url:item.sourceUrl,anchor:"Pricing",verified:true,rel:"nofollow"};
+  const data={checkedAt,url:rival,sampled:3,exact:1,domains:1,sources:[example],note:"snapshot"};
+  const compare=(patch={},prev={items:[]})=>changeBacklinkBook(prev,{action:"compare",period,items:[{...data,...patch}]},new Date("2026-12-16"));
+  const stored=compare();
+  assert.throws(()=>compare({checkedAt:"2020-12-01T00:00:00.000Z"}));
+  assert.equal(stored.items.length,0);
+  assert.equal(classifyBacklink(ref,scope).eligible,false);
+  bindComparisons(scope,stored.comparisons);
+  assert.equal(classifyBacklink(ref,scope).eligible,true);
+  for (const bad of [{position:3},{period:"2026-12-15"},{keyword:"incorrect"},{url:rival+"/different"}])
+    assert.equal(classifyBacklink({...ref,competitor:{...ref.competitor,...bad}},scope).eligible,false);
+  assert.equal(classifyBacklink({...ref,sourceUrl:item.sourceUrl+"comment"},scope).eligible,false);
+  for(const url of ["https://flatkey.ai/es/","https://www.rival.example","https://blog.rival.example/post","https://127.0.0.1"])
+    assert.throws(()=>compare({sources:[{...example,url}]}));
+  for(const err of [{sampled:0},{domains:0},{exact:0},{exact:2,sources:[example,{...example,url:"https://news.example/"}]}])
+    assert.throws(()=>compare(err));
+  const removed=compare({checkedAt:"2026-12-12T11:00:00.000Z",sources:[{...example,verified:false}]},stored);
+  bindComparisons(scope,removed.comparisons);
+  assert.equal(classifyBacklink(ref,scope).eligible,false);
+});

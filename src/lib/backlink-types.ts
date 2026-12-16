@@ -1,5 +1,5 @@
 import { seoToday, shiftDay } from "./seo-date-range";
-import type { BacklinkScopeData, BacklinkTarget } from "./backlink-scope";
+import type { BacklinkScopeData, BacklinkTarget, LinkComparison } from "./backlink-scope";
 
 export const markets = { US: "美国", ES: "西班牙", BR: "巴西", GLOBAL: "全球" };
 export const categories = { gateway: "品类词", token: "Token 费用", directory: "垂直目录", gpu: "GPU", other: "其他" };
@@ -42,6 +42,8 @@ export type BacklinkWatch = {
 };
 
 export type BacklinkSeed = {
+  relatedKeywords?:string[];
+  competitor?:{keyword:string;position:number;url:string;period:string;checkedAt:string};
   id: string; name: string; category: keyof typeof categories; channel: keyof typeof channels;
   market: keyof typeof markets; sourceUrl: string; targetUrl: string; contact: string; keyword: string;
   pitch: string; draft: string; rivalUrl?: string; materials?: string; taskId?: string; priceCents?: number;
@@ -61,6 +63,7 @@ export type Backlink = BacklinkSeed & {
   metrics?: { visits: number; signups: number; payers: number; date: string };
 };
 export type BacklinkBook = {
+  comparisons?:Record<string,LinkComparison>;
   items: Backlink[]; budget?: {referenceCents: number; ceilingCents: number};
   spanishCore?: (BacklinkTarget & {addedAt:string})[];
 };

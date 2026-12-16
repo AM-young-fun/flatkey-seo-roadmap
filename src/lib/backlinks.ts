@@ -2,7 +2,8 @@ import { z } from "zod";
 import { dueForVisit, budgetFor, publisher, money, stages, reviewDate, submissionMethods, visitLabels, type Backlink, type BacklinkBook, type BacklinkSeed, type Stage } from "./backlink-types";
 import { seoToday, shiftDay } from "./seo-date-range";
 import { screeningOptions } from "./backlink-types";
-import { backlinkPage } from "./backlink-scope";
+import { backlinkPage, comparisonKey } from "./backlink-scope";
+import { periodDue } from "./serp-periods";
 
 export type { BacklinkBook, Backlink, BacklinkSeed } from "./backlink-types";
 
@@ -19,6 +20,11 @@ const url = required.max(2048).refine(value => {
   } catch { return false; }
 }, "请输入完整的网页地址");
 const optionalUrl = z.union([url, z.literal("")]).optional();
+const publicHost=(raw:string)=>new URL(raw).hostname.replace(/^www\./,"").replace(/\.$/,"");
+function family(host:string) {
+  const parts=host.split(".");
+  return parts.slice(/\.(?:co|com|net|org|edu|gov)\.[a-z]{2}$/i.test(host)?-3:-2).join(".");
+}
 function choice<K extends keyof typeof screeningOptions>(name:K) {
   return z.enum(Object.keys(screeningOptions[name]) as (keyof (typeof screeningOptions)[K] & string)[]).optional();
 }
@@ -34,6 +40,10 @@ const profile = z.strictObject({
   requirements: required.max(2000), turnaround: required.max(240), caution: text.max(1500).optional(),
 });
 const fields = z.strictObject({
+  relatedKeywords:z.array(required.max(250)).max(30).optional(),
+  competitor:z.strictObject({
+    keyword:required.max(250),period:z.iso.date(),position:z.int().min(1).max(10),url,checkedAt:z.iso.datetime(),
+  }).optional(),
   name: required.max(120), market: z.enum(["US", "ES", "BR", "GLOBAL"]),
   category: z.enum(["gateway", "token", "directory", "gpu", "other"]),
   channel: z.enum(["editorial", "free", "sponsor", "research"]),
@@ -60,7 +70,11 @@ const policy = z.strictObject({ referenceCents: count, ceilingCents: count.posit
 const visit = z.strictObject({
   action: z.literal("visit"), id, result: z.enum(Object.keys(visitLabels) as (keyof typeof visitLabels)[]), url: optionalUrl, note,
 });
-// A collector can only propose new, evidenced free listings or append a due observation.
+// Source samples are separate from candidates: a row here cannot create a publisher or approve outreach.
+const compare = z.strictObject({action:z.literal("compare"),period:z.iso.date(),items:z.array(z.strictObject({
+  url, checkedAt:z.iso.datetime(), sampled:count, exact:count, domains:count, note:required.max(500),
+  sources:z.array(z.strictObject({url,anchor:text.max(320),rel:required.max(80),verified:z.boolean()})).max(5),
+})).min(1).max(40)});
 // Keep this allowlist separate from the interactive commands, even as those evolve.
 const proposal = seed.omit({ taskId: true, priceCents: true, owner: true }).extend({
   id: seed.shape.id.refine(v => v.startsWith("free-")), channel: z.literal("free"),
@@ -70,10 +84,11 @@ export const collectionInput = z.strictObject({
   version: z.int().nonnegative(),
   change: z.discriminatedUnion("action", [
     z.strictObject({action: z.literal("import"), review: z.literal(true), items: z.array(proposal).min(1).max(25)}),
-    visit,
+    visit, compare,
   ]),
 });
 const changes = z.discriminatedUnion("action", [
+  compare,
   z.strictObject({ action:z.literal("addSpanishCore"),items:z.array(z.strictObject({
     keyword:required.max(250),url:url.refine(raw=>{
       const target=backlinkPage(raw);
@@ -121,6 +136,30 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
   }
   const op = result.data;
   const today = seoToday(now);
+  if (op.action==="compare") {
+    const comparisons={...book.comparisons};
+    let first:number;
+    try { first=periodDue(op.period).getTime(); } catch { return reject("请核实采集期次。"); }
+    for(const {url,...data} of op.items) {
+      const key=comparisonKey(op.period,url);
+      const prev=comparisons[key];
+      const host=publicHost(url);
+      const seenDomains=new Set(data.sources.map(s=>publicHost(s.url)));
+      if (/(^|\.)flatkey\.ai$/.test(host) || Date.parse(data.checkedAt)>now.getTime()
+        || Date.parse(data.checkedAt)<first || data.exact>data.sampled || data.domains>data.exact || data.sources.length>data.exact
+        || (data.exact>0 && (!data.domains || !data.sources.length))
+        || [...seenDomains].some(h=>family(h)===family(host) || family(h)==="flatkey.ai"
+          || !/\.[a-z]{2,}$/i.test(h) || /\.(?:local|internal|localhost)$/.test(h))
+        || seenDomains.size>data.domains || (data.exact===data.sources.length && data.domains!==seenDomains.size)
+        || new Set(data.sources.map(s=>s.url)).size!==data.sources.length)
+        reject("请核对竞品页、实际引用样本、核查时间和去重数量。");
+      if (prev && (Date.parse(prev.checkedAt)>=Date.parse(data.checkedAt)
+        || prev.sources.some(s=>s.verified && !data.sources.some(x=>x.url===s.url))))
+        reject("请保留已复核的来源，勿重复或倒序写入样本。");
+      comparisons[key]=data;
+    }
+    return {...book,comparisons};
+  }
   if (op.action==="addSpanishCore") {
     const key=(s:string)=>s.normalize("NFKC").trim().toLowerCase().replace(/\s+/g," ");
     const spanishCore=[...book.spanishCore??[]];
@@ -176,6 +215,10 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
       if (previous && (item.taskId || item.expenses.length || gpu) &&
           (key !== publisher(item.sourceUrl) || op.values.category !== item.category || op.values.targetUrl !== item.targetUrl))
         reject("已关联原任务、费用或 GPU 的记录须保留发布方、方向及落点。");
+      if (previous) {
+        if (!op.values.competitor) delete item.competitor;
+        if (!op.values.relatedKeywords) delete item.relatedKeywords;
+      }
       Object.assign(item, op.values);
       log(previous ? "更新资料" : "新增来源", item.name);
       break;
