@@ -1,0 +1,191 @@
+const { test, beforeEach, afterEach } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const Module = require("node:module");
+const ts = require("typescript");
+
+let loggedIn, directory, row, taskFailure;
+const table = {
+  async findUnique({ where }) {
+    assert.equal(where.key, "backlink_book:flatkey.ai");
+    return structuredClone(row);
+  },
+  async createMany({ data, skipDuplicates }) {
+    assert.ok(skipDuplicates);
+    assert.equal(data.kind, "backlink_book");
+    if (row) return { count: 0 };
+    row = structuredClone(data);
+    return { count: 1 };
+  },
+  async updateMany({ where, data }) {
+    assert.equal(where.key, row.key);
+    if (where.version !== row.version) return { count: 0 };
+    Object.assign(row, structuredClone(data));
+    return { count: 1 };
+  },
+  async findMany({ where }) {
+    assert.equal(where.kind, "task");
+    assert.equal(where.siteDomain, "flatkey.ai");
+    if (taskFailure) throw new Error("unavailable");
+    return where.recordId.in.map((recordId, i) => ({
+      recordId, status: "planned", payload: { title: "原任务", deletedAt: i ? "2026-12-16" : null, internal: "private" },
+    }));
+  },
+};
+
+const originalLoad = Module._load;
+Module._load = function (name, ...args) {
+  if (name === "server-only") return {};
+  if (name === "next/headers") return { cookies: async () => ({ get: () => undefined }) };
+  if (name === "./auth") return { isAuthEnabled: () => true, isValidAuthToken: async () => loggedIn };
+  if (name === "@/lib/prisma") return { prisma: { seoWorkflowRecord: table } };
+  if (name.startsWith("@/")) return originalLoad.call(this, path.resolve(__dirname, "../src", name.slice(2)) + ".ts", ...args);
+  return originalLoad.call(this, name, ...args);
+};
+require.extensions[".ts"] = (m, file) => m._compile(ts.transpileModule(fs.readFileSync(file, "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+}).outputText, file);
+const { GET, POST } = require("../src/app/api/seo/backlinks/route.ts");
+Module._load = originalLoad;
+
+const keys = ["NODE_ENV", "SEO_PREVIEW_UPSTREAM_TOKEN", "SEO_BACKLINKS_PREVIEW_DIR", "DATABASE_URL", "VERCEL_ENV"];
+const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+beforeEach(async () => {
+  loggedIn = taskFailure = false;
+  row = null;
+  directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), "seo-backlinks-"));
+  process.env.NODE_ENV = "development";
+  process.env.SEO_BACKLINKS_PREVIEW_DIR = directory;
+  process.env.SEO_PREVIEW_UPSTREAM_TOKEN = "test-preview";
+  delete process.env.DATABASE_URL;
+  delete process.env.VERCEL_ENV;
+});
+afterEach(async () => {
+  for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
+  await fs.promises.rm(directory, { recursive: true, force: true });
+});
+
+const local = "http://localhost:3104";
+const site = "https://workspace.invalid";
+const get = (origin = local, headers = {}) => GET(new Request(origin + "/api/seo/backlinks", { headers }));
+const post = (data, origin = local, headers = { origin }) => POST(new Request(origin + "/api/seo/backlinks", {
+  method: "POST", headers, body: typeof data === "string" ? data : JSON.stringify(data),
+}));
+const create = (version, publisher = "example") => ({
+  version,
+  change: { action: "create", values: {
+    name: publisher, market: "US", category: "gateway", channel: "editorial", keyword: "gateway",
+    sourceUrl: "https://" + publisher + ".org/test", targetUrl: "https://flatkey.ai/gateway", contact: "", pitch: "", draft: "",
+  } },
+});
+
+test("only human sessions or isolated development previews can access the book", async () => {
+  assert.equal((await get(site)).status, 401);
+  assert.equal((await get(local, { authorization: "Bearer test" })).status, 403);
+  assert.equal((await get(local, { origin: site })).status, 403);
+  assert.equal((await post(create(0), local, { origin: site })).status, 403);
+  assert.equal((await post(create(0), local, {})).status, 403);
+  assert.equal((await post("invalid")).status, 400);
+  assert.equal((await post("x".repeat(128 * 1024 + 1))).status, 413);
+  assert.equal((await post({ ...create(0), version: -1 })).status, 400);
+  assert.equal((await post({ ...create(0), book: { items: [] } })).status, 400);
+  process.env.NODE_ENV = "production";
+  assert.equal((await get(local)).status, 401);
+  loggedIn = true;
+  assert.equal((await post(create(0), site)).status, 503);
+  process.env.VERCEL_ENV = "preview";
+  assert.equal((await post(create(0), site)).status, 403);
+  assert.deepEqual(fs.readdirSync(directory), []);
+});
+
+test("preview GET writes nothing and GET after competing saves sees one committed revision", async () => {
+  const response = await get();
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  const initial = await response.json();
+  assert.equal(initial.storage, "local");
+  assert.equal(initial.version, 0);
+  assert.deepEqual(initial.book.items, []);
+  assert.deepEqual(fs.readdirSync(directory), []);
+  const saves = await Promise.all([post(create(0, "a-test")), post(create(0, "b-test"))]);
+  assert.deepEqual(saves.map(r => r.status).sort(), [200, 409]);
+  const next = await (await get()).json();
+  assert.equal(next.version, 1);
+  assert.equal(next.book.items.length, initial.book.items.length + 1);
+  assert.deepEqual(next, await saves.find(r => r.ok).json());
+  assert.equal((await post(create(0))).status, 409);
+  assert.deepEqual(fs.readdirSync(directory), ["book.json"]);
+  assert.equal(fs.statSync(path.join(directory, "book.json")).mode & 0o077, 0);
+  assert.equal(row, null);
+});
+
+test("corrupt preview data fails closed and cannot be silently replaced", async () => {
+  const file = path.join(directory, "book.json");
+  fs.writeFileSync(file, "invalid");
+  assert.equal((await get()).status, 503);
+  assert.equal((await post(create(0))).status, 503);
+  assert.equal(fs.readFileSync(file, "utf8"), "invalid");
+});
+
+test("database compares a shared version across publishers and keeps only live task headers", async () => {
+  loggedIn = true;
+  process.env.NODE_ENV = "production";
+  process.env.DATABASE_URL = "postgresql://mock.invalid";
+  const initial = await (await get(site)).json();
+  assert.equal(initial.storage, "database");
+  assert.deepEqual(initial.tasks, {});
+  assert.equal(row, null);
+  for (const version of [0, 1]) {
+    const results = await Promise.all(["abc", "xyz"].map(name => post(create(version, name + version), site)));
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+    const saved = await results.find(r => r.ok).json();
+    assert.equal(saved.version, version + 1);
+    assert.deepEqual(saved.tasks, {});
+    assert.deepEqual(saved, await (await get(site)).json());
+  }
+  assert.equal((await post(create(1, "stale"), site)).status, 409);
+  assert.equal(row.version, 2);
+  const items = ["one", "two"].map(id => ({
+    ...create(0, id).change.values, id, taskId: "seo-" + id,
+  }));
+  const budget = { referenceCents: 1800, ceilingCents: 2500 };
+  const imported = await post({ version: 2, change: { action: "import", items, budget } }, site);
+  assert.equal(imported.status, 200);
+  const result = await imported.json();
+  assert.deepEqual(Object.values(result.tasks), [{ title: "原任务", status: "planned" }]);
+  assert.deepEqual(result.book.budget, budget);
+  taskFailure = true;
+  const saved = await post(create(3, "task-lookup-failed"), site);
+  assert.equal(saved.status, 200);
+  assert.deepEqual((await saved.json()).tasks, {});
+  assert.equal(row.version, 4);
+  assert.deepEqual(fs.readdirSync(directory), []);
+});
+
+test("two publishers cannot concurrently reserve more than the monthly limit", async () => {
+  loggedIn = true;
+  process.env.NODE_ENV = "production";
+  process.env.DATABASE_URL = "postgresql://mock.invalid";
+  const items = ["one", "two"].map(id => ({ ...create(0, id).change.values, id }));
+  const budget = { referenceCents: 1800, ceilingCents: 2500 };
+  const imported = await post({ version: 0, change: { action: "import", items, budget } }, site);
+  assert.equal(imported.status, 200);
+  const quote = { month: "2026-11", amountCents: 1200, extraCents: 51, visits: 100, rateBps: 500, cacCents: 400, evidence: "测试" };
+  for (const { id } of items) {
+    const offer = await post({ version: row.version, change: { action: "offer", id, quote } }, site);
+    assert.equal(offer.status, 200);
+  }
+  const reserve = (item, version) => post({ version, change: {
+    action: "decide", id: item.id, quoteId: item.expenses[0].id, next: "reserved", note: "审核"
+  } }, site);
+  const results = await Promise.all(row.payload.items.map(item => reserve(item, row.version)));
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const other = row.payload.items.find(item => item.expenses[0].state === "pending");
+  const over = await reserve(other, row.version);
+  assert.equal(over.status, 400);
+  assert.match((await over.json()).message, /超过|超出/);
+  assert.equal(row.version, 4);
+});

@@ -21,7 +21,7 @@ import { PageDeliveryActions } from "./PageDeliveryActions";
 import { WorkflowEvidence } from "./WorkflowEvidence";
 import { PageHeader } from "./PageHeader";
 import { SeoAutomationSchedule } from "./SeoAutomationSchedule";
-import { workTaskHref } from "@/lib/seo-workspace-routes";
+import { backlinkTaskHref, workTaskHref } from "@/lib/seo-workspace-routes";
 import { contentWorkTaskTypes, editorialTaskType, workTaskStatus, workTaskStatusOptions as taskStatusOptions, workTaskTypes, type WorkflowWorkPage } from "@/lib/seo-workflow-list";
 import { UiSelect } from "./UiSelect";
 import { useSeoCountry } from "./useSeoCountry";
@@ -490,12 +490,14 @@ export function WorkTaskPage({ taskId, listHref }: { taskId: string; listHref: s
 
   const result = useSeoRead<WorkflowTaskDetail>(`/api/seo/workflow?taskId=${encodeURIComponent(taskId)}`);
   const task = result.data?.task;
+  const backlinkHref = task?.id === taskId ? backlinkTaskHref(task) : null;
   const pending = task ? pendingTaskApproval(task, result.data?.approvals ?? []) : null;
   const pendingReview = pending && approvalReviewReadiness(pending.item).ready ? pending : null;
   return <main className={workspace.shell}>
     <PageHeader active="work" />
     <div className={workspace.titleRow}>
       <Link className={styles.secondary} href={listHref}>← 返回任务列表</Link>
+      {backlinkHref ? <Link className={styles.secondary} href={backlinkHref}>查看外链建设 →</Link> : null}
     </div>
     {result.error ? <div className={styles.empty} role="alert"><p>{result.error}</p><FeedbackButton className={styles.secondary} onClick={result.retry} pending={result.pending} pendingLabel="正在读取…">重新读取</FeedbackButton></div>
       : !result.data ? <ReportLoading label="正在读取任务" />

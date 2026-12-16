@@ -1,0 +1,158 @@
+"use client";
+
+import { useState, type FormEvent, type ReactNode } from "react";
+import { Input, Tabs } from "antd";
+import { Copy, ExternalLink, Pencil } from "lucide-react";
+import { seoToday } from "@/lib/seo-date-range";
+import { categories, channels, markets, stages, relLabels, type Backlink, type BacklinkResponse, type Stage } from "@/lib/backlink-types";
+import { BacklinkCosts } from "./BacklinkCosts";
+import { SeoAnchor } from "./SeoAnchor";
+import Link from "./AppLink";
+import { FeedbackButton as Button } from "./FeedbackButton";
+import { UiSelect } from "./UiSelect";
+import s from "./Backlinks.module.css";
+
+type Actions = { saving: boolean; save: (change: Record<string, unknown>) => Promise<void> };
+type Props = Actions & { data: BacklinkResponse; item: Backlink; month: string; focusCost: boolean };
+const options = (map:Record<string,string>) => Object.entries(map).map(([value,label])=>({value,label}));
+const web = /^https?:\/\//i;
+const taskStates: Record<string,string> = { pending:"待审核", pending_approval:"待审批", approval_pending:"待审批", review_pending:"待审核", drafting:"制作中", approved:"已批准", blocked:"受阻", verified:"已验收", scheduled:"已排期", completed:"已完成" };
+function Out({ href, children }: { href?: string; children?: ReactNode }) {
+  if (!href || !web.test(href)) return <span>{href||"未填写"}</span>;
+  return <SeoAnchor href={href} target="_blank" rel="noopener noreferrer">{children || href} <ExternalLink size={12}/></SeoAnchor>;
+}
+function TextLinks({text}:{text:string}) {
+  return <div className={s.pre}>{text.split(/(https?:\/\/[^\s<>，。]+)/gi).map((piece,i)=>web.test(piece)?<Out key={i} href={piece}/>:piece)}</div>;
+}
+function CopyText({ value, label }: {value:string;label:string}) {
+  const [feedback,setFeedback]=useState("");
+  return <Button className={s.text} onClick={async()=>{
+    try {await navigator.clipboard.writeText(value);setFeedback("已复制");}
+    catch {setFeedback("请手动复制");}
+    setTimeout(()=>setFeedback(""),2200);
+  }}><Copy size={13}/> {feedback||label}</Button>;
+}
+
+export function BacklinkEditor({item,save,saving,cancel}: Actions & {item?:Backlink;cancel?:()=>void}) {
+  const [market,setMarket]=useState<string>(item?.market??"US");
+  const [category,setCategory]=useState<string>(item?.category??"gateway");
+  const [channel,setChannel]=useState<string>(item?.channel??"editorial");
+  function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values={...Object.fromEntries(new FormData(event.currentTarget)),market,category,channel};
+    void save(item ? {action:"edit",id:item.id,values}:{action:"create",values});
+  }
+  function field(name:"name"|"owner"|"contact"|"sourceUrl"|"targetUrl"|"rivalUrl"|"keyword"|"materials"|"pitch"|"draft",label:string,required=false,rows=0) {
+    const props={name,required,defaultValue:item?.[name],placeholder:required?"必填":"选填"};
+    return <label className={name==="name"||name==="owner"?undefined:s.wide}>{label}
+      {rows?<Input.TextArea {...props} rows={rows}/>:<Input {...props} type={name.endsWith("Url")?"url":"text"}/>}
+    </label>;
+  }
+  return <form className={s.form} onSubmit={submit}>
+    {field("name","发布方名称",true)}{field("owner","负责人")}
+    <label>市场<UiSelect aria-label="来源市场" value={market} onChange={setMarket} options={options(markets)}/></label>
+    <label>方向<UiSelect aria-label="来源方向" disabled={!!item&&(!!item.taskId||item.expenses.length>0||item.category==="gpu")} value={category} onChange={setCategory} options={options(categories)}/></label>
+    <label className={s.wide}>渠道<UiSelect aria-label="来源渠道" value={channel} onChange={setChannel} options={options(channels)}/></label>
+    {field("sourceUrl","来源文章或目录网址",true)}{field("keyword","推广词或主题",true)}
+    {field("targetUrl","Flatkey 落点",true)}{field("rivalUrl","原文引用的竞品网址")}
+    {field("contact","公开联系入口或邮箱")}{field("pitch","推荐切入点",false,2)}
+    {field("draft","联系稿或投稿文案",false,6)}{field("materials","核验材料与依据",false,4)}
+    <div className={s.actions}><Button type="submit" pending={saving} className="ui-button ui-button-primary">保存来源</Button>
+    {cancel&&<Button className="ui-button" disabled={saving} onClick={cancel}>取消</Button>}</div>
+  </form>;
+}
+
+function Progress({item,save,saving}:Actions&{item:Backlink}) {
+  const [action,setAction]=useState("");
+  const [rel,setRel]=useState<string>("editorial");
+  const today=seoToday();
+  const choices: [string,string][]=[];
+  const {stage,id}=item;
+  if(item.category!=="gpu"){
+    if(stage==="candidate") choices.push(["pending","提交审核"]);
+    if(stage==="pending") choices.push(["approved","审核通过"]);
+    if(stage==="approved") choices.push(["contacted","登记已联系"]);
+    if(stage==="pending"||stage==="approved") choices.push(["candidate","退回修改"]);
+    if(stage==="contacted") choices.push(["replied","登记回复"]);
+    if(stage==="contacted"||stage==="replied") choices.push(["verify","验收上线"]);
+    if(stage==="live") choices.push(["measure","记录复查"]);
+  }
+  if(stage!=="closed") choices.push(["note","记录跟进"],["closed","关闭来源"]);
+  else if(!item.publication) choices.push(["candidate","恢复准备"]);
+  const hints: Record<string,string>={
+    pending:"请确认资料与联系稿已经核对。此操作仅提交内部审核。",
+    approved:"记录审核人和意见。只登记内部决定，不会发送联系稿，也不代替原任务审批。",
+    contacted:"仅登记已实际发生的邮件或投稿，7 天后提醒跟进。",
+    verify:"请打开来源页，核实链接可见、落点正确及 rel 属性后再登记。品牌提及请记入跟进。",
+    measure:"按同批访客去重，填写上线至今的累计数据。缺少数据时请改用跟进记录。",
+    closed:"关闭后停止跟进。请先处理仍在待审或承诺中的费用。"
+  };
+  function submit(e:FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd=Object.fromEntries(new FormData(e.currentTarget));
+    if(action==="verify") void save({action,id,...fd,rel});
+    else if(action==="measure") void save({action,id,note:fd.note,visits:Number(fd.visits),signups:Number(fd.signups),payers:Number(fd.payers)});
+    else if(action==="note") void save({action,id,note:fd.note,date:fd.date||undefined});
+    else void save({action:"advance",id,next:action as Stage,note:fd.note,date:fd.date||undefined});
+  }
+  return <div className={s.section}>
+    {item.category==="gpu"&&<p className={s.hint}>GPU 仅准备建联问题，暂不发信、预约或付费。</p>}
+    {action?<form className={s.form} onSubmit={submit}>
+      <strong className={s.wide}>{choices.find(([k])=>k===action)?.[1]}</strong>
+      {hints[action]&&<span className={s.wide}>{hints[action]}</span>}
+      {action==="verify"&&<>
+        <label className={s.wide}>实际发布页<Input required type="url" name="url" defaultValue={item.sourceUrl}/></label>
+        <label>锚文本<Input required name="anchor"/></label>
+        <label>链接属性<UiSelect aria-label="链接属性" options={options(relLabels)} value={rel} onChange={setRel}/></label>
+      </>}
+      {["note","contacted","verify"].includes(action)&&<label className={s.wide}>{action==="note"?"下次跟进（选填）":action==="contacted"?"实际联系日":"上线日"}
+        <Input type="date" name="date" required={action!=="note"} max={action==="note"?undefined:today} defaultValue={action==="note"?item.nextDate:today}/></label>}
+      {action==="measure"&&(["visits","signups","payers"] as const).map((key,i)=><label key={key}>{["有效访客","注册人数","首次付费人数"][i]}<Input type="number" min="0" required name={key} defaultValue={item.metrics?.[key]}/></label>)}
+      <label className={s.wide}>经办人、说明及凭证<Input.TextArea required name="note" rows={3} maxLength={2000}/></label>
+      <div className={s.actions}><Button className="ui-button ui-button-primary" type="submit" pending={saving}>确认记录</Button>
+        <Button className="ui-button" disabled={saving} onClick={()=>setAction("")}>取消</Button></div>
+    </form>:<div className={s.actions}>{choices.map(([key,label],i)=><Button key={key} className={i===0?"ui-button ui-button-primary":"ui-button"} onClick={()=>setAction(key)}>{label}</Button>)}</div>}
+  </div>;
+}
+
+function Overview({item,data,save,saving}:Props) {
+  const [editing,setEditing]=useState(false);
+  const task=item.taskId?data.tasks[item.taskId]:undefined;
+  const pub=item.publication;
+  const metrics=item.metrics;
+  if(editing) return <BacklinkEditor {...{item,save,saving}} cancel={()=>setEditing(false)}/>;
+  return <>
+    <div className={s.row}><span>{item.keyword} · {item.owner||"未分配负责人"}</span>
+      {item.stage==="candidate"&&<Button className={s.text} onClick={()=>setEditing(true)}><Pencil size={13}/> 编辑资料</Button>}</div>
+    <dl className={s.links}>
+      <dt>来源原文</dt><dd><Out href={item.sourceUrl}/></dd>
+      {item.rivalUrl&&<><dt>竞品引用</dt><dd><Out href={item.rivalUrl}/></dd></>}
+      <dt>推荐落点</dt><dd><Out href={item.targetUrl}/></dd>
+      <dt>联系入口</dt><dd><Out href={item.contact}/> {item.contact&&!web.test(item.contact)&&<CopyText label="复制" value={item.contact}/>}</dd>
+      {item.taskId&&<><dt>关联原任务</dt><dd><Link href={"/work/"+encodeURIComponent(item.taskId)}>{task?.title||item.taskId}</Link> · {task?taskStates[task.status]||task.status:"状态待核"}</dd></>}
+      {item.nextDate&&<><dt>下次跟进</dt><dd>{item.nextDate}</dd></>}
+      {pub&&<><dt>已验收</dt><dd><Out href={pub.url}>{pub.anchor}</Out> · {relLabels[pub.rel]} · {pub.date}</dd></>}
+      {metrics&&<><dt>最近复查</dt><dd>{metrics.date} · {metrics.visits} 访客 · {metrics.signups} 注册 · {metrics.payers} 人付费</dd></>}
+    </dl>
+    <div className={s.hint}>{item.pitch||"请先补充推荐理由和联系稿。"}</div>
+    <Progress {...{item,save,saving}}/>
+    {item.draft&&<div className={s.section}><div className={s.row}><strong>联系稿</strong><CopyText value={item.draft} label="复制文案"/></div><TextLinks text={item.draft}/></div>}
+    {item.materials&&<div className={s.section}><strong>核验材料</strong><TextLinks text={item.materials}/></div>}
+  </>;
+}
+
+export function BacklinkDetail(props:Props) {
+  const {item,focusCost}=props;
+  const [tab,setTab]=useState(focusCost?"cost":"details");
+  return <div className={s.detail}>
+    <div className={s.actions}><span className={s.badge} data-state={item.stage}>{stages[item.stage]}</span>
+      {markets[item.market]} · {categories[item.category]} · {channels[item.channel]}</div>
+    <Tabs activeKey={tab} onChange={setTab} items={[
+      {key:"details",label:"资料与建联",children:<Overview key={props.data.version} {...props}/>},
+      {key:"cost",label:"报价与费用",children:<BacklinkCosts {...props}/>},
+      {key:"history",label:"操作记录",children:item.history.length?item.history.map((h,i)=><div className={s.history} key={i}>
+        <strong>{h.label}</strong> · <small>{new Date(h.at).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})} 北京时间</small>
+        <TextLinks text={h.note}/></div>):<p>暂无操作记录</p>},
+    ]}/>
+  </div>;
+}
