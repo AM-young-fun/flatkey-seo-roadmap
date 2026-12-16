@@ -1,5 +1,6 @@
 "use client";
 
+import { sourcePriority } from "@/lib/backlink-scope";
 import { useState } from "react";
 import { budgetFor, costStages, estimate, money, type Backlink, type BacklinkResponse, type Quote } from "@/lib/backlink-types";
 import { FeedbackButton as Button } from "./FeedbackButton";
@@ -108,7 +109,7 @@ function QuoteHistory({ item, data, save, saving, cost }: Props & { cost: Quote 
   const total = cost.amountCents + cost.extraCents;
   const pending = state === "pending";
   const editable = (pending || state === "reserved") && item.category !== "gpu" && item.stage !== "closed";
-  const reason = !data.book.budget ? "尚未配置月度预算。" :
+  const reason = !sourcePriority(item,data.scope) ? "英西语主词、排名或原页未通过复核，暂停新承诺。" : !data.book.budget ? "尚未配置月度预算。" :
     total > budgetFor(data.book, month).left ? "月度余额不足，请议价或延后。" :
     !visits || !rateBps || !cacCents ? "获客依据不足，请取消后补齐重报。" :
     item.publication && !["sponsored","both"].includes(item.publication.rel) ? "上线链接缺少 sponsored 标注。" : "";
@@ -151,6 +152,7 @@ function QuoteHistory({ item, data, save, saving, cost }: Props & { cost: Quote 
 
 export function BacklinkCosts(props: Props) {
   const { data: { book }, item, saving } = props;
+  const priority=sourcePriority(item,props.data.scope);
   const [month, setMonth] = useState(props.month);
   const validMonth = /^20\d\d-(0[1-9]|1[0-2])$/.test(month);
   const { left, paid, reserved, pending } = budgetFor(book, month);
@@ -159,6 +161,8 @@ export function BacklinkCosts(props: Props) {
   if (item.category === "gpu") return <p className={s.hint}>GPU 仅准备建联材料，暂不接受付费合作。</p>;
   return <div className={s.root}>
     <section className={s.budget}>
+      <p><strong>{priority==="P0"?"P0 · Token 核心或本站前十，优先评估":priority==="P1"?"P1 · 其他核心，次优先":"暂缓核准 · 先核准英西语主词及原页状态"}</strong></p>
+      <p>按非广告引荐、注册与首次付费评估报价。优先级不代表预算批准，付费链接须标注 sponsored。</p>
       <div className={s.row}>
         <label>费用归属月
           <input type="month" className="ui-input" value={month} min="2000-01" max="2099-12" disabled={saving}

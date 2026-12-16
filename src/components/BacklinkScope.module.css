@@ -64,6 +64,7 @@
 .tags { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; font-size:12px; color:#52627a }
 .tags span { background:#f0f3f8; border-radius:4px; padding:1px 6px }
 .tags span[data-type=token] { background:#ebf2ff; color:#2359ae }
+.tags span[data-type=paid] { background:#f2f1fb; color:#5c4798 }
 .tags span[data-type=rank] { background:#e3f6f0; color:#0a7559 }
 .basis { margin-top:6px }
 .sample { margin-top:5px; font-size:12px }

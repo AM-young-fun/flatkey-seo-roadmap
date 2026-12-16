@@ -4,8 +4,8 @@ import { mkdir, readFile, rename, rmdir, unlink, writeFile } from "node:fs/promi
 import { isAbsolute, join } from "node:path";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { BacklinkError, changeBacklinkBook, collectionInput, readBacklinkBook } from "@/lib/backlinks";
-import { bindComparisons, classifyBacklink, competitorIssue, inFocus } from "@/lib/backlink-scope";
+import { BacklinkError, changeBacklinkBook, collectionInput, readBacklinkBook, retain } from "@/lib/backlinks";
+import { bindComparisons, classifyBacklink, competitorIssue, inFocus, inCoverage, paidPriority, sourcePriority, landingIssue, targetCategory, retainRanks, captureRanks, backlinkPage, type BacklinkScopeData } from "@/lib/backlink-scope";
 import { loadBacklinkTargets } from "./backlink-targets";
 import { dueForVisit, publisher } from "@/lib/backlink-types";
 import { seoToday } from "@/lib/seo-date-range";
@@ -58,20 +58,53 @@ async function readSnapshot(directory: string | null): Promise<Snapshot> {
   }
 }
 
+function attachBook(scope:BacklinkScopeData,book:BacklinkBook) {
+  const combined=retainRanks(scope,book.trackedRanks);
+  for (const t of combined.targets) {
+    const check=book.landingChecks?.[t.url];
+    if (check) t.landing=check;
+  }
+  return bindComparisons(combined,book.comparisons);
+}
+
 async function applyChange(previous: Snapshot, input: z.infer<typeof mutation>, localPreview=false): Promise<Snapshot> {
   if (previous.version !== input.version) conflict();
   const book=changeBacklinkBook(previous.book,input.change);
-  // Validate only newly reviewed free sources. Historic records remain readable and
+  const sync=retain.safeParse(input.change);
+  if(sync.success) {
+    const scope=await loadBacklinkTargets(localPreview,new Date(),book.spanishCore);
+    if(!scope.period || scope.period!==sync.data.period) throw new BacklinkError("请先刷新排名期次。");
+    const trackedRanks=captureRanks(scope,book.trackedRanks);
+    const allowed=new Set(retainRanks(scope,trackedRanks).targets.filter(inCoverage).map(t=>t.url));
+    const landingChecks={...book.landingChecks};
+    for (const {url,...check} of sync.data.checks??[]) {
+      if (!allowed.has(url) || Date.parse(check.checkedAt)>Date.now()) throw new BacklinkError("验收记录须对应当前英西语目标和真实检查时间。");
+      if (!landingChecks[url] || landingChecks[url].checkedAt<check.checkedAt) landingChecks[url]=check;
+    }
+    if (JSON.stringify(trackedRanks)===JSON.stringify(book.trackedRanks??[]) &&
+        JSON.stringify(landingChecks)===JSON.stringify(book.landingChecks??{})) return previous;
+    return {version:previous.version+1,book:{...book,trackedRanks,landingChecks}};
+  }
+  // Only new decisions use today's scope. Historic records remain readable and
   // real submission receipts or observations must still be recordable after a rank change.
   const old=new Map(previous.book.items.map(i=>[i.id,i]));
   const review=book.items.filter(i=>i.channel==="free" && old.get(i.id)?.stage!==i.stage
     && (i.stage==="pending" || i.stage==="approved"));
   const bindings=book.items.filter(i=>i.stage==="candidate" && old.get(i.id)!==i && (i.competitor || i.relatedKeywords?.length)
     && (!old.has(i.id) || i.history[0]?.label==="更新资料"));
-  if (review.length || bindings.length || previous.book.comparisons!==book.comparisons) {
-    const scope=bindComparisons(await loadBacklinkTargets(localPreview,new Date(),book.spanishCore),book.comparisons);
+  const vet=book.items.filter(i=>{
+    const prior=old.get(i.id);
+    return (i.channel!=="free" && prior?.stage!==i.stage && (i.stage==="pending" || i.stage==="approved")) ||
+      i.expenses.some(c=>c.state==="reserved" && prior?.expenses.find(v=>v.id===c.id)?.state!=="reserved");
+  });
+  if (review.length || vet.length || bindings.length || previous.book.comparisons!==book.comparisons) {
+    const scope=attachBook(await loadBacklinkTargets(localPreview,new Date(),book.spanishCore),book);
+    for (const item of vet) {
+      if(!sourcePriority(item,scope))
+        throw new BacklinkError("请先核实英西语主词和正式落点。GPU、历史待核排名及异常页面仅可备料。");
+    }
     if (previous.book.comparisons!==book.comparisons) {
-      const permitted=new Set(scope.targets.filter(inFocus).flatMap(t=>t.serp?.pages.map(p=>p.comparison)??[]));
+      const permitted=new Set(scope.targets.filter(inCoverage).flatMap(t=>t.serp?.pages.map(p=>p.comparison)??[]));
       for (const [key,data] of Object.entries(book.comparisons??{}))
         if (data!==previous.book.comparisons?.[key] && !permitted.has(data))
           throw new BacklinkError("来源抽样须对应英西语原词同一期次的完整自然前十。");
@@ -116,6 +149,7 @@ async function savePreview(directory: string, input: z.infer<typeof mutation>) {
 
 async function saveDatabase(input: z.infer<typeof mutation>) {
   const next = await applyChange(await readSnapshot(null), input);
+  if (next.version===input.version) return next;
   const data = { version: next.version, weekStart: workflowWeek(), payload: next.book as Prisma.InputJsonValue };
   // Concurrent first writes must also conflict rather than overwrite each other.
   const result = input.version === 0
@@ -156,7 +190,7 @@ export async function backlinkWorkspace(localPreview: boolean, input?: unknown):
     directory ? {} : readTasks(snapshot.book).catch(() => ({})),
     loadBacklinkTargets(localPreview,new Date(),snapshot.book.spanishCore).catch(()=>({targets:[],warning:"选词依据暂不可用。"})),
   ]);
-  return { ...snapshot, scope:bindComparisons(scope,snapshot.book.comparisons), tasks, storage: directory ? "local" : "database" };
+  return { ...snapshot, scope:attachBook(scope,snapshot.book), tasks, storage: directory ? "local" : "database" };
 }
 
 // Never expose contacts, budgets, review notes, tasks or other private workspace fields.
@@ -166,7 +200,9 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
   if (view==="impact" && input===undefined) {
     const today=seoToday();
     const {book}=await readSnapshot(null);
-    return {today,live:book.items.flatMap(item=>item.stage==="live" && item.channel==="free" && item.publication
+    return {today,live:book.items.flatMap(item=>item.stage==="live" && item.publication &&
+      ((item.market==="US" && backlinkPage(item.targetUrl)?.lang==="en") ||
+        (item.market==="ES" && backlinkPage(item.targetUrl)?.lang==="es"))
       && item.nextDate && item.nextDate<=today ? [{
         id:item.id,market:item.market,sourceUrl:item.publication.url.split(/[?#]/)[0],
         targetUrl:item.targetUrl.split(/[?#]/)[0],published:item.publication.date,due:item.nextDate,
@@ -174,14 +210,30 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
   }
   if (view==="scope" && input===undefined) {
     const {book}=await readSnapshot(null);
-    const {targets,period,warning}=bindComparisons(await loadBacklinkTargets(false,new Date(),book.spanishCore),book.comparisons);
+    const current=attachBook(await loadBacklinkTargets(false,new Date(),book.spanishCore),book);
+    const {targets,period,warning}=current;
+    const linked=new Set<typeof targets[number]>(), pending=new Set<typeof targets[number]>();
+    for (const item of book.items) {
+      if (item.stage==="closed") continue;
+      const match=classifyBacklink(item,current);
+      if(item.market!==match.target?.market) continue;
+      for (const t of match.targets) {
+        if (item.stage==="live" && item.publication) linked.add(t);
+        else if(match.eligible) pending.add(t);
+      }
+    }
     // Keep private drafts, GSC metrics, evidence IDs and internal notes in the human workspace.
-    return {period,warning,targets:targets.filter(inFocus).map(({keyword,market,language,url,core,token,position,checkedAt,serp})=>
-      ({keyword,market,language,url,core,token,position,checkedAt,serp:serp && {
+    return {period,warning,targets:targets.filter(inCoverage).map(t=>{
+      const {keyword,market,language,url,core,token,position,checkedAt,serp,previousRank,landing}=t;
+      return {keyword,market,language,url,core,token,position,checkedAt,paidPriority:paidPriority(t),
+        preparationOnly:targetCategory(t)==="gpu", live:linked.has(t), freeCandidate:pending.has(t),
+        retained:previousRank && {period:previousRank.period,position:previousRank.position,checkedAt:previousRank.checkedAt},
+        landingIssue:landingIssue(t),auditAt:landing?.checkedAt,serp:serp && {
         period:serp.period,checkedAt:serp.checkedAt,pages:serp.pages.map(p=>({
           position:p.position,url:p.url,comparedAt:p.comparison?.checkedAt,
         })),
-      }}))};
+      }};
+    })};
   }
   const { version, book } = input === undefined
     ? await readSnapshot(null)

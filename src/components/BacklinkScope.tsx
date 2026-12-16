@@ -3,7 +3,7 @@
 import { useId, useMemo, useState, type FormEvent } from "react";
 import { Input } from "antd";
 import { ArrowUpRight, ChevronDown, Plus, Search } from "lucide-react";
-import { classifyBacklink, inFocus, isTopTen, targetCategory, type BacklinkScopeData, type BacklinkTarget } from "@/lib/backlink-scope";
+import { classifyBacklink, inCoverage, paidPriority, landingIssue, isTopTen, targetCategory, type BacklinkScopeData, type BacklinkTarget } from "@/lib/backlink-scope";
 import { stages, type Backlink, type BacklinkResponse } from "@/lib/backlink-types";
 import { seoToday } from "@/lib/seo-date-range";
 import { seoTablePage } from "@/lib/seo-table-page";
@@ -29,15 +29,18 @@ const marketOptions = [
   { value:"", label:"全部语种" },
   ...Object.entries(marketNames).map(([value,label])=>({value,label})),
 ];
-const groupNames = { all:"全部目标", core:"核心词", token:"Token 核心词", other:"其他核心词", top:"本站前十词" };
+const groupNames = { all:"全部目标", core:"核心词", token:"Token 核心词", other:"其他核心词", top:"本站前十词", priority:"P0 付费优先", normal:"P1 其他核心" };
 type Group = keyof typeof groupNames;
 const coverageOptions = [
   { value:"", label:"全部范围与状态" },
   { value:"focus", label:"当前建设范围" },
   { value:"serp", label:"有自然前十回执" },
   { value:"noSerp", label:"缺自然前十回执" },
-  { value:"missing", label:"缺匹配来源" },
-  { value:"matched", label:"有匹配来源" },
+  { value:"missing", label:"尚无免费候选或上线" },
+  { value:"matched", label:"有匹配免费候选" },
+  { value:"live", label:"已验收上线" },
+  { value:"noLive", label:"未验收上线" },
+  { value:"hold", label:"只备材料或待复核" },
   { value:"outside", label:"范围外仅查看" },
   { value:"unranked", label:"缺自然排名" },
 ];
@@ -59,6 +62,8 @@ function referenceReason(t:BacklinkTarget) {
 }
 function inGroup(t:BacklinkTarget, group:string) {
   switch (group) {
+    case "priority": return paidPriority(t)==="P0";
+    case "normal": return paidPriority(t)==="P1";
     case "token": return t.core && t.token;
     case "other": return t.core && !t.token;
     case "top": return isTopTen(t);
@@ -83,7 +88,7 @@ export function reviewCounts(items:Backlink[],scope:BacklinkScopeData) {
     const {targets,eligible}=classifyBacklink(item,scope);
     if (!eligible) continue;
     sources.add(item.id);
-    for (const t of targets) if (inFocus(t)) words.add(wordKey(t));
+    for (const t of targets) if (inCoverage(t)) words.add(wordKey(t));
   }
   return {sourceCount:sources.size,wordCount:words.size};
 }
@@ -127,7 +132,9 @@ function assignments({scope,book}:BacklinkResponse) {
   }
   return (scope?.targets??[]).map(target=>{
     const matched=sources.get(targetKey(target))??[];
-    return {target,matched,serp:completeSerp(target,scope?.period),focus:inFocus(target),covered:matched.some(m=>m.eligible)};
+    return {target,matched,serp:completeSerp(target,scope?.period),focus:inCoverage(target),
+      live:matched.some(m=>m.item.market===target.market && m.item.stage==="live" && !!m.item.publication),
+      covered:matched.some(m=>m.eligible && m.item.stage!=="live")};
   });
 }
 
@@ -135,9 +142,15 @@ function Keyword({target}:{target:BacklinkTarget}) {
   return <>
     <span className={styles.keyword} lang={target.language}>{target.keyword}</span>
     <div className={styles.tags}>
+      {paidPriority(target)&&<span data-type="paid">{paidPriority(target)==="P0"?"P0 付费优先":"P1 其他核心"}</span>}
+      {targetCategory(target)==="gpu"&&<span>GPU 仅备料</span>}
+      {target.previousRank&&<span>历史前十 · 待复核</span>}
       {target.core&&<span data-type={target.token?"token":"core"}>{target.token?"Token 核心词":"其他核心词"}</span>}
       {isTopTen(target)&&<span data-type="rank">本站前十词</span>}
     </div>
+    {target.landing&&<small className={landingIssue(target)?styles.gap:styles.basis}>
+      {seoToday(new Date(target.landing.checkedAt))} · {landingIssue(target)?landingIssue(target)+"，暂停送审":"原页检查通过"}
+    </small>}
     {target.basis&&<small className={styles.basis}>依据 · {target.basis}</small>}
   </>;
 }
@@ -211,6 +224,7 @@ function Results({entry,onShow}:{entry:Entry;onShow:ScopeProps["onShow"]}) {
 }
 
 function Rank({target:t}:{target:BacklinkTarget}) {
+  if (t.previousRank) return <small>上次第 {t.previousRank.position} 位 · {seoToday(new Date(t.previousRank.checkedAt))}，当前待核</small>;
   const date = t.checkedAt && Number.isFinite(Date.parse(t.checkedAt)) ? seoToday(new Date(t.checkedAt)) : undefined;
   return <>
     {t.position!=null?<span className={styles.rank}>第 {t.position} 位</span>:<span className={styles.gap}>未取得</span>}
@@ -219,7 +233,7 @@ function Rank({target:t}:{target:BacklinkTarget}) {
 }
 
 function TargetRow({entry,onCreate,onShow}:{entry:Entry}&Pick<ScopeProps,"onCreate"|"onShow">) {
-  const {target:t,matched,covered,focus,serp}=entry;
+  const {target:t,matched,covered,focus,serp,live}=entry;
   const [open,setOpen]=useState(false);
   const id=useId();
   const external=serp?.pages.filter(p=>!isFlatkey(p));
@@ -242,13 +256,13 @@ function TargetRow({entry,onCreate,onShow}:{entry:Entry}&Pick<ScopeProps,"onCrea
         </details>}
       </td>
       <td data-label="来源">
-        {!focus?<span className={styles.period}>{referenceReason(t)}</span>:!covered&&<span className={styles.gap}>缺匹配来源</span>}
+        {!focus?<span className={styles.period}>{referenceReason(t)}</span>:live?<span className={styles.inScope}>已验收上线</span>:!covered&&<span className={styles.gap}>暂无匹配免费候选</span>}
         <div className={styles.sources}>{matched.map(({item,eligible,reason,related})=><div key={item.id}>
           <Button className={s.text} onClick={()=>onShow(item)}>{item.name}</Button>
-          <small>{item.competitor?"竞品反查":"日常发现"} · {related?"关联词":"主词"} · {eligible?stages[item.stage]:reason}</small>
+          <small>{item.competitor?"竞品反查":"日常发现"} · {related?"关联词":"主词"} · {eligible||item.publication?stages[item.stage]:reason}</small>
         </div>)}</div>
       </td>
-      <td>{focus&&t.url?<Button className={s.text} aria-label={"为 "+t.keyword+" 新增来源"}
+      <td>{focus&&t.url&&!t.previousRank&&!landingIssue(t)?<Button className={s.text} aria-label={"为 "+t.keyword+" 新增来源"}
         onClick={()=>onCreate({keyword:t.keyword,market:t.market,targetUrl:t.url,category:targetCategory(t),draft:t.sample})}>
         <Plus size={14}/>新增来源
       </Button>:<span className={styles.period}>仅查看</span>}</td>
@@ -283,7 +297,7 @@ function SpanishCoreImport({save,saving,reset}:Pick<ScopeProps,"save"|"saving">&
     void save({action:"addSpanishCore",items});
   }
   if (!open) return <div className={styles.addRow}>
-    <p className={styles.note}>默认查看美国英语和西班牙西语的核心词及本站自然前十词。按原词查看同市场前十个结果，再核对各页面收到的外链。日常发现的渠道单独记录。</p>
+    <p className={styles.note}>仅建设美国英语和西班牙西语。免费覆盖全部核心词和本站前十词。付费优先 Token 核心词与本站前十词，其他核心词排在其后。GPU 只备料。排名换期保留原记录，历史名次不参与本期优先级。</p>
     <Button className="ui-button" disabled={saving} onClick={()=>{reset();setOpen(true);}}><Plus size={15}/>添加西语核心词</Button>
   </div>;
   return <form className={styles.importer} onSubmit={submit}>
@@ -309,11 +323,13 @@ export function BacklinkScope({data,onShow,onCreate,save,saving}:ScopeProps) {
   const {scope}=data;
   const entries=useMemo(()=>assignments(data),[data]);
   const query=search.trim().toLowerCase();
-  const visible=entries.filter(({target:t,matched,covered,focus,serp})=>{
+  const visible=entries.filter(({target:t,matched,covered,focus,serp,live})=>{
     if (market==="main"?t.market==="BR":market&&t.market!==market) return false;
     if (coverage==="focus"&&!focus || coverage==="outside"&&focus || coverage==="unranked"&&t.position!=null) return false;
     if (coverage==="serp"&&(!focus||!serp) || coverage==="noSerp"&&(!focus||serp)) return false;
-    if (coverage==="matched"&&(!focus||!covered) || coverage==="missing"&&(!focus||covered)) return false;
+    if (coverage==="matched"&&(!focus||!covered) || coverage==="missing"&&(!focus||covered||live)) return false;
+    if (coverage==="live"&&(!focus||!live) || coverage==="noLive"&&(!focus||live)) return false;
+    if (coverage==="hold"&&(!focus || !(t.previousRank || targetCategory(t)==="gpu" || landingIssue(t)))) return false;
     return !query || [t.keyword,t.url,t.basis,...matched.map(m=>m.item.name),...(serp?.pages.map(p=>p.url)??[])].join(" ").toLowerCase().includes(query);
   });
   const filtered=visible.filter(({target})=>inGroup(target,group));
@@ -322,6 +338,8 @@ export function BacklinkScope({data,onShow,onCreate,save,saving}:ScopeProps) {
   const coveredWords=new Set(focused.filter(e=>e.covered).map(e=>wordKey(e.target)));
   const withSerp=new Set(focused.filter(e=>e.serp).map(e=>wordKey(e.target)));
   const sources=new Set(focused.flatMap(e=>e.matched.filter(m=>m.eligible).map(m=>m.item.id)));
+  const liveWords=new Set(focused.filter(e=>e.live).map(e=>wordKey(e.target)));
+  const missing=[...words].filter(k=>!liveWords.has(k)&&!coveredWords.has(k)).length;
   const pagination=seoTablePage(filtered,page);
   const active=!!search || market!=="main" || group!=="all" || coverage!=="focus";
   function reset() {
@@ -332,7 +350,7 @@ export function BacklinkScope({data,onShow,onCreate,save,saving}:ScopeProps) {
     <div className={styles.scopeHeader}>
       <div className={styles.choices} role="group" aria-label="词类">
         {(Object.keys(groupNames) as Group[]).map(key=><Button key={key} aria-pressed={group===key} onClick={()=>{setGroup(key);setPage(1);}}>
-          {groupNames[key]} <b>{visible.filter(({target})=>inGroup(target,key)).length}</b>
+          {groupNames[key]} <b>{new Set(visible.filter(({target})=>inGroup(target,key)).map(e=>wordKey(e.target))).size}</b>
         </Button>)}
       </div>
       {scope?.period&&<span className={styles.period}>最近排名周期 {scope.period}</span>}
@@ -346,9 +364,9 @@ export function BacklinkScope({data,onShow,onCreate,save,saving}:ScopeProps) {
       {active&&<Button className={s.text} onClick={reset}>恢复默认范围</Button>}
     </div>
     <div className={styles.coverage}>
-      <strong>共 {filtered.length} 项 · 范围内 {words.size} 词</strong><span>有匹配来源 {coveredWords.size} 词</span>
-      <span className={styles.gap}>缺匹配来源 {words.size-coveredWords.size} 词</span>
-      <span>去重来源 {sources.size} 个</span><span className={styles.gap}>缺完整前十 {words.size-withSerp.size} 词</span>
+      <strong>共 {filtered.length} 项 · 范围内 {words.size} 词</strong><span>匹配免费候选 {coveredWords.size} 词</span>
+      <span className={styles.gap}>仍缺来源 {missing} 词</span>
+      <span>匹配免费来源 {sources.size} 个</span><span>已验收上线 {liveWords.size} / {words.size} 词</span><span className={styles.gap}>缺完整前十 {words.size-withSerp.size} 词</span>
     </div>
     {pagination.rows.length?<table className={styles.targets} aria-label="外链目标词">
       <thead><tr><th>原词 / 词类 / 依据</th><th>语种 / 国家</th><th>本站排名</th><th>目标页 / 推荐稿</th><th>匹配来源</th><th>操作</th></tr></thead>

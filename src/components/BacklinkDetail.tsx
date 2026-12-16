@@ -45,8 +45,8 @@ type Initial = Pick<Backlink,"market"|"keyword"|"targetUrl"|"category"> & {draft
 export function BacklinkEditor({item,initial,save,saving,cancel,scope}: Actions & {item?:Backlink;initial?:Initial;cancel?:()=>void;scope?:BacklinkScopeData}) {
   const [market,setMarket]=useState<string>(item?.market??initial?.market??"US");
   const [category,setCategory]=useState<string>(item?.category??initial?.category??"gateway");
-  const [channel,setChannel]=useState<string>(item?.channel??(initial?"free":"editorial"));
-  const [profile,setProfile]=useState<SiteProfile | undefined>(item?.profile??(initial?{method:"form",evidenceUrl:"",checkedAt:seoToday(),requirements:"",turnaround:""}:undefined));
+  const [channel,setChannel]=useState<string>(item?.channel??(initial?.category==="gpu"?"research":initial?"free":"editorial"));
+  const [profile,setProfile]=useState<SiteProfile | undefined>(item?.profile??(initial&&initial.category!=="gpu"?{method:"form",evidenceUrl:"",checkedAt:seoToday(),requirements:"",turnaround:""}:undefined));
   const screening=profile?.screening??{};
   const [keyword,setKeyword]=useState(item?.keyword??initial?.keyword??"");
   const [landing,setLanding]=useState(item?.targetUrl??initial?.targetUrl??"");

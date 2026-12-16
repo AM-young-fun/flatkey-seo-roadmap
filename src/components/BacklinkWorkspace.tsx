@@ -14,6 +14,7 @@ import { FeedbackButton as Button } from "./FeedbackButton";
 import { SeoAnchor } from "./SeoAnchor";
 import { SeoTablePagination } from "./SeoTablePagination";
 import { BacklinkEditor, BacklinkDetail } from "./BacklinkDetail";
+import { sourcePriority } from "@/lib/backlink-scope";
 import { BacklinkScope, ScopeLabel, reviewCounts, scopeOptions, scopeMatches, type SourceDefaults } from "./BacklinkScope";
 import frame from "./SeoWorkspace.module.css";
 import s from "./Backlinks.module.css";
@@ -96,6 +97,10 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
     return [i.name,i.sourceUrl,i.targetUrl,i.keyword,...(i.relatedKeywords??[]),i.competitor?.url,i.competitor?.keyword,i.contact,i.rivalUrl,i.owner,i.taskId,i.profile?.requirements,
       i.profile && submissionMethods[i.profile.method]].join(" ").toLowerCase().includes(search.trim().toLowerCase());
   });
+  if (tab==="cost") {
+    const tier=(i:Backlink)=>sourcePriority(i,data?.scope)??"Z";
+    results.sort((a,b)=>tier(a).localeCompare(tier(b)));
+  }
   const competitorCount=freeReview?results.filter(i=>i.competitor).length:0;
   const discoveryCounts={all:results.length,competitor:competitorCount,daily:results.length-competitorCount};
   const filtered=freeReview&&discovery!=="all"?results.filter(i=>Boolean(i.competitor)===(discovery==="competitor")):results;
@@ -219,7 +224,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
             </Button>)}
         </div>}
         <div className={s.caption}><span>{tab==="cost"?month+" · ":""}共 {filtered.length} 条
-          {freeReview&&(!counts?" · 暂无选词依据":" · 符合范围的去重来源 "+counts.sourceCount+" 个 · 覆盖 "+counts.wordCount+" 词")}
+          {freeReview&&(!counts?" · 暂无选词依据":" · 符合范围的去重来源 "+counts.sourceCount+" 个 · 候选匹配 "+counts.wordCount+" 词")}
         </span><span>{data.storage==="local"?"本机独立台账":"Flatkey"} · 仅内部记录，不投稿、发信或付款</span></div>
         {tab==="visits"&&<p className={s.hint}>全部免费投稿 {submitted.length} 条 · 到期回访 {submitted.filter(i=>dueForVisit(i,today)).length} 条 · 待人工验收 {found.length} 条 · 已验收 {submitted.filter(i=>i.publication).length} 条</p>}
         {pagination.rows.length?<table className={freeReview?s.table+" "+s.reviewTable:s.table}>
@@ -229,6 +234,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
             const cost=i.expenses.find(e=>e.month===month);
             const latest = i.watch?.checks.at(-1);
             const screening=i.profile?.screening;
+            const priority=sourcePriority(i,data.scope);
             return <tr key={i.id}>
               <td><Button className={s.name} onClick={()=>show(i)}>{i.name}</Button><small>{markets[i.market]} · <SeoAnchor href={i.sourceUrl} target="_blank" rel="noopener noreferrer">{publisher(i.sourceUrl)} <ArrowUpRight size={12}/></SeoAnchor></small>
                 {freeReview&&<div className={s.origin}>{i.competitor?<SeoAnchor href={i.competitor.url} target="_blank" rel="noopener noreferrer" title={i.competitor.url}>
@@ -240,7 +246,8 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
                   screening.destination&&screeningOptions.destination[screening.destination],
                 ].filter(Boolean).join(" · ")}</small>}
               </td>
-              <td data-label={freeReview?"范围":"方向"}>{freeReview?<ScopeLabel item={i} scope={data.scope}/>:<>{categories[i.category]}<small>{i.keyword}</small></>}</td>
+              <td data-label={freeReview?"范围":"方向"}>{freeReview?<ScopeLabel item={i} scope={data.scope}/>:<>{categories[i.category]}<small>{i.keyword}</small>
+                {(tab==="cost"||cost||i.priceCents!==undefined)&&<small>{priority==="P0"?"P0 · 付费优先":priority==="P1"?"P1 · 其他核心":"暂缓核准"}</small>}</>}</td>
               <td data-label={freeReview?"投稿方式":"渠道"}>{freeReview&&i.profile?submissionMethods[i.profile.method]:channels[i.channel]}</td>
               <td data-label="进度"><span className={s.badge} data-state={i.category==="gpu"?"hold":i.stage}>{i.category==="gpu"&&i.stage==="candidate"?"仅备材料":i.watch&&i.stage==="contacted"?"已投稿":stages[i.stage]}</span>
                 {latest&&(i.stage==="contacted"||i.stage==="replied")&&<small>{visitLabels[latest.result]}</small>}{i.owner&&<small>{i.owner}</small>}</td>
