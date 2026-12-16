@@ -56,6 +56,55 @@ def load_series(base, end, days, keys):
     return daily, complete
 
 
+def range_comparisons(path, day, end, complete, keys):
+    """Require final dates AND two independent exact interval responses, never impute sparse days."""
+    start = shift(end, -55)
+    if not path.exists() or not set(period(start, end)) <= complete:
+        return {}
+    data = value(path)
+    prop = "sc-domain:flatkey.ai"
+    if (data.get("day"), data.get("property"), data.get("timeZone")) != (day, prop, "America/Los_Angeles"):
+        return {}
+    result = {}
+    dates = {"before": (start, shift(end, -28)), "after": (shift(end, -27), end)}
+    for iso in ("usa", "esp"):
+        sides = {}
+        for side, (first, last) in dates.items():
+            matches = [r for r in data["ranges"] if r.get("country") == iso and r.get("period") == side]
+            if len(matches) != 1:
+                continue
+            r = matches[0]
+            f = dict(dimension="country", operator="equals", expression=iso)
+            request = dict(startDate=first, endDate=last, type="web", dataState="final", aggregationType="byPage",
+                           dimensions=["country", "page", "query"], rowLimit=25000, dimensionFilterGroups=[dict(filters=[f])])
+            if (r.get("property") != prop or r.get("request") != request or r.get("status") != "ok"
+                    or r.get("complete") is not True or not r.get("observedAt")
+                    or not len(r["rows"]) <= r["sourceRowCount"] < 25000):
+                continue
+            seen, groups = set(), defaultdict(group_metrics)
+            for row in r["rows"]:
+                raw = tuple(row["keys"])
+                country, url, keyword = raw
+                if (raw in seen or country != iso or type(row["impressions"]) is not int or row["impressions"] <= 0
+                        or type(row["clicks"]) is not int or row["clicks"] < 0 or not 0 < row["position"] < float("inf")):
+                    raise ValueError("Invalid GSC period row")
+                seen.add(raw)
+                key = MARKETS[iso], clean(keyword), url
+                if key in keys:
+                    add(groups[key], row)
+            sides[side] = groups
+        if len(sides) == 2:
+            for key in sides["before"].keys() & sides["after"].keys():
+                row = dict(status="complete", days=28, start=start, end=end, beforeEnd=dates["before"][1],
+                           afterStart=dates["after"][0], source="gsc-range")
+                for side in dates:
+                    m = sides[side][key]
+                    row[side] = dict(clicks=m["clicks"], impressions=m["impressions"],
+                                     ctr=round(100*m["clicks"]/m["impressions"], 2), position=metric(m,"position"))
+                result[key] = row
+    return result
+
+
 def compare(series, complete, pivot, length, release=False):
     """For a release pivot omit that date. Rolling pivot is the last baseline date."""
     before_end = shift(pivot, -1) if release else pivot
@@ -191,7 +240,39 @@ def next_step(kind):
     return steps[kind] + "按原授权送审。更新后第 7、14、28 天用原词、原市场和同页等长窗口复查。"
 
 
-def generate(base, day, output=None):
+def add_release_signals(checks, review, day, end):
+    """Retain the daily gaps. A separately observed exact interval may supply a new actionable comparison."""
+    if not review or review["day"] != day or review["finalThrough"] != end:
+        return []
+    eligible = {}
+    for row in checks:
+        if row["status"] in ("source-gap", "query-gap") and not row["superseded"]:
+            k = (row["taskId"], row["sourceId"], row["version"], row["days"], tuple(row["key"]))
+            eligible[k] = row
+    added = []
+    for r in review["originalQueryWindows"] + review["followUpWindows"]:
+        if r["status"] != "compared-final-window" or r.get("versionChanged"):
+            continue
+        scope = r["scope"]
+        key = (r["taskId"], r["sourcePublicationId"], r["contentVersion"], r["days"],
+               (scope["market"],scope["keyword"],scope["url"]))
+        match = eligible.pop(key, None)
+        if not match:
+            continue
+        before, after = r["scheduledWindow"]["before"], r["scheduledWindow"]["after"]
+        if [before["start"],before["end"],after["start"],after["end"]] != [match[x] for x in ("start","beforeEnd","afterStart","end")]:
+            raise ValueError("wrong release period")
+        result = dict(match, status="complete", source="release-window", windowKey=r["windowKey"])
+        for side in ("before","after"):
+            m = r[side]["metrics"]
+            result[side] = dict(clicks=m["clicks"], impressions=m["impressions"], ctr=round(100*m["ctr"],2),
+                                position=round(m["averagePosition"],2))
+        if trend(result):
+            added.append(result)
+    return added
+
+
+def generate(base, day, output=None, review=None):
     root = base / "data" / day
     output = output or root
     output.mkdir(exist_ok=True, parents=True, mode=0o700)
@@ -233,13 +314,15 @@ def generate(base, day, output=None):
                 dates.update(period(shift(row["releaseDay"], -n), shift(row["releaseDay"], n)))
     series, complete = load_series(base, end, dates, keys | {r["key"] for r in releases})
     checks = release_checks(releases, series, complete, gsc["cutoff"], end)
+    range_file = output / "gsc-ranges.json"
+    periods = range_comparisons(range_file if range_file.exists() else root / range_file.name, day, end, complete, keys)
     prior = prior_rank(root, ranked)
     existing = {(a["kind"], a.get("url"), a["title"]) for a in original["actions"]}
     evidence, actions = [], []
     for key in sorted(keys):
         market, query, url = key
         current = ranked.get(key)
-        if not current and not series.get(key):
+        if not current and not series.get(key) and key not in periods:
             continue
         previous = prior.get(key)
         title = words[market, query] + " · " + market
@@ -250,12 +333,16 @@ def generate(base, day, output=None):
         signals = {}
         for result in comparisons:
             kind = trend(result)
-            if kind and not reused:
+            if kind and not reused and (result["days"] != 28 or key not in periods):
                 signals.setdefault(kind, []).append(snapshot_text(result))
+        official = periods.get(key)
+        if official and not reused and (kind := trend(official)):
+            # Prefer the direct interval result for 28 days. Keep independent shorter signals.
+            signals.setdefault(kind, []).append("按整段查询。" + snapshot_text(official))
         if previous and abs(previous["rank"] - current["rank"]) >= 5:
             diff = previous["rank"] - current["rank"]
             signals["排名提升" if diff > 0 else "排名下降"] = [f"同词同页变动 {diff:+} 位。"]
-        evidence.append(dict(key=key, comparisons=comparisons, organic=readings, signals=list(signals)))
+        evidence.append(dict(key=key, comparisons=comparisons, organic=readings, officialRange=official, signals=list(signals)))
         for kind, descriptions in signals.items():
             if (kind, url, title) in existing:
                 continue
@@ -264,10 +351,10 @@ def generate(base, day, output=None):
             actions.append(action(kind,title,note + rank_note + "".join(descriptions),next_step(kind),
                                   url,tid,key=key))
     return write_reports(output, day, end, gsc["cutoff"], keys, evidence, checks, actions, complete, existing, reused, list(unbound.values()),
-                         daily_hash=hashlib.sha256(source).hexdigest(), plans=plan)
+                         daily_hash=hashlib.sha256(source).hexdigest(), plans=plan, review=review)
 
 
-def write_reports(output, day, end, cutoff, keys, evidence, checks, actions, complete, existing=(), reused=None, unbound=(), daily_hash=None, plans=None):
+def write_reports(output, day, end, cutoff, keys, evidence, checks, actions, complete, existing=(), reused=None, unbound=(), daily_hash=None, plans=None, review=None):
     coverage = {}
     for i, n in enumerate(DURATIONS):
         groups = Counter(row["comparisons"][i]["status"] for row in evidence)
@@ -275,10 +362,12 @@ def write_reports(output, day, end, cutoff, keys, evidence, checks, actions, com
                            comparable=groups["complete"], missingQuery=groups["query-gap"])
     stats = Counter(r["status"] for r in checks)
     eligible = [r for r in checks if not reused and r["status"] == "complete" and not r["superseded"]]
+    if not reused:
+        eligible.extend(add_release_signals(checks,review,day,end))
     for row in eligible:
         market, query, url = row["key"]
         kind = trend(row)
-        if (not kind or (market, query, url) not in keys or
+        if (not kind or ((market, query, url) not in keys and row.get('source') != 'release-window') or
                 any(k == kind and u == url and clean(t) == clean(query+" · "+market) for k,u,t in existing)):
             continue
         previous = next((a for a in actions if a["kind"] == kind and a["url"] == url
@@ -286,6 +375,8 @@ def write_reports(output, day, end, cutoff, keys, evidence, checks, actions, com
         note = f"发布 {row['releaseDay']} 后 {row['days']} 天。"+snapshot_text(row)
         if previous:
             previous["reason"] = (note + previous["reason"])[:490]
+            if not previous.get("taskId"):
+                previous["taskId"] = row["taskId"]
         else:
             actions.append(action(kind,query+" · "+market,note,next_step(kind),url,row["taskId"],key=row["key"]))
     if plans is not None:
@@ -329,8 +420,24 @@ def write_reports(output, day, end, cutoff, keys, evidence, checks, actions, com
                 f"{stats['changed-version']} 个期间版本变更。范围限有原词、原市场和版本的发布回执。"),
         section("待核证据", pending),
     ]
+    paired = sum(bool(r.get("officialRange")) for r in evidence)
+    sections.append(section("28 天整段查询",f"对比 {shift(end,-55)} 至 {shift(end,-28)} 与 {shift(end,-27)} 至 {end}，"
+        f"{paired} 组原词、主市场、承接页两期均有独立整段回执。逐日行不完整时单独看整段结果。缺行保留为空，变化不能直接归因于页面更新。"))
     if reused:
         sections.append(section("重复期", f"待核，不能判定真实下滑或增长。与 {reused} 相比定稿截止日未推进，保留原回执，不重复产生 GSC 增减任务。"))
+    # Same-day retries retain existing action order, even after new interval evidence arrives.
+    batch_file = output/"movement-batches.json"
+    if batch_file.exists():
+        batch = value(batch_file)
+        order = {}
+        for i, name in enumerate(batch["parts"]):
+            if batch["day"] != day or name != ("movements" if i == 0 else f"movements-{i+1}"):
+                raise ValueError("invalid prior batch")
+            file = output/(name+".json")
+            if file.exists() and hashlib.sha256(file.read_bytes()).hexdigest() == batch["sha256"][name]:
+                for old in value(file)["actions"]:
+                    order[old["id"]] = len(order)
+        actions.sort(key=lambda item:order.get(item["id"],len(order)))
     parts = max(1,(len(actions)+59)//60)
     for i in range(parts):
         name = "movements" + (f"-{i+1}" if i else "")

@@ -11,7 +11,20 @@ test('historical real SERP and Labs landing URLs qualify even without current ma
 test('existing CN ranking scope uses the original China protocol and is never changed to Singapore',()=>{const{manifest:m}=collect(input({memberships:[],inventory:[],ranks:[{site:'flatkey.ai',keyword:'历史中文关键词',country:'CN',language:'zh-CN',rank:7,url,source:'serp',checkedAt:'2026-10-01T00:00:00Z',exact:true,complete:true,evidenceId:'original-cn'}]}));assert.equal(m.targets.length,1);assert.equal(m.held.length,0);assert.match(m.targets[0].id,/:CN:zh-CN$/);assert.equal(m.queries[0].country,'CN');const {buildGrowthCollectionRequest}=require('../src/lib/growth-collection.ts');const request=buildGrowthCollectionRequest(m.queries[0],'original-cn-task');assert.equal(request.location_code,2156);assert.equal(request.language_code,'zh-CN');assert.equal(request.se_domain,'google.com');assert.equal(m.queries.some(q=>q.country==='SG'),false);});
 
 test('the same Chinese original in real China and Singapore pages keeps two independent country requests',()=>{const{manifest:m}=collect(input({memberships:[],inventory:[],ranks:['CN','SG'].map(country=>({site:'flatkey.ai',keyword:'历史中文关键词',country,language:'zh-CN',rank:7,url,source:'serp',checkedAt:'2026-10-01T00:00:00Z',exact:true,complete:true,evidenceId:'original-'+country}))}));assert.equal(m.queries.length,2);assert.deepEqual(m.queries.map(q=>q.country),['CN','SG']);assertGrowthCollectionManifest(m);});
-test('a syntactically valid page URL without matching original per-target provenance cannot authorize fees',()=>{const{manifest:m}=collect(input());const{assertGrowthCollectionLivePages}=require('../src/lib/growth-collection.ts');assertGrowthCollectionLivePages(m);const original=m.pageEvidence;m.pageEvidence=[];assert.throws(()=>assertGrowthCollectionLivePages(m),/原发布\/映射\/历史排名来源/);m.pageEvidence=original;assertGrowthCollectionLivePages(m);});
+test('a syntactically valid page URL without matching original per-target provenance cannot authorize fees',()=>{
+  const {ws,manifest:obsolete}=collect(input());
+  const {assertGrowthCollectionLivePages}=require('../src/lib/growth-collection.ts');
+  assert.throws(()=>assertGrowthCollectionLivePages(obsolete,now), e=>e.code==='collection_scope_obsolete');
+  const asOf = new Date('2026-12-17T09:00:00Z');
+  const m = buildGrowthCollectionManifest(ws,'2026-12-15',{revision:14,connectionVersion:3},asOf);
+  assertGrowthCollectionManifest(m);
+  assertGrowthCollectionLivePages(m,asOf);
+  const original=m.pageEvidence;
+  m.pageEvidence=[];
+  assert.throws(()=>assertGrowthCollectionLivePages(m,asOf),/原发布\/映射\/历史排名来源/);
+  m.pageEvidence=original;
+  assertGrowthCollectionLivePages(m,asOf);
+});
 
 test('all-history collection indexes source arrays once instead of rescanning them per member',()=>{const count=1200,i=input({memberships:[],tasks:[],publications:[],ranks:[],inventory:[]});for(let n=0;n<count;n++){const keyword='historical gpu '+n,pageUrl='https://flatkey.ai/blog/gpu-'+n;i.memberships.push(member({keywordId:'k'+n,keyword,targetUrls:[]}));i.tasks.push({id:'t'+n,siteDomain:'flatkey.ai',keywordId:'k'+n,keyword});i.publications.push({id:'p'+n,taskId:'t'+n,keyword,country:'US',language:'en',pageUrl,status:'verified',publishedAt:'2026-10-01T00:00:00Z'});i.ranks.push({site:'flatkey.ai',keyword,country:'US',language:'en',rank:8,url:pageUrl,source:'serp',exact:true,complete:true,checkedAt:'2026-10-01T00:00:00Z'});}const ws=buildGrowthWorkspace(i);for(const rows of [i.tasks,i.publications,i.ranks])Object.defineProperty(rows,'filter',{value(){throw new Error('whole source scan per identity is forbidden');}});Object.defineProperty(ws.targets,'find',{value(){throw new Error('whole target scan per identity is forbidden');}});const result=publishedCollectionTargets(i,ws,[],[]);assert.equal(result.targets.length,count);assert.equal(result.evidence.length,count*2);assert.ok(result.targets.every(t=>t.rank===8));});
 

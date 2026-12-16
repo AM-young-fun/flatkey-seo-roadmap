@@ -114,13 +114,33 @@ test('attribution compares full native daily evidence, retains page URLs and ori
 });
 
 test('unbuilt formal targets stay in the frozen denominator while paid monitoring holds them',()=>{
- const {buildGrowthCollectionManifest}=require('../src/lib/growth-collection.ts');
+ const Module = require('node:module'), load = Module._load;
+ let buildGrowthCollectionManifest;
+ try {
+   Module._load = function (name, ...rest) {
+     if (name === '@/lib/keyword-market-policy') return require('../src/lib/keyword-market-policy.ts');
+     return load.call(this, name, ...rest);
+   };
+   ({buildGrowthCollectionManifest} = require('../src/lib/growth-collection.ts'));
+ } finally { Module._load = load; }
  const t=target('unbuilt',{pageState:'unmapped',publishedUrls:[],plannedUrls:[],rank:null,rankEligible:false,observationEligible:false,monitoringEligible:false});
  const ws=workspace([t]);const state=freeze(emptyGrowthStrategy(),ws);
  assert.equal(state.baseline.targets.length,1);assert.equal(state.baseline.targets[0].pageState,'unmapped');
  assert.equal(evaluateGrowthGoals(state,ws,[],period,now).baselineCount,1);
  ws.quarter={targetIds:state.baseline.targets.map(row=>row.id),keywordCount:state.baseline.targets.length,hash:'a'.repeat(64)};
- const manifest=buildGrowthCollectionManifest(ws,'2026-11-17',{revision:1,connectionVersion:1},now);
+ const config={revision:1,connectionVersion:1};
+ // No page evidence excludes a formal target from normal paid scope, without changing the baseline.
+ const normal=buildGrowthCollectionManifest(ws,'2026-11-17',config,now);
+ assert.deepEqual(normal.targets,[]);assert.deepEqual(normal.queries,[]);assert.deepEqual(normal.held,[]);
+ assert.equal(normal.maxCostMicros,0);
+ // A stale collection source explicitly supplying the same unbuilt target must still be held.
+ const stale={...ws,publishedCollection:{targets:[t],evidence:[],coverage:{rawMemberships:1,
+   recoveredPublicationIdentities:0,recoveredRankIdentities:0,publishedTargetIdentities:0,
+   noPageEvidence:1,unassignedPages:[]}}};
+ const manifest=buildGrowthCollectionManifest(stale,'2026-11-17',config,now);
+ assert.equal(manifest.maxCostMicros,0);assert.deepEqual(manifest.targets,[]);
+ assert.equal(manifest.held[0]?.targetId,t.id);
+ assert.match(manifest.held[0]?.reason,/没有真实已建页面证据/);
  assert.equal(manifest.queries.length,0);assert.equal(manifest.held.length,1);
 });
 

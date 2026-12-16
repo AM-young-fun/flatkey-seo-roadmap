@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { test } = require("node:test");
+const { test, after } = require("node:test");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
@@ -59,7 +59,22 @@ Module._load = function (name, ...args) {
   return load.call(this, name.startsWith("@/") ? path.resolve(__dirname, "../src", name.slice(2)) + ".ts" : name, ...args);
 };
 const { GET } = require("../src/app/api/seo/analytics/route.ts");
-Module._load = load;
+// This service loads lazily during GET rather than while importing the route.
+Module._load = function (name, ...args) {
+  if (name === "@/lib/services/keyword-page-ranking") return {
+    loadKeywordPageRanks: async (bindings, local) => {
+      assert.equal(local, localPreview);
+      assert.ok(bindings.length > 0 && bindings.length <= 10);
+      for (const row of bindings) {
+        assert.deepEqual(row, { site: "flatkey.ai", country: "JP", language: "ja", keyword: row.keyword, url });
+        assert.match(row.keyword, /^GPU価格 \d+$/);
+      }
+      return { ranks: new Map(), partial: false };
+    },
+  };
+  return load.call(this, name, ...args);
+};
+after(() => { Module._load = load; });
 const { analyticsView, analyticsObservationSchema, observedPageUrls, pageDailyView, pageQueryView } = require("../src/lib/seo-analytics.ts");
 const { overviewModuleAnalytics } = require("../src/lib/seo-overview-analytics.ts");
 const request = extra => new Request("https://workspace.invalid/api/seo/analytics?" + new URLSearchParams(range) + extra);
@@ -80,6 +95,8 @@ test("priority validates filters and serves paginated only-published keyword sug
   const first = await read("&priority=1&country=JP&rank=outside100");
   assert.deepEqual(first.pagination, { page: 1, pageCount: 2, total: 11 });
   assert.equal(first.rows.length, 10);
+  assert.equal(first.rankPartial, false);
+  assert.ok(first.rows.every(row => row.ranking === null));
   assert.ok(first.rows.every(row => row.rankStatus === "outside100" && row.rank === null));
   assert.deepEqual(first.counts, { outside100: 11, ranked: 0, pending: 1 });
   assert.deepEqual(query.where.kind.in, ["gsc-pages:JP"]);
