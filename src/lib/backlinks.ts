@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { dueForVisit, budgetFor, publisher, money, stages, reviewDate, submissionMethods, visitLabels, type Backlink, type BacklinkBook, type BacklinkSeed, type Stage } from "./backlink-types";
 import { seoToday, shiftDay } from "./seo-date-range";
+import { screeningOptions } from "./backlink-types";
+import { backlinkPage } from "./backlink-scope";
 
 export type { BacklinkBook, Backlink, BacklinkSeed } from "./backlink-types";
 
@@ -17,12 +19,22 @@ const url = required.max(2048).refine(value => {
   } catch { return false; }
 }, "请输入完整的网页地址");
 const optionalUrl = z.union([url, z.literal("")]).optional();
+function choice<K extends keyof typeof screeningOptions>(name:K) {
+  return z.enum(Object.keys(screeningOptions[name]) as (keyof (typeof screeningOptions)[K] & string)[]).optional();
+}
+const screening = z.strictObject({
+  origin:choice("origin"), availability:choice("availability"), access:choice("access"), type:choice("type"),
+  industry:choice("industry"), destination:choice("destination"), language:choice("language"),
+  draftLanguage:choice("draftLanguage"), rel:choice("rel"), indexing:choice("indexing"),
+  exampleUrl:optionalUrl, fit:text.max(1000).optional(),
+});
 const profile = z.strictObject({
+  screening: screening.optional(),
   method: z.enum(Object.keys(submissionMethods) as (keyof typeof submissionMethods)[]), evidenceUrl: url, checkedAt: z.iso.date(),
   requirements: required.max(2000), turnaround: required.max(240), caution: text.max(1500).optional(),
 });
 const fields = z.strictObject({
-  name: required.max(120), market: z.enum(["US", "BR", "GLOBAL"]),
+  name: required.max(120), market: z.enum(["US", "ES", "BR", "GLOBAL"]),
   category: z.enum(["gateway", "token", "directory", "gpu", "other"]),
   channel: z.enum(["editorial", "free", "sponsor", "research"]),
   sourceUrl: url, targetUrl: url.refine(v => {
@@ -62,6 +74,13 @@ export const collectionInput = z.strictObject({
   ]),
 });
 const changes = z.discriminatedUnion("action", [
+  z.strictObject({ action:z.literal("addSpanishCore"),items:z.array(z.strictObject({
+    keyword:required.max(250),url:url.refine(raw=>{
+      const target=backlinkPage(raw);
+      return target?.lang==="es" && !target.home && raw==="https://flatkey.ai"+target.key;
+    },"请使用 Flatkey 正式西语内页的规范网址。"),
+    basis:required.max(500),sample:required.max(3000),
+  })).min(1).max(25) }),
   z.strictObject({ action: z.literal("import"), items: z.array(seed).max(100), budget: policy.optional(), review: z.boolean().optional() }),
   visit,
   z.strictObject({ action: z.literal("create"), values: fields }),
@@ -102,6 +121,17 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
   }
   const op = result.data;
   const today = seoToday(now);
+  if (op.action==="addSpanishCore") {
+    const key=(s:string)=>s.normalize("NFKC").trim().toLowerCase().replace(/\s+/g," ");
+    const spanishCore=[...book.spanishCore??[]];
+    const words=new Set(spanishCore.map(i=>key(i.keyword)));
+    for(const i of op.items) {
+      if (words.has(key(i.keyword))) reject("西语核心词重复，保留原词和落点。请移除重复项后再保存。");
+      words.add(key(i.keyword));
+      spanishCore.push({...i,market:"ES",language:"es",token:true,core:true,addedAt:now.toISOString()});
+    }
+    return {...book,spanishCore};
+  }
   if (op.action === "import") {
     if (op.review && (op.budget || !op.items.length)) reject("免费送审只接受候选名单，不涉及预算。");
     if (op.budget && book.budget && (book.budget.referenceCents !== op.budget.referenceCents || book.budget.ceilingCents !== op.budget.ceilingCents))
@@ -127,7 +157,7 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
       added.push(entry);
     }
     if (!added.length && (!op.budget || book.budget)) reject("没有新增来源，已保留原记录。");
-    return { items: [...added, ...book.items], budget: book.budget ?? op.budget };
+    return { ...book, items: [...added, ...book.items], budget: book.budget ?? op.budget };
   }
   const previous = op.action === "create" ? undefined : book.items.find(i => i.id === op.id);
   if (!previous && op.action !== "create") throw new BacklinkError("找不到这条记录，请刷新。", 404);

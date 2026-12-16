@@ -4,6 +4,8 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Input, Tabs } from "antd";
 import { Copy, ExternalLink, Pencil } from "lucide-react";
 import { seoToday } from "@/lib/seo-date-range";
+import { classifyBacklink } from "@/lib/backlink-scope";
+import { screeningOptions, type Screening } from "@/lib/backlink-types";
 import { categories, channels, markets, stages, relLabels, submissionMethods, visitLabels, dueForVisit,
   type Backlink, type BacklinkResponse, type BacklinkWatch, type SiteProfile, type Stage } from "@/lib/backlink-types";
 import { BacklinkCosts } from "./BacklinkCosts";
@@ -34,18 +36,28 @@ function CopyText({ value, label }: {value:string;label:string}) {
   }}><Copy size={13}/> {feedback||label}</Button>;
 }
 
-export function BacklinkEditor({item,save,saving,cancel}: Actions & {item?:Backlink;cancel?:()=>void}) {
-  const [market,setMarket]=useState<string>(item?.market??"US");
-  const [category,setCategory]=useState<string>(item?.category??"gateway");
-  const [channel,setChannel]=useState<string>(item?.channel??"editorial");
-  const [profile,setProfile]=useState<SiteProfile | undefined>(item?.profile);
+const checks = {
+  origin:"发现来源",availability:"费用与交换",access:"登录要求",type:"渠道类型",industry:"所属行业",
+  destination:"允许的落点",language:"接受语种",draftLanguage:"稿件语种",rel:"同类链接属性",indexing:"同类页面索引限制",
+} satisfies Record<keyof typeof screeningOptions,string>;
+const checkKeys = Object.keys(checks) as (keyof typeof checks)[];
+type Initial = Pick<Backlink,"market"|"keyword"|"targetUrl"|"category"> & {draft?:string};
+export function BacklinkEditor({item,initial,save,saving,cancel}: Actions & {item?:Backlink;initial?:Initial;cancel?:()=>void}) {
+  const [market,setMarket]=useState<string>(item?.market??initial?.market??"US");
+  const [category,setCategory]=useState<string>(item?.category??initial?.category??"gateway");
+  const [channel,setChannel]=useState<string>(item?.channel??(initial?"free":"editorial"));
+  const [profile,setProfile]=useState<SiteProfile | undefined>(item?.profile??(initial?{method:"form",evidenceUrl:"",checkedAt:seoToday(),requirements:"",turnaround:""}:undefined));
+  const screening=profile?.screening??{};
+  function updateCheck(values:Screening) {
+    if(profile) setProfile({...profile,screening:{...screening,...values}});
+  }
   function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values={...Object.fromEntries(new FormData(event.currentTarget)),market,category,channel,profile};
     void save(item ? {action:"edit",id:item.id,values}:{action:"create",values});
   }
   function field(name:"name"|"owner"|"contact"|"sourceUrl"|"targetUrl"|"rivalUrl"|"keyword"|"materials"|"pitch"|"draft",label:string,required=false,rows=0) {
-    const props={name,required,defaultValue:item?.[name],placeholder:required?"必填":"选填"};
+    const props={name,required,defaultValue:item?.[name]??(name==="keyword"||name==="targetUrl"||name==="draft"?initial?.[name]:undefined),placeholder:required?"必填":"选填"};
     return <label className={name==="name"||name==="owner"?undefined:s.wide}>{label}
       {rows?<Input.TextArea {...props} rows={rows}/>:<Input {...props} type={name.endsWith("Url")?"url":"text"}/>}
     </label>;
@@ -66,6 +78,14 @@ export function BacklinkEditor({item,save,saving,cancel}: Actions & {item?:Backl
       <label className={s.wide}>免费条件及所需材料<Input.TextArea required rows={3} maxLength={2000} value={profile.requirements} onChange={e=>setProfile({...profile,requirements:e.target.value})}/></label>
       <label className={s.wide}>对方审核周期<Input required maxLength={240} value={profile.turnaround} placeholder="未说明时填「未披露」" onChange={e=>setProfile({...profile,turnaround:e.target.value})}/></label>
       <label className={s.wide}>注意事项（选填）<Input.TextArea rows={2} maxLength={1500} value={profile.caution??""} onChange={e=>setProfile({...profile,caution:e.target.value||undefined})}/></label>
+      <strong className={s.wide}>渠道核验</strong>
+      <span className={s.wide}>按投稿规则和同类页面核实。未知项可先保存，送审前补齐。示例链接属性仅作参考。</span>
+      {checkKeys.map(k=><label key={k}>{checks[k]}
+        <UiSelect aria-label={checks[k]} options={[{value:"",label:"未核对"},...options(screeningOptions[k])]}
+          value={screening[k]??""} onChange={v=>updateCheck({[k]:v||undefined})}/>
+      </label>)}
+      <label className={s.wide}>同类页面网址<Input type="url" maxLength={2048} value={screening.exampleUrl??""} onChange={e=>updateCheck({exampleUrl:e.target.value})}/></label>
+      <label className={s.wide}>稿件与落点匹配依据<Input.TextArea rows={3} maxLength={1000} value={screening.fit??""} onChange={e=>updateCheck({fit:e.target.value})} placeholder="读者要解决什么问题，站方是否接受该语种、文案和指定内页"/></label>
       {!item?.profile&&<Button className={s.text} onClick={()=>setProfile(undefined)}>取消添加条件</Button>}
     </fieldset>:<Button className={s.text} onClick={()=>setProfile({method:"form",evidenceUrl:"",checkedAt:seoToday(),requirements:"",turnaround:""})}>添加免费投稿条件</Button>)}
     {field("draft","联系稿或投稿文案",false,6)}{field("materials","核验材料与依据",false,4)}
@@ -75,6 +95,7 @@ export function BacklinkEditor({item,save,saving,cancel}: Actions & {item?:Backl
 }
 
 function SubmissionRules({profile}:{profile:SiteProfile}) {
+  const screening=profile.screening;
   return <section className={s.rules}>
     <div className={s.row}><strong>免费投稿条件</strong><Out href={profile.evidenceUrl}>查看官方依据</Out></div>
     <dl className={s.links}>
@@ -82,6 +103,9 @@ function SubmissionRules({profile}:{profile:SiteProfile}) {
       <dt>材料与要求</dt><dd>{profile.requirements}</dd>
       <dt>审核周期</dt><dd>{profile.turnaround}</dd>
       {profile.caution&&<><dt>注意事项</dt><dd>{profile.caution}</dd></>}
+      {screening?<><dt>渠道核验</dt><dd>{checkKeys.map(k=><div key={k}>{checks[k]} · {(screeningOptions[k] as Record<string,string>)[screening[k]??""]??"未核对"}</div>)}</dd>
+        <dt>同类页面</dt><dd><Out href={screening.exampleUrl}/></dd>
+        <dt>匹配依据</dt><dd>{screening.fit||"待补"}</dd></>:<><dt>渠道核验</dt><dd>尚未逐项核实语言、内页链接和限制</dd></>}
     </dl>
   </section>;
 }
@@ -108,7 +132,7 @@ function Visits({watch,archived}:{watch:BacklinkWatch;archived:boolean}) {
   </section>;
 }
 
-function Progress({item,save,saving}:Actions&{item:Backlink}) {
+function Progress({item,save,saving,eligible=true}:Actions&{item:Backlink;eligible?:boolean}) {
   const [action,setAction]=useState("");
   const [rel,setRel]=useState<string>("editorial");
   const [result,setResult]=useState("waiting");
@@ -119,8 +143,8 @@ function Progress({item,save,saving}:Actions&{item:Backlink}) {
   const latest=item.watch?.checks.at(-1);
   const foundUrl=latest?.result==="found"?latest.url:undefined;
   if(item.category!=="gpu"){
-    if(stage==="candidate") choices.push(["pending","提交审核"]);
-    if(stage==="pending") choices.push(["approved","审核通过"]);
+    if(stage==="candidate"&&eligible) choices.push(["pending","提交审核"]);
+    if(stage==="pending"&&eligible) choices.push(["approved","审核通过"]);
     if(stage==="approved") choices.push(["contacted",isFree?"登记已投稿":"登记已联系"]);
     if(stage==="pending"||stage==="approved") choices.push(["candidate","退回修改"]);
     if(dueForVisit(item,today)) choices.push(["visit","记录回访"]);
@@ -177,6 +201,7 @@ function Overview({item,data,save,saving}:Props) {
   const task=item.taskId?data.tasks[item.taskId]:undefined;
   const pub=item.publication;
   const metrics=item.metrics;
+  const match=classifyBacklink(item,data.scope);
   if(editing) return <BacklinkEditor {...{item,save,saving}} cancel={()=>setEditing(false)}/>;
   return <>
     <div className={s.row}><span>{item.keyword} · {item.owner||"未分配负责人"}</span>
@@ -185,6 +210,8 @@ function Overview({item,data,save,saving}:Props) {
       <dt>{item.channel==="free"?"来源页面":"来源原文"}</dt><dd><Out href={item.sourceUrl}/></dd>
       {item.rivalUrl&&<><dt>竞品引用</dt><dd><Out href={item.rivalUrl}/></dd></>}
       <dt>推荐落点</dt><dd><Out href={item.targetUrl}/></dd>
+      <dt>外链范围</dt><dd>{match.label} · {match.language}{match.target?.checkedAt?" · "+match.target.checkedAt.slice(0,10):""}
+        <div>{match.reason||"材料与目标匹配，实际投稿和上线须另行登记"}</div></dd>
       <dt>联系入口</dt><dd><Out href={item.contact}/> {item.contact&&!web.test(item.contact)&&<CopyText label="复制" value={item.contact}/>}</dd>
       {item.taskId&&<><dt>关联原任务</dt><dd><Link href={"/work/"+encodeURIComponent(item.taskId)}>{task?.title||item.taskId}</Link> · {task?taskStates[task.status]||task.status:"状态待核"}</dd></>}
       {item.nextDate&&<><dt>下次跟进</dt><dd>{item.nextDate}</dd></>}
@@ -197,7 +224,7 @@ function Overview({item,data,save,saving}:Props) {
     {item.channel!=="free"&&<Progress {...{item,save,saving}}/>}
     {item.draft&&<div className={s.section}><div className={s.row}><strong>{item.channel==="free"?"投稿草稿":"联系稿"}</strong><CopyText value={item.draft} label="复制文案"/></div><TextLinks text={item.draft}/></div>}
     {item.materials&&<div className={s.section}><strong>核验材料</strong><TextLinks text={item.materials}/></div>}
-    {item.channel==="free"&&<Progress {...{item,save,saving}}/>}
+    {item.channel==="free"&&<Progress {...{item,save,saving}} eligible={match.eligible}/>}
   </>;
 }
 

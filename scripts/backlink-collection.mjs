@@ -6,20 +6,25 @@ import { URL } from "node:url";
 
 const endpoint = "https://flatkey-seo-roadmap.vercel.app/api/seo/backlinks/collection";
 const [command, file] = process.argv.slice(2);
-if (!["queue", "propose", "observe"].includes(command) || (command === "queue" ? !!file : !file))
-  throw new Error("Usage: node scripts/backlink-collection.mjs queue | propose candidates.json | observe checks.json");
+const readOnly=["queue","scope"].includes(command);
+if ((!readOnly && !["propose", "observe"].includes(command)) || (readOnly ? !!file : !file))
+  throw new Error("Usage: node scripts/backlink-collection.mjs queue | scope | propose candidates.json | observe checks.json");
 const token = process.env.SEO_IMPORT_TOKEN ||
   parseEnv(await readFile(".local/seo-analytics-sync.env", "utf8")).SEO_PREVIEW_UPSTREAM_TOKEN;
 if (!token) throw new Error("Missing local collector credential.");
 
 async function request(body) {
-  const response = await fetch(endpoint, {
+  const response = await fetch(endpoint+(command==="scope"?"?view=scope":""), {
     method: body ? "POST" : "GET", redirect: "error", signal: AbortSignal.timeout(30000),
     headers: {Authorization:"Bearer "+token, "Content-Type":"application/json"},
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await response.json();
   if (!response.ok) throw new Error(response.status+" "+(data.message || "Collection request failed."));
+  if (command==="scope") {
+    if (!Array.isArray(data.targets)) throw new Error("Missing scope readback.");
+    return data;
+  }
   if (!Array.isArray(data.due) || !Array.isArray(data.publishers) || !Number.isSafeInteger(data.version))
     throw new Error("Missing collection readback.");
   return data;
@@ -32,7 +37,7 @@ function publisher(url) {
 }
 
 let state = await request();
-if (command === "queue") {
+if (readOnly) {
   console.log(JSON.stringify(state, null, 2));
 } else {
   const input = JSON.parse(await readFile(file,"utf8"));

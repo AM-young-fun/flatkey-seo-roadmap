@@ -29,7 +29,7 @@
 }
 ```
 
-- 市场可用 `US`、`BR`、`GLOBAL`。方向可用 `gateway`、`token`、`directory`、`gpu`、`other`。渠道可用 `editorial`、`free`、`sponsor`、`research`。
+- 市场可用 `ES`、`US`、`BR`、`GLOBAL`。方向可用 `gateway`、`token`、`directory`、`gpu`、`other`。渠道可用 `editorial`、`free`、`sponsor`、`research`。
 - `rivalUrl`、`materials`、`priceCents`、`owner`、`taskId` 选填。公开标价只供参考。原任务只读取标题和状态，未读到时保留原 ID。工作任务中的外链审核记录可以反向打开对应来源。
 - 按主机名去掉 www. 后去重，GitHub 按仓库区分。导入跳过相同发布方。已审核资料需退回再修改。
 
@@ -40,7 +40,17 @@
 3. 实际联系或投稿后记录日期和凭证，默认七天后再跟进。验收前人工打开发布页，核对正文位置、目标、锚文本及链接属性。付费合作要有 sponsored 标记。
 4. 第 7、14、28、30、90 天的复查在「到期跟进」中显示。按同一批访客填累计去重访问、注册和首次付费量，没有可靠数据就用跟进记录说明缺口。
 
+## 选词与范围
+
+[选词与范围](/backlinks?view=scope) 默认显示西班牙的西语核心词。登录后用「添加西语核心词」粘贴 JSON 数组，每项只接受 keyword、url、basis、sample 四个非空文本字段。每批最多 25 个 Token 费用词，原词重复会退回整批。url 为 https://flatkey.ai/es/ 下正式规范内页。basis 记录选词依据、市场、核查日期和缺口，sample 为可改写的西语稿。数据只存内部台账，不改变全站季度目标、网站或付费采集范围。无展示证据的业务词要标明来源。
+
+可切换美国英语、西班牙西语和巴西葡语。复用现行总览与季度核心词，排除仅有测试页的项。自然排名只读最近已到采集时刻的原期次，逐词匹配市场、语种和实际命中页。前十词须有同词自然位 1–10 的有效回执。GSC 平均位置不作前十证明。核心与前十可能重合。匹配来源数按可送审的活跃记录算，实际效果另查「上线复查」。
+
+当前任务优先处理西语 Token 核心词。系统支持英语和西语的 Token 核心词或有前十回执的原词。免费自荐必须匹配目标词、市场、语种和指定内页才能送审或通过。保留历史记录，全球渠道须先明确面向哪个市场，首页只计品牌曝光。旧稿退回修改后方可补证。GPU 只调研，巴葡仅供查看。退回、备注、已实际发生的投稿登记和回访不依赖后续排名。
+
 ## 免费投稿与两项独立采集
+
+先用 `node scripts/backlink-collection.mjs scope` 读取有资格的目标，返回本期日期、提示及原词、市场、语言、链接和可用名次，不返回内部稿件、GSC 数据、审核意见和任务标识。西语专项只取 market 为 ES、language 为 es、core 和 token 均为 true 的条目。用 queue 保存当日去重快照，再在本机运行 `node scripts/backlink-library.mjs queue.json prior.json`。仅在已安装 seo-ai-link 的本机读取线索，可用 `--user-library 目录` 指定用户修正库，默认显示 12 条，`--limit` 上限为 25。按行业、投稿方式、可用性及既往提交筛选。输出只供复核，不直接导入，不执行第三方脚本，不复制或分发原库。
 
 每周发现候选时对照既有名单、历史投稿和公开产品页。逐一打开官方入口，确认免费档、业务相关性、收录方式和所需材料。有强制回链、付费、互赞、密钥测试或条件不明的先排除。按本站已确认的[冷启动素材](flatkey-cold-start/README.md)和各站的语言、长度、分类限制分别写稿。竞品页面仅作示例，实际链接属性以上线验收为准。保留原始来源和核对日，不把第三方资源库打包进产品。
 
@@ -53,9 +63,18 @@
   "checkedAt": "2026-12-16",
   "requirements": "官网免费档，需短描述与分类",
   "turnaround": "未披露",
-  "caution": "不选择加速服务"
+  "caution": "不选择加速服务",
+  "screening": {
+    "origin": "search", "availability": "free", "access": "direct",
+    "type": "community", "industry": "tech", "destination": "deep",
+    "language": "es", "draftLanguage": "es", "rel": "unknown", "indexing": "unknown",
+    "exampleUrl": "https://publisher.example/similar",
+    "fit": "同类西语教程允许标注来源，投稿稿件展示了指定页面的费用计算方法。"
+  }
 }
 ```
+
+origin 选 skill、rival、search 或 manual，竞品线索还需附 rivalUrl。access 选 direct 或 account，PR 和账号投稿选 account。type 选 directory、community、owned 或 editorial。industry 选 ai、tech 或 general。只有核实 availability 为 free、destination 为 deep 才能送审。language 选 en、es 或 both，draftLanguage 须匹配对应市场。由核验人阅读原稿确认语言及内容，系统核对标注和稿内的目标链接。rel 可选 editorial、nofollow、ugc、sponsored、both 或 unknown。indexing 可选 allowed、noindex 或 unknown。禁止索引或仅有赞助链接的示例不通过。保留材料日期、竞品证据和限制，示例属性不代表最终上线结果。
 
 每日回访从有实际提交凭证的次日起算，只读检查到期的免费来源。优先查产品页、站内检索和目录。找到指向目标的实际链接记 found，附同一发布方的公开地址，转人工验收。明确拒绝记 rejected，查无展示记 waiting，受限或无法判断记 unknown。前两种或累计七次有效核查即暂停，unknown 不计有效次数。排队超过七天的可按站方周期另作人工跟进。第三方展示和 Google 索引是两项不同结果。[投稿回访](/backlinks?view=visits) 可查看每次证据。
 

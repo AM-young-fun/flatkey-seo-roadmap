@@ -1,0 +1,93 @@
+import type { Backlink, BacklinkSeed, Screening } from "./backlink-types";
+
+export type BacklinkTarget = {
+  keyword:string; market:"US"|"ES"|"BR"; language:"en"|"es"|"pt-BR"; url:string;
+  core:boolean; token:boolean; position?:number; checkedAt?:string; period?:string; evidenceId?:string;
+  basis?:string; sample?:string;
+};
+export type BacklinkScopeData = { targets:BacklinkTarget[]; warning?:string; period?:string };
+type Entry = BacklinkSeed & Partial<Pick<Backlink,"expenses"|"stage">>;
+const languages = { en:"英语", es:"西语", "pt-BR":"葡语", other:"语种待核" };
+const byCountry = {US:"en",ES:"es",BR:"pt-BR"} as const;
+const normalized = (word:string)=>word.normalize("NFKC").toLowerCase().trim().replace(/\s+/g," ");
+
+// Match the whole public page, not a keyword fragment or a neighbouring article.
+// Ignore only tracking parameters. Different filters can be different landing pages.
+function page(raw:string) {
+  try {
+    const url = new URL(raw);
+    if (url.protocol!=="https:" || !["flatkey.ai","www.flatkey.ai"].includes(url.host) || url.username || url.password) return;
+    const path=url.pathname.replace(/\/+$/,"")||"/";
+    const lang=/^\/es(?:\/|$)/.test(path)?"es":/^\/pt(?:\/|$)/.test(path)?"pt-BR":
+      /^\/[a-z]{2}(?:-[a-z]{2})?(?:\/|$)/i.test(path)?"other":"en";
+    for(const key of [...url.searchParams.keys()]) if(/^utm_|^(gclid|fbclid)$/i.test(key)) url.searchParams.delete(key);
+    url.searchParams.sort();
+    return {key:path+url.search,lang,home:/^\/(?:es|pt)?$/.test(path),path} as const;
+  } catch { return; }
+}
+
+export function targetCategory(t:BacklinkTarget):Backlink["category"] {
+  if (/\b(?:gpu[s]?|[ahb](?:100|200)|h20|rtx|vram|cuda|nvidia)\b/i.test(t.keyword)
+    || /\/(?:compute|gpus?)(?:[/-]|$)/i.test(page(t.url)?.path??"")) return "gpu";
+  return t.token?"token":/\bgateway\b/i.test(t.keyword)?"gateway":"other";
+}
+
+export { page as backlinkPage };
+export function isTopTen(t:BacklinkTarget) {
+  return Number.isInteger(t.position) && (t.position??0)>0 && (t.position??0)<=10
+    && Boolean(t.period && t.checkedAt && t.evidenceId);
+}
+export function inFocus(t:BacklinkTarget) {
+  const dest=page(t.url);
+  return t.market!=="BR" && byCountry[t.market]===t.language && dest?.lang===t.language && !dest.home
+    && targetCategory(t)!=="gpu" && ((t.core && t.token) || isTopTen(t));
+}
+
+function screeningIssue(item:Entry, t:BacklinkTarget, check?:Screening) {
+  if (item.channel!=="free") return "当前仅筛免费自荐，其他渠道保留原流程";
+  if (item.priceCents || item.expenses?.some(e=>e.state!=="cancelled")) return "存在报价或费用";
+  if (item.stage==="closed") return "已关闭";
+  if (!check) return "待核渠道条件和稿件语种";
+  if (check.availability!=="free") return "未确认无条件免费，排除收费、回链和徽章要求";
+  if (!check.origin || !check.access || check.access==="unknown" || !check.type || check.type==="unknown")
+    return "请核实发现来源、登录要求和渠道类型";
+  if ((item.profile?.method==="account" || item.profile?.method==="pr") && check.access!=="account")
+    return "账号提交和 PR 需核对登录方式";
+  if (!check.industry || ["unknown","other"].includes(check.industry)) return "待确认行业相关性";
+  if (check.destination!=="deep") return "未确认可添加指定内页的直接链接";
+  if (check.language!==t.language && check.language!=="both") return "渠道语言与目标不符或尚未核实";
+  if (!item.draft.trim() || check.draftLanguage!==t.language) return "请核对与目标同语种的稿件";
+  if (!item.contact.trim() || !item.pitch.trim()) return "缺少联系入口或推荐理由";
+  if (check.indexing==="noindex") return "示例页禁止索引";
+  if (check.rel==="sponsored" || check.rel==="both") return "示例为赞助链接，需另核免费入口";
+  if (!check.exampleUrl || !check.fit?.trim()) return "请附同类页面和稿件与目标页匹配的依据";
+  if (check.origin==="rival" && !item.rivalUrl) return "请附竞品原始引用网址";
+  const posted=item.draft.match(/https?:\/\/(?:www\.)?flatkey\.ai(?=\/|\s|$)[^\s<>"'，。]*/gi)??[];
+  if (posted.length && !posted.some(url=>page(url.replace(/[.,;:)\]]+$/,""))?.key===page(t.url)?.key))
+    return "稿件中的 Flatkey 链接未包含目标页";
+  return "";
+}
+
+export function classifyBacklink(item:Entry,scope?:BacklinkScopeData) {
+  const dest=page(item.targetUrl);
+  const language=languages[dest?.lang??"other"];
+  const related=scope?.targets.filter(t=>normalized(t.keyword)===normalized(item.keyword)
+    && (t.market===item.market || item.market==="GLOBAL"));
+  const target=related?.find(t=>dest && t.language===dest.lang && page(t.url)?.key===dest.key);
+  const top=target && isTopTen(target) ? "前十词 #"+target.position : "";
+  const label=dest?.home?"品牌曝光":item.category==="gpu"?"GPU 调研":target?
+    [target.core?(target.token?"Token 核心词":"其他核心词"):"",top].filter(Boolean).join(" · ")||"待核原词":
+    related?.length?"落点不符":"未匹配原词";
+  let reason="";
+  if (!dest) reason="请核对正式网址";
+  else if (dest.home) reason="首页曝光单列，不计入内页覆盖";
+  else if (item.category==="gpu" || (target && targetCategory(target)==="gpu")) reason="GPU 只准备建联资料";
+  else if (item.market==="BR") reason="巴西葡语仅供参考";
+  else if (item.market==="GLOBAL") reason="全球渠道尚未绑定美国英语或西班牙西语";
+  else if (byCountry[item.market]!==dest.lang) reason="页面语种和目标市场不符";
+  else if (!scope) reason="选词依据暂不可用";
+  else if (!target) reason=related?.length?"请核对原词的目标页":"未找到同市场的确切原词";
+  else if (!inFocus(target)) reason="仅限 Token 核心词或有自然前十凭证的词";
+  else reason=screeningIssue(item,target,item.profile?.screening);
+  return {target,label,language,eligible:!reason,reason};
+}
