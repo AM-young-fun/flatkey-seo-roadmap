@@ -1,5 +1,5 @@
 {
-  "verifiedAt": "2026-12-16T04:16:31.642473+00:00",
+  "verifiedAt": "2026-12-16T04:19:03.309856+00:00",
   "timezone": "Asia/Shanghai",
   "tasks": [
     {
@@ -33,7 +33,7 @@
       "rrule": "FREQ=DAILY;BYHOUR=10,14;BYMINUTE=15;BYSECOND=0",
       "model": "gpt-6.1-sol",
       "reasoning_effort": "low",
-      "updated_at": 1796365796962,
+      "updated_at": 1797394454913,
       "target": {
         "type": "project",
         "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
@@ -57,7 +57,7 @@
       "rrule": "FREQ=DAILY;BYHOUR=11;BYMINUTE=0;BYSECOND=0",
       "model": "gpt-6.1-sol",
       "reasoning_effort": "low",
-      "updated_at": 1796824190114,
+      "updated_at": 1797394449990,
       "target": {
         "type": "project",
         "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
@@ -81,7 +81,7 @@
       "rrule": "FREQ=WEEKLY;BYDAY=TH;BYHOUR=14;BYMINUTE=20;BYSECOND=0",
       "model": "gpt-6.1-sol",
       "reasoning_effort": "low",
-      "updated_at": 1796375872052,
+      "updated_at": 1797394458842,
       "target": {
         "type": "project",
         "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"

@@ -37,7 +37,7 @@ test("retired executors stay out of current plans while protected automations ke
     assert.ok(!config.verificationScope.includes(id));
   }
   assert.ok(config.tasks.every(task => task.kind === "cron"));
-  assert.equal(config.tasks.length, 7);
+  assert.equal(config.tasks.length, 9);
   for (const id of ["automation-2", "flatkey-5"]) {
     const status = config.tasks.find(task => task.id === id).status;
     assert.ok(["ACTIVE", "PAUSED"].includes(status));
@@ -63,7 +63,7 @@ test("Beijing schedules keep the original slots and show that production and col
   assert.equal(plans.find(plan => plan.id === "flatkey-5").cadence, "工作日 10:15、14:15");
   assert.match(plans.find(plan => plan.id === "flatkey-5").note, /独立页面可并行.*逐项.*结租/);
   assert.match(plans.find(plan => plan.id === "seo-16-00-ga4-search-console").note, /三站巡检.*热点/);
-  assert.match(plans.find(plan => plan.id === "seo-16-00-ga4-search-console").note, /16:00 独立采集/);
+  assert.match(plans.find(plan => plan.id === "seo-16-00-ga4-search-console").note, /11:00 独立采集/);
   assert.doesNotMatch(plans.find(plan => plan.id === "seo-16-00-ga4-search-console").dependencies.join(" "), /制作/);
   assert.match(plans.find(plan => plan.id === "seo-18-00").dependencies.join(" "), /前序终态回执/);
 });
@@ -134,12 +134,12 @@ test("schedule renders only the requested page and preserves arrangement groups 
 
 test("collection state is read-only and contains no continuation entry", () => {
   const data = makeStatus(); data.controls.enabled = true;
-  response = { ...response, data: automationSchedulePage(data, 2), error: null };
+  response = { ...response, data: automationSchedulePage(data, 1), error: null };
   assert.equal(response.data.rows.find(row => row.id === "rankings").configurationState, "enabled");
   assert.match(render(), /已启用/);
   assert.doesNotMatch(render(), /付费|费用|暂停新的付费提交|查看本期/);
   data.controls.emergencyStopped = true;
-  response = { ...response, data: automationSchedulePage(data, 2), error: null };
+  response = { ...response, data: automationSchedulePage(data, 1), error: null };
   assert.equal(response.data.rows.find(row => row.id === "rankings").configurationState, "paused");
   assert.doesNotMatch(render(), /付费|费用|暂停新的付费提交|查看本期/);
 });

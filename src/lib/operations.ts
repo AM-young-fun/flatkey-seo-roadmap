@@ -89,7 +89,7 @@ export function nextAutomationTime(rule: string, now: Date, status: string, work
 const automationNotes: Record<string, string> = {
   "efc7ab09-9b15-4a7e-869b-a3379227e21d": "核对竞品引用、免费条件与历史投稿，按站点要求准备草稿，仅新增内部待审候选。",
   "dde28eb9-940c-44b7-94aa-e7c9516733f5": "只读查证已实际提交的免费来源。发现链接后交由人工验收，不发信或付款。",
-  "seo-16-00-ga4-search-console": "每天 11:00 独立采集 GA4／GSC、Flatkey 流量和注册，包含周末。按来源日执行巡检、404 与效果复查。",
+  "seo-16-00-ga4-search-console": "每天 11:00 独立采集 GA4／GSC、Flatkey 流量和注册，包含周末。按来源日执行三站巡检、404、效果复查及热点检查。",
   "flatkey-5": "工作日 10:15、14:15 分批制作和优化。独立页面可并行，按原任务逐项领取、回填、读回并结租。",
   "automation": "周四 14:20 独立核季度原词和原市场搜索意图，覆盖新增、维护、技术及旧任务续做，保存总排期和交付日供同日周报读取。",
   "seo": "每天 09:30 轮查 5–10 篇已上线的 Flatkey 或 ModelFit 旧文。合格项按现有优化和翻新额度登记，候选不足时保留缺口。",
