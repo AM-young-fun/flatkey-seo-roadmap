@@ -18,6 +18,7 @@ export type SourceDefaults = Pick<Backlink,"keyword"|"market"|"category"|"target
 type ScopeProps = {
   data: BacklinkResponse;
   saving:boolean;
+  refreshing?:boolean;
   save:(change:Record<string,unknown>)=>Promise<void>;
   onShow: (item:Backlink)=>void;
   onCreate: (defaults:SourceDefaults)=>void;
@@ -227,7 +228,7 @@ function Rank({target:t}:{target:BacklinkTarget}) {
   </>;
 }
 
-function TargetRow({entry,onCreate,onShow}:{entry:Entry}&Pick<ScopeProps,"onCreate"|"onShow">) {
+function TargetRow({entry,onCreate,onShow,refreshing}:{entry:Entry}&Pick<ScopeProps,"onCreate"|"onShow"|"refreshing">) {
   const {target:t,matched,covered,focus,serp,live}=entry;
   const [open,setOpen]=useState(false);
   const id=useId();
@@ -257,7 +258,7 @@ function TargetRow({entry,onCreate,onShow}:{entry:Entry}&Pick<ScopeProps,"onCrea
           <small>{item.competitor?"竞品反查":"日常发现"} · {related?"关联词":"主词"} · {eligible||item.publication?stages[item.stage]:reason}</small>
         </div>)}</div>
       </td>
-      <td>{focus&&t.url&&!t.previousRank&&!landingIssue(t)?<Button className={s.text} aria-label={"为 "+t.keyword+" 新增来源"}
+      <td>{focus&&t.url&&!t.previousRank&&!landingIssue(t)?<Button disabled={refreshing} className={s.text} aria-label={"为 "+t.keyword+" 新增来源"}
         onClick={()=>onCreate({keyword:t.keyword,market:t.market,targetUrl:t.url,category:targetCategory(t),draft:t.sample})}>
         <Plus size={14}/>新增来源
       </Button>:<span className={styles.period}>仅查看</span>}</td>
@@ -309,7 +310,7 @@ function SpanishCoreImport({save,saving,reset}:Pick<ScopeProps,"save"|"saving">&
   </form>;
 }
 
-export function BacklinkScope({data,onShow,onCreate,save,saving}:ScopeProps) {
+export function BacklinkScope({data,onShow,onCreate,save,saving,refreshing}:ScopeProps) {
   const [group,setGroup]=useState<Group>("all");
   const [coverage,setCoverage]=useState("focus");
   const [search,setSearch]=useState("");
@@ -354,7 +355,9 @@ export function BacklinkScope({data,onShow,onCreate,save,saving}:ScopeProps) {
       </div>
       {scope?.period&&<span className={styles.period}>最近排名周期 {scope.period}</span>}
     </div>
-    <SpanishCoreImport key={data.version} save={save} saving={saving} reset={()=>{reset();setGroup("core");setCoverage("");}}/>
+    <fieldset disabled={refreshing} className={s.detailFrame}>
+      <SpanishCoreImport key={data.version} save={save} saving={saving} reset={()=>{reset();setGroup("core");setCoverage("");}}/>
+    </fieldset>
     <div className={styles.tools}>
       <Input allowClear className={styles.search} prefix={<Search size={15} color="#79889e"/>} value={search}
         placeholder="搜索原词、目标网址或来源" aria-label="搜索目标词" onChange={e=>{setSearch(e.target.value);setPage(1);}}/>
@@ -368,7 +371,7 @@ export function BacklinkScope({data,onShow,onCreate,save,saving}:ScopeProps) {
     </div>
     {pagination.rows.length?<table className={styles.targets} aria-label="外链目标词">
       <thead><tr><th>原词 / 词类 / 依据</th><th>语种 / 国家</th><th>本站排名</th><th>目标页 / 推荐稿</th><th>匹配来源</th><th>操作</th></tr></thead>
-      <tbody>{pagination.rows.map(entry=><TargetRow key={targetKey(entry.target)} {...{entry,onCreate,onShow}}/>)}</tbody>
+      <tbody>{pagination.rows.map(entry=><TargetRow key={targetKey(entry.target)} {...{entry,onCreate,onShow,refreshing}}/>)}</tbody>
     </table>:<p className={s.empty}>{!scope?"暂无选词依据，暂时无法判断来源缺口。":"没有符合此范围的目标，请调整筛选条件。"}</p>}
     <SeoTablePagination pagination={pagination} onPage={changePage}/>
   </>;
