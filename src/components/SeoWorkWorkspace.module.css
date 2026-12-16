@@ -150,3 +150,34 @@
 .taskDescription { white-space:pre-wrap; }
 .taskSupporting { margin-top:24px; padding-top:16px; border-top:1px solid #edf0f5; }
 .taskSupporting > summary { width:fit-content; cursor:pointer; color:#64748b; font-size:12px; }
+
+.loopFilters,.loopHeading { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.loopFilters { margin:14px 0 0; }
+.loopFilters button { min-height:34px; padding:6px 12px; color:#40506b; border:1px solid #dce2ea; border-radius:6px; background:white; cursor:pointer; font:inherit; font-size:13px; }
+.loopFilters button:hover,.loopFilters button[aria-pressed=true] { background:#f6f3ff; border-color:var(--ui-primary); color:var(--ui-primary); }
+.loopFilters button:focus-visible,.loopForm :is(select,textarea):focus-visible { outline:2px solid var(--ui-primary); outline-offset:2px; }
+.loopPath { min-width:0; overflow-wrap:anywhere; }
+.loopDetail,.loopSignal { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; color:#36465e; font-size:14px; line-height:1.65; overflow-wrap:anywhere; }
+.loopDetail { margin-top:16px; }
+.loopDetail > .loopHeading { justify-content:space-between; }
+.loopDetail :is(p,h2,dl,dd) { margin:0; }
+.loopDetail a { color:var(--ui-primary); }
+.loopDetail a:hover { text-decoration:underline; }
+.loopSignal { padding:20px 0 10px; border-top:1px solid #e5e9f0; }
+.loopSignal h2 { color:#18243b; font-size:16px; }
+.loopSignal dl > div { display:grid; grid-template-columns:80px minmax(0,1fr); gap:8px; margin-bottom:6px; }
+.loopSignal dt { font-weight:600; }
+.loopSignal dd { white-space:pre-wrap; }
+.loopForm { display:grid; grid-template-columns:130px minmax(0,1fr) auto; gap:12px; align-items:start; padding:14px; background:#f8f9fc; border-radius:8px; }
+.loopForm label { display:grid; min-width:0; gap:5px; font-size:13px; }
+.loopForm select,.loopForm textarea { min-width:0; width:100%; font:inherit; color:#253349; padding:8px 10px; border:1px solid #dce2ea; background:white; border-radius:6px; }
+.loopForm textarea { resize:vertical; }
+.loopForm button { margin-top:26px; min-height:38px; }
+.loopForm button:disabled { cursor:not-allowed; opacity:.5; }
+@media(max-width:720px) {
+  .loopForm,.loopSignal dl > div { grid-template-columns:minmax(0,1fr); }
+  .loopForm button { margin-top:0; }
+  .loopFilters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .loopFilters button { min-height:42px; }
+  .loopForm select,.loopForm textarea { font-size:16px; }
+}

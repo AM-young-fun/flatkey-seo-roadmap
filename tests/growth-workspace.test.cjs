@@ -138,3 +138,9 @@ test('only an owned explicit source page may link a secondary term and alias tas
  const result=buildGrowthWorkspace(input({memberships:[member({keywordId:'a',targetUrls:[]}),member({keywordId:'z',targetUrls:[],sourceUrl:url+'#section'})],tasks:[task],ranks:[]}));
  assert.equal(result.targets.length,1);assert.equal(result.targets[0].id,growthTargetId('flatkey.ai','gpu pricing','US','en'));assert.equal(result.targets[0].keywordId,'a');assert.deepEqual(result.targets[0].taskIds,['original']);assert.equal(result.targets[0].taskRelations[0].sourceKeywordId,'z');assert.deepEqual(result.targets[0].aliasKeywordIds,['z']);
 });
+
+test('a follow-up review cannot count as content research or a paid keyword target',()=>{
+ const task={id:'seo-improve-growth-abc',siteDomain:'flatkey.ai',country:'US',language:'en',pageUrl:url,status:'researching',kind:'review'};
+ const data=input({inventory:[],ranks:[]});
+ assert.deepEqual(buildGrowthWorkspace({...data,tasks:[task]}),buildGrowthWorkspace(data));
+});

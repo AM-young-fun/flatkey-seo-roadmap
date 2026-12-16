@@ -23,6 +23,11 @@ def reads(urls):
 def published(item):
     return dt.datetime.fromisoformat(item["publishedAt"].replace("Z","+00:00")).astimezone(dt.timezone.utc)
 
+def version_info(entry):
+    result=dict(url=entry["pageUrl"],version=entry["contentVersion"],id=entry["id"])
+    if entry.get("cmsId"):result["cmsId"]=entry["cmsId"]
+    return result
+
 def family(pubs,tracked):
     rows={}
     translations=("translation","backfill_translation")
@@ -43,6 +48,7 @@ def family(pubs,tracked):
             role="source",kind=item["kind"],versions={})
         if prior and item["kind"]=="optimization":
             rows[key]["previousSourceId"]=prior["sourceId"]
+            rows[key]["previousVersions"]=prior["versions"]
         entries=[item]+[p for p in pubs if p["kind"] in translations
                          and p.get("sourcePublicationId")==item["id"] and p["taskId"]==item["taskId"]]
         for entry in sorted(entries,key=published):
@@ -51,11 +57,17 @@ def family(pubs,tracked):
             if lang not in labels or locale(entry["pageUrl"])!=lang:continue
             if entry["kind"] in translations and (lang==code(item["language"]) or entry["pageUrl"]==key):continue
             correction=updates.get(entry["pageUrl"])
-            if correction and published(correction)>published(entry):entry=correction
+            if correction and published(correction)>published(entry):
+                # A translation updated after a later source must not be credited to its predecessor.
+                if (correction["taskId"]!=item["taskId"] or
+                        (entry.get("cmsId") and correction.get("cmsId")!=entry["cmsId"])):
+                    rows[key]["versions"].pop(lang,None)
+                    continue
+                entry=correction
             if entry["status"]!="verified" or not entry.get("contentVersion") or code(entry["language"])!=lang:
                 rows[key]["versions"].pop(lang,None)
                 continue
-            rows[key]["versions"][lang]=dict(url=entry["pageUrl"],version=entry["contentVersion"],id=entry["id"])
+            rows[key]["versions"][lang]=version_info(entry)
     for addition in tracked:
         u=addition["url"]
         if not proper(u) or code(addition["language"])!=locale(u):raise ValueError("invalid source identity")
@@ -68,11 +80,12 @@ def group_landings(rows,proof):
     for u in sorted(rows,key=lambda url:(locale(url)!="en",url)):
         main=rows.get(u)
         if not main or main.get("unavailableWeeks") or main.get("kind")!="landing" or not live(u,locale(u),proof.get(u,{})):continue
+        if locale(u) not in main["versions"]:continue
         for lang,other in proof[u].get("alternates",{}).items():
             variant=rows.get(other)
             if not variant or variant.get("unavailableWeeks") or other==u or variant.get("kind")!="landing" or lang!=locale(other):continue
             if not live(other,lang,proof.get(other,{})) or proof[other].get("alternates",{}).get(locale(u))!=u:continue
-            if len(variant["versions"])>1 or lang in main["versions"]:continue
+            if set(variant["versions"])!={lang} or lang in main["versions"]:continue
             main["versions"].update(variant["versions"])
             main["sourceWeeks"]=sorted(set(main.get("sourceWeeks",[])+variant.get("sourceWeeks",[])))
             main.setdefault("variantTasks",{})[lang]=variant["taskId"]
@@ -117,7 +130,7 @@ def reconcile(weekly,tracked,previous,fetch=read_weeks):
             extra.extend(bucket["publications"])
     # Read only the old families that are still open, including newly backfilled
     # children. Other pages in an old week must not re-enter the production list.
-    sources={p["id"] for p in extra if (old:=previous.get(p["pageUrl"]))
+    sources={p["id"] for p in [*pubs.values(),*extra] if (old:=previous.get(p["pageUrl"]))
              and (p["id"]==old["sourceId"] or published(p)>published(old))}
     for p in extra:
         if p["id"] in sources or p["pageUrl"] in variants or p.get("sourcePublicationId") in sources:
@@ -126,6 +139,8 @@ def reconcile(weekly,tracked,previous,fetch=read_weeks):
     for row in rows.values():
         ids=[row.get("sourceId")]+[v["id"] for v in row["versions"].values()]
         row["sourceWeeks"]=sorted({pubs[i]["weekStart"] for i in ids if i in pubs and pubs[i].get("weekStart")})
+        if row.get("sourceId") and not row["sourceWeeks"]:
+            row["sourceWeeks"]=sorted(set(current)|weeks)
     withdrawn=[]
     for u,old in previous.items():
         unavailable=sorted(set(old["sourceWeeks"])&failed)
@@ -140,6 +155,81 @@ def reconcile(weekly,tracked,previous,fetch=read_weeks):
             withdrawn.append(dict(url=u,taskId=old["taskId"],sourceId=old["sourceId"],sourceVersion=old.get("sourceVersion")))
     return rows,withdrawn
 
+def delivery_receipts(root):
+    # These are post-release delivery readbacks. Ignore proposals, drafts and screenshots.
+    for path in sorted(root.glob("flatkey5-*/**/delivery-readback.json")):
+        try:
+            item=value(path)
+        except (OSError,ValueError):
+            continue
+        if isinstance(item,dict) and isinstance(item.get("publications"),list):
+            yield str(path.relative_to(root)),item
+
+def bind_deliveries(rows,pubs,receipts):
+    """Only a full verified handoff for the exact source revision may carry older translations."""
+    by_source={(r.get("taskId"),r.get("sourceVersion")):r for r in rows.values()
+               if r.get("kind")=="optimization" and not r.get("unavailableWeeks")}
+    if not by_source:return
+    latest={}
+    for pub in pubs:
+        prev=latest.get(pub["pageUrl"])
+        if not prev or published(pub)>published(prev):latest[pub["pageUrl"]]=pub
+    for path,receipt in receipts:
+        task=receipt.get("taskId")
+        row=by_source.get((task,receipt.get("contentVersion")))
+        if not row or not task or not receipt.get("runId") or not row.get("sourceVersion"):continue
+        confirmed={}
+        weeks=set(row["sourceWeeks"])
+        for entry in receipt["publications"]:
+            if not isinstance(entry,dict):break
+            u=entry.get("pageUrl")
+            if not proper(u):break
+            lang=locale(u)
+            current=latest.get(u)
+            write=entry.get("automaticWrite") or {}
+            check=entry.get("liveCheck") or {}
+            version=entry.get("contentVersion")
+            if (not current or lang in confirmed or not version or entry.get("taskId")!=task
+                or entry.get("siteDomain")!="flatkey.ai" or entry.get("status")!="verified"
+                or lang!=code(entry.get("language")) or entry.get("runId")!=receipt["runId"]
+                or current.get("runId",receipt["runId"])!=receipt["runId"]
+                or any(current.get(k)!=entry.get(k) for k in ("id","kind","taskId","sourcePublicationId",
+                                                               "publishedAt","language","status","contentVersion"))
+                or not write.get("sourceId") or write.get("contentVersion")!=version
+                or current.get("cmsId",write["sourceId"])!=write["sourceId"]
+                or check.get("httpStatus")!=200 or check.get("canonicalUrl")!=u
+                or check.get("contentVersion")!=version or check.get("language")!=entry["language"]
+                or check.get("contentMatched") is not True or check.get("linksChecked") is not True):break
+            if current.get("weekStart"):weeks.add(current["weekStart"])
+            confirmed[lang]=dict(version_info(entry),cmsId=write["sourceId"])
+        else:
+            if (set(confirmed)==set(labels) and len({e["cmsId"] for e in confirmed.values()})==len(labels)
+                and confirmed[locale(row["url"])]["id"]==row["sourceId"]
+                and confirmed[locale(row["url"])]["url"]==row["url"]):
+                row.update(versions=confirmed,deliveryReceipt=path,sourceWeeks=sorted(weeks))
+                row.pop("previousVersions",None)
+
+def classify(row,proof,pages):
+    """Public visibility, absence of evidence and exact-version signoff are different facts."""
+    u=row["url"]
+    page=proof.get(u,{})
+    links=page.get("alternates",{}) if live(u,locale(u),page) else {}
+    states={}
+    for lang in labels:
+        version=row["versions"].get(lang)
+        prior=row.get("previousVersions",{}).get(lang)
+        candidate=version["url"] if version else (u if lang==locale(u) else links.get(lang))
+        if not proper(candidate) or locale(candidate)!=lang:candidate=None
+        probe=proof.get(candidate,{})
+        if version:state="verified"
+        elif candidate and probe.get("url")==candidate and probe.get("status") in (404,410):state="url_missing"
+        elif prior:state="prior_version"
+        elif candidate and live(candidate,lang,probe):state="public_only"
+        elif candidate and candidate in pages:state="listed_only"
+        else:state="unconfirmed"
+        states[lang]=dict(state=state,url=candidate)
+    return states
+
 def audit(today):
     folder=ROOT/"data"/today
     weekly=value(folder/"plans.json")
@@ -150,6 +240,8 @@ def audit(today):
     tracker=ROOT/"tracked-sources.json"
     rows,withdrawn=reconcile(weekly,value(tracker) if tracker.exists() else [],previous_pending(folder))
     if not rows and not withdrawn:raise ValueError("no verified sources")
+    bind_deliveries(rows,weekly["publications"],delivery_receipts(ROOT.parent))
+    planned={task["id"]:task for week in weekly.get("weeks",[]) for task in week.get("flatkeyTasks",[])}
     # Publication receipts already establish historical coverage. Probe sources with gaps.
     pending=[u for u,r in rows.items() if set(r["versions"])!=expected]
     proof=reads(pending)
@@ -175,6 +267,7 @@ def audit(today):
         present=set(found)|set(row["versions"])
         missing=[k for k in labels if k not in present]
         row.update(publicChecks=found,missing=missing,inSitemap=u in pages)
+        row["languages"]=classify(row,proof,pages)
         if not missing and not found:continue
         noProof="、".join(labels[c] for c in missing)
         if not live(u,code(row["language"]),proof.get(u,{})):
@@ -190,10 +283,22 @@ def audit(today):
         if row.get("kind")=="optimization":
             linked=sum(proper(v) and locale(v)==lang for lang,v in proof.get(u,{}).get("alternates",{}).items() if lang in labels)
             note=f"原页有更新，检测到 {linked} 个语言链接。旧版回执不证明新版已同步。"+note
+        for status,title in [("url_missing","原地址已返回 404 或 410"),
+                             ("prior_version","仅有旧版验收"),("listed_only","仅有语言链接与站点地图")]:
+            names=[labels[k] for k,rec in row["languages"].items() if rec["state"]==status]
+            if names:note+=title+"的语种为"+"、".join(names)+"。"
+        task=row.get("taskId")
+        target=planned.get(row.get("targetTask"))
+        if (not task and target and target.get("pageFollowUp") and target.get("status") not in ("cancelled","rejected")
+                and target.get("pageUrl")==row.get("target") and proper(row.get("target"))
+                and locale(row["target"])==code(target["language"])):
+            task=target["id"]
+            row["linkedTargetTask"]=task
+            note+=" 已关联"+labels[locale(row["target"])]+"本地化原任务，其他语种各自核验。"
         label=proof.get(u,{}).get("h1") or u.replace(SITE,"")
         kind="热点 · 多语交付" if row["role"]=="hotspot" else "多语交付"
         tasks.append(action(kind,label,note,
-            "先核原 CMS 语言组和已发地址，避免重复译稿。沿源页逐语种补译、校验数字与示例、同语内链、规范链接和双端页面。按原权限送审并逐项回写。",u,row.get("taskId"),key=u))
+            "先核原 CMS 语言组和已发地址，避免重复译稿。沿源页逐语种补译、校验数字与示例、同语内链、规范链接和双端页面。按原权限送审并逐项回写。",u,task,key=u))
     dump(folder/"locale-evidence.json",dict(checkedAt=dt.datetime.now(dt.timezone.utc).isoformat(),rows=rows,proof=proof,withdrawn=withdrawn))
     done=sum(set(r["versions"])==expected for r in rows.values())
     archived=sum(len(r["versions"]) for r in rows.values())

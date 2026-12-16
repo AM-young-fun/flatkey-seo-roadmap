@@ -17,7 +17,8 @@ import { useFeedbackRouter as useRouter } from "./useFeedbackRouter";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, ChevronRight, CircleAlert, Clock3, RefreshCw } from "lucide-react";
 import { approvalReviewReadiness, workflowRecordIdSchema } from "@/lib/seo-workflow";
-import type { WorkflowSnapshot, WorkflowTask, WorkflowTaskDetail, WorkflowOptimization, WorkflowIssue, WorkflowHistoricalImport, WorkflowApproval, WorkflowPublication, WorkflowWorkBoardPlan } from "@/lib/seo-workflow";
+import type { SeoLoopDecision, SeoLoopResponse } from "@/lib/seo-loop";
+import type { LoopWork, WorkflowSnapshot, WorkflowTask, WorkflowTaskDetail, WorkflowOptimization, WorkflowIssue, WorkflowHistoricalImport, WorkflowApproval, WorkflowPublication, WorkflowWorkBoardPlan } from "@/lib/seo-workflow";
 import { PageDeliveryActions } from "./PageDeliveryActions";
 import { WorkflowEvidence } from "./WorkflowEvidence";
 import { PageHeader } from "./PageHeader";
@@ -284,6 +285,9 @@ export function OptimizationHistory({ optimization }: { optimization: WorkflowOp
 }
 
 
+const loopFilters = contentWorkTaskTypes.filter(({ value }) => ["growth", "delivery", "models", "hotfix"].includes(value));
+const isLoopFilter = (type: string) => loopFilters.some(option => option.value === type);
+
 const workViews = {
   tasks: "工作任务",
   deliveries: "发布记录",
@@ -307,6 +311,7 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false, framed = fa
   const Container = embedded || framed ? "section" : "main";
   const requestedTaskType = params.get("taskType");
   const taskType = contentWorkTaskTypes.find(option => option.value === requestedTaskType)?.value ?? "all";
+  const followUps = isTaskList && isLoopFilter(taskType);
   const title = workViews[view], detailedFilters = !["issues", "runs"].includes(view);
   const [query, setQuery] = useState(params.get("q") ?? ""), [monday] = useState(currentMonday);
   const taskQuery = (params.get("q") ?? "").slice(0, 250);
@@ -328,14 +333,24 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false, framed = fa
     const defaultValue = isTaskList && key === "status" ? "active" : key === "page" ? "1" : "all";
     if (value === defaultValue) next.delete(key); else next.set(key, value);
     if (isTaskList && key !== "page") next.delete("page");
+    if (isTaskList && key === "taskType" && isLoopFilter(value)) {
+      // Header links can carry invisible content filters. Delivery checks have no source language.
+      next.delete("language");
+      next.delete("business");
+    }
     history.pushState(null, "", location.pathname + (next.size ? "?" + next : "") + location.hash);
     if (!isTaskList) dispatchEvent(new PopStateEvent("popstate"));
   };
-  const time = useSeoListDateRange(isTaskList ? "work" : "calendar");
+  const selectedTime = useSeoListDateRange(isTaskList ? "work" : "calendar");
+  // Thursday follow-ups can be due in the next work week. Keep user-selected dates intact.
+  const time = followUps && !params.has("range") && params.get("week") !== "next"
+    ? { ...selectedTime, preset: "all" as const, range: null }
+    : selectedTime;
   const requestedPage = params.get("page") ?? "1";
   const page = /^[1-9]\d*$/.test(requestedPage) && Number.isSafeInteger(Number(requestedPage)) ? requestedPage : "1";
   const taskCountry = "all";
-  const listParams = new URLSearchParams({ operational: "1", workList: "1", format: "list", page, site, country: taskCountry, language, business, taskType, status, q: taskQuery, range: time.preset === "custom" && !time.range ? "all" : time.preset });
+  const listParams = new URLSearchParams({ operational: "1", workList: "1", format: "list", page, site, country: taskCountry,
+    language: followUps ? "all" : language, business: followUps ? "all" : business, taskType, status, q: taskQuery, range: time.preset === "custom" && !time.range ? "all" : time.preset });
   if (time.preset === "custom" && time.range) {
     listParams.set("rangeStart", time.range.start);
     listParams.set("rangeEnd", time.range.end);
@@ -354,6 +369,11 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false, framed = fa
   const taskScope = data?.tasks.filter(task => matchesScope(task) && (business === "all" || task.business === business)) ?? [];
 
   const taskFilters = new URLSearchParams(params.toString());
+  if (followUps) {
+    taskFilters.delete("language");
+    taskFilters.delete("business");
+    if (time.preset === "nextWeek") taskFilters.set("range", "nextWeek");
+  }
   const taskRows = shownList?.tasks ?? [];
   const pagination = shownList?.pagination;
   if (pagination && pagination.page > 1) taskFilters.set("page", String(pagination.page)); else taskFilters.delete("page");
@@ -411,6 +431,10 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false, framed = fa
     {isTaskList ? <section className={styles.listPanel} aria-labelledby="work-list-title">
       <div className={styles.sectionHeading}><h2 id="work-list-title">任务列表</h2>{pagination ? <span className={styles.count}>{pagination.total} 项</span> : null}</div>
       <p className={styles.muted}>任务排期、日期筛选与执行时间均按北京时间（UTC+8），工作周为周五至周四。{!datePending && time.preset === "week" && time.range ? `本周 ${time.range.start} — ${time.range.end}，另含此前未完成的延期任务。` : ""}</p>
+      <div role="group" aria-label="快速筛选跟进任务" className={styles.loopFilters}>
+        {loopFilters.map(({ value, label }) => <button type="button" key={value} aria-pressed={taskType === value} aria-controls="work-list-results"
+          onClick={() => filter("taskType", taskType === value ? "all" : value)}>{label}</button>)}
+      </div>
       <div className={styles.taskFilters}>
         <UiSelect aria-label="任务类型筛选" value={taskType} onChange={value => filter("taskType", value)} options={contentWorkTaskTypes} />
         <UiSelect aria-label="任务站点筛选" value={site} onChange={value => filter("site", value)} options={[{ value: "all", label: "全部五站" }, ...sites]} />
@@ -418,7 +442,7 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false, framed = fa
         <SeoListDateControl value={time} pending={datePending} />
         <UiSelect aria-label="任务状态筛选" value={status} onChange={value => filter("status", value)} options={taskStatusOptions} />
       </div>
-      <div aria-busy={listResult.pending || undefined}>
+      <div id="work-list-results" aria-busy={listResult.pending || undefined}>
       {listResult.error ? <div className={styles.empty} role="alert"><h2>工作任务暂时无法读取</h2><p>{listResult.error}</p><FeedbackButton className={styles.secondary} onClick={listResult.retry} pending={listResult.pending} pendingLabel="正在读取…">重新读取</FeedbackButton></div>
       : !shownList ? <ReportLoading label="正在读取工作任务" /> : <div inert={Boolean(listResult.previousData)}>
         {shownList.storage === "local_preview" ? <p className={styles.warning}>本地预览 · 操作仅保存到本地。</p> : null}
@@ -432,7 +456,7 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false, framed = fa
             <TaskLinkIndicator />
           </Link>;
           return <Link className={styles.taskLink} href={workTaskHref(task, taskFilters)} id={`task-${task.id}`} key={task.id} prefetch={false}>
-            <span><strong>{task.title}</strong><small className={styles.taskContext}><span className={styles.siteTag} title={task.siteDomain}>{siteName(task.siteDomain)}</span><EditorialTaskTag task={task} /><span>{task.keyword ?? "不适用关键词"} · {task.country ? markets[task.country] : "全站"} · {task.language ?? "不限语言"}</span></small>{rollbackPending ? <small>下一步：撤销未通过审核的发布</small> : rowStatus === "failed" || delayed && task.nextAction ? <small className={styles.taskDiagnostic}>{task.failureReason} {task.nextAction ? `下一步：${task.nextAction}` : ""}</small> : null}</span>
+            <span><strong>{task.title}</strong><small className={styles.taskContext}><span className={styles.siteTag} title={task.siteDomain}>{siteName(task.siteDomain)}</span><EditorialTaskTag task={task} />{task.loopGroup ? <span className={styles.loopPath}>{task.pageUrl?.replace("https://flatkey.ai", "") || "待核实原地址"}</span> : <span>{task.keyword ?? "不适用关键词"} · {task.country ? markets[task.country] : "全站"} · {task.language ?? "不限语言"}</span>}</small>{rollbackPending ? <small>下一步：撤销未通过审核的发布</small> : rowStatus === "failed" || delayed && task.nextAction ? <small className={styles.taskDiagnostic}>{task.failureReason} {task.nextAction ? `下一步：${task.nextAction}` : ""}</small> : null}</span>
             <span className={styles.taskMeta}>{delayBadge}<TaskStatus status={rowStatus} /><small>{delayed ? "原计划 " : ""}{displayTime(task.dueAt)} · {task.owner}</small>{delayed && shownList.catchUpDate ? <small>补齐跟进 {shownList.catchUpDate} 北京时间</small> : null}</span>
             <TaskLinkIndicator />
           </Link>;
@@ -469,13 +493,119 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false, framed = fa
   </Container>;
 }
 
+type LoopSignal = LoopWork["signals"][number];
+const loopLabels = { pending: "待处理", follow: "跟进中", observe: "观察中", done: "已完成" };
+const conflictMessage = "原报告或处理记录已更新，请刷新任务后核对。";
+const noReceipt = "暂时无法确认保存结果，请刷新任务核对后再操作。";
+
+// Read the current report revision without letting it overwrite a newer human decision.
+export async function saveLoopDecision(task: Pick<WorkflowTask, "id" | "pageUrl">, signal: LoopSignal, decision: SeoLoopDecision, note: string) {
+  const endpoint = "/api/seo/loop?archive=1&reportId=" + encodeURIComponent(signal.reportId);
+  const read = await fetch(endpoint, { cache: "no-store", signal: AbortSignal.timeout(30000) });
+  if (!read.ok) throw Error("暂时无法读取原报告，未保存更改。");
+  const data: SeoLoopResponse = await read.json();
+  const report = data.reports.find(r => r.id === signal.reportId);
+  const source = report?.actions.find(a => a.id === signal.id);
+  const current = report?.decisions[signal.id] ?? { decision: "pending", note: "" };
+  const binding = data.taskLinks?.[signal.reportId]?.[signal.id];
+  if (!report || !Number.isInteger(report.version) || report.version < 1 || !source ||
+      (data.taskLinks && binding !== task.id) || source.url !== task.pageUrl ||
+      report.day !== signal.day || report.window !== signal.window ||
+      source.title !== signal.title || source.kind !== signal.kind || source.taskId !== signal.taskId ||
+      source.reason !== signal.reason || source.next !== signal.next ||
+      current.decision !== signal.decision || current.note !== signal.note) throw Error(conflictMessage);
+  const saved = await fetch(endpoint, {
+    method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),
+    body: JSON.stringify({ action: "decision", id: report.id, version: report.version, actionId: signal.id, decision, note: note.trim() }),
+  });
+  if (!saved.ok) throw Error(saved.status === 409 ? conflictMessage : noReceipt);
+  const receipt: SeoLoopResponse = await saved.json();
+  const result = receipt.reports.find(r => r.id === report.id)?.decisions[signal.id];
+  if (result?.decision !== decision || result.note !== note.trim()) throw Error(noReceipt);
+  return receipt.unread;
+}
+
+function LoopSignalForm({ signal, busy, submit }: {
+  signal: LoopSignal; busy: boolean; submit: (signal: LoopSignal, decision: SeoLoopDecision, note: string) => void;
+}) {
+  const [decision, setDecision] = useState(signal.decision);
+  const [note, setNote] = useState(signal.note);
+  const changed = decision !== signal.decision || note.trim() !== signal.note;
+  const valid = decision === "pending" || !!note.trim();
+  return <section className={styles.loopSignal} aria-label={signal.title}>
+    <div className={styles.loopHeading}>
+      <span className={styles.badge} data-state={signal.decision === "done" ? "verified" : "planned"}>{loopLabels[signal.decision]}</span>
+      <h2>{signal.title}</h2>
+    </div>
+    <p className={styles.muted}>{signal.kind} · {signal.day} · {signal.window}</p>
+    <dl>
+      <div><dt>复查依据</dt><dd>{signal.reason}</dd></div>
+      <div><dt>下一步</dt><dd>{signal.next}</dd></div>
+    </dl>
+    <div className={styles.toolbarActions}>
+      <Link href={"/results?view=work&report=" + encodeURIComponent(signal.reportId)}>查看原报告 →</Link>
+      {signal.taskId && <Link href={"/work/" + encodeURIComponent(signal.taskId)}>查看原生产单 →</Link>}
+    </div>
+    <form className={styles.loopForm} aria-label={signal.title + "跟进"} onSubmit={event => {
+      event.preventDefault();
+      if (changed && valid && !busy) submit(signal, decision, note);
+    }}>
+      <label>跟进状态<select disabled={busy} value={decision} onChange={event => setDecision(event.target.value as SeoLoopDecision)}>
+        {Object.entries(loopLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+      <label>处理记录<textarea rows={2} disabled={busy} value={note} onChange={event => setNote(event.target.value)}
+        maxLength={500} required={decision !== "pending"} placeholder={decision === "done" ? "记录已核实的结果和验收证据" : "记录负责人、处理动作及下次复查日期"} /></label>
+      <button type="submit" className={styles.primary} disabled={busy || !changed || !valid}>保存跟进</button>
+    </form>
+  </section>;
+}
+
+function LoopWorkDetail({ task, work, refresh, loading }: {
+  task: WorkflowTask; work: LoopWork; refresh: () => void; loading: boolean;
+}) {
+  const lock = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(signal: LoopSignal, decision: SeoLoopDecision, note: string) {
+    if (lock.current || loading) return;
+    lock.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      const unread = await saveLoopDecision(task, signal, decision, note);
+      window.dispatchEvent(new CustomEvent("seo-loop-unread", { detail: unread }));
+      actionSucceeded("跟进已保存。");
+      refresh();
+    } catch (failure) {
+      const message = failure instanceof Error && [conflictMessage, "暂时无法读取原报告，未保存更改。"].includes(failure.message) ? failure.message : noReceipt;
+      setError(message);
+      actionFailed(message);
+    } finally {
+      setSaving(false);
+      lock.current = false;
+    }
+  }
+  return <div className={styles.loopDetail}>
+    <div className={styles.loopHeading}>
+      <span>{task.owner} · {displayTime(task.dueAt)} · {work.signals.length} 项跟进</span>
+      <FeedbackButton type="button" className={styles.secondary} pending={loading || saving} pendingLabel={saving ? "正在保存…" : "正在刷新…"}
+        onClick={() => { setError(""); refresh(); }}>刷新任务</FeedbackButton>
+    </div>
+    {task.pageUrl && <SeoAnchor target="_blank" rel="noopener noreferrer" href={task.pageUrl}>{task.pageUrl} ↗</SeoAnchor>}
+    <p>{task.nextAction}</p>
+    <p className={styles.muted}>验收要求 · {task.acceptanceCriteria.join(" ")}</p>
+    {error && <p role="alert" className={styles.warning}>{error}</p>}
+    {!work.withdrawn && work.signals.map(signal => <LoopSignalForm key={JSON.stringify(signal)} signal={signal} busy={loading || saving} submit={submit} />)}
+  </div>;
+}
+
 export function WorkTaskPage({ taskId, listHref }: { taskId: string; listHref: string }) {
   const router = useRouter();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const deletion = useActionFeedback("正在删除任务…"), deleting = deletion.pending;
   const [deleteError, setDeleteError] = useState("");
   async function deleteTask(task: WorkflowTask) {
-    if (!deletion.start()) return;
+    if (task.loopWork || !deletion.start()) return;
     setDeleteError("");
     const { version, recordedAt: _recordedAt, updatedAt: _updatedAt, ...record } = task;
     try {
@@ -494,7 +624,7 @@ export function WorkTaskPage({ taskId, listHref }: { taskId: string; listHref: s
   const result = useSeoRead<WorkflowTaskDetail>(`/api/seo/workflow?taskId=${encodeURIComponent(taskId)}`);
   const task = result.data?.task;
   const backlinkHref = task?.id === taskId ? backlinkTaskHref(task) : null;
-  const pending = task ? pendingTaskApproval(task, result.data?.approvals ?? []) : null;
+  const pending = task && !task.loopWork ? pendingTaskApproval(task, result.data?.approvals ?? []) : null;
   const pendingReview = pending && approvalReviewReadiness(pending.item).ready ? pending : null;
   return <main className={workspace.shell}>
     <PageHeader active="work" />
@@ -511,7 +641,7 @@ export function WorkTaskPage({ taskId, listHref }: { taskId: string; listHref: s
           <div className={styles.toolbarActions}>
             <EditorialTaskTag task={task} />
             <TaskStatus status={workTaskStatus(task, result.data)} />
-            {confirmDelete ? <>
+            {task.loopWork ? null : confirmDelete ? <>
               <button className={styles.secondary} disabled={deleting} onClick={() => setConfirmDelete(false)} type="button">取消</button>
               <button className={styles.secondary} disabled={deleting} onClick={() => void deleteTask(task)} type="button">
                 {deleting ? "正在删除…" : "确认删除任务"}
@@ -521,7 +651,8 @@ export function WorkTaskPage({ taskId, listHref }: { taskId: string; listHref: s
           </div>
         </div>
         {deleteError ? <p className={styles.warning} role="alert">{deleteError}</p> : null}
-        {pendingReview ? <div className={styles.detail}><ReviewChangeSummary item={pendingReview.item} /></div>
+        {task.loopWork ? <LoopWorkDetail key={task.id} work={task.loopWork} task={task} refresh={result.retry} loading={result.pending} />
+          : pendingReview ? <div className={styles.detail}><ReviewChangeSummary item={pendingReview.item} /></div>
           : <TaskDetail task={task} tasks={result.data.dependencies} approvals={result.data.approvals}
               publications={result.data.publications} optimizations={result.data.optimizations} onSaved={result.retry} />}
       </article>}

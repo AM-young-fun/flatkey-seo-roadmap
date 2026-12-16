@@ -119,7 +119,7 @@ function RankingView({report,initial,pageUrl}:{report?:SeoLoopEntry;initial:stri
   </>;
 }
 
-function ActionCard({entry,item,change,busy}:{entry:SeoLoopEntry;item:SeoLoopAction;change:Change;busy:boolean}) {
+function ActionCard({entry,item,change,busy,taskLink}:{taskLink?:string;entry:SeoLoopEntry;item:SeoLoopAction;change:Change;busy:boolean}) {
   const current=entry.decisions[item.id] ?? {decision:"pending" as const,note:""};
   const [decision,setDecision]=useState<SeoLoopDecision>(current.decision);
   const [note,setNote]=useState(current.note);
@@ -138,6 +138,7 @@ function ActionCard({entry,item,change,busy}:{entry:SeoLoopEntry;item:SeoLoopAct
       <p><b>下一步</b> {item.next}</p>
       <div className={s.row}>{item.url && (stage ? <OpenPage url={item.url.replace("https://flatkey.ai","https://staging-website.flatkey.ai")} title="验收测试页"/> : <OpenPage url={item.url}/>)}
       {stage && item.url && <OpenPage url={item.url.replace("https://flatkey.ai/","https://staging-website.flatkey.ai/es/")} title="西语测试页"/>}
+      {taskLink && taskLink!==item.taskId && <Link className={s.link} href={"/work/"+encodeURIComponent(taskLink)}>进入工作任务 <ArrowUpRight size={14}/></Link>}
       {item.taskId && <Link className={s.link} href={"/work/"+encodeURIComponent(item.taskId)}>查看原任务 <ArrowUpRight size={14}/></Link>}
       {item.url && !stage && <Link className={s.link} href={"/results?view=rankings&pageUrl="+encodeURIComponent(item.url)}>同页排名 <ArrowUpRight size={14}/></Link>}</div>
       <form className={s.edit} onSubmit={async e=>{e.preventDefault();await change({action:"decision",id:entry.id,version:entry.version,actionId:item.id,decision,note:note.trim()})}}>
@@ -150,7 +151,7 @@ function ActionCard({entry,item,change,busy}:{entry:SeoLoopEntry;item:SeoLoopAct
   </article>;
 }
 function reportGroup(id:string) {
-  if(/^seo-loop-\d{8}$/.test(id))return "排名与流量";
+  if(/^seo-loop-\d{8}(?:-movements(?:-\d+)?)?$/.test(id))return "排名与流量";
   if(id.includes("-locales"))return "多语言交付";
   if(id.includes("-hotspot"))return "热点任务";
   if(id.includes("-models"))return "模型与官网";
@@ -207,7 +208,7 @@ function FollowUps({data,view,change,busy,initial,pageUrl}:{data:SeoLoopResponse
       <span className={s.count} role="status">{items.length} 项</span>
     </div>
     <div className={s.panel} tabIndex={-1} ref={panel} role="region" aria-label="跟进事项">
-      {items.slice(pg*size,pg*size+size).map(({item,entry})=><ActionCard key={JSON.stringify([entry.id,item.id,entry.decisions[item.id]])} item={item} entry={entry} change={change} busy={busy}/>)}
+      {items.slice(pg*size,pg*size+size).map(({item,entry})=><ActionCard key={JSON.stringify([entry.id,item.id,entry.decisions[item.id]])} item={item} entry={entry} taskLink={data.taskLinks?.[entry.id]?.[item.id]} change={change} busy={busy}/>)}
       {!items.length&&<div className={s.empty}>当前条件下没有跟进事项。</div>}
       <Pager count={items.length} size={size} index={pg} change={n=>{setIndex(n);focusStart(panel.current)}}/>
     </div>
@@ -269,19 +270,20 @@ function Rules(){
 export function LoopWorkspace(){
   const params=useSearchParams(),view=loopView(params.get("view"));
   const initial=params.get("q")||"";
-  const report=params.get("report");
+  const report=["inbox","rankings","rules"].includes(view) ? undefined : params.get("report") || undefined;
+  const archive="/api/seo/loop?archive=1"+(report ? "&reportId="+encodeURIComponent(report) : "");
   const full=view==="rankings";
   const rulesOnly=view==="rules";
   const pageUrl=full||view==="work" ? params.get("pageUrl")||"" : "";
   const filterKey=JSON.stringify([view,initial,report,pageUrl]);
-  const [payload,setPayload]=useState<{full:boolean;data:SeoLoopResponse}|null>(null);
+  const [payload,setPayload]=useState<{full:boolean;report?:string;data:SeoLoopResponse}|null>(null);
   const [error,setError]=useState("");
   const [loading,setLoading]=useState(false);
   const [saving,setSaving]=useState(false);
   const [success,setSuccess]=useState("");
   const seq=useRef(0);
   const [revision,setRevision]=useState(0);
-  const data=payload?.full===full?payload.data:null;
+  const data=payload?.full===full && payload.report===report ? payload.data : null;
   useEffect(()=>{
     const refresh=()=>{ if(!saving&&!loading)setRevision(value=>value+1) };
     window.addEventListener("seo-loop-refresh",refresh);
@@ -298,28 +300,33 @@ export function LoopWorkspace(){
     async function fetchData(){
       setLoading(true);setError("");setSuccess("");
       try{
-        const r=await fetch("/api/seo/loop"+(full?"?rankings=1":"?archive=1"),{cache:"no-store",signal:c.signal});
+        const r=await fetch(full?"/api/seo/loop?rankings=1":archive,{cache:"no-store",signal:c.signal});
         if(!r.ok)throw Error("读取失败，请确认登录和服务状态。");
         const v=await r.json().catch(()=>null);
         if(!Array.isArray(v?.reports))throw Error("回执格式不完整，请重试。");
-        if(seq.current===id&&!c.signal.aborted){setPayload({full,data:v});window.dispatchEvent(new CustomEvent("seo-loop-unread",{detail:v.unread}))}
+        if(seq.current===id&&!c.signal.aborted){setPayload({full,report,data:v});window.dispatchEvent(new CustomEvent("seo-loop-unread",{detail:v.unread}))}
       }catch(e){if(!c.signal.aborted)setError(e instanceof TypeError?"连接失败，请检查网络后重试。":(e as Error).message)}
       finally{window.clearTimeout(timer);if(id===seq.current)setLoading(false)}
     }
     void fetchData();
     return ()=>{window.clearTimeout(timer);c.abort()};
-  },[revision,full,rulesOnly]);
+  },[revision,full,rulesOnly,report,archive]);
   const change:Change=async body=>{
     if(saving||loading)return false;
+    if(report && body.id!==report){setError("原报告已切换，请刷新后核对。");return false}
     const id=++seq.current;
     setSaving(true);setError("");setSuccess("");
     try{
-      const r=await fetch("/api/seo/loop?archive=1",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+      const r=await fetch(archive,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
       const v=await r.json().catch(()=>null);
       if(!r.ok)throw Error(r.status===409?"这条结果已更新，请刷新后核对。":v?.message||"未能保存该操作。");
       if(!Array.isArray(v?.reports))throw Error("未收到完整回执，请刷新核对后再操作。");
       if(seq.current===id){
-        setPayload({full:false,data:v});setSuccess(body.action==="read"?"阅读状态已更新":"跟进已保存");
+        const updated=(v.reports as SeoLoopEntry[]).find(entry=>entry.id===body.id);
+        const receipt=updated?.decisions[String(body.actionId)];
+        if(body.action==="decision" && (!receipt || receipt.decision!==body.decision || receipt.note!==body.note))
+          throw Error("未收到对应的跟进记录，请刷新核对。");
+        setPayload({full:false,report,data:v});setSuccess(body.action==="read"?"阅读状态已更新":"跟进已保存");
         window.dispatchEvent(new CustomEvent("seo-loop-unread",{detail:v.unread}));
       }
       return true;
@@ -340,7 +347,7 @@ export function LoopWorkspace(){
     {!rulesOnly&&success&&<p className={s.success} role="status">{success}</p>}
     {pageUrl&&<div className={s.scope}><span>仅此页面 · {path(pageUrl)}</span><Link className={s.link} href={"/results?view="+view}>查看全部</Link></div>}
     {view==="rules"?<Rules/>:data?(view==="rankings"?<RankingView key={filterKey} initial={initial} pageUrl={pageUrl} report={data.reports.find(r=>r.rankings)}/>:view==="inbox"?<Inbox data={data} busy={loading||saving} change={change}/>:<>
-      {report&&<div className={s.scope}><span>{data.reports.find(r=>r.id===report)?.title||"本期回执已移出最近列表"}</span><Link className={s.link} href={"/results?view="+view}>查看全部</Link></div>}
+      {report&&<div className={s.scope}><span>{data.reports.find(r=>r.id===report)?.title||"未找到这份原报告"}</span><Link className={s.link} href={"/results?view="+view}>查看全部</Link></div>}
       <FollowUps key={filterKey} pageUrl={pageUrl} data={report?{...data,reports:data.reports.filter(r=>r.id===report)}:data} view={view} busy={loading||saving} change={change} initial={initial}/>
     </>):!error?<PageLoading label="正在读取已核实的结果…" />:null}
   </div>;

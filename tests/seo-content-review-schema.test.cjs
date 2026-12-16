@@ -21,7 +21,7 @@ function parity(kind, input) {
 
 test("versioned client contract exactly matches the selected current server schema source", () => {
   const source = fs.readFileSync(path.join(__dirname, "../src/lib/seo-workflow.ts"), "utf8");
-  const names = new Set(["WORKFLOW_SITES", "WORKFLOW_MARKETS", "WORKFLOW_SITE_LANGUAGES", "workflowContentLanguages", "WORKFLOW_STATUSES", "workflowRecordIdSchema", "id", "stamp", "workflowWeekSchema", "site", "country", "language", "httpsUrl", "workflowEvidenceSchema", "evidence", "taskProgress", "approval", "research", "workflowCodeSourceSchema", "workflowTaskSchema", "workflowIssueSchema", "githubReviewBelongsToSite", "pageBelongsToSite", "productReviewBelongsToSite", "shiftWorkflowDay"]);
+  const names = new Set(["WORKFLOW_SITES", "WORKFLOW_MARKETS", "WORKFLOW_SITE_LANGUAGES", "workflowContentLanguages", "WORKFLOW_STATUSES", "workflowRecordIdSchema", "id", "stamp", "workflowWeekSchema", "site", "country", "language", "httpsUrl", "workflowEvidenceSchema", "evidence", "taskProgress", "approval", "research", "workflowCodeSourceSchema", "loopWorkSchema", "workflowTaskSchema", "workflowIssueSchema", "githubReviewBelongsToSite", "pageBelongsToSite", "productReviewBelongsToSite", "shiftWorkflowDay"]);
   const ast = ts.createSourceFile("workflow.ts", source, ts.ScriptTarget.Latest, true);
   const chunks = ast.statements.filter(node => ts.isVariableStatement(node) ? node.declarationList.declarations.some(row => names.has(row.name.getText(ast)))
     : ts.isFunctionDeclaration(node) && names.has(node.name?.text)).map(node => node.getText(ast));
@@ -43,7 +43,7 @@ test("versioned client contract exactly matches the selected current server sche
   }).outputText.replace(/^"use strict";\n/u, "").trim();
   const actual = fs.readFileSync(path.join(__dirname, "../scripts/lib/seo-content-review-schema.cjs"), "utf8");
   assert.equal(actual.slice(actual.indexOf('const { z } = require("zod");'), actual.indexOf("// BEGIN TASK BRIEF CLIENT CONTRACT")).trim(), generated);
-  assert.equal(client.CLIENT_CONTRACT_VERSION, "seo-content-review-growth-v15");
+  assert.equal(client.CLIENT_CONTRACT_VERSION, "seo-content-review-growth-v16");
   assert.deepEqual(Object.keys(client.workflowTaskSchema.shape), Object.keys(server.workflowTaskSchema.shape));
   assert.deepEqual(Object.keys(client.workflowIssueSchema.shape), Object.keys(server.workflowIssueSchema.shape));
 });

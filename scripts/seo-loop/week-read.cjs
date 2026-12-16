@@ -50,7 +50,8 @@ function failure(e) {
 }
 function publications(snap,key) {
   return snap.publications.filter(r=>r.siteDomain==="flatkey.ai"&&!r.deletedAt&&["published","verified"].includes(r.status))
-    .map(r=>({...keep(r,["id","siteDomain","taskId","country","keyword","kind","language","pageUrl","sourcePublicationId","publishedAt","contentVersion","status"]),weekStart:key}));
+    .map(r=>({...keep(r,["id","siteDomain","taskId","country","keyword","kind","language","pageUrl","sourcePublicationId","publishedAt","contentVersion","status","runId","verifiedAt"]),
+      ...(r.automaticWrite?.sourceId && r.automaticWrite.contentVersion===r.contentVersion?{cmsId:r.automaticWrite.sourceId}:{}),weekStart:key}));
 }
 // Only read the storage weeks of unresolved source publications, never old plans as new work.
 async function localeWeeks(client,keys,today) {

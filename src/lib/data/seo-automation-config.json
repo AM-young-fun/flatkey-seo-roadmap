@@ -1,5 +1,5 @@
 {
-  "verifiedAt": "2026-12-16T08:35:40.686114+00:00",
+  "verifiedAt": "2026-12-16T09:58:28.003284+00:00",
   "timezone": "Asia/Shanghai",
   "tasks": [
     {
@@ -171,11 +171,11 @@
       "id": "efc7ab09-9b15-4a7e-869b-a3379227e21d",
       "name": "Flatkey 外链 · 每周发现免费渠道",
       "kind": "cron",
-      "status": "ACTIVE",
+      "status": "PAUSED",
       "rrule": "FREQ=WEEKLY;BYDAY=MO;BYHOUR=10;BYMINUTE=35;BYSECOND=0",
       "model": "gpt-6.1-sol",
       "reasoning_effort": "medium",
-      "updated_at": 1797409841940,
+      "updated_at": 1797414705220,
       "target": {
         "type": "project",
         "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
@@ -195,11 +195,11 @@
       "id": "dde28eb9-940c-44b7-94aa-e7c9516733f5",
       "name": "Flatkey 外链 · 工作日投稿回访",
       "kind": "cron",
-      "status": "ACTIVE",
+      "status": "PAUSED",
       "rrule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=10;BYMINUTE=50;BYSECOND=0",
       "model": "gpt-6.1-sol",
       "reasoning_effort": "medium",
-      "updated_at": 1797409848558,
+      "updated_at": 1797414711826,
       "target": {
         "type": "project",
         "project_id": "20f99098-7cb7-4a9c-9c38-e30b9b3e249b"
