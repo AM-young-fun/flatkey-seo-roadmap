@@ -1,27 +1,32 @@
 /* global console, process, fetch, AbortSignal */
 // Run from the local collector project. No third-party URL is requested by this client.
 import { readFile } from "node:fs/promises";
+import { Buffer } from "node:buffer";
 import { parseEnv } from "node:util";
 import { URL } from "node:url";
 
 const endpoint = "https://flatkey-seo-roadmap.vercel.app/api/seo/backlinks/collection";
 const [command, file] = process.argv.slice(2);
-const readOnly=["queue","scope"].includes(command);
-if ((!readOnly && !["propose", "observe"].includes(command)) || (readOnly ? !!file : !file))
-  throw new Error("Usage: node scripts/backlink-collection.mjs queue | scope | propose candidates.json | observe checks.json");
+const readOnly=["queue","scope","impact"].includes(command);
+if ((!readOnly && !["compare","propose", "observe"].includes(command)) || (readOnly ? !!file : !file))
+  throw new Error("Usage: node scripts/backlink-collection.mjs queue | scope | impact | compare samples.json | propose candidates.json | observe checks.json");
 const token = process.env.SEO_IMPORT_TOKEN ||
   parseEnv(await readFile(".local/seo-analytics-sync.env", "utf8")).SEO_PREVIEW_UPSTREAM_TOKEN;
 if (!token) throw new Error("Missing local collector credential.");
 
-async function request(body) {
-  const response = await fetch(endpoint+(command==="scope"?"?view=scope":""), {
+async function request(body, scope=command==="scope") {
+  const response = await fetch(endpoint+(scope?"?view=scope":command==="impact"?"?view=impact":""), {
     method: body ? "POST" : "GET", redirect: "error", signal: AbortSignal.timeout(30000),
     headers: {Authorization:"Bearer "+token, "Content-Type":"application/json"},
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await response.json();
   if (!response.ok) throw new Error(response.status+" "+(data.message || "Collection request failed."));
-  if (command==="scope") {
+  if (command==="impact") {
+    if (!Array.isArray(data.live)) throw new Error("Missing live review readback.");
+    return data;
+  }
+  if (scope) {
     if (!Array.isArray(data.targets)) throw new Error("Missing scope readback.");
     return data;
   }
@@ -43,7 +48,24 @@ if (readOnly) {
   const input = JSON.parse(await readFile(file,"utf8"));
   const before = state.version;
   const inspected = [];
-  if (command === "propose") {
+  if (command === "compare") {
+    if (!input.period || !Array.isArray(input.items) || !input.items.length) throw new Error("Expected exact page samples.");
+    const active=await request(undefined,true);
+    const pages=new Map(active.targets.flatMap(t=>t.serp?.pages.map(p=>[p.url,p.comparedAt])??[]));
+    if (input.period!==active.period || input.items.some(i=>!pages.has(i.url))) throw new Error("Refresh the original SERP first.");
+    const items=input.items.filter(i=>!pages.get(i.url) || Date.parse(pages.get(i.url))<Date.parse(i.checkedAt));
+    for (let start=0;start<items.length;) {
+      const batch=items.slice(start,start+40);
+      while(batch.length && Buffer.byteLength(JSON.stringify(batch))>125*1024) batch.pop();
+      if(!batch.length) throw new Error("One sample exceeds the limit.");
+      state=await request({version:state.version,change:{action:"compare",period:input.period,items:batch}});
+      start+=batch.length;
+    }
+    const after=await request(undefined,true);
+    const saved=new Map(after.targets.flatMap(t=>t.serp?.pages.map(p=>[p.url,p.comparedAt])??[]));
+    if (items.some(i=>saved.get(i.url)!==i.checkedAt)) throw new Error("Sample readback mismatch.");
+    console.log(JSON.stringify({before, version:state.version, compared:items.length}));
+  } else if (command === "propose") {
     if (!input.review || !Array.isArray(input.items) || Object.keys(input).some(k=>!["review","items"].includes(k)))
       throw new Error("Expected a review-only import.");
     const known = new Set(state.publishers);

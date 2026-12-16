@@ -5,7 +5,7 @@ import { isAbsolute, join } from "node:path";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { BacklinkError, changeBacklinkBook, collectionInput, readBacklinkBook } from "@/lib/backlinks";
-import { classifyBacklink, inFocus } from "@/lib/backlink-scope";
+import { bindComparisons, classifyBacklink, competitorIssue, inFocus } from "@/lib/backlink-scope";
 import { loadBacklinkTargets } from "./backlink-targets";
 import { dueForVisit, publisher } from "@/lib/backlink-types";
 import { seoToday } from "@/lib/seo-date-range";
@@ -63,17 +63,31 @@ async function applyChange(previous: Snapshot, input: z.infer<typeof mutation>, 
   const book=changeBacklinkBook(previous.book,input.change);
   // Validate only newly reviewed free sources. Historic records remain readable and
   // real submission receipts or observations must still be recordable after a rank change.
-  const stages=new Map(previous.book.items.map(i=>[i.id,i.stage]));
-  const review=book.items.filter(i=>i.channel==="free" && stages.get(i.id)!==i.stage
+  const old=new Map(previous.book.items.map(i=>[i.id,i]));
+  const review=book.items.filter(i=>i.channel==="free" && old.get(i.id)?.stage!==i.stage
     && (i.stage==="pending" || i.stage==="approved"));
-  if (review.length) {
-    const scope=await loadBacklinkTargets(localPreview,new Date(),book.spanishCore);
+  const bindings=book.items.filter(i=>i.stage==="candidate" && old.get(i.id)!==i && (i.competitor || i.relatedKeywords?.length)
+    && (!old.has(i.id) || i.history[0]?.label==="更新资料"));
+  if (review.length || bindings.length || previous.book.comparisons!==book.comparisons) {
+    const scope=bindComparisons(await loadBacklinkTargets(localPreview,new Date(),book.spanishCore),book.comparisons);
+    if (previous.book.comparisons!==book.comparisons) {
+      const permitted=new Set(scope.targets.filter(inFocus).flatMap(t=>t.serp?.pages.map(p=>p.comparison)??[]));
+      for (const [key,data] of Object.entries(book.comparisons??{}))
+        if (data!==previous.book.comparisons?.[key] && !permitted.has(data))
+          throw new BacklinkError("来源抽样须对应英西语原词同一期次的完整自然前十。");
+    }
+    for(const item of bindings){
+      const match=classifyBacklink(item,scope);
+      if(!match.target || item.market!==match.target.market || !inFocus(match.target)
+        || match.targets.length!==1+(item.relatedKeywords?.length??0) || competitorIssue(item,match.target))
+        throw new BacklinkError("请核对同页关联词、市场和已验证的竞品来源。");
+    }
     for (const item of review) {
       const match=classifyBacklink(item,scope);
       if (!match.eligible || !match.target) throw new BacklinkError(item.name+" · "+match.reason);
       const t=match.target;
       const rank=t.position?" · "+t.period+" 第 "+t.position+" 位 · "+t.evidenceId:"";
-      item.history[0].note+=" · "+t.market+" "+t.keyword+" · "+t.url+rank;
+      item.history[0].note+=" · "+t.market+" "+match.targets.map(v=>v.keyword).join(" / ")+" · "+t.url+rank;
     }
   }
   return {version:previous.version+1,book};
@@ -142,19 +156,32 @@ export async function backlinkWorkspace(localPreview: boolean, input?: unknown):
     directory ? {} : readTasks(snapshot.book).catch(() => ({})),
     loadBacklinkTargets(localPreview,new Date(),snapshot.book.spanishCore).catch(()=>({targets:[],warning:"选词依据暂不可用。"})),
   ]);
-  return { ...snapshot, scope, tasks, storage: directory ? "local" : "database" };
+  return { ...snapshot, scope:bindComparisons(scope,snapshot.book.comparisons), tasks, storage: directory ? "local" : "database" };
 }
 
 // Never expose contacts, budgets, review notes, tasks or other private workspace fields.
-export async function backlinkCollection(input?: unknown, scopeOnly=false) {
+export async function backlinkCollection(input?: unknown, view:string|null=null) {
   if (!process.env.DATABASE_URL || process.env.NODE_ENV !== "production" || process.env.VERCEL_ENV === "preview")
     throw new WorkflowError("backlinks_forbidden", "仅正式环境支持采集。", 403);
-  if (scopeOnly && input===undefined) {
+  if (view==="impact" && input===undefined) {
+    const today=seoToday();
     const {book}=await readSnapshot(null);
-    const {targets,period,warning}=await loadBacklinkTargets(false,new Date(),book.spanishCore);
+    return {today,live:book.items.flatMap(item=>item.stage==="live" && item.channel==="free" && item.publication
+      && item.nextDate && item.nextDate<=today ? [{
+        id:item.id,market:item.market,sourceUrl:item.publication.url.split(/[?#]/)[0],
+        targetUrl:item.targetUrl.split(/[?#]/)[0],published:item.publication.date,due:item.nextDate,
+      }]:[])};
+  }
+  if (view==="scope" && input===undefined) {
+    const {book}=await readSnapshot(null);
+    const {targets,period,warning}=bindComparisons(await loadBacklinkTargets(false,new Date(),book.spanishCore),book.comparisons);
     // Keep private drafts, GSC metrics, evidence IDs and internal notes in the human workspace.
-    return {period,warning,targets:targets.filter(inFocus).map(({keyword,market,language,url,core,token,position,checkedAt})=>
-      ({keyword,market,language,url,core,token,position,checkedAt}))};
+    return {period,warning,targets:targets.filter(inFocus).map(({keyword,market,language,url,core,token,position,checkedAt,serp})=>
+      ({keyword,market,language,url,core,token,position,checkedAt,serp:serp && {
+        period:serp.period,checkedAt:serp.checkedAt,pages:serp.pages.map(p=>({
+          position:p.position,url:p.url,comparedAt:p.comparison?.checkedAt,
+        })),
+      }}))};
   }
   const { version, book } = input === undefined
     ? await readSnapshot(null)

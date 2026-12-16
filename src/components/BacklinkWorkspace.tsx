@@ -14,13 +14,14 @@ import { FeedbackButton as Button } from "./FeedbackButton";
 import { SeoAnchor } from "./SeoAnchor";
 import { SeoTablePagination } from "./SeoTablePagination";
 import { BacklinkEditor, BacklinkDetail } from "./BacklinkDetail";
-import { BacklinkScope, ScopeLabel, scopeOptions, scopeMatches, type SourceDefaults } from "./BacklinkScope";
+import { BacklinkScope, ScopeLabel, reviewCounts, scopeOptions, scopeMatches, type SourceDefaults } from "./BacklinkScope";
 import frame from "./SeoWorkspace.module.css";
 import s from "./Backlinks.module.css";
 
 const filters = { all: "全部来源", scope: "选词与范围", "free-review": "免费待审", todo: "待审核", due: "到期跟进", visits: "投稿回访", live: "上线复查", cost: "费用台账" };
 type Filter = keyof typeof filters;
 const freePending = (item: Backlink) => item.channel === "free" && item.stage === "pending";
+const discoveryFilters = {all:"全部发现方式",competitor:"竞品反查",daily:"日常发现"};
 const needsAcceptance = (item: Backlink) =>
   (item.stage==="contacted"||item.stage==="replied") && item.watch?.checks.at(-1)?.result==="found";
 const endpoint = "/api/seo/backlinks";
@@ -53,6 +54,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   const [selected,setSelected] = useState("");
   const [initial,setInitial] = useState<SourceDefaults>();
   const [scopeFilter,setScopeFilter] = useState("");
+  const [discovery,setDiscovery] = useState<keyof typeof discoveryFilters>("all");
   const [focusCost,setFocusCost] = useState(false);
   const [market,setMarket] = useState("");
   const [category,setCategory] = useState("");
@@ -84,19 +86,22 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   const base = book.budget?.referenceCents ?? 0;
   const due = (i: Backlink) => Boolean(i.nextDate && i.nextDate <= today);
   const pending = (i: Backlink) => i.stage === "pending" || needsAcceptance(i) || i.expenses.some(e=>e.state==="pending");
-  const filtered = rows.filter(i=>{
+  const results = rows.filter(i=>{
     if (freeReview && !freePending(i)) return false;
     if (freeReview && scopeFilter && !scopeMatches(i,data?.scope,scopeFilter)) return false;
     if (tab==="visits" && !i.watch) return false;
     if (tab==="todo" && !pending(i) || tab==="due" && !due(i) || tab==="live" && i.stage!=="live") return false;
     if (tab==="cost" && !i.expenses.some(e=>e.month===month)) return false;
     if (market && market!==i.market || category && category!==i.category || channel && channel!==i.channel || stage && stage!==i.stage) return false;
-    return [i.name,i.sourceUrl,i.targetUrl,i.keyword,i.contact,i.rivalUrl,i.owner,i.taskId,i.profile?.requirements,
+    return [i.name,i.sourceUrl,i.targetUrl,i.keyword,...(i.relatedKeywords??[]),i.competitor?.url,i.competitor?.keyword,i.contact,i.rivalUrl,i.owner,i.taskId,i.profile?.requirements,
       i.profile && submissionMethods[i.profile.method]].join(" ").toLowerCase().includes(search.trim().toLowerCase());
   });
+  const competitorCount=freeReview?results.filter(i=>i.competitor).length:0;
+  const discoveryCounts={all:results.length,competitor:competitorCount,daily:results.length-competitorCount};
+  const filtered=freeReview&&discovery!=="all"?results.filter(i=>Boolean(i.competitor)===(discovery==="competitor")):results;
   const pagination = seoTablePage(filtered,page);
   function reset() {
-    setPage(1);setSearch("");setMarket("");setStage("");setCategory("");setChannel("");setScopeFilter("");
+    setPage(1);setSearch("");setMarket("");setStage("");setCategory("");setChannel("");setScopeFilter("");setDiscovery("all");
   }
   function selectTab(next:Filter) {
     reset();
@@ -149,9 +154,9 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
     } catch {setError("请选择外链 JSON 文件，每次最多 100 条、126 KB。");}
   }
   const alert = error ? <p className={s.error} role="alert">{error}</p> : notice ? <p className={s.success} role="status">{notice}</p> : null;
-  const hasFilter = Boolean(search || channel || category || market || stage || scopeFilter);
+  const hasFilter = Boolean(search || channel || category || market || stage || scopeFilter || discovery!=="all");
   const freeCandidates = rows.filter(freePending);
-  const inRange = freeReview&&data?.scope ? freeCandidates.filter(i=>scopeMatches(i,data.scope,"eligible")).length : undefined;
+  const counts = freeReview&&data?.scope ? reviewCounts(filtered,data.scope) : undefined;
   const live = rows.filter(i=>i.stage==="live");
   const submitted = rows.filter(i=>i.watch);
   const found = submitted.filter(needsAcceptance);
@@ -207,8 +212,14 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
           {!freeReview&&<UiSelect aria-label="进度" options={options("全部进度",stages)} value={stage} onChange={v=>{setStage(v);setPage(1);}}/>}
           {hasFilter&&<Button className={s.text} onClick={reset}>清除筛选</Button>}
         </div>
+        {freeReview&&<div className={s.discovery} role="group" aria-label="发现方式">
+          {(Object.keys(discoveryFilters) as (keyof typeof discoveryFilters)[]).map(key=>
+            <Button key={key} aria-pressed={key===discovery} onClick={()=>{setDiscovery(key);setPage(1);}}>
+              {discoveryFilters[key]} <b>{discoveryCounts[key]}</b>
+            </Button>)}
+        </div>}
         <div className={s.caption}><span>{tab==="cost"?month+" · ":""}共 {filtered.length} 条
-          {freeReview&&(inRange===undefined?" · 暂无选词依据":" · 全部免费待审中 "+inRange+" / "+freeCandidates.length+" 条符合范围")}
+          {freeReview&&(!counts?" · 暂无选词依据":" · 符合范围的去重来源 "+counts.sourceCount+" 个 · 覆盖 "+counts.wordCount+" 词")}
         </span><span>{data.storage==="local"?"本机独立台账":"Flatkey"} · 仅内部记录，不投稿、发信或付款</span></div>
         {tab==="visits"&&<p className={s.hint}>全部免费投稿 {submitted.length} 条 · 到期回访 {submitted.filter(i=>dueForVisit(i,today)).length} 条 · 待人工验收 {found.length} 条 · 已验收 {submitted.filter(i=>i.publication).length} 条</p>}
         {pagination.rows.length?<table className={freeReview?s.table+" "+s.reviewTable:s.table}>
@@ -220,6 +231,9 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
             const screening=i.profile?.screening;
             return <tr key={i.id}>
               <td><Button className={s.name} onClick={()=>show(i)}>{i.name}</Button><small>{markets[i.market]} · <SeoAnchor href={i.sourceUrl} target="_blank" rel="noopener noreferrer">{publisher(i.sourceUrl)} <ArrowUpRight size={12}/></SeoAnchor></small>
+                {freeReview&&<div className={s.origin}>{i.competitor?<SeoAnchor href={i.competitor.url} target="_blank" rel="noopener noreferrer" title={i.competitor.url}>
+                  竞品反查 · 第 {i.competitor.position} 位 <ArrowUpRight size={12}/>
+                </SeoAnchor>:"日常发现"}</div>}
                 {freeReview&&screening&&<small className={s.screening}>{[
                   screening.industry&&screeningOptions.industry[screening.industry],
                   screening.type&&screeningOptions.type[screening.type],
@@ -243,7 +257,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
     </>}
     <Drawer title={item?.name??"新增来源"} open={!!selected} onClose={close} size={640} destroyOnHidden mask={{closable:!saving}} keyboard={!saving}>
       {alert}
-      {item&&data?<BacklinkDetail key={item.id} {...{data,item,month,save,saving,focusCost}}/>:selected==="_new"?<BacklinkEditor initial={initial} save={save} saving={saving}/>:null}
+      {item&&data?<BacklinkDetail key={item.id} {...{data,item,month,save,saving,focusCost}}/>:selected==="_new"?<BacklinkEditor initial={initial} scope={data?.scope} save={save} saving={saving}/>:null}
     </Drawer>
     <Modal open={!!file} onCancel={close} onOk={()=>file&&save({action:"import",...file})} title="导入外链候选" okText="确认导入" cancelText="取消" confirmLoading={saving}>
       {alert}<p>文件含 {file?.items.length} 条来源。将按发布方去重，跳过已有记录，保留审核、费用和历史。{file?.budget&&!book.budget?"月度参考 "+money(file.budget.referenceCents)+"，总上限 "+money(file.budget.ceilingCents)+"，首次导入后锁定。":""}</p>

@@ -8,7 +8,7 @@ import type { WorkflowSnapshot } from "@/lib/seo-workflow";
 import type { GrowthTarget, GrowthTargetRankDetails, GrowthWorkspace } from "@/lib/growth-types";
 import { approvedDiagnosticWordLanguages } from "@/lib/growth-word-language-evidence";
 import { siteSourceReadiness } from "@/lib/seo-cluster-sites";
-import { buildGrowthCollectionManifest, growthCollectionMonitoringQuote } from "@/lib/growth-collection";
+import { buildGrowthCollectionManifest, growthCollectionMonitoringQuote, GROWTH_COLLECTION_SCOPE, GROWTH_SUPPLEMENT_SCOPE } from "@/lib/growth-collection";
 import { serpPeriod, type SerpPeriod } from "@/lib/serp-periods";
 import { HOTSPOT_CONFIRMED_REVIEW_STATUS, HOTSPOT_KEYWORD_CONFIRMED } from "@/lib/growth-hotspot-admission";
 import { buildGrowthHotspotView, publishedGrowthHotspotTaskIds } from "@/lib/growth-hotspots";
@@ -28,22 +28,52 @@ const object = (value: unknown): Record<string, unknown> => value && typeof valu
 const array = (value: unknown) => Array.isArray(value) ? value.map(object) : [];
 const date = (value: Date | string | null | undefined) => value ? new Date(value).toISOString() : null;
 const languageFor = (country: string) => GROWTH_MARKETS.find(market => market.country === country)?.language ?? null;
-type SavedTask = { id: string; keyword: string; region: string; targetsJson: unknown; state: string; checkedAt: Date | null; providerTaskId: string | null; requestJson: unknown; normalizedJson: unknown; runId: string; periodKey: string; periodLabel: string; scope: string; cohortHash: string | null; targetCount: number; queryCount: number };
+export type BacklinkRankEvidence = GrowthRankEvidence & {
+  firstTen?: { position: number; url: string }[];
+  approvedUrls?: string[];
+};
+type SavedTask = { id: string; queryKey?: string; keyword: string; region: string; targetsJson: unknown; state: string; checkedAt: Date | null; providerTaskId: string | null; requestJson: unknown; normalizedJson: unknown; runId: string; periodKey: string; periodLabel: string; scope: string; cohortHash: string | null; targetCount: number; queryCount: number };
 const providerMarkets: Record<string, { location: number; language: string[] }> = {
   US: { location: 2840, language: ["en"] }, JP: { location: 2392, language: ["ja"] }, BR: { location: 2076, language: ["pt", "pt-BR"] },
   ES: { location: 2724, language: ["es", "es-ES"] }, CN: { location: 2156, language: ["zh-CN"] }, SG: { location: 2702, language: ["zh-CN"] },
   FR: { location: 2250, language: ["fr", "fr-FR"] }, DE: { location: 2276, language: ["de", "de-DE"] }, VN: { location: 2704, language: ["vi", "vi-VN"] }, ID: { location: 2360, language: ["id", "id-ID"] },
 };
 
+// An original active-market growth task holds the approved country, language
+// and word in queryKey and the corresponding published targets in targetsJson.
+function approvedBacklinkUrls(task: SavedTask, targets: Record<string, unknown>[]) {
+  if (![GROWTH_COLLECTION_SCOPE, GROWTH_SUPPLEMENT_SCOPE].includes(task.scope)
+    || task.queryKey !== [task.region, languageFor(task.region), growthWordKey(task.keyword)].join(":")) return [];
+  return targets.flatMap(t => t.siteDomain === "flatkey.ai" && typeof t.keyword === "string"
+    && growthWordKey(t.keyword) === growthWordKey(task.keyword) && Array.isArray(t.targetUrls)
+    ? t.targetUrls.filter((url): url is string => typeof url === "string") : []);
+}
+
+// Rank positions are the provider's organic groups, never an array index. The
+// ten positions can be complete even when the result stopped short of 100.
+function firstTenPages(organic: Record<string, unknown>[]) {
+  const pages = new Map<number, string>();
+  for (const { rankGroup, url } of organic) {
+    if (typeof rankGroup !== "number" || rankGroup < 1 || rankGroup > 10 || !Number.isInteger(rankGroup)) continue;
+    const parsed = typeof url === "string" ? URL.parse(url) : null;
+    if (!parsed || !["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password
+      || (pages.has(rankGroup) && pages.get(rankGroup) !== parsed.href)) return;
+    pages.set(rankGroup, parsed.href);
+  }
+  if (pages.size !== 10 || new Set(pages.values()).size !== 10) return;
+  return [...pages].sort(([a], [b]) => a - b).map(([position, url]) => ({ position, url }));
+}
+
 /** Read saved normalized results from every original run scope. Historical
  * views keep the full archive; the dashboard bounds the same evidence by its
  * eligibility window. Trim competitors before transferring the results. */
-async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = prisma, asOf?: Date, taskIds?: string[], includeAllSites = false, backlinkPeriod?: SerpPeriod): Promise<GrowthRankEvidence[]> {
+async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = prisma, asOf?: Date, taskIds?: string[], includeAllSites = false, backlinkPeriod?: SerpPeriod): Promise<BacklinkRankEvidence[]> {
   if (taskIds?.length === 0) return [];
   const evidenceSites = GROWTH_SITES.filter(site => backlinkPeriod ? site.domain === "flatkey.ai" : includeAllSites || site.keywordGoals);
   const cutoff = asOf && new Date(asOf.getTime() - 14 * 86_400_000);
   const tasks = await db.$queryRaw<SavedTask[]>(Prisma.sql`
     SELECT t.id, t.keyword, t.region, t."targetsJson", t.state, t."checkedAt", t."providerTaskId",
+      ${backlinkPeriod ? Prisma.sql`t."queryKey",` : Prisma.empty}
       jsonb_build_object('device', t."requestJson"->'device', 'depth', t."requestJson"->'depth',
         'location_code', t."requestJson"->'location_code', 'language_code', t."requestJson"->'language_code') AS "requestJson",
       r.id AS "runId", r."periodKey", r."periodLabel", r.scope, r."cohortHash", r."targetCount", r."queryCount",
@@ -53,7 +83,9 @@ async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = 
         'completeDepth', "normalizedJson"->'completeDepth',
         'organicResults', COALESCE((SELECT jsonb_agg(jsonb_build_object('url', item->'url', 'rankGroup', item->'rankGroup')) FROM jsonb_array_elements(
           CASE WHEN jsonb_typeof("normalizedJson"->'organicResults') = 'array' THEN "normalizedJson"->'organicResults' ELSE '[]'::jsonb END
-        ) item WHERE item->>'domain' IN (${Prisma.join(evidenceSites.flatMap(site => [site.domain, "www." + site.domain]))})), '[]'::jsonb)) AS "normalizedJson"
+        ) item WHERE item->>'domain' IN (${Prisma.join(evidenceSites.flatMap(site => [site.domain, "www." + site.domain]))})
+          ${backlinkPeriod ? Prisma.sql`OR item->'rankGroup' BETWEEN '1'::jsonb AND '10'::jsonb` : Prisma.empty}
+        ), '[]'::jsonb)) AS "normalizedJson"
     FROM "SerpMonitorTask" t JOIN "SerpMonitorRun" r ON r.id = t."runId" WHERE t."checkedAt" IS NOT NULL
       ${cutoff ? Prisma.sql`AND t."checkedAt" BETWEEN ${cutoff} AND ${asOf}` : Prisma.empty}
       ${backlinkPeriod ? Prisma.sql`AND r."periodKey" = ${backlinkPeriod.key} AND t.region IN ('US', 'ES')
@@ -73,10 +105,15 @@ async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = 
     const declaredTargets=array(task.targetsJson);
     const targetSites = new Set(declaredTargets.flatMap(target => typeof target.siteDomain === "string" ? [target.siteDomain] : []));
     const organic = array(normalized.organicResults);
+    // An exact word may have no Flatkey result, including when another site
+    // originally commissioned it. Only the backlink reader needs that snapshot.
+    if (backlinkPeriod) targetSites.add("flatkey.ai");
+    const backlink = backlinkPeriod && complete
+      ? { firstTen: firstTenPages(organic), approvedUrls: approvedBacklinkUrls(task, declaredTargets) } : {};
     for (const result of organic) if (typeof result.url === "string") for (const site of evidenceSites) if (growthPublicUrl(result.url, site.domain)) targetSites.add(site.domain);
-    return [...targetSites].filter(site => evidenceSites.some(item => item.domain === site)).flatMap<GrowthRankEvidence>(site => {
+    return [...targetSites].filter(site => evidenceSites.some(item => item.domain === site)).flatMap<BacklinkRankEvidence>(site => {
       const originalIds=[...new Set(declaredTargets.filter(target=>target.siteDomain===site&&typeof target.keywordId==="string"&&typeof target.keyword==="string"&&growthWordKey(target.keyword)===growthWordKey(task.keyword)).map(target=>String(target.keywordId)))];
-      const base = { site, keywordId:originalIds.length===1?originalIds[0]:null,keyword: task.keyword, country: task.region, language: languageFor(task.region), source: "serp" as const, checkedAt: date(task.checkedAt), exact, complete, evidenceId: task.id,
+      const base = { ...backlink, site, keywordId:originalIds.length===1?originalIds[0]:null,keyword: task.keyword, country: task.region, language: languageFor(task.region), source: "serp" as const, checkedAt: date(task.checkedAt), exact, complete, evidenceId: task.id,
         period: { id: task.runId, periodKey: task.periodKey, label: task.periodLabel, scope: task.scope, cohortHash: task.cohortHash, originalTargetCount: task.targetCount, originalQueryCount: task.queryCount } };
       const hits = organic.flatMap(result => {
         const url = typeof result.url === "string" ? growthPublicUrl(result.url, site) : null;

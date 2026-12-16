@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Input, Tabs } from "antd";
+import { Checkbox, Input, Tabs } from "antd";
 import { Copy, ExternalLink, Pencil } from "lucide-react";
 import { seoToday } from "@/lib/seo-date-range";
-import { classifyBacklink } from "@/lib/backlink-scope";
+import { backlinkPage, classifyBacklink, samePageTargets, type BacklinkScopeData } from "@/lib/backlink-scope";
 import { screeningOptions, type Screening } from "@/lib/backlink-types";
 import { categories, channels, markets, stages, relLabels, submissionMethods, visitLabels, dueForVisit,
   type Backlink, type BacklinkResponse, type BacklinkWatch, type SiteProfile, type Stage } from "@/lib/backlink-types";
@@ -42,18 +42,33 @@ const checks = {
 } satisfies Record<keyof typeof screeningOptions,string>;
 const checkKeys = Object.keys(checks) as (keyof typeof checks)[];
 type Initial = Pick<Backlink,"market"|"keyword"|"targetUrl"|"category"> & {draft?:string};
-export function BacklinkEditor({item,initial,save,saving,cancel}: Actions & {item?:Backlink;initial?:Initial;cancel?:()=>void}) {
+export function BacklinkEditor({item,initial,save,saving,cancel,scope}: Actions & {item?:Backlink;initial?:Initial;cancel?:()=>void;scope?:BacklinkScopeData}) {
   const [market,setMarket]=useState<string>(item?.market??initial?.market??"US");
   const [category,setCategory]=useState<string>(item?.category??initial?.category??"gateway");
   const [channel,setChannel]=useState<string>(item?.channel??(initial?"free":"editorial"));
   const [profile,setProfile]=useState<SiteProfile | undefined>(item?.profile??(initial?{method:"form",evidenceUrl:"",checkedAt:seoToday(),requirements:"",turnaround:""}:undefined));
   const screening=profile?.screening??{};
+  const [keyword,setKeyword]=useState(item?.keyword??initial?.keyword??"");
+  const [landing,setLanding]=useState(item?.targetUrl??initial?.targetUrl??"");
+  const [related,setRelated]=useState(item?.relatedKeywords??[]);
+  const [source,setSource]=useState(item?.sourceUrl??"");
+  const [rival,setRival]=useState(item?.rivalUrl??"");
+  const key=backlinkPage(landing)?.key;
+  const primary=scope?.targets.find(t=>t.market===market && key && backlinkPage(t.url)?.key===key &&
+    t.keyword.toLowerCase()===keyword.trim().toLowerCase());
+  const suggested=primary?samePageTargets(scope,market,landing,keyword):[];
+  const candidates=primary?.serp?.pages.flatMap(page=>page.comparison?.sources.filter(link=>link.verified)
+    .map(link=>({source:link.url,rival:page.url,position:page.position}))??[])??[];
+  const selected=candidates.find(c=>c.source===source && c.rival===rival);
   function updateCheck(values:Screening) {
     if(profile) setProfile({...profile,screening:{...screening,...values}});
   }
   function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const values={...Object.fromEntries(new FormData(event.currentTarget)),market,category,channel,profile};
+    const competitor=screening.origin==="rival" && primary?.serp && selected ? {
+      keyword:primary.keyword,position:selected.position,url:selected.rival,period:primary.serp.period,checkedAt:primary.serp.checkedAt,
+    }:undefined;
+    const values={...Object.fromEntries(new FormData(event.currentTarget)),market,category,channel,profile,competitor,relatedKeywords:related};
     void save(item ? {action:"edit",id:item.id,values}:{action:"create",values});
   }
   function field(name:"name"|"owner"|"contact"|"sourceUrl"|"targetUrl"|"rivalUrl"|"keyword"|"materials"|"pitch"|"draft",label:string,required=false,rows=0) {
@@ -67,8 +82,28 @@ export function BacklinkEditor({item,initial,save,saving,cancel}: Actions & {ite
     <label>市场<UiSelect aria-label="来源市场" value={market} onChange={setMarket} options={options(markets)}/></label>
     <label>方向<UiSelect aria-label="来源方向" disabled={!!item&&(!!item.taskId||item.expenses.length>0||item.category==="gpu")} value={category} onChange={setCategory} options={options(categories)}/></label>
     <label className={s.wide}>渠道<UiSelect aria-label="来源渠道" value={channel} onChange={setChannel} options={options(channels)}/></label>
-    {field("sourceUrl","来源文章或目录网址",true)}{field("keyword","推广词或主题",true)}
-    {field("targetUrl","Flatkey 落点",true)}{field("rivalUrl","原文引用的竞品网址")}
+    <label className={s.wide}>主关键词<Input required name="keyword" value={keyword} onChange={e=>setKeyword(e.target.value)}/></label>
+    <label className={s.wide}>Flatkey 落点<Input required type="url" name="targetUrl" value={landing} onChange={e=>setLanding(e.target.value)}/></label>
+    <div className={s.wide}><strong>同页关联词</strong>
+      <p className={s.explain}>每条任务只计一条外链。可关联同市场、同落点的其他目标词，费用和引荐只计一次。</p>
+      {Array.from(new Set([...suggested.map(t=>t.keyword),...related])).map(word=><div key={word}>
+        <Checkbox checked={related.includes(word)} onChange={e=>setRelated(e.target.checked?[...related,word]:related.filter(w=>w!==word))}>
+          {word}{suggested.some(t=>t.keyword===word)?"":"（原词或落点已变，请取消）"}
+        </Checkbox>
+      </div>)}
+      {!suggested.length&&!related.length&&<small>未找到可同时覆盖的其他目标词。</small>}
+    </div>
+    {profile&&<label className={s.wide}>已核实的竞品引用
+      <UiSelect aria-label="已核实的竞品引用" value={selected?String(candidates.indexOf(selected)):""}
+        options={[{value:"",label:candidates.length?"日常发现，或选择已核实的来源页":"暂无已核实的引用，可按日常发现登记"},
+          ...candidates.map((c,i)=>({value:String(i),label:"#"+c.position+" · "+c.source}))]}
+        onChange={v=>{
+          if(!v){setRival("");updateCheck({origin:"manual"});return;}
+          const c=candidates[Number(v)];setSource(c.source);setRival(c.rival);updateCheck({origin:"rival"});
+        }}/>
+    </label>}
+    <label className={s.wide}>来源文章或目录网址<Input name="sourceUrl" value={source} onChange={e=>setSource(e.target.value)} type="url" required/></label>
+    <label className={s.wide}>原文引用的竞品网址<Input name="rivalUrl" type="url" value={rival} onChange={e=>setRival(e.target.value)}/></label>
     {field("contact","公开联系入口或邮箱")}{field("pitch","推荐切入点",false,2)}
     {(channel==="free"||profile)&&(profile?<fieldset className={s.rulesForm}>
       <legend>免费投稿条件</legend>
@@ -202,12 +237,15 @@ function Overview({item,data,save,saving}:Props) {
   const pub=item.publication;
   const metrics=item.metrics;
   const match=classifyBacklink(item,data.scope);
-  if(editing) return <BacklinkEditor {...{item,save,saving}} cancel={()=>setEditing(false)}/>;
+  if(editing) return <BacklinkEditor {...{item,save,saving}} scope={data.scope} cancel={()=>setEditing(false)}/>;
   return <>
     <div className={s.row}><span>{item.keyword} · {item.owner||"未分配负责人"}</span>
       {item.stage==="candidate"&&<Button className={s.text} onClick={()=>setEditing(true)}><Pencil size={13}/> 编辑资料</Button>}</div>
     <dl className={s.links}>
       <dt>{item.channel==="free"?"来源页面":"来源原文"}</dt><dd><Out href={item.sourceUrl}/></dd>
+      <dt>主关键词</dt><dd>{item.keyword}</dd>
+      {!!item.relatedKeywords?.length&&<><dt>同页关联词</dt><dd>{item.relatedKeywords.join(" · ")}</dd></>}
+      <dt>发现方式</dt><dd>{item.competitor?"竞品反查 · "+item.competitor.period+" 期 · 自然第 "+item.competitor.position+" 位":"日常发现"}</dd>
       {item.rivalUrl&&<><dt>竞品引用</dt><dd><Out href={item.rivalUrl}/></dd></>}
       <dt>推荐落点</dt><dd><Out href={item.targetUrl}/></dd>
       <dt>外链范围</dt><dd>{match.label} · {match.language}{match.target?.checkedAt?" · "+match.target.checkedAt.slice(0,10):""}
