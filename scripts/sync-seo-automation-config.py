@@ -10,7 +10,8 @@ try:
 except ModuleNotFoundError:
  print('This metadata reader requires Python 3.11 or later.',file=sys.stderr);sys.exit(1)
 
-IDS=['automation','automation-2','flatkey-5','seo','seo-09-30-2','seo-16-00-ga4-search-console','seo-18-00']
+BACKLINK_IDS=['efc7ab09-9b15-4a7e-869b-a3379227e21d','dde28eb9-940c-44b7-94aa-e7c9516733f5']
+IDS=['seo-09-30-2','flatkey-5','seo-16-00-ga4-search-console','automation','seo-18-00','seo','automation-2',*BACKLINK_IDS]
 RETIRED=['seo-09-00-github-traffic','seo-09-10-flatkey','seo-10-00','seo-10-00-2','seo-14-00','seo-16-25','seo-17-30','seo-2']
 WORKDAYS_ONLY={'flatkey-5'}
 FIELDS=['id','name','kind','status','rrule','model','reasoning_effort','updated_at','target','cwds']
@@ -24,6 +25,7 @@ def main():
  mode=parser.add_mutually_exclusive_group(required=True)
  mode.add_argument('--expect-restored',action='store_true')
  mode.add_argument('--expect-paused',action='store_true')
+ mode.add_argument('--observed',action='store_true',help='Read mixed states without changing or restoring any schedules.')
  args=parser.parse_args()
  def safe_output(file):
   return file.suffix=='.json' and not file.is_symlink() and not file.resolve().is_relative_to(args.automations_dir.resolve())
@@ -36,7 +38,9 @@ def main():
   file=args.automations_dir/aid/'automation.toml'
   if not file.is_file() or file.is_symlink() or file.stat().st_size>2*1024*1024:raise ValueError('invalid_metadata_file:'+aid)
   raw=file.read_bytes();item=tomllib.loads(raw.decode())
-  expected={'PAUSED'} if args.expect_paused else {'ACTIVE','PAUSED'} if aid=='automation-2' else {'ACTIVE'}
+  expected={'ACTIVE','PAUSED'}
+  if args.expect_paused:expected={'PAUSED'}
+  if args.expect_restored and aid!='automation-2' and aid not in BACKLINK_IDS:expected={'ACTIVE'}
   if item.get('id')!=aid or item.get('kind')!='cron' or item.get('status') not in expected:raise ValueError('actual_status_or_identity_not_confirmed:'+aid)
   if not all(key in item for key in FIELDS):raise ValueError('original_metadata_field_missing:'+aid)
   task={key:item[key] for key in FIELDS}
@@ -52,7 +56,7 @@ def main():
   os.replace(temporary,args.output)
  finally:
   if temporary.exists():temporary.unlink()
- proof={'status':'OBSERVED_LOCAL_METADATA_SNAPSHOT_ONLY','observedAt':at,'expectedMode':'active' if args.expect_restored else 'paused','entries':observed,'output':str(args.output),'outputSha256':sha(text.encode()),'retiredIdsAbsent':RETIRED,'privatePromptsExported':False,'automationMutations':0,'networkRequests':0,'businessRuns':0}
+ proof={'status':'OBSERVED_LOCAL_METADATA_SNAPSHOT_ONLY','observedAt':at,'expectedMode':'observed' if args.observed else 'active' if args.expect_restored else 'paused','entries':observed,'output':str(args.output),'outputSha256':sha(text.encode()),'retiredIdsAbsent':RETIRED,'privatePromptsExported':False,'automationMutations':0,'networkRequests':0,'businessRuns':0}
  if args.proof_output:
   args.proof_output.parent.mkdir(parents=True,exist_ok=True);args.proof_output.write_text(json.dumps(proof,ensure_ascii=False,indent=2)+'\n')
  print(json.dumps({key:proof[key] for key in ['status','expectedMode','output','outputSha256','privatePromptsExported','automationMutations','networkRequests']}))

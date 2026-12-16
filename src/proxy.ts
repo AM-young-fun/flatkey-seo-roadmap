@@ -23,6 +23,9 @@ function isAuthorizedCron(request: NextRequest): boolean {
 }
 
 export async function proxy(request: NextRequest) {
+  if (request.nextUrl.pathname === "/api/seo/backlinks/collection" &&
+      ["GET","POST"].includes(request.method) && request.headers.has("authorization") && !request.headers.has("origin"))
+    return NextResponse.next(); // Authenticated and restricted in the collection handler.
   // These exact handlers enforce their own quarter membership credentials.
   if (["/api/keywords/quarter-membership", "/api/keywords/quarter-membership/reserved"].includes(request.nextUrl.pathname)
     && ["GET", "POST"].includes(request.method)) return NextResponse.next();

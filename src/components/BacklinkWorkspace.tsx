@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Drawer, Input, Modal } from "antd";
 import { ArrowUpRight, ChevronLeft, ChevronRight, FileUp, Plus, RefreshCw, Search, Wallet } from "lucide-react";
-import { categories, channels, markets, stages, costStages, money, publisher, budgetFor,
+import { categories, channels, markets, stages, submissionMethods, visitLabels, dueForVisit, costStages, money, publisher, budgetFor,
   type Backlink, type BacklinkResponse } from "@/lib/backlink-types";
 import { seoToday } from "@/lib/seo-date-range";
 import { seoTablePage } from "@/lib/seo-table-page";
@@ -16,8 +17,11 @@ import { BacklinkEditor, BacklinkDetail } from "./BacklinkDetail";
 import frame from "./SeoWorkspace.module.css";
 import s from "./Backlinks.module.css";
 
-const filters = { all: "全部来源", todo: "待审核", due: "到期跟进", live: "上线复查", cost: "费用台账" };
+const filters = { all: "全部来源", "free-review": "免费待审", todo: "待审核", due: "到期跟进", visits: "投稿回访", live: "上线复查", cost: "费用台账" };
 type Filter = keyof typeof filters;
+const freePending = (item: Backlink) => item.channel === "free" && item.stage === "pending";
+const needsAcceptance = (item: Backlink) =>
+  (item.stage==="contacted"||item.stage==="replied") && item.watch?.checks.at(-1)?.result==="found";
 const endpoint = "/api/seo/backlinks";
 const options = (label: string, map: Record<string,string>) => [{value: "", label}, ...Object.entries(map).map(([value,label]) => ({value,label}))];
 
@@ -40,7 +44,9 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   const [loading,setLoading] = useState(true);
   const [saving,setSaving] = useState(false);
   const [refresh,setRefresh] = useState(0);
-  const [tab,setTab] = useState<Filter>("all");
+  const view = useSearchParams().get("view");
+  const tab = (Object.keys(filters) as Filter[]).find(key=>key===view) ?? "all";
+  const freeReview = tab==="free-review";
   const [month,setMonth] = useState(() => seoToday().slice(0,7));
   const [page,setPage] = useState(1);
   const [selected,setSelected] = useState("");
@@ -50,7 +56,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   const [channel,setChannel] = useState("");
   const [stage,setStage] = useState("");
   const [search,setSearch] = useState(taskId);
-  const [file,setFile] = useState<{items: unknown[];budget?:BacklinkResponse["book"]["budget"]}>();
+  const [file,setFile] = useState<{items: unknown[];budget?:BacklinkResponse["book"]["budget"];review?:boolean}>();
   const picker = useRef<HTMLInputElement>(null);
   const locked = useRef(false);
   const today = seoToday();
@@ -74,16 +80,27 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   const cap = book.budget?.ceilingCents ?? 0;
   const base = book.budget?.referenceCents ?? 0;
   const due = (i: Backlink) => Boolean(i.nextDate && i.nextDate <= today);
-  const pending = (i: Backlink) => i.stage === "pending" || i.expenses.some(e=>e.state==="pending");
+  const pending = (i: Backlink) => i.stage === "pending" || needsAcceptance(i) || i.expenses.some(e=>e.state==="pending");
   const filtered = rows.filter(i=>{
+    if (freeReview && !freePending(i)) return false;
+    if (tab==="visits" && !i.watch) return false;
     if (tab==="todo" && !pending(i) || tab==="due" && !due(i) || tab==="live" && i.stage!=="live") return false;
     if (tab==="cost" && !i.expenses.some(e=>e.month===month)) return false;
     if (market && market!==i.market || category && category!==i.category || channel && channel!==i.channel || stage && stage!==i.stage) return false;
-    return [i.name,i.sourceUrl,i.targetUrl,i.keyword,i.contact,i.rivalUrl,i.owner,i.taskId].join(" ").toLowerCase().includes(search.trim().toLowerCase());
+    return [i.name,i.sourceUrl,i.targetUrl,i.keyword,i.contact,i.rivalUrl,i.owner,i.taskId,i.profile?.requirements,
+      i.profile && submissionMethods[i.profile.method]].join(" ").toLowerCase().includes(search.trim().toLowerCase());
   });
   const pagination = seoTablePage(filtered,page);
   function reset() {
     setPage(1);setSearch("");setMarket("");setStage("");setCategory("");setChannel("");
+  }
+  function selectTab(next:Filter) {
+    reset();
+    const url = new URL(location.href);
+    url.searchParams.delete("taskId");
+    if (next==="all") url.searchParams.delete("view");
+    else url.searchParams.set("view",next);
+    history.replaceState(null,"",url);
   }
   function show(i: Backlink, cost=false) {
     setError("");setNotice("");setSelected(i.id);setFocusCost(cost);
@@ -99,10 +116,10 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
       const next = await request({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({version:data.version,change})});
       setData(next);
       if (change.action==="import" || change.action==="create") {
-        reset();setTab("all");setFile(undefined);
+        selectTab(change.review===true?"free-review":"all");setFile(undefined);
         if(change.action==="create"){setFocusCost(false);setSelected(next.book.items[0].id);}
       }
-      setNotice(change.action==="import" ? "已导入 "+(next.book.items.length-rows.length)+" 条新来源，保留已有记录。" : "已保存到外链台账。");
+      setNotice(change.action==="import" ? "已导入 "+(next.book.items.length-rows.length)+" 条新来源"+(change.review?"至免费待审":"")+"，保留已有记录。" : "已保存到外链台账。");
     } catch(err) {
       setError(err instanceof Error ? err.message : "保存失败，请重试。");
     } finally {locked.current=false;setSaving(false);}
@@ -115,12 +132,18 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
       if (!Array.isArray(value?.items) || value.items.length>100) throw new Error();
       if (value.budget && (!Number.isSafeInteger(value.budget.referenceCents) || !Number.isSafeInteger(value.budget.ceilingCents)
         || value.budget.ceilingCents <= 0 || value.budget.referenceCents < 0 || value.budget.referenceCents > value.budget.ceilingCents)) throw new Error();
-      setFile({items:value.items, budget:value.budget});
+      if (value.review!==undefined && typeof value.review!=="boolean") throw new Error();
+      if (value.review && (value.budget || !value.items.length || value.items.some((i:Backlink)=>i?.channel!=="free" || i.category==="gpu" || i.priceCents || !i.profile))) {
+        setError("请仅导入已核实免费条件的候选，移除预算、GPU 和收费渠道后再送审。"); return;
+      }
+      setFile({items:value.items, budget:value.budget, review:value.review});
     } catch {setError("请选择外链 JSON 文件，每次最多 100 条、126 KB。");}
   }
   const alert = error ? <p className={s.error} role="alert">{error}</p> : notice ? <p className={s.success} role="status">{notice}</p> : null;
   const hasFilter = Boolean(search || channel || category || market || stage);
   const live = rows.filter(i=>i.stage==="live");
+  const submitted = rows.filter(i=>i.watch);
+  const found = submitted.filter(needsAcceptance);
   return <main className={frame.shell}>
     <PageHeader active="backlinks" marketControl={false}/>
     <div className={frame.titleRow}>
@@ -154,34 +177,41 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
           </> : <div className={s.hint}>尚未设置月度预算，导入含预算的名单后可登记报价。</div>}
         </section>
         {([["all","来源总数",rows.length,rows.filter(i=>i.channel==="free").length+" 条免费自荐"],
-          ["todo","待审核",rows.filter(pending).length,"当月报价 "+money(budget.pending)],
+          ["todo","待审核",rows.filter(pending).length,found.length?found.length+" 条待验收":"当月报价 "+money(budget.pending)],
           ["due","到期跟进",rows.filter(due).length,"含上线后复查"],
           ["live","已验收上线",live.length,new Set(live.map(i=>new URL(i.sourceUrl).hostname.replace(/^www\./,""))).size+" 个来源域名"]] as const).map(([key,label,n,subtitle])=>
-          <Button className={s.stat} key={key} onClick={()=>{reset();setTab(key);}}><span>{label}</span><b>{n}</b><small>{subtitle}</small></Button>)}
+          <Button className={s.stat} key={key} onClick={()=>selectTab(key)}><span>{label}</span><b>{n}</b><small>{subtitle}</small></Button>)}
       </div>
       <section className={s.panel}>
-        <div className={s.tabs}>{(Object.keys(filters) as Filter[]).map(k=><Button key={k} aria-pressed={tab===k} onClick={()=>{reset();setTab(k);}}>{filters[k]}</Button>)}</div>
+        <div className={s.tabs}>{(Object.keys(filters) as Filter[]).map(k=><Button key={k} aria-pressed={tab===k} onClick={()=>selectTab(k)}>
+          {filters[k]}{k==="free-review"&&<span className={s.tabCount}>{rows.filter(freePending).length}</span>}
+        </Button>)}</div>
         <div className={s.filters}>
           <Input allowClear className={s.search} prefix={<Search size={15} color="#79889e"/>} value={search} placeholder="搜索来源、关键词、网址或负责人" aria-label="搜索外链" onChange={e=>{setSearch(e.target.value);setPage(1);}}/>
           <UiSelect aria-label="方向" options={options("全部方向",categories)} value={category} onChange={v=>{setCategory(v);setPage(1);}}/>
-          <UiSelect aria-label="渠道" options={options("全部渠道",channels)} value={channel} onChange={v=>{setChannel(v);setPage(1);}}/>
+          {!freeReview&&<UiSelect aria-label="渠道" options={options("全部渠道",channels)} value={channel} onChange={v=>{setChannel(v);setPage(1);}}/>}
           <UiSelect aria-label="市场" options={options("全部市场",markets)} value={market} onChange={v=>{setMarket(v);setPage(1);}}/>
-          <UiSelect aria-label="进度" options={options("全部进度",stages)} value={stage} onChange={v=>{setStage(v);setPage(1);}}/>
+          {!freeReview&&<UiSelect aria-label="进度" options={options("全部进度",stages)} value={stage} onChange={v=>{setStage(v);setPage(1);}}/>}
           {hasFilter&&<Button className={s.text} onClick={reset}>清除筛选</Button>}
         </div>
-        <div className={s.caption}><span>{tab==="cost"?month+" · ":""}共 {filtered.length} 条</span><span>{data.storage==="local"?"本机独立台账":"Flatkey"} · 仅记录，不发送邮件或付款</span></div>
+        <div className={s.caption}><span>{tab==="cost"?month+" · ":""}共 {filtered.length} 条</span><span>{data.storage==="local"?"本机独立台账":"Flatkey"} · 仅内部记录，不投稿、发信或付款</span></div>
+        {tab==="visits"&&<p className={s.hint}>全部免费投稿 {submitted.length} 条 · 到期回访 {submitted.filter(i=>dueForVisit(i,today)).length} 条 · 待人工验收 {found.length} 条 · 已验收 {submitted.filter(i=>i.publication).length} 条</p>}
         {pagination.rows.length?<table className={s.table}>
-          <thead><tr><th>来源 / 市场</th><th>方向 / 关键词</th><th>渠道</th><th>建联进度</th><th>{month.slice(5)} 月费用</th><th>下次跟进</th><th>操作</th></tr></thead>
+          <thead><tr><th>来源 / 市场</th><th>方向 / 关键词</th><th>{freeReview?"投稿方式":"渠道"}</th><th>建联进度</th>
+            <th>{freeReview?"审核周期":month.slice(5)+" 月费用"}</th><th>{freeReview?"规则核对日":"下次跟进"}</th><th>操作</th></tr></thead>
           <tbody>{pagination.rows.map(i=>{
             const cost=i.expenses.find(e=>e.month===month);
+            const latest = i.watch?.checks.at(-1);
             return <tr key={i.id}>
               <td><Button className={s.name} onClick={()=>show(i)}>{i.name}</Button><small>{markets[i.market]} · <SeoAnchor href={i.sourceUrl} target="_blank" rel="noopener noreferrer">{publisher(i.sourceUrl)} <ArrowUpRight size={12}/></SeoAnchor></small></td>
               <td data-label="方向">{categories[i.category]}<small>{i.keyword}</small></td>
-              <td data-label="渠道">{channels[i.channel]}</td>
-              <td data-label="进度"><span className={s.badge} data-state={i.category==="gpu"?"hold":i.stage}>{i.category==="gpu"&&i.stage==="candidate"?"仅备材料":stages[i.stage]}</span>{i.owner&&<small>{i.owner}</small>}</td>
-              <td data-label="费用">{cost?<Button className={s.text} onClick={()=>show(i,true)}>{money(cost.amountCents+cost.extraCents)} · {costStages[cost.state]}</Button>:i.priceCents?<span>标价 {money(i.priceCents)}</span>:i.channel==="free"?"免费":"—"}</td>
-              <td data-label="跟进" className={due(i)?s.overdue:""}>{i.nextDate||"—"}</td>
-              <td><Button className={s.text} aria-label={"查看 "+i.name} onClick={()=>show(i,tab==="cost"||tab==="todo"&&i.stage!=="pending")}>{tab==="todo"?"审核":"查看"}</Button></td>
+              <td data-label={freeReview?"投稿方式":"渠道"}>{freeReview&&i.profile?submissionMethods[i.profile.method]:channels[i.channel]}</td>
+              <td data-label="进度"><span className={s.badge} data-state={i.category==="gpu"?"hold":i.stage}>{i.category==="gpu"&&i.stage==="candidate"?"仅备材料":i.watch&&i.stage==="contacted"?"已投稿":stages[i.stage]}</span>
+                {latest&&(i.stage==="contacted"||i.stage==="replied")&&<small>{visitLabels[latest.result]}</small>}{i.owner&&<small>{i.owner}</small>}</td>
+              {freeReview?<><td data-label="审核周期">{i.profile?.turnaround||"未披露"}</td><td data-label="规则核对日">{i.profile?.checkedAt||"待核"}</td></>:<>
+                <td data-label="费用">{cost?<Button className={s.text} onClick={()=>show(i,true)}>{money(cost.amountCents+cost.extraCents)} · {costStages[cost.state]}</Button>:i.priceCents?<span>标价 {money(i.priceCents)}</span>:i.channel==="free"?"免费":"—"}</td>
+                <td data-label="跟进" className={due(i)?s.overdue:""}>{i.nextDate||"—"}</td></>}
+              <td><Button className={s.text} aria-label={"查看 "+i.name} onClick={()=>show(i,tab==="cost"||tab==="todo"&&i.stage!=="pending"&&!needsAcceptance(i))}>{needsAcceptance(i)&&tab!=="cost"?"验收":tab==="todo"||freeReview?"审核":"查看"}</Button></td>
             </tr>;
           })}</tbody>
         </table>:<div className={s.empty}>{!rows.length?"导入已整理的候选名单，或新增第一条外链来源。":hasFilter?"没有匹配的来源，请调整筛选条件。":tab==="cost"?"所选月份还没有报价。":"当前没有待处理记录。"}</div>}
@@ -194,6 +224,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
     </Drawer>
     <Modal open={!!file} onCancel={close} onOk={()=>file&&save({action:"import",...file})} title="导入外链候选" okText="确认导入" cancelText="取消" confirmLoading={saving}>
       {alert}<p>文件含 {file?.items.length} 条来源。将按发布方去重，跳过已有记录，保留审核、费用和历史。{file?.budget&&!book.budget?"月度参考 "+money(file.budget.referenceCents)+"，总上限 "+money(file.budget.ceilingCents)+"，首次导入后锁定。":""}</p>
+      {file?.review&&<p className={s.hint}>新增来源将直接进入「免费待审」，由你逐条审核。导入和审核通过均不会对外投稿、发信或付款。</p>}
     </Modal>
   </main>;
 }

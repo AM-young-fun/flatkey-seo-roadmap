@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { budgetFor, publisher, money, stages, reviewDate, type Backlink, type BacklinkBook, type BacklinkSeed, type Stage } from "./backlink-types";
+import { dueForVisit, budgetFor, publisher, money, stages, reviewDate, submissionMethods, visitLabels, type Backlink, type BacklinkBook, type BacklinkSeed, type Stage } from "./backlink-types";
 import { seoToday, shiftDay } from "./seo-date-range";
 
 export type { BacklinkBook, Backlink, BacklinkSeed } from "./backlink-types";
@@ -17,6 +17,10 @@ const url = required.max(2048).refine(value => {
   } catch { return false; }
 }, "请输入完整的网页地址");
 const optionalUrl = z.union([url, z.literal("")]).optional();
+const profile = z.strictObject({
+  method: z.enum(Object.keys(submissionMethods) as (keyof typeof submissionMethods)[]), evidenceUrl: url, checkedAt: z.iso.date(),
+  requirements: required.max(2000), turnaround: required.max(240), caution: text.max(1500).optional(),
+});
 const fields = z.strictObject({
   name: required.max(120), market: z.enum(["US", "BR", "GLOBAL"]),
   category: z.enum(["gateway", "token", "directory", "gpu", "other"]),
@@ -26,6 +30,7 @@ const fields = z.strictObject({
   }, "落点需使用 Flatkey 网址"),
   rivalUrl: optionalUrl, contact: text.max(2048), pitch: text.max(1500), draft: text.max(12000),
   materials: text.max(12000).optional(), keyword: required.max(250), owner: text.max(80).optional(),
+  profile: profile.optional(),
 });
 const id = required.max(180);
 const note = required.max(2000);
@@ -40,8 +45,25 @@ const seed = fields.extend({
 });
 const policy = z.strictObject({ referenceCents: count, ceilingCents: count.positive() })
   .refine(b => b.referenceCents <= b.ceilingCents, "月度参考额不能超过总上限。");
+const visit = z.strictObject({
+  action: z.literal("visit"), id, result: z.enum(Object.keys(visitLabels) as (keyof typeof visitLabels)[]), url: optionalUrl, note,
+});
+// A collector can only propose new, evidenced free listings or append a due observation.
+// Keep this allowlist separate from the interactive commands, even as those evolve.
+const proposal = seed.omit({ taskId: true, priceCents: true, owner: true }).extend({
+  id: seed.shape.id.refine(v => v.startsWith("free-")), channel: z.literal("free"),
+  category: z.enum(["gateway","token","directory","other"]), profile,
+});
+export const collectionInput = z.strictObject({
+  version: z.int().nonnegative(),
+  change: z.discriminatedUnion("action", [
+    z.strictObject({action: z.literal("import"), review: z.literal(true), items: z.array(proposal).min(1).max(25)}),
+    visit,
+  ]),
+});
 const changes = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("import"), items: z.array(seed).max(100), budget: policy.optional() }),
+  z.strictObject({ action: z.literal("import"), items: z.array(seed).max(100), budget: policy.optional(), review: z.boolean().optional() }),
+  visit,
   z.strictObject({ action: z.literal("create"), values: fields }),
   z.strictObject({ action: z.literal("edit"), id, values: fields }),
   z.strictObject({ action: z.literal("advance"), id, next: z.enum(["pending","approved","candidate","contacted","replied","closed"]), note, date: z.iso.date().optional() }),
@@ -67,6 +89,11 @@ const transitions: Record<Stage, Stage[]> = {
 };
 function reject(message: string): never { throw new BacklinkError(message); }
 
+function requireDraft(item: Backlink) {
+  if (!item.contact || !item.targetUrl || !item.draft || !item.pitch)
+    reject("请先补齐联系入口、推荐落点、切入点和联系稿。");
+}
+
 export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new Date()): BacklinkBook {
   const result = changes.safeParse(input);
   if (!result.success) {
@@ -76,19 +103,27 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
   const op = result.data;
   const today = seoToday(now);
   if (op.action === "import") {
+    if (op.review && (op.budget || !op.items.length)) reject("免费送审只接受候选名单，不涉及预算。");
     if (op.budget && book.budget && (book.budget.referenceCents !== op.budget.referenceCents || book.budget.ceilingCents !== op.budget.ceilingCents))
       reject("导入不能变更现有月度预算。");
     const ids = new Set(book.items.map(i => i.id));
     const keys = new Set(book.items.map(i => publisher(i.sourceUrl)));
     const added: Backlink[] = [];
     for (const row of op.items) {
+      if (row.profile && row.profile.checkedAt > today) reject("核查日期不能晚于今天。");
       const key = publisher(row.sourceUrl);
       if (keys.has(key)) continue;
       if (ids.has(row.id)) reject("来源编号与已有记录冲突，请检查导入文件。");
       ids.add(row.id);
       keys.add(key);
       const entry = initial(row);
-      entry.history.push({at: now.toISOString(), label: "导入候选", note: row.name});
+      if (op.review) {
+        if (row.channel !== "free" || row.category === "gpu" || row.priceCents || !row.profile)
+          reject("批量送审只接受已核实免费条件的非 GPU 来源。");
+        requireDraft(entry);
+        entry.stage = "pending";
+      }
+      entry.history.push({at: now.toISOString(), label: op.review ? "免费候选待审核" : "导入候选", note: row.name});
       added.push(entry);
     }
     if (!added.length && (!op.budget || book.budget)) reject("没有新增来源，已保留原记录。");
@@ -104,6 +139,7 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
     case "create":
     case "edit": {
       if (item.stage !== "candidate") reject("审核中及已审核的资料已锁定，请先退回修改。");
+      if (op.values.profile && op.values.profile.checkedAt > today) reject("核查日期不能晚于今天。");
       const key = publisher(op.values.sourceUrl);
       const duplicate = book.items.find(i => i.id !== item.id && publisher(i.sourceUrl) === key);
       if (duplicate) reject("该发布方已登记，请沿用 " + duplicate.name + " 的记录。");
@@ -117,16 +153,34 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
     case "advance": {
       if (!transitions[item.stage].includes(op.next)) reject("当前状态不支持此操作。");
       if (gpu && !["closed","candidate"].includes(op.next)) reject("GPU 仅准备建联材料。");
-      if (op.next === "pending" && (!item.contact || !item.targetUrl || !item.draft || !item.pitch))
-        reject("请先补齐联系入口、推荐落点、切入点和联系稿。");
+      if (op.next === "pending") requireDraft(item);
       if (op.next === "closed" && item.expenses.some(e => e.state === "reserved" || e.state === "pending"))
         reject("请先处理待审与已承诺费用。");
       if (op.next === "contacted" && op.date && op.date > today) reject("联系日期不能晚于今天。");
       if (op.next === "candidate" && item.stage === "closed" && item.publication)
         reject("已归档的上线记录保留原验收证据。");
       item.stage = op.next;
-      item.nextDate = op.next === "contacted" ? shiftDay(op.date ?? today, 7) : undefined;
+      if (op.next === "contacted") {
+        const submittedAt = op.date ?? today;
+        item.watch = item.channel === "free" ? { submittedAt, checks: [] } : undefined;
+        item.nextDate = shiftDay(submittedAt, item.watch ? 1 : 7);
+      } else if (op.next !== "replied" || !item.watch) {
+        item.nextDate = undefined;
+      }
       log(stages[op.next], op.next === "contacted" ? (op.date ?? today) + " · " + op.note : op.note);
+      break;
+    }
+    case "visit": {
+      if (!item.watch || !dueForVisit(item, today)) reject("仅可回访已实际提交且到期的免费来源，同日不重复。");
+      if (op.result === "found" && !op.url) reject("请附上实际出现链接的页面。");
+      if (op.url && publisher(op.url) !== publisher(item.sourceUrl)) reject("回访页面与来源不符。");
+      item.watch.checks.push({ date: today, result: op.result, url: op.url || undefined, note: op.note });
+      const attempts = item.watch.checks.filter(check => check.result !== "unknown").length;
+      const done = ["found","rejected"].includes(op.result) || attempts >= 7;
+      // A positive observation remains separate from manual publication acceptance.
+      item.nextDate = done ? undefined : shiftDay(today, 1);
+      log("回访 · " + visitLabels[op.result], (op.url ? op.url + " " : "") + op.note
+        + (attempts >= 7 && op.result === "waiting" ? "（已查满七次，暂停回访）" : ""));
       break;
     }
     case "note":
@@ -162,6 +216,7 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
     }
     case "verify":
       if (!["contacted","replied"].includes(item.stage) || gpu) reject("需先记录实际联系或提交情况。");
+      if (item.watch && op.date < item.watch.submittedAt) reject("上线时间不能早于提交日期。");
       if (op.date > today || publisher(op.url) !== publisher(item.sourceUrl)) reject("请核对上线日期和来源域名。");
       if ((item.channel === "sponsor" || item.expenses.some(e => e.state === "paid" || e.state === "reserved")) &&
           !["sponsored","both"].includes(op.rel)) reject("赞助展示需要核实 sponsored 标注。");

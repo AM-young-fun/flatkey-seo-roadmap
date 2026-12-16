@@ -4,7 +4,9 @@ import { mkdir, readFile, rename, rmdir, unlink, writeFile } from "node:fs/promi
 import { isAbsolute, join } from "node:path";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { changeBacklinkBook, readBacklinkBook } from "@/lib/backlinks";
+import { changeBacklinkBook, collectionInput, readBacklinkBook } from "@/lib/backlinks";
+import { dueForVisit, publisher } from "@/lib/backlink-types";
+import { seoToday } from "@/lib/seo-date-range";
 import type { BacklinkBook, BacklinkResponse } from "@/lib/backlink-types";
 import { prisma } from "@/lib/prisma";
 import { workflowWeek } from "@/lib/seo-workflow";
@@ -120,4 +122,21 @@ export async function backlinkWorkspace(localPreview: boolean, input?: unknown):
   // A failed auxiliary status lookup cannot turn a committed write into a failure.
   const tasks = directory ? {} : await readTasks(snapshot.book).catch(() => ({}));
   return { ...snapshot, tasks, storage: directory ? "local" : "database" };
+}
+
+// Never expose contacts, budgets, review notes, tasks or other private workspace fields.
+export async function backlinkCollection(input?: unknown) {
+  if (!process.env.DATABASE_URL || process.env.NODE_ENV !== "production" || process.env.VERCEL_ENV === "preview")
+    throw new WorkflowError("backlinks_forbidden", "仅正式环境支持采集。", 403);
+  const { version, book } = input === undefined
+    ? await readSnapshot(null)
+    : await saveDatabase(collectionInput.parse(input));
+  const today = seoToday();
+  return {
+    version, today, publishers: book.items.map(item => publisher(item.sourceUrl)),
+    due: book.items.filter(item => dueForVisit(item, today)).map(item => ({
+      id: item.id, sourceUrl: item.sourceUrl.split(/[?#]/)[0], targetUrl: item.targetUrl.split(/[?#]/)[0], submittedAt: item.watch?.submittedAt,
+      attempts: item.watch?.checks.filter(check => check.result !== "unknown").length,
+    })),
+  };
 }
