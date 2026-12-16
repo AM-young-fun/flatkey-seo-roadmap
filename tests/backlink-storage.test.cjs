@@ -247,7 +247,9 @@ test("two publishers cannot concurrently reserve more than the monthly limit", a
   const budget = { referenceCents: 1800, ceilingCents: 2500 };
   const imported = await post({ version: 0, change: { action: "import", items, budget } }, site);
   assert.equal(imported.status, 200);
-  const quote = { month: "2026-11", amountCents: 1200, extraCents: 51, visits: 100, rateBps: 500, cacCents: 400, evidence: "测试" };
+  for (const item of row.payload.items) item.stage = "replied";
+  const quote = { editorial: { email: "editor@publisher.example", noSelfSubmission: true, placement: "single_in_body" },
+    month: "2026-11", amountCents: 1200, extraCents: 51, visits: 100, rateBps: 500, cacCents: 400, evidence: "测试" };
   for (const { id } of items) {
     const offer = await post({ version: row.version, change: { action: "offer", id, quote } }, site);
     assert.equal(offer.status, 200);
@@ -288,7 +290,8 @@ test("only server receipts can be retained and exact landing failures suspend ne
   const item={...create(0,"test").change.values,id:"test"};
   const budget={referenceCents:1800,ceilingCents:2500};
   assert.equal((await post({version:1,change:{action:"import",items:[item],budget}},site)).status,200);
-  const quote={month:"2026-12",amountCents:1200,extraCents:0,visits:100,rateBps:500,cacCents:400,evidence:"record"};
+  row.payload.items[0].stage="replied";
+  const quote={editorial:{email:"editor@publisher.example",noSelfSubmission:true,placement:"single_in_body"},month:"2026-12",amountCents:1200,extraCents:0,visits:100,rateBps:500,cacCents:400,evidence:"record"};
   assert.equal((await post({version:2,change:{action:"offer",id:"test",quote}},site)).status,200);
   const reserve=()=>post({version:row.version,change:{action:"decide",id:"test",quoteId:row.payload.items[0].expenses[0].id,next:"reserved",note:"test"}},site);
   assert.equal((await reserve()).status,400);

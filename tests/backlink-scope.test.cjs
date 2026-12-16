@@ -110,7 +110,8 @@ test("free coverage includes both markets and GPU research, paid priority is the
   assert.equal(inCoverage(gpu),true);
   assert.equal(inFocus(gpu),false);
   assert.equal(sourcePriority({...item,keyword:gpu.keyword},{targets:[gpu]}),null);
-  assert.equal(sourcePriority({...item,channel:"sponsor"},{targets}),"P0");
+  assert.equal(sourcePriority({...item,channel:"sponsor"},{targets}),null);
+  assert.equal(sourcePriority({...item,channel:"editorial"},{targets}),"P0");
   assert.equal(sourcePriority({...item,market:"GLOBAL"},{targets}),null);
   assert.equal(sourcePriority({...item,targetUrl:url+"/misc"},{targets}),null);
 });

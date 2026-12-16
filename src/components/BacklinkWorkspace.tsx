@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Drawer, Input, Modal } from "antd";
 import { ArrowUpRight, ChevronLeft, ChevronRight, FileUp, Plus, RefreshCw, Search, Wallet } from "lucide-react";
-import { categories, channels, markets, stages, screeningOptions, submissionMethods, visitLabels, dueForVisit, costStages, money, publisher, budgetFor,
+import { isArticleQuote, categories, channels, markets, stages, screeningOptions, submissionMethods, visitLabels, dueForVisit, costStages, money, publisher, budgetFor,
   type Backlink, type BacklinkResponse } from "@/lib/backlink-types";
 import { seoToday } from "@/lib/seo-date-range";
 import { seoTablePage } from "@/lib/seo-table-page";
@@ -100,8 +100,9 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   const budget = budgetFor(book,month);
   const cap = book.budget?.ceilingCents ?? 0;
   const base = book.budget?.referenceCents ?? 0;
-  const due = (i: Backlink) => Boolean(i.nextDate && i.nextDate <= today);
-  const pending = (i: Backlink) => i.stage === "pending" || needsAcceptance(i) || i.expenses.some(e=>e.state==="pending");
+  const due = (i: Backlink) => Boolean((i.channel!=="sponsor" || i.stage==="live") && i.nextDate && i.nextDate <= today);
+  const pending = (i: Backlink) => (i.channel!=="sponsor" && i.stage === "pending") || needsAcceptance(i) ||
+    i.expenses.some(e=>e.state==="pending" && isArticleQuote(i,e));
   const results = rows.filter(i=>{
     if (freeReview && !freePending(i)) return false;
     if (freeReview && scopeFilter && !scopeMatches(i,data?.scope,scopeFilter)) return false;
@@ -277,12 +278,12 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
                 ].filter(Boolean).join(" · ")}</small>}
               </td>
               <td data-label={freeReview?"范围":"方向"}>{freeReview?<ScopeLabel item={i} scope={data.scope}/>:<>{categories[i.category]}<small>{i.keyword}</small>
-                {(tab==="cost"||cost||i.priceCents!==undefined)&&<small>{priority==="P0"?"P0 · 付费优先":priority==="P1"?"P1 · 其他核心":"暂缓核准"}</small>}</>}</td>
+                {cost&&isArticleQuote(i,cost)&&<small>{priority==="P0"?"P0 · 正文优先":priority==="P1"?"P1 · 其他核心":"暂缓核准"}</small>}</>}</td>
               <td data-label={freeReview?"投稿方式":"渠道"}>{freeReview&&i.profile?submissionMethods[i.profile.method]:channels[i.channel]}</td>
               <td data-label="进度"><span className={s.badge} data-state={i.category==="gpu"?"hold":i.stage}>{i.category==="gpu"&&i.stage==="candidate"?"仅备材料":i.watch&&i.stage==="contacted"?"已投稿":stages[i.stage]}</span>
                 {latest&&(i.stage==="contacted"||i.stage==="replied")&&<small>{visitLabels[latest.result]}</small>}{i.owner&&<small>{i.owner}</small>}</td>
               {freeReview?<><td data-label="审核周期">{i.profile?.turnaround||"未披露"}</td><td data-label="规则核对日">{i.profile?.checkedAt||"待核"}</td></>:<>
-                <td data-label="费用">{cost?<Button className={s.text} onClick={()=>show(i,true)}>{money(cost.amountCents+cost.extraCents)} · {costStages[cost.state]}</Button>:i.priceCents?<span>标价 {money(i.priceCents)}</span>:i.channel==="free"?"免费":"—"}</td>
+                <td data-label="费用">{cost?<Button className={s.text} onClick={()=>show(i,true)}>{money(cost.amountCents+cost.extraCents)} · {cost.state==="pending"&&!isArticleQuote(i,cost)?"历史记录":costStages[cost.state]}</Button>:i.priceCents?<span>历史标价</span>:i.channel==="free"?"免费":"—"}</td>
                 <td data-label="跟进" className={due(i)?s.overdue:""}>{i.nextDate||"—"}</td></>}
               <td><Button className={s.text} aria-label={"查看 "+i.name} onClick={()=>show(i,tab==="cost"||tab==="todo"&&i.stage!=="pending"&&!needsAcceptance(i))}>{needsAcceptance(i)&&tab!=="cost"?"验收":tab==="todo"||freeReview?"审核":"查看"}</Button></td>
             </tr>;

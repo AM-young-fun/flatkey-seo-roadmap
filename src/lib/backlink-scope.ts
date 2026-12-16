@@ -90,6 +90,7 @@ export function paidPriority(t:BacklinkTarget) {
 }
 
 export function sourcePriority(item:Entry,scope?:BacklinkScopeData) {
+  if (item.channel==="sponsor") return null;
   const {target,targets}=classifyBacklink(item,scope);
   if (!target || landingIssue(target) || item.market!==target.market || item.category==="gpu" || !inFocus(target) ||
       targets.length!==1+(item.relatedKeywords?.length??0)) return null;

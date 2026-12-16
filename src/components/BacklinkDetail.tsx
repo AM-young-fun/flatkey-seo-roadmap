@@ -81,7 +81,9 @@ export function BacklinkEditor({item,initial,save,saving,cancel,scope}: Actions 
     {field("name","发布方名称",true)}{field("owner","负责人")}
     <label>市场<UiSelect aria-label="来源市场" value={market} onChange={setMarket} options={options(markets)}/></label>
     <label>方向<UiSelect aria-label="来源方向" disabled={!!item&&(!!item.taskId||item.expenses.length>0||item.category==="gpu")} value={category} onChange={setCategory} options={options(categories)}/></label>
-    <label className={s.wide}>渠道<UiSelect aria-label="来源渠道" value={channel} onChange={setChannel} options={options(channels)}/></label>
+    <label className={s.wide}>渠道<UiSelect aria-label="来源渠道" value={channel} onChange={setChannel} options={options(channels).filter(o=>o.value!=="sponsor" || channel==="sponsor")}/></label>
+    {channel==="sponsor"&&<p className={s.wide}>已停用广告赞助。另有已核实的正文或免费入口时，可改选对应渠道并重新送审。</p>}
+    {channel==="editorial"&&<p className={s.wide}>选择具体相关文章，核实没有自助投稿入口，准备发给编辑的单条正文链接询价稿。发信和付款分别授权。排除投流、广告位、加急和置顶。</p>}
     <label className={s.wide}>主关键词<Input required name="keyword" value={keyword} onChange={e=>setKeyword(e.target.value)}/></label>
     <label className={s.wide}>Flatkey 落点<Input required type="url" name="targetUrl" value={landing} onChange={e=>setLanding(e.target.value)}/></label>
     <div className={s.wide}><strong>同页关联词</strong>
@@ -102,9 +104,9 @@ export function BacklinkEditor({item,initial,save,saving,cancel,scope}: Actions 
           const c=candidates[Number(v)];setSource(c.source);setRival(c.rival);updateCheck({origin:"rival"});
         }}/>
     </label>}
-    <label className={s.wide}>来源文章或目录网址<Input name="sourceUrl" value={source} onChange={e=>setSource(e.target.value)} type="url" required/></label>
+    <label className={s.wide}>{channel==="editorial"?"相关文章网址":"来源文章或目录网址"}<Input name="sourceUrl" value={source} onChange={e=>setSource(e.target.value)} type="url" required/></label>
     <label className={s.wide}>原文引用的竞品网址<Input name="rivalUrl" type="url" value={rival} onChange={e=>setRival(e.target.value)}/></label>
-    {field("contact","公开联系入口或邮箱")}{field("pitch","推荐切入点",false,2)}
+    {field("contact",channel==="editorial"?"编辑邮箱":"公开联系入口或邮箱")}{field("pitch","推荐切入点",false,2)}
     {(channel==="free"||profile)&&(profile?<fieldset className={s.rulesForm}>
       <legend>{channel==="free"?"免费投稿条件":"合作条件"}</legend>
       <label>投稿方式<UiSelect aria-label="投稿方式" value={profile.method} onChange={method=>setProfile({...profile,method:method as SiteProfile["method"]})} options={options(submissionMethods)}/></label>
@@ -124,7 +126,7 @@ export function BacklinkEditor({item,initial,save,saving,cancel,scope}: Actions 
       {!item?.profile&&<Button className={s.text} onClick={()=>setProfile(undefined)}>取消添加条件</Button>}
     </fieldset>:<Button className={s.text} onClick={()=>setProfile({method:"form",evidenceUrl:"",checkedAt:seoToday(),requirements:"",turnaround:""})}>添加免费投稿条件</Button>)}
     {field("draft","联系稿或投稿文案",false,6)}{field("materials","核验材料与依据",false,4)}
-    <div className={s.actions}><Button type="submit" pending={saving} className="ui-button ui-button-primary">保存来源</Button>
+    <div className={s.actions}><Button type="submit" disabled={channel==="sponsor"} pending={saving} className="ui-button ui-button-primary">保存来源</Button>
     {cancel&&<Button className="ui-button" disabled={saving} onClick={cancel}>取消</Button>}</div>
   </form>;
 }
@@ -175,12 +177,13 @@ function Progress({item,save,saving,eligible=true}:Actions&{item:Backlink;eligib
   const choices: [string,string][]=[];
   const {stage,id}=item;
   const isFree=item.channel==="free";
+  const legacy=item.channel==="sponsor";
   const latest=item.watch?.checks.at(-1);
   const foundUrl=latest?.result==="found"?latest.url:undefined;
   if(item.category!=="gpu"){
-    if(stage==="candidate"&&eligible) choices.push(["pending","提交审核"]);
-    if(stage==="pending"&&eligible) choices.push(["approved","审核通过"]);
-    if(stage==="approved") choices.push(["contacted",isFree?"登记已投稿":"登记已联系"]);
+    if(!legacy&&stage==="candidate"&&eligible) choices.push(["pending","提交审核"]);
+    if(!legacy&&stage==="pending"&&eligible) choices.push(["approved","审核通过"]);
+    if(!legacy&&stage==="approved") choices.push(["contacted",isFree?"登记已投稿":"登记已联系"]);
     if(stage==="pending"||stage==="approved") choices.push(["candidate","退回修改"]);
     if(dueForVisit(item,today)) choices.push(["visit","记录回访"]);
     if(stage==="contacted") choices.push(["replied","登记回复"]);
@@ -208,6 +211,7 @@ function Progress({item,save,saving,eligible=true}:Actions&{item:Backlink;eligib
     else void save({action:"advance",id,next:action as Stage,note:fd.note,date:fd.date||undefined});
   }
   return <div className={s.section}>
+    {legacy&&<p className={s.hint}>历史赞助仅供追溯，停止广告询价及审批。</p>}
     {item.category==="gpu"&&<p className={s.hint}>GPU 仅准备建联问题，暂不发信、预约或付费。</p>}
     {action?<form className={s.form} onSubmit={submit}>
       <strong className={s.wide}>{choices.find(([k])=>k===action)?.[1]}</strong>

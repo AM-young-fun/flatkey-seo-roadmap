@@ -2,7 +2,7 @@
 
 import { sourcePriority } from "@/lib/backlink-scope";
 import { useState } from "react";
-import { budgetFor, costStages, estimate, money, type Backlink, type BacklinkResponse, type Quote } from "@/lib/backlink-types";
+import { budgetFor, canQuoteArticle, isArticleQuote, costStages, estimate, money, type Backlink, type BacklinkResponse, type Quote } from "@/lib/backlink-types";
 import { FeedbackButton as Button } from "./FeedbackButton";
 import s from "./BacklinkCosts.module.css";
 
@@ -55,7 +55,10 @@ function Calculation({ quote, data }: { quote: Offer; data: BacklinkResponse }) 
 function OfferForm({ item, month, data, save, saving }: Props) {
   const [values, setValues] = useState({ amount: "", extra: "0.00", visits: "", rate: "", cac: "", evidence: "" });
   const [submitted, setSubmitted] = useState(false);
+  const [email, setEmail] = useState(item.contact.includes("@") ? item.contact : "");
+  const [confirmed, setConfirmed] = useState(false);
   const quote: Offer = {
+    editorial: confirmed ? { email: email.trim(), noSelfSubmission: true, placement: "single_in_body" } : undefined,
     month, amountCents: hundredths(values.amount), extraCents: hundredths(values.extra),
     visits: /^\d+$/.test(values.visits.trim()) ? Number(values.visits) : NaN,
     rateBps: hundredths(values.rate), cacCents: hundredths(values.cac), evidence: values.evidence.trim(),
@@ -71,12 +74,17 @@ function OfferForm({ item, month, data, save, saving }: Props) {
   return <form noValidate className={s.form} onSubmit={event => {
     event.preventDefault();
     setSubmitted(true);
-    if (valid && quote.evidence && !saving) void save({ action: "offer", id: item.id, quote });
+    if (valid && quote.evidence && !saving && event.currentTarget.reportValidity() && confirmed) void save({ action: "offer", id: item.id, quote });
   }}>
-    <div className={s.row}>
-      <strong>新增报价</strong>
-      {item.priceCents !== undefined && <span>公开标价 {money(item.priceCents)} · 以实际报价为准</span>}
-    </div>
+    <strong>单条正文链接报价 · {item.sourceUrl}</strong>
+    <label>回复报价的编辑邮箱
+      <input className="ui-input" type="email" maxLength={254} required disabled={saving} value={email}
+        onChange={e => setEmail(e.target.value)}/>
+    </label>
+    <label className={s.attestation}>
+      <input type="checkbox" required checked={confirmed} disabled={saving} onChange={e => setConfirmed(e.target.checked)}/>
+      已核实无自助投稿入口，编辑回信仅对这篇文章中的一条正文链接报价，不含广告位、投流、加急或置顶。
+    </label>
     <div className={s.fields}>
       {(Object.keys(fields) as (keyof typeof fields)[]).map(field => {
         const error = (submitted || values[field]) && errors[field];
@@ -88,11 +96,11 @@ function OfferForm({ item, month, data, save, saving }: Props) {
         </label>;
       })}
     </div>
-    {valid && <Calculation quote={quote} data={data}/>}
+    {valid && confirmed && !!email.trim() && !!quote.evidence && <Calculation quote={quote} data={data}/>}
     <label>报价与流量依据
       <textarea className="ui-input" aria-label="报价与流量依据" rows={3} required maxLength={2000}
         disabled={saving} value={values.evidence} onChange={e => setValues({ ...values, evidence: e.target.value })}
-        aria-invalid={submitted && !quote.evidence} placeholder="记录报价来源、展示位置、周期、目标市场访问和转化依据"/>
+        aria-invalid={submitted && !quote.evidence} placeholder="记录编辑回信日期与凭证、正文段落、保留期限、链接属性、访问和转化依据"/>
       {submitted && !quote.evidence && <small className={s.error}>请补充报价与流量依据。</small>}
     </label>
     <div className={s.row}><span>送审暂不占用预算，核准后计入已承诺。</span>
@@ -108,8 +116,10 @@ function QuoteHistory({ item, data, save, saving, cost }: Props & { cost: Quote 
   const { state, month, visits, rateBps, cacCents } = cost;
   const total = cost.amountCents + cost.extraCents;
   const pending = state === "pending";
+  const article = isArticleQuote(item, cost);
   const editable = (pending || state === "reserved") && item.category !== "gpu" && item.stage !== "closed";
-  const reason = !sourcePriority(item,data.scope) ? "英西语主词、排名或原页未通过复核，暂停新承诺。" : !data.book.budget ? "尚未配置月度预算。" :
+  const reason = !article || !canQuoteArticle(item) ? "历史记录仅供核对，不参与正文报价审批。" :
+    !sourcePriority(item,data.scope) ? "英西语主词、排名或原页未通过复核，暂停新承诺。" : !data.book.budget ? "尚未配置月度预算。" :
     total > budgetFor(data.book, month).left ? "月度余额不足，请议价或延后。" :
     !visits || !rateBps || !cacCents ? "获客依据不足，请取消后补齐重报。" :
     item.publication && !["sponsored","both"].includes(item.publication.rel) ? "上线链接缺少 sponsored 标注。" : "";
@@ -118,17 +128,18 @@ function QuoteHistory({ item, data, save, saving, cost }: Props & { cost: Quote 
     <div className={s.row}><strong>{month} · {money(total)}</strong>
       <b className={pending ? s.warning : state === "paid" ? s.ok : undefined}>{costStages[state]}</b>
     </div>
+    <p>{article ? "单条正文链接 · " + cost.editorial?.email : "历史费用 · 未核实正文回价"}</p>
     <p>含税报价 {money(cost.amountCents)} · 额外费用 {money(cost.extraCents)}</p>
     <p>预计有效访客 {visits.toLocaleString("zh-CN")} 人 · 付费率 {rateBps / 100}% · 目标获客成本 {money(cacCents)}</p>
     <p className={s.note}>报价依据 · {cost.evidence}</p>
     {cost.decision && <p className={s.note}>审核意见 · {cost.decision}</p>}
     {cost.receipt && <p className={s.note}>付款凭证 · {cost.receipt}</p>}
-    {pending && <Calculation quote={cost} data={data}/>}
+    {pending && article && canQuoteArticle(item) && <Calculation quote={cost} data={data}/>}
     {editable && pending && reason && <p className={s.warning}>{reason}</p>}
     {editable && (!next ? <div className={s.actions}>
       <Button className="ui-button" disabled={saving} onClick={() => start("cancelled")}>取消报价</Button>
-      <Button className="ui-button-primary" disabled={saving || (pending && !!reason)}
-        onClick={() => start(pending ? "reserved" : "paid")}>{pending ? "核准报价" : "登记已付"}</Button>
+      {(!pending || article) && <Button className="ui-button-primary" disabled={saving || (pending && !!reason)}
+        onClick={() => start(pending ? "reserved" : "paid")}>{pending ? "核准报价" : "登记已付"}</Button>}
     </div> : <div className={s.confirm}>
       <strong>{decisions[next][0]} · {month} · {money(total)}</strong>
       <p>{next === "reserved" ? "确认后占用当月预算，不会下单或付款。" : next === "paid" ?
@@ -161,8 +172,10 @@ export function BacklinkCosts(props: Props) {
   if (item.category === "gpu") return <p className={s.hint}>GPU 仅准备建联材料，暂不接受付费合作。</p>;
   return <div className={s.root}>
     <section className={s.budget}>
-      <p><strong>{priority==="P0"?"P0 · Token 核心或本站前十，优先评估":priority==="P1"?"P1 · 其他核心，次优先":"暂缓核准 · 先核准英西语主词及原页状态"}</strong></p>
-      <p>按非广告引荐、注册与首次付费评估报价。优先级不代表预算批准，付费链接须标注 sponsored。</p>
+      {canQuoteArticle(item) && <p><strong>{priority==="P0"?"P0 · Token 核心或本站前十，优先评估":priority==="P1"?"P1 · 其他核心，次优先":"暂缓核准 · 先核准英西语主词及原页状态"}</strong></p>}
+      {item.channel === "editorial" ? <p>只收无自助入口的具体文章。先登记编辑邮件回复，再按引荐、注册与首次付费评估单条正文报价。付费链接须标注 sponsored。</p> :
+        <p>此渠道不接受报价。投流、广告位、加急审核和付费置顶均不纳入外链合作。</p>}
+      {!!item.priceCents && <p>历史公开标价 {money(item.priceCents)}，不计入正文报价。</p>}
       <div className={s.row}>
         <label>费用归属月
           <input type="month" className="ui-input" value={month} min="2000-01" max="2099-12" disabled={saving}
@@ -177,7 +190,7 @@ export function BacklinkCosts(props: Props) {
         </>}
     </section>
     {item.stage === "closed" ? <p>该来源已关闭，仅保留历史记录。</p> :
-      book.budget && validMonth && !existing && <OfferForm key={month} {...props} month={month}/>}
+      canQuoteArticle(item) && book.budget && validMonth && !existing && <OfferForm key={month} {...props} month={month}/>}
     {costs.length > 0 && <section className={s.history}><strong>报价记录 · {costs.length}</strong>
       {costs.map(cost => <QuoteHistory key={cost.id + cost.state} {...props} cost={cost}/>)}
     </section>}

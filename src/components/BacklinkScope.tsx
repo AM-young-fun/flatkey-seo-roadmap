@@ -25,7 +25,7 @@ type ScopeProps = {
 };
 type MatchedSource = { item:Backlink; eligible:boolean; reason:string; related:boolean };
 const marketNames = { US:"英语 · 美国", ES:"西语 · 西班牙", BR:"葡语 · 巴西" };
-const groupNames = { all:"全部目标", core:"核心词", token:"Token 核心词", other:"其他核心词", top:"本站前十词", priority:"P0 付费优先", normal:"P1 其他核心" };
+const groupNames = { all:"全部目标", core:"核心词", token:"Token 核心词", other:"其他核心词", top:"本站前十词", priority:"P0 正文询价优先", normal:"P1 其他核心" };
 type Group = keyof typeof groupNames;
 const coverageOptions = [
   { value:"", label:"全部范围与状态" },
@@ -138,7 +138,7 @@ function Keyword({target}:{target:BacklinkTarget}) {
   return <>
     <span className={styles.keyword} lang={target.language}>{target.keyword}</span>
     <div className={styles.tags}>
-      {paidPriority(target)&&<span data-type="paid">{paidPriority(target)==="P0"?"P0 付费优先":"P1 其他核心"}</span>}
+      {paidPriority(target)&&<span data-type="paid">{paidPriority(target)==="P0"?"P0 正文询价优先":"P1 其他核心"}</span>}
       {targetCategory(target)==="gpu"&&<span>GPU 仅备料</span>}
       {target.previousRank&&<span>历史前十 · 待复核</span>}
       {target.core&&<span data-type={target.token?"token":"core"}>{target.token?"Token 核心词":"其他核心词"}</span>}
@@ -297,7 +297,7 @@ function SpanishCoreImport({save,saving,reset}:Pick<ScopeProps,"save"|"saving">&
     void save({action:"addSpanishCore",items});
   }
   if (!open) return <div className={styles.addRow}>
-    <p className={styles.note}>仅建设美国英语和西班牙西语。免费覆盖全部核心词和本站前十词。付费优先 Token 核心词与本站前十词，其他核心词排在其后。GPU 只备料。排名换期保留原记录，历史名次不参与本期优先级。</p>
+    <p className={styles.note}>仅建设美国英语和西班牙西语。免费覆盖全部核心词和本站前十词。无自助投稿入口时，仅向编辑询问单条正文链接费用，优先 Token 核心词与本站前十词。排除广告。GPU 只备料。排名换期保留原记录，历史名次不参与本期优先级。</p>
     <Button className="ui-button" disabled={saving} onClick={()=>{reset();setOpen(true);}}><Plus size={15}/>添加西语核心词</Button>
   </div>;
   return <form className={styles.importer} onSubmit={submit}>

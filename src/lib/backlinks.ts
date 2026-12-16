@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { dueForVisit, budgetFor, publisher, money, stages, reviewDate, submissionMethods, visitLabels, type Backlink, type BacklinkBook, type BacklinkSeed, type Stage } from "./backlink-types";
+import { dueForVisit, budgetFor, canQuoteArticle, isArticleQuote, publisher, money, stages, reviewDate, submissionMethods, visitLabels, type Backlink, type BacklinkBook, type BacklinkSeed, type Stage } from "./backlink-types";
 import { seoToday, shiftDay } from "./seo-date-range";
 import { screeningOptions } from "./backlink-types";
 import { backlinkPage, comparisonKey, inCoverage, snapshotKey, spanishGatewayPages, type BacklinkScopeData, type GoogleSnapshot } from "./backlink-scope";
@@ -58,6 +58,9 @@ const id = required.max(180);
 const note = required.max(2000);
 const count = z.int().min(0).max(100_000_000);
 const quote = z.strictObject({
+  editorial: z.strictObject({
+    email: z.email().max(254), noSelfSubmission: z.literal(true), placement: z.literal("single_in_body"),
+  }),
   month: z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/), amountCents: count.positive(), extraCents: count,
   visits: count, rateBps: z.int().min(0).max(10000), cacCents: count, evidence: note,
 });
@@ -86,8 +89,12 @@ function publicResultKey(raw: string) {
   if (parsed.port || /[\s\\]/.test(raw) || !z.regexes.domain.test(host) ||
       /\.(?:internal|localhost|local|invalid|example|lan|test|home|arpa|onion)$/.test(host) ||
       (/^google\.(?:com|es)$/.test(host) && /^\/(?:url|search|aclk)\/?$/.test(parsed.pathname))) return;
+  return articleKey(raw);
+}
+function articleKey(raw: string) {
+  const parsed = new URL(raw);
   parsed.hash = "";
-  parsed.hostname = host;
+  parsed.hostname = publicHost(raw);
   parsed.pathname = parsed.pathname.replace(/\/+$/, "");
   for (const key of [...parsed.searchParams.keys()]) {
     if (/^(utm_|gclid$|fbclid$)/i.test(key)) parsed.searchParams.delete(key);
@@ -266,6 +273,8 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
       if (row.profile && row.profile.checkedAt > today) reject("核查日期不能晚于今天。");
       const key = publisher(row.sourceUrl);
       if (keys.has(key)) continue;
+      if (row.channel === "sponsor" || row.priceCents)
+        reject("请移除广告赞助和公开标价。正文报价须在收到编辑回复后单独登记。");
       if (ids.has(row.id)) reject("来源编号与已有记录冲突，请检查导入文件。");
       ids.add(row.id);
       keys.add(key);
@@ -291,6 +300,7 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
   switch (op.action) {
     case "create":
     case "edit": {
+      if (op.values.channel === "sponsor") reject("广告赞助渠道已停用。");
       if (item.stage !== "candidate") reject("审核中及已审核的资料已锁定，请先退回修改。");
       if (op.values.profile && op.values.profile.checkedAt > today) reject("核查日期不能晚于今天。");
       const key = publisher(op.values.sourceUrl);
@@ -309,6 +319,8 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
     }
     case "advance": {
       if (!transitions[item.stage].includes(op.next)) reject("当前状态不支持此操作。");
+      if (item.channel === "sponsor" && !["closed","candidate","replied"].includes(op.next))
+        reject("历史赞助记录不能再送审、批准或建联。");
       if (gpu && !["closed","candidate"].includes(op.next)) reject("GPU 仅准备建联材料。");
       if (op.next === "pending") requireDraft(item);
       if (op.next === "closed" && item.expenses.some(e => e.state === "reserved" || e.state === "pending"))
@@ -347,7 +359,7 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
       break;
     case "offer": {
       if (!book.budget) reject("请先导入月度预算。");
-      if (gpu || item.stage === "closed") reject("该记录不接受付费合作。");
+      if (!canQuoteArticle(item)) reject("只登记具体英西语文章中单条正文链接的编辑邮件回价，请先记录回复。");
       if (item.expenses.some(e => e.month === op.quote.month && e.state !== "cancelled"))
         reject("该来源本月已有报价，请沿原报价处理或取消后重新送审。");
       item.expenses.unshift({ ...op.quote, id: crypto.randomUUID(), state: "pending" });
@@ -358,9 +370,12 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
       const cost = item.expenses.find(c => c.id === op.quoteId);
       if (!cost || !["pending","reserved"].includes(cost.state)) reject("报价已处理或不存在。");
       if (op.next === "reserved") {
-        if (cost.state !== "pending" || gpu || item.stage === "closed") reject("该报价不能通过。");
+        if (cost.state !== "pending" || !canQuoteArticle(item) || !isArticleQuote(item, cost))
+          reject("仅可核准已确认无自助入口、由编辑邮件回复的单条正文链接报价。");
         if (!cost.visits || !cost.rateBps || !cost.cacCents) reject("请补充获客依据后再送审。");
         if (cost.amountCents + cost.extraCents > budgetFor(book, cost.month).left) reject("本月已付与待付合计将超过预算上限，请先议价或调整月份。");
+        if (item.publication && articleKey(item.publication.url) !== articleKey(item.sourceUrl))
+          reject("已上线页面与正文报价文章不符。");
         if (item.publication && !["sponsored","both"].includes(item.publication.rel)) reject("已上线链接不符合赞助标注要求。");
         cost.decision = op.note;
       } else if (op.next === "paid") {
@@ -375,6 +390,8 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
       if (!["contacted","replied"].includes(item.stage) || gpu) reject("需先记录实际联系或提交情况。");
       if (item.watch && op.date < item.watch.submittedAt) reject("上线时间不能早于提交日期。");
       if (op.date > today || publisher(op.url) !== publisher(item.sourceUrl)) reject("请核对上线日期和来源域名。");
+      if (item.expenses.some(e => isArticleQuote(item, e) && (e.state === "paid" || e.state === "reserved")) &&
+          articleKey(op.url) !== articleKey(item.sourceUrl)) reject("请核对报价所对应的具体文章。");
       if ((item.channel === "sponsor" || item.expenses.some(e => e.state === "paid" || e.state === "reserved")) &&
           !["sponsored","both"].includes(op.rel)) reject("赞助展示需要核实 sponsored 标注。");
       item.stage = "live";
