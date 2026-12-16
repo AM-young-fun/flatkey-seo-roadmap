@@ -52,7 +52,7 @@
 }
 .header .navLink { height: 100%; }
 .navLink svg, .logout svg { flex: none; stroke-width: 1.75; }
-.header .navLink:is(:hover, [aria-current="page"]) { color: var(--ui-primary); }
+.header .navLink:is(:hover, :active, [aria-current="page"], :has([data-navigation-pending])) { color: var(--ui-primary); }
 .nav > .navLink::after {
   position: absolute;
   inset: auto 0 -1px;
@@ -63,7 +63,7 @@
   transform-origin: left;
   transition: transform .3s var(--fk-motion);
 }
-.nav > .navLink:is(:hover, [aria-current="page"])::after { transform: scaleX(1); }
+.nav > .navLink:is(:hover, [aria-current="page"], :has([data-navigation-pending]))::after { transform: scaleX(1); }
 .tools { margin-left: auto; }
 .tools .navLink, .logout button, .menuButton {
   flex: none;

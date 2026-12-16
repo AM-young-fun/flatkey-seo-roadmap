@@ -1,8 +1,8 @@
-import { Suspense } from "react";
+import { WorkspaceFrame } from "@/components/WorkspaceFrame";
 import { SeoWorkWorkspace } from "@/components/SeoWorkWorkspace";
 
 export const metadata = { title: "发布记录 · Flatkey SEO" };
 
 export default function Page() {
-  return <Suspense fallback={<p role="status">正在读取发布记录…</p>}><SeoWorkWorkspace view="deliveries" /></Suspense>;
+  return <WorkspaceFrame active="deliveries" title="发布记录"><SeoWorkWorkspace view="deliveries" framed /></WorkspaceFrame>;
 }

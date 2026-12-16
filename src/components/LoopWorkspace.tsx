@@ -1,5 +1,7 @@
 "use client";
 
+import { PageLoading } from "./PageLoading";
+
 import { SeoAnchor } from "./SeoAnchor";
 import Link from "@/components/AppLink";
 import { useSearchParams } from "next/navigation";
@@ -214,6 +216,11 @@ export function LoopWorkspace(){
   const [revision,setRevision]=useState(0);
   const data=payload?.full===full?payload.data:null;
   useEffect(()=>{
+    const refresh=()=>{ if(!saving&&!loading)setRevision(value=>value+1) };
+    window.addEventListener("seo-loop-refresh",refresh);
+    return ()=>window.removeEventListener("seo-loop-refresh",refresh);
+  },[saving,loading]);
+  useEffect(()=>{
     const id=++seq.current;
     const c=new AbortController();
     async function fetchData(){
@@ -257,6 +264,6 @@ export function LoopWorkspace(){
     {view==="rules"?<Rules/>:data?(view==="rankings"?<RankingView key={initial} initial={initial} report={data.reports.find(r=>r.rankings)}/>:view==="inbox"?<Inbox data={data} busy={loading||saving} change={change}/>:<>
       {report&&<div className={s.row}><span>{data.reports.find(r=>r.id===report)?.title||"本期回执已移出最近列表"}</span><Link className={s.link} href={"/results?view="+view}>查看全部</Link></div>}
       <FollowUps key={view+initial+report} data={report?{...data,reports:data.reports.filter(r=>r.id===report)}:data} view={view} busy={loading||saving} change={change} initial={initial}/>
-    </>):!error?<div role="status" className={s.empty}>正在读取已核实的结果…</div>:null}
+    </>):!error?<PageLoading label="正在读取已核实的结果…" />:null}
   </div>;
 }

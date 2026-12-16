@@ -82,7 +82,7 @@ export function PageHeader({ active }: {
         </div>
       </nav>
       <div className={styles.utilities}>
-        <LoopBell active={active === "results"} />
+        <LoopBell active={active === "results"} onOpen={() => setMenuOpen(false)} />
         {preview ? <span className={styles.preview}><CircleCheck size={13} aria-hidden="true" />本地预览</span>
           : <form className={styles.logout} action="/api/auth/logout" method="post"
             onSubmit={() => { dashboardStore.clear(); clientReadCache.clear(); }}>

@@ -30,7 +30,7 @@ Module._load = function(name, parent, ...rest) {
   }
   if (name === "./AppLink" || name === "@/components/AppLink") return { __esModule:true, default:({ children,prefetch:_prefetch,...props }) => React.createElement("a",props,children) };
   if (name === "./PageHeader" || name === "./UiSelect" || name === "./FeedbackButton") return { PageHeader:()=>React.createElement("nav",{ "aria-label":"主导航" }), UiSelect:props=>React.createElement("select",{"aria-label":props["aria-label"]}), FeedbackButton:()=>null };
-  if (name === "./SeoDateControl") return { useSeoRange:()=>({ range:activeRange, comparison:null, ready:rangeReady, isDefault:automaticRange }),
+  if (name === "./SeoDateControl") return { listDateParamKeys:["range","rangeStart","rangeEnd"], useSeoRange:()=>({ range:activeRange, comparison:null, ready:rangeReady, isDefault:automaticRange }),
     SeoDateControl:({pending,value,cutoffOnly})=>React.createElement("button",{"aria-label":cutoffOnly ? "选择统计截止日期" : "选择时间", "aria-busy":pending||undefined},
       cutoffOnly ? "统计截至 " + value.range.end : value.range.start + " — " + value.range.end),
     useSeoListDateRange:()=>({ preset:new URLSearchParams(listQuery).get("range") ?? "week", range:activeRange, apply:applyListRange }),
@@ -572,4 +572,43 @@ test("page traffic defaults to one model table with its total and keeps article 
   } finally {
     fixtures.delete(query);
   }
+});
+
+test("the workspace keeps navigation, heading and inline rows while a route is suspended",()=>{
+  const { WorkspaceFrame } = require("../src/components/WorkspaceFrame.tsx");
+  const Deferred = () => { throw new Promise(()=>{}); };
+  for(const [active,title] of [["work","工作任务"],["deliveries","发布记录"],["optimization-effects","优化效果"],["results","消息中心"]]){
+    const html=render(React.createElement(WorkspaceFrame,{active,title},React.createElement(Deferred)));
+    assert.match(html,/<main[^>]*><nav aria-label="主导航"/);
+    assert.ok(html.includes(">"+title+"</h1>"));
+    assert.match(html,/data-page-loading="local" role="status"/);
+  }
+});
+
+test("a retry after a settled empty read still shows the work list loading state",()=>{
+  listRead={hasSettled:true,pending:true,loading:true};
+  try {
+    const html=render(React.createElement(SeoWorkWorkspace,{framed:true}));
+    assert.match(html,/aria-label="搜索工作任务"/);
+    assert.match(html,/data-page-loading="local" role="status" aria-label="正在读取工作任务"/);
+    assert.doesNotMatch(html,/<main|<nav aria-label="主导航"/);
+  } finally {listRead=undefined;}
+});
+
+test("effects table consistently distinguishes missing bindings and rank evidence",()=>{
+  const { OptimizationEffects }=require("../src/components/OptimizationEffects.tsx");
+  const rows=["ja","zh","es"].map((lang,i)=>{
+    const url="https://flatkey.ai/"+lang+"/blog/example";
+    const binding=i===1?null:{keyword:"AI API",site:"flatkey.ai",country:i?"ES":"JP",language:lang,url};
+    return {page:{site:"flatkey.ai",url,title:"Example"},version:{id:String(i),date:"2026-12-10"},binding,
+      ranking:i===2?{binding,position:13.2,source:"gsc",checkedAt:"2026-12-12"}:null};
+  });
+  const key="/api/seo/optimized-pages?start="+activeRange.start+"&end="+activeRange.end;
+  fixtures.set(key,{view:"list",rows,total:3,page:1,pageCount:1,partial:false});
+  try {
+    const html=render(React.createElement(OptimizationEffects));
+    assert.equal((html.match(/<th scope="col"/g)??[]).length,6);
+    assert.equal((html.match(/<td /g)??[]).length,18);
+    for(const text of ["日语","中文","西班牙语","未绑定","暂无数据","均位 13.2","GSC"]) assert.ok(html.includes(text),text);
+  } finally {fixtures.delete(key);}
 });

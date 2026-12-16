@@ -17,7 +17,6 @@ main:has(> [data-seo-workspace]) {
   line-height: 1.55;
   color: var(--text);
 }
-main:has(> [data-seo-workspace]) [data-page-loading="local"] { inset: var(--fk-header-height) 0 0; }
 main:has(> [data-seo-workspace]) h1 {
   margin-block-start: 0;
   color: var(--text);

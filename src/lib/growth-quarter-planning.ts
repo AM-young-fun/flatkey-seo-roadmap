@@ -48,7 +48,7 @@ const compatibleMarketBudgetSchema = z.union([marketResearchBudgetSchema, quarte
 export const deliveryBudgetSchema = budget(DELIVERY_WEIGHTS);
 export const businessDeliveryBudgetSchema = budget(BUSINESS_DELIVERY_WEIGHTS);
 const compatibleDeliveryBudgetSchema = z.union([deliveryBudgetSchema, businessDeliveryBudgetSchema]);
-export const quarterPlanningInputSchema = z.object({
+const quarterPlanningSchema = (mode: "input" | "stored") => z.object({
   version: planningVersionSchema, sourceVersion: z.string().regex(/^[a-f0-9]{64}$/),
   targetUnit: z.literal("normalized_original_word").optional(),
   title: z.string().min(1).max(300), targetIds: z.array(growthLogicalTargetIdSchema).min(1).max(20000),
@@ -76,13 +76,14 @@ export const quarterPlanningInputSchema = z.object({
   if (next) {
     const calendarIds = new Set(value.calendar?.map(row => row.targetId));
     if (!value.calendar || calendarIds.size !== size || value.targetIds.some(targetId => !calendarIds.has(targetId))
-      || !quarterCalendarDatesValid(value.calendar, value.executionStart, value.executionEnd)) ctx.addIssue({ code: "custom", message: "1000个原词须逐项配对Ahrefs证据及窗口内真实工作日" });
+      || !quarterCalendarDatesValid(value.calendar, value.executionStart, value.executionEnd, mode)) ctx.addIssue({ code: "custom", message: "1000个原词须逐项配对Ahrefs证据及窗口内真实工作日" });
     if (value.researchBudget.total !== size || value.researchBudget.offset) ctx.addIssue({ code: "custom", message: "新季度研究总量须为1000词" });
   } else if (value.calendar) ctx.addIssue({ code: "custom", message: "现有日历只适用于新季度版本" });
 });
+export const quarterPlanningInputSchema = quarterPlanningSchema("input");
 export type QuarterPlanningInput = z.infer<typeof quarterPlanningInputSchema>;
 export const quarterPlanningStoredSchema = z.object({
-  revision: z.number().int().positive(), plan: quarterPlanningInputSchema, hash: z.string().regex(/^[a-f0-9]{64}$/), submittedAt: z.iso.datetime({ offset: true }),
+  revision: z.number().int().positive(), plan: quarterPlanningSchema("stored"), hash: z.string().regex(/^[a-f0-9]{64}$/), submittedAt: z.iso.datetime({ offset: true }),
   approval: z.object({ actor: z.literal("human"), approvedAt: z.iso.datetime({ offset: true }), hash: z.string().regex(/^[a-f0-9]{64}$/), reason: detail }).strict().nullable(),
 }).strict();
 export const planStrategyAllocationSchema = z.object({
