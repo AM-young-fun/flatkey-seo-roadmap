@@ -7,7 +7,9 @@ from analyze import ROOT, action, dump, proper, report, value
 
 
 def split_reports(day, stage, payload):
-    if not re.fullmatch("[a-z][a-z0-9-]{0,68}[a-z0-9]", stage) or "--" in stage or stage in {"weekly", "daily", "astra"}:
+    if (not re.fullmatch("[a-z][a-z0-9-]{0,68}[a-z0-9]", stage) or "--" in stage
+            or stage in {"weekly","weekly-batches","weekly-candidates","daily","astra"}
+            or stage.startswith("weekly-part-")):
         raise ValueError("use a separate stage slug")
     def field(item, key, limit=480):
         raw = item[key]

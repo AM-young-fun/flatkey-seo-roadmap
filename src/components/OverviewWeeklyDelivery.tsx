@@ -1,7 +1,7 @@
 "use client";
 
 import type { WeeklyDelivery } from "@/lib/seo-overview-progress";
-import { chartNumber } from "./OverviewCharts";
+import { chartNumber, OverviewRetry } from "./OverviewCharts";
 import { useOverviewRead } from "./useSeoAnalytics";
 import styles from "./SeoOverview.module.css";
 
@@ -10,8 +10,7 @@ export function OverviewWeeklyDelivery() {
   const week = read.data?.weeks[0];
   return <section className={styles.delivery} aria-labelledby="weekly-delivery" aria-busy={read.pending || undefined}>
     <h2 id="weekly-delivery">最近一周博客与落地页交付</h2>
-    {read.error ? <div className="loadError" role="alert"><span>{read.error}</span>
-      <button type="button" onClick={read.retry}>重试交付记录</button></div>
+    {read.error ? <OverviewRetry read={read} label="重试交付记录" />
       : !read.data ? <p className={styles.deliveryNote} role="status">正在读取交付记录…</p>
       : !week ? <p className={styles.deliveryNote}>暂无交付记录。</p>
       : <dl className={styles.deliveryMetrics}>

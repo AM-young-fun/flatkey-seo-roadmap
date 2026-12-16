@@ -24,7 +24,7 @@
 
 原 `scripts/seo-blog-plan-check.cjs` 支持完整业务周日历：`{range:{start:"实际周五日期",end:"随后周四日期"},workdays:["逐个实际工作日"],evidence:{sourceUrl:"真实官方HTTPS来源",checkedAt:"真实ISO时间"}}`。业务日历不把周五写成生产 `weekStart`；脚本只读两个原周一计划，按任务原 `dueAt` 所属计划核对每日 ModelFit US/en 博客，不把两桶的周目标相加。离线 `--snapshot` 使用两份原快照组成的数组。候选加 `--stage=candidate`，正式计划使用默认 scheduled 检查；旧 Monday 日历仅保留历史兼容。
 
-本机领取脚本与平台共用 `scripts/lib/seo-workday.cjs` 的既有假日及补班日历，避免把官方补班周末误当休息日。工作日18:30前仍显示当日补齐跟进，18:30起顺延至下一实际工作日。该日期是跟进安排，不能当作任务已经验收的回执。
+本机领取脚本与平台共用 `scripts/lib/seo-workday.cjs` 的假日日历。只在北京时间周一至周五且不是法定假日的日期执行，最早 10:15。周末即使调休补班也跳过。工作日 18:30 前仍显示当日补齐跟进，18:30 起顺延至下一实际工作日。该日期是跟进安排，不能当作任务已经验收的回执。
 
 ## 本次自动化衔接
 

@@ -1,41 +1,36 @@
 import type { Metadata } from "next";
 import { isAuthEnabled } from "@/lib/auth";
-import { Brand } from "@/components/Brand";
+import Image from "next/image";
+import header from "@/components/PageHeader.module.css";
+import { LoginForm } from "./LoginForm";
+import styles from "./Login.module.css";
 
 export const metadata: Metadata = {
-  title: "登录 - SEO 洞察"
+  title: "登录 · Flatkey SEO"
 };
 
 type LoginPageProps = {
   searchParams: Promise<{
     error?: string;
-    next?: string;
+    next?: string | string[];
   }>;
 };
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const params = await searchParams;
-  const nextPath = params.next && params.next.startsWith("/") ? params.next : "/";
+  const nextPath = typeof params.next === "string" && params.next.startsWith("/") && !params.next.startsWith("//") && !params.next.includes("\\") ? params.next : "/";
   const hasError = params.error === "1";
 
   return (
-    <main className="loginShell">
-      <section className="loginPanel">
-        <div>
-          <div className="brand loginBrand"><Brand /></div>
-          <h1>登录</h1>
+    <main className={`loginShell ${styles.shell}`}>
+      <section className={`loginPanel ${styles.panel}`} aria-labelledby="login-heading">
+        <div className={header.brand}>
+          <Image src="/flatkey-mark.svg" alt="" width={30} height={30} unoptimized priority />
+          <span className={header.wordmark}>flatkey</span>
+          <span className={header.product}>SEO</span>
         </div>
-        <form action={`/api/auth/login?next=${encodeURIComponent(nextPath)}`} className="loginForm" method="post">
-          <label>
-            <span>密码</span>
-            <input autoComplete="current-password" name="password" required type="password" />
-          </label>
-          {hasError ? <p className="loginError">密码错误</p> : null}
-          {!isAuthEnabled() ? <p className="loginHint">当前未设置 LOGIN_PWD，登录保护未启用。</p> : null}
-          <button className="primaryButton" type="submit">
-            登录
-          </button>
-        </form>
+        <h1 id="login-heading">登录工作台</h1>
+        <LoginForm nextPath={nextPath} hasError={hasError} enabled={isAuthEnabled()} />
       </section>
     </main>
   );

@@ -55,7 +55,7 @@ export function GrowthHotspotWorkspace({ topicKey, listPage = 1 }: { topicKey?: 
       <h2>{topic?.title ?? (topicKey ? "热点话题详情" : "近期热点话题")}</h2>
       {data ? <p>任务业务周 {data.businessWeek.start}—{data.businessWeek.end}（北京时间）</p> : null}
       {topic ? <p>{topic.site} · {topic.topicId ? "已关联 TopicMap" : "事件记录 · TopicMap 待关联"}</p> : null}
-    </div></div>
+    </div><Link className={styles.textLink} href="/results?view=hot">查看热点任务 →</Link></div>
     {read.error ? <p role="alert">热点记录读取失败：{read.error}<button className={styles.more} onClick={read.retry}>重试</button></p>
       : !data ? <p role="status">正在读取热点记录…</p>
       : data.kind === "topics" ? (data.topics.length ? <div className={styles.tableScroll}><table className={styles.table}>
@@ -64,7 +64,7 @@ export function GrowthHotspotWorkspace({ topicKey, listPage = 1 }: { topicKey?: 
           <th scope="row"><Link className={styles.topicName} href={hotspotHref(data.pagination.page, row.key)} prefetch={false}>{row.title}<ArrowUpRight size={14} aria-hidden="true" /></Link>{row.topicId ? null : <small>事件记录 · TopicMap 待关联</small>}</th>
           <td>{row.site}</td><td>{row.keywordCount}</td><td>{row.taskCount}</td><td><time dateTime={row.latestEventAt}>{eventDate.format(new Date(row.latestEventAt))}</time></td>
         </tr>)}</tbody>
-      </table></div> : <p className={styles.empty}>当前没有已保存的热点研究记录。</p>)
+      </table></div> : <p className={styles.empty}>当前没有已保存的热点研究记录。已安排的制作进度可在「热点任务」中查看。</p>)
       : !topic ? <p className={styles.empty}>未找到该热点话题。</p>
       : <div className={styles.tableScroll}><table className={styles.table}><thead><tr><th>原始热点词</th><th>事件与研究证据</th><th>方向与进度</th><th>关联原任务与页面</th></tr></thead><tbody>{data.items.map(item => <tr key={item.id}>
         <th scope="row"><strong>{item.keyword}</strong>{item.title !== topic.title && item.title !== item.keyword ? <small>{item.title}</small> : null}<small>{item.country ?? "市场待核"} / {item.language ?? "语种待核"}</small>{topic.topicId && item.quarterTargetId ? <Link className={styles.textLink} href={`/topics/${encodeURIComponent(topic.topicId)}?${new URLSearchParams({ site: item.site, target: item.quarterTargetId })}`}>对应季度关键词 →</Link> : null}</th>

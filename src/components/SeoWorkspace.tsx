@@ -44,7 +44,7 @@ export function SeoWorkspace({ view = "pages" }: { view?: "pages" }) {
     </div>
     <PageCatalog category={category} categoryLabel={categories.find(([id]) => id === category)?.[1] ?? "全部页面"} range={context.range} comparison={context.comparison} categoryControl={
       <UiSelect className={styles.category} aria-label="页面分类" value={category} onChange={value => filter("category", value)}
-        options={[...PAGE_CATEGORIES, ...linkedCategories.filter(([id]) => id === category)].map(([value, label]) => ({ value, label }))} />
+        options={categories.map(([value, label]) => ({ value, label }))} />
     } />
     <SeoBusinessAnalytics range={context.range} onCohortRangeSelect={range => context.update(range, null)} />
     <details className={styles.pageSupplement} open={panel === "optimizations"} onToggle={event => { const open = event.currentTarget.open; if (open !== (panel === "optimizations")) filter("panel", open ? "optimizations" : ""); }}>

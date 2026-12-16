@@ -1,7 +1,7 @@
 "use client";
 import type { OverviewKeywordSummary, OverviewTrafficGoal } from "@/lib/overview-summary";
 import type { SeoReadState } from "./useSeoAnalytics";
-import { ChartPanel, chartNumber } from "./OverviewCharts";
+import { ChartPanel, chartNumber, OverviewRetry } from "./OverviewCharts";
 import closeout from "./OverviewCloseout.module.css";
 import { CLOSEOUT_TRAFFIC_TARGET, closeoutCoreGoals, closeoutCoreKeywords } from "@/lib/seo-quarter-targets";
 import { OverviewMarketKeywordPlan } from "./OverviewMarketKeywordPlan";
@@ -71,19 +71,15 @@ export function OverviewReadFailure({ title, error, retry }: { title: string; er
 
 export function OverviewGoalSection({ traffic }: { traffic: SeoReadState<OverviewTrafficGoal> }) {
   return <OverviewGoalCharts traffic={traffic.data}
-    trafficStatus={traffic.error ? <div className="loadError" role="alert"><span>{traffic.error}</span><button type="button" onClick={traffic.retry}>重新加载</button></div>
+    trafficStatus={traffic.error ? <OverviewRetry read={traffic} />
       : traffic.loading ? <p role="status">正在读取季度流量目标…</p> : undefined} />;
-}
-
-function KeywordReadError({ error, retry }: { error: string; retry: () => void }) {
-  return <div className="loadError" role="alert"><span>{error}</span><button type="button" onClick={retry}>重新加载</button></div>;
 }
 
 export function OverviewKeywordProgress({ growth }: { growth: SeoReadState<OverviewKeywordSummary> }) {
   return <>
     <RankingTrend chartsOnly overview />
     <ChartPanel id="core-keywords" title="核心关键词明细" className={closeout.panel}>
-      {growth.error && <KeywordReadError error={growth.error} retry={growth.retry} />}
+      {growth.error && <OverviewRetry read={growth} />}
       {growth.data?.marketKeywordNote && <p role="status" className={closeout.context}>{growth.data.marketKeywordNote}</p>}
       <OverviewMarketKeywordPlan core={growth.data?.core ?? defaultCoreKeywords} measurements={growth.data?.marketKeywords ?? []}
         rankStatus={growth.loading ? "loading" : growth.error ? "failed" : "ready"} />

@@ -1,10 +1,11 @@
 "use client";
 
 import { SeoAnchor } from "./SeoAnchor";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { automationDate, type AutomationSchedulePage, type AutomationScheduleRow } from "@/lib/seo-automation-schedule";
 import { useSeoRead } from "./useSeoAnalytics";
+import { PageLoading } from "./PageLoading";
 import { FeedbackButton } from "./FeedbackButton";
 import { SeoTablePagination } from "./SeoTablePagination";
 import styles from "./SeoAutomationSchedule.module.css";
@@ -39,8 +40,11 @@ function SchedulePlans({ plans, title }: { plans: AutomationScheduleRow[]; title
 }
 
 function ExecutionReceipts({ data }: { data: AutomationSchedulePage }) {
-  return <section className={styles.history} id="recent-runs" aria-labelledby="receipt-heading">
-    <h2 id="receipt-heading">最近执行回执</h2>
+  return <section className={styles.history} id="recent-runs" tabIndex={-1} aria-labelledby="receipt-heading">
+    <div className={styles.historyHeading}>
+      <h2 id="receipt-heading">最近执行回执</h2>
+      <SeoAnchor href="#automation-schedule-title" className={styles.jump}>返回任务安排</SeoAnchor>
+    </div>
     <p className={styles.note}>按开始时间显示最近读回的工作流和服务器检查。各阶段独立记录，调度检查完成不代表业务任务成功。</p>
     {data.evidenceNote ? <p className={styles.error} role="status">{data.evidenceNote}</p>
       : data.executionEvidence === "unavailable" ? <p className={styles.error} role="status">执行记录暂不可读取。</p> : null}
@@ -58,11 +62,18 @@ function ExecutionReceipts({ data }: { data: AutomationSchedulePage }) {
 /** Read-only. No provider calls or job control actions. */
 export function SeoAutomationSchedule() {
   const [page, setPage] = useState(1);
-  const { data, error, retry, pending } = useSeoRead<AutomationSchedulePage>(
-    `/api/operations?view=schedule&page=${page}`, { showFeedback: false, ttlMs: 15_000 });
+  const heading = useRef<HTMLHeadingElement>(null);
+  const { data: current, previousData, error, retry, pending } = useSeoRead<AutomationSchedulePage>(
+    `/api/operations?view=schedule&page=${page}`, { showFeedback: false, ttlMs: 15_000, keepPreviousData: true });
+  const data = current ?? previousData;
+  function changePage(next: number) {
+    setPage(next);
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: "start" });
+  }
   return <section className={styles.root} aria-labelledby="automation-schedule-title">
     <div className={styles.heading}>
-      <div><h2 id="automation-schedule-title">全部定时任务安排</h2>
+      <div><h2 id="automation-schedule-title" tabIndex={-1} ref={heading}>全部定时任务安排</h2>
         <p className={styles.note}>北京时间 · 工作日 10:15 起执行，周末与法定假日跳过，节后 11:00 补查。下次计划按已保存的配置推算。实际启停以执行端为准。</p>
         {data && <p className={styles.meta}>
           <span>Codex 配置核对 <Timestamp value={data.configurationVerifiedAt} /></span>
@@ -71,17 +82,18 @@ export function SeoAutomationSchedule() {
       </div>
       <div className={styles.controls}>
         {data && <SeoAnchor href="#recent-runs" className={styles.jump}>执行回执</SeoAnchor>}
-        <FeedbackButton onClick={retry} className={styles.refresh} pending={pending} pendingLabel="正在刷新…">
+        <FeedbackButton onClick={retry} className={styles.refresh} pending={pending} pendingLabel={previousData ? "正在翻页…" : data ? "正在刷新…" : "正在读取…"}>
           <RefreshCw size={14} aria-hidden="true" />刷新安排
         </FeedbackButton>
       </div>
     </div>
     {error ? <div className={styles.error} role="alert"><strong>任务安排暂时无法读取</strong><p>{error}</p>
-      {page > 1 ? <FeedbackButton className={styles.refresh} onClick={() => setPage(1)}>回到第一页</FeedbackButton> : null}
+      {page > 1 ? <FeedbackButton className={styles.refresh} onClick={() => changePage(1)}>回到第一页</FeedbackButton> : null}
     </div>
-      : !data ? <p className={styles.empty} role="status">正在读取任务安排…</p>
+      : !data ? <div className={styles.loading}><PageLoading label="正在读取任务安排…" /></div>
       : <div className={styles.layout}>
-        <div className={styles.plans}>
+        <div className={styles.plans} aria-busy={pending} inert={Boolean(previousData)}>
+          {!data.rows.length && <p className={styles.empty} role="status">暂无定时任务安排。</p>}
           {groups.map(({ location, title }) => {
             const rows = data.rows.filter(row => row.executionLocation === location);
             if (!rows.length) return null;
@@ -89,7 +101,7 @@ export function SeoAutomationSchedule() {
               <h3>{title}</h3><SchedulePlans plans={rows} title={title} />
             </section>;
           })}
-          <SeoTablePagination pagination={data} onPage={setPage} />
+          <SeoTablePagination pagination={data} onPage={changePage} />
         </div>
         <ExecutionReceipts data={data} />
       </div>}

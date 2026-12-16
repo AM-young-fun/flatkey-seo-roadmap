@@ -1,0 +1,11 @@
+.shell { min-height:100dvh; grid-template-columns:minmax(0,1fr); padding:16px; }
+.shell .panel { min-width:0; gap:20px; padding:clamp(22px,5vw,36px); border-radius:10px; }
+.panel > div:first-child { margin:0; }
+.panel > div:first-child span { display:inline; }
+.panel h1 { margin:0; font-size:22px; font-weight:600; line-height:1.35; }
+.panel p { margin:0; line-height:1.6; font-weight:400; overflow-wrap:anywhere; }
+.panel form label > span { font-size:13px; color:var(--ui-text); font-weight:500; }
+.panel form input,.panel form button { min-height:44px; font-size:14px; }
+.panel form input[aria-invalid="true"] { border-color:#b23a3a; }
+.panel form button { margin-top:6px; }
+@media (max-width:600px) { .panel form input { font-size:16px; } }

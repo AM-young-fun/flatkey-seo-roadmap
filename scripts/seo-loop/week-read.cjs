@@ -48,6 +48,23 @@ function failure(e) {
   return String(e?.message??'').match(/^[45]\d\d\b/)?.[0] ??
     (e?.name==='TimeoutError' ? 'timeout' : 'unavailable');
 }
+function publications(snap,key) {
+  return snap.publications.filter(r=>r.siteDomain==="flatkey.ai"&&!r.deletedAt&&["published","verified"].includes(r.status))
+    .map(r=>({...keep(r,["id","siteDomain","taskId","country","keyword","kind","language","pageUrl","sourcePublicationId","publishedAt","contentVersion","status"]),weekStart:key}));
+}
+// Only read the storage weeks of unresolved source publications, never old plans as new work.
+async function localeWeeks(client,keys,today) {
+  const results=[];
+  for(const key of new Set(keys)){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(key)||key>today||shift(key,0)!==key||new Date(key).getUTCDay()!==1)throw Error('invalid source week');
+    try{
+      const snap=await client.week(key);
+      if(snap?.storage!=='database'||snap.weekStart!==key||!Array.isArray(snap.publications))throw Error('invalid snapshot');
+      results.push({weekStart:key,publications:publications(snap,key)});
+    }catch(e){results.push({weekStart:key,error:failure(e)});}
+  }
+  return results;
+}
 async function readWeeks(client, asOf) {
   const ranges = selectWeeks(asOf);
   const keys = [...new Set(ranges.flatMap(w=>w.weekKeys))];
@@ -58,8 +75,8 @@ async function readWeeks(client, asOf) {
         return {key,error:'invalid_production_snapshot'};
       }
       return {key,generatedAt:snap.generatedAt??null,plan:snap.plan??null,tasks:snap.tasks,
-        publications:(snap.publications??[]).filter(r=>r.siteDomain==="flatkey.ai"&&!r.deletedAt&&["published","verified"].includes(r.status))
-          .map(r=>keep(r,["id","siteDomain","taskId","country","keyword","kind","language","pageUrl","sourcePublicationId","publishedAt","contentVersion","status"]))};
+        publications:Array.isArray(snap.publications)?publications(snap,key):[],
+        missingPublications:!Array.isArray(snap.publications)};
     } catch (e) { return {key,error:failure(e)}; }
   }));
   const allTasks = new Map();
@@ -110,7 +127,7 @@ async function readWeeks(client, asOf) {
   return {schemaVersion:2,publications,status:issues.length?'partial':'completed',asOf,timeZone:'Asia/Shanghai',
     source:'GET /api/seo/workflow?week=YYYY-MM-DD',buckets:buckets.map(b=>({weekStart:b.key,generatedAt:b.generatedAt??null,
       planId:b.plan?.id??null,version:b.plan?.version??null,range:b.plan?.targets?.executionRange??null,
-      count:b.tasks?.length??null,error:b.error??null})),weeks,issues};
+      count:b.tasks?.length??null,missingPublications:!!b.missingPublications,error:b.error??null})),weeks,issues};
 }
 function save(receipt) {
   const folder=path.join(__dirname,'data',receipt.runDate);
@@ -137,12 +154,17 @@ function save(receipt) {
 }
 async function main() {
   const now=new Date(),args=process.argv.slice(2);
-  if(args.length && (args.length!==2 || args[0]!=='--as-of')) throw Error('invalid arguments');
-  const asOf=args[1]??day(now);
+  const recheck=args[0]==='--locale-weeks'&&args.length>1;
+  if(!recheck&&args.length && (args.length!==2 || args[0]!=='--as-of')) throw Error('invalid arguments');
+  const asOf=recheck?day(now):args[1]??day(now);
   selectWeeks(asOf);
   let client;
   try {client=require('../seo-thursday-20261126/runtime.cjs');}
   catch {client={week:async()=>{throw Error('read client unavailable')}};}
+  if(recheck){
+    console.log(JSON.stringify(await localeWeeks(client,args.slice(1),asOf)));
+    return;
+  }
   const record=await readWeeks(client,asOf);
   record.startedAt=now.toISOString();
   record.observedAt=new Date().toISOString();
@@ -153,5 +175,5 @@ async function main() {
       planStatus:w.planStatus,count:w.counts.total,flatkey:w.counts.flatkey.total,gaps:w.gaps.length})),issues:record.issues}));
   if(record.status!=='completed') process.exitCode=2;
 }
-module.exports={selectWeeks,readWeeks};
-if(require.main===module) main().catch(()=>{console.error('Read-only plan audit failed. Usage: week-read.cjs [--as-of YYYY-MM-DD]');process.exitCode=1;});
+module.exports={selectWeeks,readWeeks,localeWeeks};
+if(require.main===module) main().catch(()=>{console.error('Read-only audit failed. Usage: week-read.cjs [--as-of YYYY-MM-DD | --locale-weeks YYYY-MM-DD ...]');process.exitCode=1;});

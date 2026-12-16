@@ -1,0 +1,30 @@
+.content { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; overflow-wrap:anywhere; }
+.content > section:global(.dailyPanel) { margin:0; min-width:0; }
+.content h2 { margin:0 0 12px; }
+.content p { color:var(--muted); line-height:1.7; }
+.content [role="status"] { margin:12px 0 0; padding:10px 12px; background:var(--fk-tint); color:var(--text); border-radius:var(--ui-radius); }
+.content details { border-top:1px solid var(--border); margin-top:16px; padding-top:14px; }
+.content summary { cursor:pointer; width:fit-content; font-weight:500; }
+.content summary:hover { color:var(--ui-primary); }
+.content textarea { display:block; width:100%; min-height:160px; resize:vertical; margin:12px 0; font-family:monospace; }
+.content input[type="file"] { display:block; width:fit-content; max-width:100%; color:var(--muted); font-size:0; }
+.content input[type="file"]::file-selector-button {
+  padding:8px 14px; min-height:var(--ui-control-height); margin-right:10px;
+  border:1px solid var(--ui-border); border-radius:var(--ui-radius);
+  background:var(--surface); color:var(--ui-text); cursor:pointer;
+}
+/* The selected filename is shown with its preview, even after clearing the picker for retries. */
+.content input[type="file"]::file-selector-button { font-size:13px; }
+.content input[type="file"]:not(:disabled):hover::file-selector-button { color:var(--ui-primary); border-color:var(--ui-hover-border); }
+.content input[type="file"]:disabled::file-selector-button { cursor:wait; color:var(--ui-disabled-text); }
+.content .file,.content details + div { margin:12px 0 0; }
+.content ul { max-height:320px; overflow:auto; padding-left:20px; }
+.content pre { max-height:320px; overflow:auto; }
+.content :global(.pageAuditActions) label { display:flex; gap:10px; align-items:center; }
+.content :global(.pageAuditActions) input { min-width:0; flex:1; }
+.content :global(.ant-space-item) { min-width:0; max-width:100%; }
+@media (max-width:600px) {
+  .content :global(.pageAuditActions) label { flex-direction:column; align-items:stretch; width:100%; }
+  .content :global(.pageAuditActions) button,.content button:global(.ui-button-primary),.content button:global(.ui-button),.content button:global(.ant-btn) { width:100%; min-height:42px; }
+  .content input[type="text"],.content textarea { font-size:16px; }
+}

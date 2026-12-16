@@ -6,12 +6,12 @@ import { SeoAnchor } from "./SeoAnchor";
 import Link from "@/components/AppLink";
 import { useSearchParams } from "next/navigation";
 import { ArrowUpRight, Languages, Bell, BookmarkCheck, CircleCheck, Clock3, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, ListChecks, RefreshCw, Search, TrendingUp, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SeoLoopAction, SeoLoopDecision, SeoLoopEntry, SeoLoopRanking, SeoLoopResponse } from "@/lib/seo-loop";
 import s from "./LoopWorkspace.module.css";
 
-const views = { inbox:"消息中心", work:"增长跟进", hot:"热点任务", locales:"多语言交付", rankings:"排名维护", weekly:"周计划", rules:"制作与复查规则" };
-type View = keyof typeof views;
+import { views, loopView, type View } from "@/lib/seo-loop-views";
+
 const states = { pending:"待处理", follow:"跟进中", observe:"观察中", done:"已完成" };
 const markets: Record<string,string> = { US:"美国",ES:"西班牙",BR:"巴西",JP:"日本",FR:"法国",VN:"越南",ID:"印尼",DE:"德国",RU:"俄罗斯",SG:"新加坡",CN:"中国" };
 const number = (v: number | null) => v == null ? "—" : v.toLocaleString("zh-CN");
@@ -20,20 +20,39 @@ type Change = (data: Record<string,unknown>) => Promise<boolean>;
 function OpenPage({url, title}:{url: string; title?: string}) {
   return <SeoAnchor className={s.link} href={url} target="_blank" rel="noopener noreferrer">{title || path(url)} <ExternalLink size={13} aria-hidden /></SeoAnchor>;
 }
-function Pager({index,count,size,change}:{index:number;count:number;size:number;change:(n:number)=>void}) {
-  const pages = Math.ceil(count/size);
-  return pages <= 1 ? null : <div className={s.pager}><span>{number(count)} 项</span>
-    <button className={s.icon} aria-label="上一页" disabled={index<=0} onClick={()=>change(index-1)}><ChevronLeft size={16}/></button>
-    <span>{index+1} / {pages}</span><button className={s.icon} aria-label="下一页" disabled={index>=pages-1} onClick={()=>change(index+1)}><ChevronRight size={16}/></button>
-  </div>;
+function focusStart(node: HTMLElement | null) {
+  if(!node) return;
+  node.focus({preventScroll:true});
+  requestAnimationFrame(()=>{if(document.activeElement===node)node.scrollIntoView({block:"start"})});
 }
 
-function RankingView({report,initial}:{report?:SeoLoopEntry;initial:string}) {
+function Pager({index,count,size,change}:{index:number;count:number;size:number;change:(n:number)=>void}) {
+  const pages = Math.ceil(count/size);
+  return pages <= 1 ? null : <nav className={s.pager} aria-label="列表分页"><span>{number(count)} 项</span>
+    <button className={s.icon} aria-label="上一页" disabled={index<=0} onClick={()=>change(index-1)}><ChevronLeft size={16}/></button>
+    <span>{index+1} / {pages}</span><button className={s.icon} aria-label="下一页" disabled={index>=pages-1} onClick={()=>change(index+1)}><ChevronRight size={16}/></button>
+  </nav>;
+}
+
+const rankId = (r: SeoLoopRanking) => JSON.stringify([r.keyword,r.market,r.url]);
+
+function RankingView({report,initial,pageUrl}:{report?:SeoLoopEntry;initial:string;pageUrl:string}) {
   const [search, setSearch] = useState(initial);
-  const [band, setBand] = useState(initial?"all":"ranked");
+  const defaultBand = pageUrl ? "all" : "ranked";
+  const [band, setBand] = useState(initial?"all":defaultBand);
   const [index, setIndex] = useState(0);
-  const [selected, setSelected] = useState<SeoLoopRanking | null>(null);
-  const rows = useMemo(()=>report?.rankings ?? [],[report]);
+  const [selectedId, setSelected] = useState("");
+  const trigger = useRef<HTMLButtonElement>(null);
+  const detail = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const detailId = useId();
+  useEffect(()=>{
+    if(selectedId) focusStart(detail.current);
+  },[selectedId]);
+  const rows = useMemo(()=>{
+    const snapshot=report?.rankings ?? [];
+    return pageUrl ? snapshot.filter(row=>row.url===pageUrl) : snapshot;
+  },[report,pageUrl]);
   const data = useMemo(()=>{
     const q = search.toLowerCase().trim();
     return rows.filter(r=>{
@@ -51,34 +70,50 @@ function RankingView({report,initial}:{report?:SeoLoopEntry;initial:string}) {
   if (!report?.rankings) return <div className={s.empty}>尚未收到排名快照。采集完成后将显示实查名次和页面搜索词。</div>;
   const size=15;
   const pg=Math.max(0,Math.min(index,Math.ceil(data.length/size)-1));
-  const reset=()=>{setIndex(0);setSelected(null)};
+  const visible=data.slice(pg*size,pg*size+size);
+  const selected=selectedId ? visible.find(r=>rankId(r)===selectedId) : undefined;
+  const reset=()=>{setIndex(0);setSelected("")};
+  function closeDetail() {
+    setSelected("");
+    const row=trigger.current;
+    row?.focus({preventScroll:true});
+    requestAnimationFrame(()=>{if(row && document.activeElement===row)row.scrollIntoView({block:"nearest"})});
+  }
   const siblings=selected ? rows.filter(r=>r.url===selected.url && r.rank) : [];
   const ranked=rows.filter(r=>r.rank);
   return <>
     <div className={s.meta}>{report.window} · {number(ranked.length)} 个实查词 · {number(new Set(ranked.map(r=>r.url)).size)} 个排名页</div>
     <div className={s.filters}>
-      <label className={s.field}><Search size={16} aria-hidden /><input aria-label="搜索原词或网址" placeholder="搜索原词或网址" value={search} onChange={e=>{setSearch(e.target.value);reset()}}/></label>
+      <label className={s.field}><Search size={16} aria-hidden /><input type="search" aria-label="搜索原词或网址" placeholder="搜索原词或网址" value={search} onChange={e=>{setSearch(e.target.value);reset()}}/></label>
       <select aria-label="排名范围" value={band} onChange={e=>{setBand(e.target.value);reset()}}>
         <option value="ranked">全部实查排名</option><option value="1-3">第 1–3 名</option><option value="4-10">第 4–10 名</option><option value="11-20">第 11–20 名</option>
         <option value="21-50">第 21–50 名</option><option value="51-100">第 51–100 名</option><option value="loss">较上期下降</option><option value="gsc">仅 GSC 观察</option><option value="history">历史排名待核</option><option value="all">全部记录</option>
       </select>
-      <span className={s.count}>{number(data.length)} 组</span>
+      {(search||band!==defaultBand)&&<button className={s.btn} onClick={()=>{setSearch("");setBand(defaultBand);reset()}}>清除筛选</button>}
+      <span className={s.count} role="status">{number(data.length)} 组</span>
     </div>
-    {selected && <section className={s.detail} aria-label="同页关键词">
-      <div className={s.top}><strong>{selected.keyword} · {markets[selected.market]}</strong><button className={s.icon} aria-label="关闭同页关键词" onClick={()=>setSelected(null)}><X size={16}/></button></div>
-      <OpenPage url={selected.url}/><p>{selected.rank ? "实查第 "+selected.rank+" 名 · "+selected.checkedAt?.slice(0,10) : selected.source==="历史待核" ? "本期暂无回执 · 上次实查 "+selected.checkedAt?.slice(0,10) : "GSC 发现词 · 暂无同市场同原词同页的实查名次"}{selected.prior ? " · 上期第 "+selected.prior+" 名":""}</p>
+    {selected && <section className={s.detail} aria-label="同页关键词" id={detailId} ref={detail} tabIndex={-1}
+      onKeyDown={event=>{if(event.key==="Escape"){event.preventDefault();closeDetail()}}}>
+      <div className={s.top}><strong>{selected.keyword} · {markets[selected.market]??selected.market}</strong><button className={s.icon} aria-label="关闭同页关键词" onClick={closeDetail}><X size={16}/></button></div>
+      <OpenPage url={selected.url}/><p>{selected.rank ? "实查第 "+selected.rank+" 名 · "+(selected.checkedAt?.slice(0,10) || "时间待核") : selected.source==="历史待核" ? "本期暂无回执 · 上次实查 "+(selected.checkedAt?.slice(0,10) || "时间待核") : "GSC 发现词 · 暂无同市场同原词同页的实查名次"}{selected.prior ? " · 上期第 "+selected.prior+" 名":""}</p>
       {siblings.length>0 && <div className={s.siblings}>{siblings.slice(0,24).map(r=><span key={JSON.stringify([r.market,r.keyword])}>{markets[r.market]??r.market} · #{r.rank} {r.keyword}</span>)}{siblings.length>24 && <span>共 {siblings.length} 个实查词</span>}</div>}
-      <div className={s.row}><button className={s.link} onClick={()=>{setSearch(selected.url);setBand("all");reset()}}>查看同页全部查询</button>
-      <Link className={s.link} href={"/results?view=work&q="+encodeURIComponent(path(selected.url))}>关联跟进 <ArrowUpRight size={14}/></Link></div>
+      <div className={s.row}>{pageUrl===selected.url?<button className={s.link} onClick={()=>{setSearch("");setBand("all");reset();focusStart(panel.current)}}>查看同页全部查询</button>
+        :<Link className={s.link} href={"/results?view=rankings&pageUrl="+encodeURIComponent(selected.url)}>查看同页全部查询</Link>}
+      <Link className={s.link} href={"/results?view=work&pageUrl="+encodeURIComponent(selected.url)}>关联跟进 <ArrowUpRight size={14}/></Link></div>
     </section>}
-    <div className={s.panel}>
+    <div className={s.panel} tabIndex={-1} ref={panel} role="region" aria-label="排名记录">
       <div className={s.rankHead}><span>原词与实际页面</span><span>市场</span><span>实查名次</span><span>展示</span><span>点击</span><span>GSC 均位</span></div>
       {!data.length && <div className={s.empty}>当前条件下没有记录。</div>}
-      {data.slice(pg*size,pg*size+size).map(r=><button type="button" className={s.rankRow} key={JSON.stringify([r.keyword,r.market,r.url])} onClick={()=>{setSelected(r);document.getElementById("growth-top")?.scrollIntoView({block:"start"})}} aria-expanded={r===selected}>
+      {visible.map(r=><button type="button" className={s.rankRow} key={rankId(r)}
+        onClick={event=>{
+          if (r===selected) return closeDetail();
+          trigger.current=event.currentTarget;
+          setSelected(rankId(r));
+        }} aria-expanded={r===selected} aria-controls={r===selected?detailId:undefined}>
         <span className={s.cell}><strong>{r.keyword}</strong><small>{path(r.url)}</small></span>
         <span>{markets[r.market]??r.market}</span><span data-caption="名次">{r.rank ? "#"+r.rank : "—"}</span><span data-caption="展示">{number(r.impressions)}</span><span data-caption="点击">{number(r.clicks)}</span><span data-caption="均位">{number(r.position)}</span>
       </button>)}
-      <Pager index={pg} count={data.length} size={size} change={n=>{setIndex(n);setSelected(null)}} />
+      <Pager index={pg} count={data.length} size={size} change={n=>{setIndex(n);setSelected("");focusStart(panel.current)}} />
     </div>
     <p className={s.meta}>实查名次来自已保存的 DataForSEO 自然结果。GSC 指标只合并同市场、同词、同网址记录，均位按展示加权。横线表示缺少证据。点击一行查看同页其他词。</p>
   </>;
@@ -89,30 +124,41 @@ function ActionCard({entry,item,change,busy}:{entry:SeoLoopEntry;item:SeoLoopAct
   const [decision,setDecision]=useState<SeoLoopDecision>(current.decision);
   const [note,setNote]=useState(current.note);
   const [open,setOpen]=useState(false);
-  const changed=decision!==current.decision || note!==current.note;
+  const changed=decision!==current.decision || note.trim()!==current.note;
+  const detailsId=useId();
+  const requiresNote=decision!=="pending"&&!note.trim();
   const stage=item.kind.includes("工具验收") && item.url?.startsWith("https://flatkey.ai/tools/");
   return <article className={s.article}>
-    <button className={s.head} type="button" onClick={()=>setOpen(!open)} aria-expanded={open}>
+    <button className={s.head} type="button" onClick={()=>setOpen(!open)} aria-expanded={open} aria-controls={open?detailsId:undefined}>
       <span className={s.cell}><span className={s.eyebrow}>{item.kind} <span>· {entry.day}</span></span><strong>{item.title}</strong><small>{item.reason}</small></span>
       <span className={s.status} data-status={current.decision}>{states[current.decision]}</span>
       <ChevronDown className={open ? s.turn:undefined} size={17} aria-hidden/>
     </button>
-    {open && <div className={s.expand}>
+    {open && <div className={s.expand} id={detailsId}>
       <p><b>下一步</b> {item.next}</p>
       <div className={s.row}>{item.url && (stage ? <OpenPage url={item.url.replace("https://flatkey.ai","https://staging-website.flatkey.ai")} title="验收测试页"/> : <OpenPage url={item.url}/>)}
       {stage && item.url && <OpenPage url={item.url.replace("https://flatkey.ai/","https://staging-website.flatkey.ai/es/")} title="西语测试页"/>}
       {item.taskId && <Link className={s.link} href={"/work/"+encodeURIComponent(item.taskId)}>查看原任务 <ArrowUpRight size={14}/></Link>}
-      {item.url && !stage && <Link className={s.link} href={"/results?view=rankings&q="+encodeURIComponent(path(item.url))}>同页排名 <ArrowUpRight size={14}/></Link>}</div>
+      {item.url && !stage && <Link className={s.link} href={"/results?view=rankings&pageUrl="+encodeURIComponent(item.url)}>同页排名 <ArrowUpRight size={14}/></Link>}</div>
       <form className={s.edit} onSubmit={async e=>{e.preventDefault();await change({action:"decision",id:entry.id,version:entry.version,actionId:item.id,decision,note:note.trim()})}}>
-        <select aria-label="跟进状态" value={decision} onChange={e=>setDecision(e.target.value as SeoLoopDecision)}>{Object.entries(states).map(([k,label])=><option key={k} value={k}>{label}</option>)}</select>
-        <textarea aria-label="处理记录" rows={2} maxLength={500} placeholder={decision==="done"?"请记录已核实的结果和证据":"写下负责人、动作及下次复查日期"} value={note} onChange={e=>setNote(e.target.value)}/>
-        <button className={s.primary} disabled={busy||!changed||decision!=="pending"&&!note.trim()}>保存跟进</button>
+        <select disabled={busy} aria-label="跟进状态" value={decision} onChange={e=>setDecision(e.target.value as SeoLoopDecision)}>{Object.entries(states).map(([k,label])=><option key={k} value={k}>{label}</option>)}</select>
+        <textarea disabled={busy} required={decision!=="pending"} aria-label="处理记录" rows={2} maxLength={500} placeholder={decision==="done"?"请记录已核实的结果和证据":"写下负责人、动作及下次复查日期"} value={note} onChange={e=>setNote(e.target.value)}/>
+        <button className={s.primary} disabled={busy||!changed||requiresNote}>保存跟进</button>
       </form>
-      <small>跟进记录与原任务共享链接。原任务的审批和发布状态单独核验。</small>
+      <small role="status">{requiresNote?"请填写处理记录后保存。":"跟进记录与原任务共享链接。原任务的审批和发布状态单独核验。"}</small>
     </div>}
   </article>;
 }
-function FollowUps({data,view,change,busy,initial}:{data:SeoLoopResponse;view:View;change:Change;busy:boolean;initial:string}) {
+function reportGroup(id:string) {
+  if(/^seo-loop-\d{8}$/.test(id))return "排名与流量";
+  if(id.includes("-locales"))return "多语言交付";
+  if(id.includes("-hotspot"))return "热点任务";
+  if(id.includes("-models"))return "模型与官网";
+  if(id.includes("-weekly"))return "周计划";
+  return "其他复查";
+}
+function FollowUps({data,view,change,busy,initial,pageUrl}:{data:SeoLoopResponse;view:View;change:Change;busy:boolean;initial:string;pageUrl:string}) {
+  const panel=useRef<HTMLDivElement>(null);
   const [q,setQ]=useState(initial);
   const [kind,setKind]=useState("");
   const [state,setState]=useState("");
@@ -125,14 +171,21 @@ function FollowUps({data,view,change,busy,initial}:{data:SeoLoopResponse;view:Vi
       if(view==="weekly" && !entry.id.includes("-weekly"))continue;
       for(const item of entry.actions) {
         if(view==="hot"&&!item.kind.includes("热点")&&!entry.id.includes("-hotspot"))continue;
+        if(pageUrl && item.url!==pageUrl)continue;
         if(seen.has(item.id))continue;
         seen.add(item.id);
         items.push({entry,item});
       }
     }
     return items;
-  },[data,view]);
-  const items=list.filter(({entry,item})=>(!state||(entry.decisions[item.id]?.decision??"pending")===state)&&(!kind||item.kind===kind)&&[item.title,item.reason,item.url,item.taskId,item.next].some(v=>v?.toLowerCase().includes(q.toLowerCase().trim())));
+  },[data,view,pageUrl]);
+  const query=q.toLowerCase().trim();
+  const groups = new Map<string, number>();
+  if (view === "work") for (const { entry } of list) {
+    const group = reportGroup(entry.id);
+    groups.set(group, (groups.get(group) ?? 0) + 1);
+  }
+  const items=list.filter(({entry,item})=>(!state||(entry.decisions[item.id]?.decision??"pending")===state)&&(!kind||"kind:"+item.kind===kind||"group:"+reportGroup(entry.id)===kind)&&[item.title,item.reason,item.url,item.taskId,item.next].some(v=>v?.toLowerCase().includes(query)));
   const size=12, pg=Math.min(index,Math.max(0,Math.ceil(items.length/size)-1));
   const locales=data.reports.find(e=>e.id.includes("-locales"));
   const weekly=data.reports.find(e=>e.id.includes("-weekly"));
@@ -144,15 +197,19 @@ function FollowUps({data,view,change,busy,initial}:{data:SeoLoopResponse;view:Vi
       <dl>{weekly.sections.map(({title,body},i)=><div key={i}><dt>{title}</dt><dd>{body}</dd></div>)}</dl>
     </details>}
     <div className={s.filters}>
-      <label className={s.field}><Search size={16} aria-hidden/><input aria-label="跟进搜索" value={q} onChange={e=>{setQ(e.target.value);setIndex(0)}} placeholder="搜索关键词、网址或工作任务"/></label>
-      <select aria-label="事项类型" value={kind} onChange={e=>{setKind(e.target.value);setIndex(0)}}><option value="">全部类型</option>{[...new Set(list.map(i=>i.item.kind))].map(k=><option key={k}>{k}</option>)}</select>
+      <label className={s.field}><Search size={16} aria-hidden/><input type="search" aria-label="跟进搜索" value={q} onChange={e=>{setQ(e.target.value);setIndex(0)}} placeholder="搜索关键词、网址或工作任务"/></label>
+      <select aria-label="事项类型" value={kind} onChange={e=>{setKind(e.target.value);setIndex(0)}}><option value="">全部类型</option>
+        {groups.size>1&&<optgroup label="按来源">{Array.from(groups,([name,count])=><option key={name} value={"group:"+name}>{name} · {count} 项</option>)}</optgroup>}
+        <optgroup label="按事项">{[...new Set(list.map(i=>i.item.kind))].map(k=><option key={k} value={"kind:"+k}>{k}</option>)}</optgroup>
+      </select>
       <select aria-label="筛选跟进状态" value={state} onChange={e=>{setState(e.target.value);setIndex(0)}}><option value="">全部状态</option>{Object.entries(states).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
-      <span className={s.count}>{items.length} 项</span>
+      {(q||kind||state)&&<button className={s.btn} onClick={()=>{setQ("");setKind("");setState("");setIndex(0)}}>清除筛选</button>}
+      <span className={s.count} role="status">{items.length} 项</span>
     </div>
-    <div className={s.panel}>
-      {items.slice(pg*size,pg*size+size).map(({item,entry})=><ActionCard key={entry.id+item.id+entry.version} item={item} entry={entry} change={change} busy={busy}/>)}
+    <div className={s.panel} tabIndex={-1} ref={panel} role="region" aria-label="跟进事项">
+      {items.slice(pg*size,pg*size+size).map(({item,entry})=><ActionCard key={JSON.stringify([entry.id,item.id,entry.decisions[item.id]])} item={item} entry={entry} change={change} busy={busy}/>)}
       {!items.length&&<div className={s.empty}>当前条件下没有跟进事项。</div>}
-      <Pager count={items.length} size={size} index={pg} change={setIndex}/>
+      <Pager count={items.length} size={size} index={pg} change={n=>{setIndex(n);focusStart(panel.current)}}/>
     </div>
   </>;
 }
@@ -161,27 +218,35 @@ function Inbox({data,change,busy}:{data:SeoLoopResponse;change:Change;busy:boole
   const [unread,setUnread]=useState(false);
   const [open,setOpen]=useState("");
   const reports=data.reports.filter(e=>!unread||!e.read);
+  const panel=useRef<HTMLDivElement>(null);
+  const [index,setIndex]=useState(0);
+  const size=12, pg=Math.min(index,Math.max(0,Math.ceil(reports.length/size)-1));
+  function filter(next:boolean) {
+    if(unread===next) return;
+    setUnread(next);setIndex(0);setOpen("");
+  }
   return <>
-    <div className={s.filters}><button className={s.btn} aria-pressed={!unread} onClick={()=>setUnread(false)}>全部结果</button>
-      <button className={s.btn} aria-pressed={unread} onClick={()=>setUnread(true)}>未读 {data.unread}</button>
+    <div className={s.filters}><button className={s.btn} aria-pressed={!unread} onClick={()=>filter(false)}>全部结果</button>
+      <button className={s.btn} aria-pressed={unread} onClick={()=>filter(true)}>未读 {data.unread}</button>
       <span className={s.count}>近 120 天 · 团队共享阅读状态</span>
     </div>
-    <div className={s.panel}>
-      {reports.map(r=><article key={r.id} className={s.article}>
+    <div className={s.panel} tabIndex={-1} ref={panel} role="region" aria-label="结果列表">
+      {reports.slice(pg*size,pg*size+size).map(r=><article key={r.id} className={s.article}>
         <div className={s.inboxRow}>
-          <button className={s.head} type="button" onClick={()=>setOpen(open===r.id?"":r.id)} aria-expanded={open===r.id}>
+          <button className={s.head} type="button" onClick={()=>setOpen(open===r.id?"":r.id)} aria-expanded={open===r.id} aria-controls={open===r.id?r.id:undefined}>
             <span className={s.cell}><span className={s.eyebrow}>{!r.read&&<b className={s.unread}>未读</b>} {r.day}</span><strong>{r.title}</strong><small>{r.summary}</small></span>
             <ChevronDown className={open===r.id?s.turn:undefined} size={17} aria-hidden/>
           </button>
-          <button type="button" className={s.mark} disabled={busy} onClick={()=>change({action:"read",id:r.id,version:r.version,read:!r.read})}>{r.read?"标为未读":"标为已读"}</button>
+          <button type="button" className={s.mark} disabled={busy} aria-label={(r.read?"标为未读 ":"标为已读 ")+r.title} onClick={()=>change({action:"read",id:r.id,version:r.version,read:!r.read})}>{r.read?"标为未读":"标为已读"}</button>
         </div>
-        {open===r.id&&<div className={s.expand}>
+        {open===r.id&&<div className={s.expand} id={r.id}>
           <small>{r.window} · 版本 {r.version}</small>
           <dl>{r.sections.map(({title,body},i)=><div key={i}><dt>{title}</dt><dd>{body}</dd></div>)}</dl>
           <div className={s.row}>{r.actions.length>0&&<Link className={s.link} href={"/results?view="+(r.id.includes("-locales")?"locales":r.id.includes("-hotspot")?"hot":r.id.includes("-weekly")?"weekly":"work")+"&report="+encodeURIComponent(r.id)}>查看本期 {r.actions.length} 项跟进 <ArrowUpRight size={14}/></Link>}
-          {/^seo-loop-\d{8}$/.test(r.id) && <Link className={s.link} href="/results?view=rankings">排名明细 <ArrowUpRight size={14}/></Link>}</div>
+          {/^seo-loop-\d{8}$/.test(r.id) && <Link className={s.link} href="/results?view=rankings">最新排名明细 <ArrowUpRight size={14}/></Link>}</div>
         </div>}
       </article>)}
+      <Pager count={reports.length} size={size} index={pg} change={n=>{setIndex(n);setOpen("");focusStart(panel.current)}}/>
       {!reports.length&&<div className={s.empty}><CircleCheck size={20}/>{unread?"已读完所有新结果":"暂无已保存的运行结果"}</div>}
     </div>
   </>;
@@ -202,11 +267,13 @@ function Rules(){
   return <div className={s.panel}>{rules.map(([name,text],i)=><details key={name} className={s.rule} open={i===0}><summary>{name}</summary><p>{text}</p></details>)}</div>;
 }
 export function LoopWorkspace(){
-  const params=useSearchParams(),raw=params.get("view")||"inbox";
-  const view:View=Object.hasOwn(views,raw)?raw as View:"inbox";
+  const params=useSearchParams(),view=loopView(params.get("view"));
   const initial=params.get("q")||"";
   const report=params.get("report");
   const full=view==="rankings";
+  const rulesOnly=view==="rules";
+  const pageUrl=full||view==="work" ? params.get("pageUrl")||"" : "";
+  const filterKey=JSON.stringify([view,initial,report,pageUrl]);
   const [payload,setPayload]=useState<{full:boolean;data:SeoLoopResponse}|null>(null);
   const [error,setError]=useState("");
   const [loading,setLoading]=useState(false);
@@ -221,49 +288,60 @@ export function LoopWorkspace(){
     return ()=>window.removeEventListener("seo-loop-refresh",refresh);
   },[saving,loading]);
   useEffect(()=>{
+    if (rulesOnly) return;
     const id=++seq.current;
     const c=new AbortController();
+    const timer=window.setTimeout(()=>{
+      c.abort();
+      if(id===seq.current){setError("读取超时，请重试。");setLoading(false)}
+    },60_000);
     async function fetchData(){
       setLoading(true);setError("");setSuccess("");
       try{
         const r=await fetch("/api/seo/loop"+(full?"?rankings=1":"?archive=1"),{cache:"no-store",signal:c.signal});
         if(!r.ok)throw Error("读取失败，请确认登录和服务状态。");
-        const v=await r.json();
-        if(!Array.isArray(v.reports))throw Error("回执格式不完整，请重试。");
-        if(seq.current===id){setPayload({full,data:v});window.dispatchEvent(new CustomEvent("seo-loop-unread",{detail:v.unread}))}
-      }catch(e){if(!c.signal.aborted)setError((e as Error).message)}
-      finally{if(id===seq.current)setLoading(false)}
+        const v=await r.json().catch(()=>null);
+        if(!Array.isArray(v?.reports))throw Error("回执格式不完整，请重试。");
+        if(seq.current===id&&!c.signal.aborted){setPayload({full,data:v});window.dispatchEvent(new CustomEvent("seo-loop-unread",{detail:v.unread}))}
+      }catch(e){if(!c.signal.aborted)setError(e instanceof TypeError?"连接失败，请检查网络后重试。":(e as Error).message)}
+      finally{window.clearTimeout(timer);if(id===seq.current)setLoading(false)}
     }
     void fetchData();
-    return ()=>c.abort();
-  },[revision,full]);
+    return ()=>{window.clearTimeout(timer);c.abort()};
+  },[revision,full,rulesOnly]);
   const change:Change=async body=>{
     if(saving||loading)return false;
     const id=++seq.current;
     setSaving(true);setError("");setSuccess("");
     try{
       const r=await fetch("/api/seo/loop?archive=1",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-      const v=await r.json();
-      if(!r.ok)throw Error(r.status===409?"这条结果已更新，请刷新后核对。":v.message||"未能保存该操作。");
+      const v=await r.json().catch(()=>null);
+      if(!r.ok)throw Error(r.status===409?"这条结果已更新，请刷新后核对。":v?.message||"未能保存该操作。");
+      if(!Array.isArray(v?.reports))throw Error("未收到完整回执，请刷新核对后再操作。");
       if(seq.current===id){
         setPayload({full:false,data:v});setSuccess(body.action==="read"?"阅读状态已更新":"跟进已保存");
         window.dispatchEvent(new CustomEvent("seo-loop-unread",{detail:v.unread}));
       }
       return true;
-    }catch(e){setError((e as Error).message);return false}
+    }catch(e){
+      if(seq.current===id)setError(e instanceof TypeError?"未确认保存结果，请刷新核对后再操作。":(e as Error).message);
+      return false;
+    }
     finally{setSaving(false)}
   };
   const icons={inbox:Bell,work:ListChecks,hot:TrendingUp,locales:Languages,rankings:BookmarkCheck,weekly:Clock3,rules:CircleCheck};
   return <div className={s.wrap} id="growth-top">
     <div className={s.top}><h1>{views[view]}</h1><div className={s.row}><Link href="/work" className={s.link}>工作任务 <ArrowUpRight size={15}/></Link>
-      <button className={s.icon} type="button" disabled={loading||saving} aria-label="刷新结果" onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/></button></div></div>
+      {!rulesOnly&&<button className={s.icon} type="button" disabled={loading||saving} aria-label="刷新结果" title="刷新结果" aria-busy={loading} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16} className={loading?"feedback-spinner":undefined}/></button>}</div></div>
     <nav className={s.tabs} aria-label="结果与跟进">{Object.entries(views).map(([id,title])=>{
       const Icon=icons[id as View]; return <Link key={id} prefetch={false} href={"/results?view="+id} aria-current={id===view?"page":undefined}><Icon size={15} aria-hidden/>{title}</Link>;
     })}</nav>
-    {error&&<p role="alert" className={s.warn}>{error}</p>}{success&&<p className={s.success} role="status">{success}</p>}
-    {view==="rules"?<Rules/>:data?(view==="rankings"?<RankingView key={initial} initial={initial} report={data.reports.find(r=>r.rankings)}/>:view==="inbox"?<Inbox data={data} busy={loading||saving} change={change}/>:<>
-      {report&&<div className={s.row}><span>{data.reports.find(r=>r.id===report)?.title||"本期回执已移出最近列表"}</span><Link className={s.link} href={"/results?view="+view}>查看全部</Link></div>}
-      <FollowUps key={view+initial+report} data={report?{...data,reports:data.reports.filter(r=>r.id===report)}:data} view={view} busy={loading||saving} change={change} initial={initial}/>
+    {!rulesOnly&&error&&<div role="alert" className={s.warn}>{error} <button className={s.link} disabled={loading||saving} onClick={()=>setRevision(v=>v+1)}>重新读取</button></div>}
+    {!rulesOnly&&success&&<p className={s.success} role="status">{success}</p>}
+    {pageUrl&&<div className={s.scope}><span>仅此页面 · {path(pageUrl)}</span><Link className={s.link} href={"/results?view="+view}>查看全部</Link></div>}
+    {view==="rules"?<Rules/>:data?(view==="rankings"?<RankingView key={filterKey} initial={initial} pageUrl={pageUrl} report={data.reports.find(r=>r.rankings)}/>:view==="inbox"?<Inbox data={data} busy={loading||saving} change={change}/>:<>
+      {report&&<div className={s.scope}><span>{data.reports.find(r=>r.id===report)?.title||"本期回执已移出最近列表"}</span><Link className={s.link} href={"/results?view="+view}>查看全部</Link></div>}
+      <FollowUps key={filterKey} pageUrl={pageUrl} data={report?{...data,reports:data.reports.filter(r=>r.id===report)}:data} view={view} busy={loading||saving} change={change} initial={initial}/>
     </>):!error?<PageLoading label="正在读取已核实的结果…" />:null}
   </div>;
 }

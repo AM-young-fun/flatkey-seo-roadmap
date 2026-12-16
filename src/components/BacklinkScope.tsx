@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState, type FormEvent } from "react";
+import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { Input } from "antd";
 import { ArrowUpRight, ChevronDown, Plus, Search } from "lucide-react";
 import { classifyBacklink, inCoverage, paidPriority, landingIssue, isTopTen, targetCategory, type BacklinkScopeData, type BacklinkTarget } from "@/lib/backlink-scope";
@@ -314,6 +314,12 @@ export function BacklinkScope({data,onShow,onCreate,save,saving}:ScopeProps) {
   const [coverage,setCoverage]=useState("focus");
   const [search,setSearch]=useState("");
   const [page,setPage]=useState(1);
+  const coverageSummary=useRef<HTMLDivElement>(null);
+  function changePage(next: number) {
+    setPage(next);
+    coverageSummary.current?.focus({preventScroll:true});
+    coverageSummary.current?.scrollIntoView({block:"start"});
+  }
   const {scope}=data;
   const entries=useMemo(()=>assignments(data),[data]);
   const query=search.trim().toLowerCase();
@@ -355,7 +361,7 @@ export function BacklinkScope({data,onShow,onCreate,save,saving}:ScopeProps) {
       <UiSelect aria-label="来源缺口" options={coverageOptions} value={coverage} onChange={v=>{setCoverage(v);setPage(1);}}/>
       {active&&<Button className={s.text} onClick={reset}>恢复默认范围</Button>}
     </div>
-    <div className={styles.coverage}>
+    <div className={styles.coverage} ref={coverageSummary} tabIndex={-1}>
       <strong>共 {filtered.length} 项 · 范围内 {words.size} 词</strong><span>匹配免费候选 {coveredWords.size} 词</span>
       <span className={styles.gap}>仍缺来源 {missing} 词</span>
       <span>匹配免费来源 {sources.size} 个</span><span>已验收上线 {liveWords.size} / {words.size} 词</span><span className={styles.gap}>缺完整前十 {words.size-withSerp.size} 词</span>
@@ -364,6 +370,6 @@ export function BacklinkScope({data,onShow,onCreate,save,saving}:ScopeProps) {
       <thead><tr><th>原词 / 词类 / 依据</th><th>语种 / 国家</th><th>本站排名</th><th>目标页 / 推荐稿</th><th>匹配来源</th><th>操作</th></tr></thead>
       <tbody>{pagination.rows.map(entry=><TargetRow key={targetKey(entry.target)} {...{entry,onCreate,onShow}}/>)}</tbody>
     </table>:<p className={s.empty}>{!scope?"暂无选词依据，暂时无法判断来源缺口。":"没有符合此范围的目标，请调整筛选条件。"}</p>}
-    <SeoTablePagination pagination={pagination} onPage={setPage}/>
+    <SeoTablePagination pagination={pagination} onPage={changePage}/>
   </>;
 }

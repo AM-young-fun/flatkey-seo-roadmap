@@ -1,8 +1,14 @@
 import { WorkspaceFrame } from "@/components/WorkspaceFrame";
 import { LoopWorkspace } from "@/components/LoopWorkspace";
+import { views, loopView } from "@/lib/seo-loop-views";
 
-export const metadata = { title: "消息与增长跟进 · Flatkey SEO" };
+type Props = { searchParams: Promise<{ view?: string | string[] }> };
 
-export default function Page() {
-  return <WorkspaceFrame active="results" title="消息中心"><LoopWorkspace /></WorkspaceFrame>;
+export async function generateMetadata({ searchParams }: Props) {
+  return { title: views[loopView((await searchParams).view)] + " · Flatkey SEO" };
+}
+
+export default async function Page({ searchParams }: Props) {
+  const title = views[loopView((await searchParams).view)];
+  return <WorkspaceFrame active="results" title={title}><LoopWorkspace /></WorkspaceFrame>;
 }

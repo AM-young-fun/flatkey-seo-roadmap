@@ -7,7 +7,7 @@ import { rollingAcquisitionRanges as acquisitionComparisonRanges, latestClosedLa
 import { OVERVIEW_PAGE_MODULES } from "@/lib/seo-overview-scope";
 import { OverviewPageGroupTraffic } from "./OverviewPageGroupTraffic";
 import type { TrafficOverview } from "@/lib/seo-traffic-overview";
-import { BarPlot, chartNumber, LinePlot } from "./OverviewCharts";
+import { BarPlot, chartNumber, LinePlot, OverviewRetry } from "./OverviewCharts";
 import { useSeoRead } from "./useSeoAnalytics";
 import styles from "./SeoTrafficPeriods.module.css";
 
@@ -74,8 +74,10 @@ function ComparisonTable({ title, dates }: {
         </tbody>
       </table>
     </div>
-    {prior.error || present.error ? <div className="loadError" role="alert"><span>{prior.error ?? present.error}</span>
-      <button type="button" onClick={() => { if (prior.error) prior.retry(); if (present.error) present.retry(); }}>重试同窗数据</button></div>
+    {prior.error || present.error ? <OverviewRetry label="重试同窗数据" read={{
+      error: prior.error ?? present.error, pending: prior.retrying || present.retrying,
+      retry: () => { if (prior.error) prior.retry(); if (present.error) present.retry(); },
+    }} />
       : prior.pending || present.pending ? <p className={styles.note} role="status">正在读取去重注册数据…</p>
       : (previousRegistrations === null || currentRegistrations === null) && <p className={styles.note}>两期整段注册数据待归档齐全。</p>}
   </section>;
@@ -105,8 +107,7 @@ function ModuleShares({ range, overview }: { range: DateRange; overview: Traffic
   }) : [];
   return <section className={styles.comparison} aria-busy={read.pending || undefined}>
     <h3>Flatkey 页面模块入口会话占比</h3>
-    {read.error ? <div className="loadError" role="alert"><span>{read.error}</span>
-      <button type="button" onClick={read.retry}>重试入口会话</button></div>
+    {read.error ? <OverviewRetry read={read} label="重试入口会话" />
       : read.pending && !archive ? <p className={styles.note} role="status">正在读取入口会话…</p>
       : <BarPlot rows={shareRows} unit="次会话"
         denominator={modules?.complete ? `已归属入口会话 ${chartNumber(moduleTotal)}` : undefined}
@@ -163,8 +164,7 @@ export function SeoTrafficPeriods({ overview, cutoff }: { overview: TrafficOverv
               <p className={styles.total}>SEO 成果会话 <strong>{chartNumber(totals?.sessions)}</strong>{totals ? " 次" : null}</p>
               <p className={styles.note}>{dates.current.start} — {dates.current.end} · {note}</p>
             </div>
-            {exact.error ? <div className="loadError" role="alert"><span>{exact.error}</span>
-              <button type="button" onClick={exact.retry}>重试会话数据</button></div>
+            {exact.error ? <OverviewRetry read={exact} label="重试会话数据" />
               : exact.pending && !exact.data ? <p className={styles.note} role="status">正在读取会话数据…</p>
                 : totals === null ? <p className={styles.note}>本期六站同窗来源待齐：{exact.data?.missingSites.join("、") ?? "正在读取"}。</p> : null}
             <LinePlot rows={trend} unit="次会话" detailUnit="次" series={["自然流量", "外链"]} />

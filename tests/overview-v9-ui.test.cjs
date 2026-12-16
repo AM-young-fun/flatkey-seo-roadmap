@@ -612,3 +612,36 @@ test("effects table consistently distinguishes missing bindings and rank evidenc
     for(const text of ["日语","中文","西班牙语","未绑定","暂无数据","均位 13.2","GSC"]) assert.ok(html.includes(text),text);
   } finally {fixtures.delete(key);}
 });
+
+test("overview disables a local retry while its request is running", () => {
+  const url = "/api/seo/growth/strategy?view=overview-goal";
+  overviewReads.set(url, { error: "流量读取超时", pending: true });
+  try {
+    const html = render(React.createElement(SeoOverview));
+    assert.match(html, /流量读取超时<\/span><button[^>]*disabled=""[^>]*aria-busy="true"[^>]*>正在读取…/);
+    assert.match(html, /核心关键词明细/);
+  } finally { overviewReads.delete(url); }
+});
+
+test("page catalog distinguishes failed reads, partial results and an empty list", () => {
+  const { PageCatalog } = require("../src/components/SeoPageCatalog.tsx");
+  const renderList = () => render(React.createElement(PageCatalog, {
+    category: "all", categoryLabel: "全部页面", range: overviewRange, comparison: null,
+  }));
+  try {
+    overviewReads.set("/api/seo/pages", { error: "站点地图读取失败" });
+    overviewReads.set("/api/seo/worklist", { error: "任务读取失败" });
+    const failed = renderList();
+    assert.match(failed, /role="alert"[^>]*><span>工作清单 · 任务读取失败；Sitemap 清单 · 站点地图读取失败/);
+    assert.doesNotMatch(failed, /没有匹配的页面|0 个页面|第 1 \/ 1 页/);
+    overviewReads.set("/api/seo/worklist", { data: { sites: [{ domain: "flatkey.ai", keywords: [
+      { keyword: "gpu", targetUrls: ["https://flatkey.ai/compute"] },
+    ] }] } });
+    const partial = renderList();
+    assert.match(partial, /站点地图读取失败/);
+    assert.match(partial, /data-page-url="https:\/\/flatkey.ai\/compute"/);
+    overviewReads.set("/api/seo/worklist", { data: { sites: [] } });
+    overviewReads.set("/api/seo/pages", { data: { pages: [] } });
+    assert.match(renderList(), /没有匹配的页面/);
+  } finally { overviewReads.clear(); }
+});

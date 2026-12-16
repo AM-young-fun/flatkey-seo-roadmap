@@ -255,7 +255,7 @@ export function OptimizationEffects() {
   } };
   return <div className={effects.workspace}>
     <div className={effects.header}><h1>优化效果</h1><div className={styles.toolbarActions}>
-      {detail ? <Link className={styles.secondary} href={effectHref(country, params)}>返回优化页面列表</Link> : null}
+      {detail ? <Link className={styles.secondary} href={effectHref(country, params)}>返回优化页面列表</Link> : <Link className={styles.secondary} href="/pages">页面优化</Link>}
       <FeedbackButton type="button" className={styles.secondary} onClick={result.retry} pending={result.pending} pendingLabel="正在刷新…"><RefreshCw size={14} aria-hidden="true" />刷新</FeedbackButton>
     </div></div>
     {result.data?.partial ? <p className={effects.panel} role="status">部分优化记录暂时无法读取。</p> : null}

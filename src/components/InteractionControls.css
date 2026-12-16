@@ -5,6 +5,7 @@
 .feedback-link:active { color: var(--ui-primary); }
 button[aria-busy=true] { cursor: progress; }
 .feedback-page-error { margin: 80px auto; max-width: 640px; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.feedback-page-error > div { display:flex; flex-wrap:wrap; gap:10px; }
 .feedback-page-error h1 { font-size: 22px; margin-bottom: 12px; }
 .feedback-page-error p { margin-bottom: 20px; color: #64748b; }
 @keyframes feedback-spin { to { transform: rotate(360deg); } }

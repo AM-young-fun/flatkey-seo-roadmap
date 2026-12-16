@@ -11,6 +11,7 @@
   color: var(--text);
   font-size: 13px;
 }
+.content :global(.loadError) { flex-wrap:wrap; overflow-wrap:anywhere; }
 .heading, .shortcuts, .shortcuts a {
   display: flex;
   align-items: center;
