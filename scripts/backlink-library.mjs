@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 
 const { positionals, values } = parseArgs({
   args: argv.slice(2), allowPositionals: true,
-  options: { "user-library": { type: "string" }, limit: { type: "string", default: "12" } },
+  options: { "user-library": { type: "string" }, limit: { type: "string", default: "all" } },
 });
 const [queueFile, priorFile] = positionals;
 const limit = values.limit === "all" ? "all" : Number(values.limit);

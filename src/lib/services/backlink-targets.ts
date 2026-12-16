@@ -129,7 +129,7 @@ export async function loadBacklinkTargets(localPreview = false, now = new Date()
       const ranked = appendRanks(core, await backlinkSerpEvidence(period, now), period, now);
       hits = ranked.hits;
       const missing = ["US", "ES"].filter(m => !ranked.covered.has(m)).map(m => m === "US" ? "美国" : "西班牙");
-      if (missing.length) notes.push(missing.join("、") + "本期未取得匹配核心词或本站前十词的有效回执。免费补查仅供反查来源。");
+      if (missing.length) notes.push(missing.join("、") + "本期未取得匹配目标词的正式排名回执。免费补查可用于反查来源，本站名次以正式回执为准。");
     } catch {
       rankingReadFailed = true;
       notes.push("本期自然排名读取失败，暂仅展示正式核心词。");
