@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { envBool } from "@/lib/env";
+import { discoveryMarkets } from "@/lib/seo-discovery-scope";
+import { isSeoKeywordText } from "@/lib/seo-keyword-scope";
 import { keywordCyclePlan } from "@/lib/keyword-cycle";
 import { decryptDataForSeoCredentials } from "@/lib/dataforseo-credentials";
 import { normalizeRankedKeywords, quoteForLimit, type DataForSeoNormalized } from "@/lib/dataforseo-labs.cjs";
@@ -30,7 +32,8 @@ async function applyDiscovery(snapshot: DataForSeoNormalized, requestId: string,
   const run = await prisma.dataForSeoRun.findUniqueOrThrow({where:{requestId}});
   const saved = run.candidates && !Array.isArray(run.candidates) ? run.candidates as Record<string, unknown> : {};
   const best = new Map<string, typeof snapshot.rows[number]>();
-  for (const row of plan.candidates) if (!known.has(row.keyword) && !isOwnedBrandKeyword(row.keyword) && keywordRelevance(site,row.keyword).status !== "unrelated" && !best.has(row.keyword)) best.set(row.keyword,row);
+  for (const row of plan.candidates) if (discoveryMarkets.some(([country]) => country === row.region)
+    && isSeoKeywordText(row.keyword) && !known.has(row.keyword) && !isOwnedBrandKeyword(row.keyword) && keywordRelevance(site,row.keyword).status !== "unrelated" && !best.has(row.keyword)) best.set(row.keyword,row);
   // New words are imported once as research. Existing manual classifications
   // and exclusions never get reactivated by a discovery response.
   const newRows = Array.isArray(saved.newWords) ? saved.newWords as typeof snapshot.rows : [...best.values()];
@@ -68,7 +71,7 @@ async function applyDiscovery(snapshot: DataForSeoNormalized, requestId: string,
 /** One resumable market per worker pass. A paid POST is never retried. */
 export async function runKeywordDiscoveryCycle(options: { deadline?: number; now?: Date; periodKey?: string } = {}) {
   const now = options.now ?? new Date(), deadline = options.deadline ?? Date.now()+210000;
-  let plan = keywordCyclePlan(now, options.periodKey);
+  let plan = keywordCyclePlan(now, options.periodKey, "new");
   if (!enabled()) return {status:"DISABLED",ready:false,paidRequests:0};
   const config = await prisma.serpMonitorConfig.findUnique({where:{id:SERP_CONFIG_ID}});
   if (!config?.paidEnabled || config.authorizationVersion !== 1) return {status:"DISABLED",ready:false,paidRequests:0};
@@ -78,7 +81,7 @@ export async function runKeywordDiscoveryCycle(options: { deadline?: number; now
   // first reservation lets the server continue even after the page closes;
   // merely enabling a future schedule must never start it early.
   if (!options.periodKey && config.nextDueAt && scheduledSerpDue(config.nextDueAt).getTime() > now.getTime()) {
-    const upcoming = keywordCyclePlan(now, serpPeriod(config.nextDueAt).key);
+    const upcoming = keywordCyclePlan(now, serpPeriod(config.nextDueAt).key, "new");
     const started = await prisma.dataForSeoRun.findFirst({where:{requestId:{in:upcoming.jobs.map(job=>job.requestId)}},select:{requestId:true}});
     if (started) plan = upcoming;
   }
@@ -146,7 +149,7 @@ export async function replayDiscoveryRun(requestId: string) {
   if (!enabled()) throw new ImportRequestError("外部请求已紧急暂停", 409);
   const match = /^discovery-(\d{4}-\d{2}-\d{2})-/.exec(requestId);
   if (!match) throw new ImportRequestError("发现记录标识无效", 400);
-  const job = keywordCyclePlan(new Date(), match[1]).jobs.find(job=>job.requestId === requestId);
+  const job = keywordCyclePlan(new Date(), match[1], "ledger").jobs.find(job=>job.requestId === requestId);
   if (!job) throw new ImportRequestError("发现记录不在本站计划中", 400);
   const run = await prisma.dataForSeoRun.findUniqueOrThrow({where:{requestId}});
   if (run.status === "COMPLETED") return inspectDiscoveryRun(requestId);

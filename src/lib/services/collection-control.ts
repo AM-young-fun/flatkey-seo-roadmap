@@ -49,7 +49,7 @@ export async function previewCollectionSchedule(futureOnly?: true): Promise<Coll
   const existing = await prisma.serpMonitorRun.findUnique({ where: { periodKey_scope: { periodKey: period.key, scope: "SCHEDULED" } } });
   if (existing && ["COMPLETED", "PARTIAL", "FAILED"].includes(existing.status)) period = serpPeriodFromKey(nextSerpPeriodKey(period.key));
   if (futureOnly) while (Date.parse(period.dueAt) <= Date.now()) period = serpPeriodFromKey(nextSerpPeriodKey(period.key));
-  const discovery = keywordCyclePlan(new Date(), period.key), balanceMicros = await balance(connection);
+  const discovery = keywordCyclePlan(new Date(), period.key, "new"), balanceMicros = await balance(connection);
   if (balanceMicros < quote.maxCostMicros + discovery.maxDiscoveryCostMicros + 20_000) throw new ImportRequestError("余额不足以覆盖本轮预算，未提交付费抓取", 409);
   const issuedAt = Date.now(), maxMonthCostMicros = quote.maxCostMicros * 3 + (spent._sum.reservedCostMicros ?? 0);
   const previewToken = signDataForSeoPreview({ purpose: "SEO_SCHEDULE_V1", periodKey: period.key, cohortHash: cohort.hash, connectionVersion: connection.connectionVersion,

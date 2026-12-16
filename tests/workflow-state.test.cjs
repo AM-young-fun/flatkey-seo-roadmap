@@ -201,7 +201,7 @@ test("new content plans use statutory workdays and exclude traffic-only sites", 
   assert.throws(() => save(make(normalWeek, 5, [mochi]), [mochi], "save_plan"), { code: "plan_monitor_only_site" });
   const makeupWeek = "2026-09-14";
   const makeup = { kind: "task", record: task({ weekStart: makeupWeek, dueAt: "2026-09-20T06:00:00Z" }) };
-  assert.equal(save(make(makeupWeek, 6, [makeup]), [makeup], "save_plan").record.targets.landing, 6);
+  assert.throws(() => save(make(makeupWeek, 5, [makeup]), [makeup], "save_plan"), { code: "plan_content_nonworkday" });
 });
 
 test("next-week landing capacity transfers to RackRate and ModelFit without rewriting historical quotas", () => {

@@ -1,3 +1,4 @@
+const { isSeoKeywordLanguage, isSeoKeywordText, isSeoKeywordWork } = require("./seo-keyword-scope.cjs");
 const { isSeoWorkday } = require("./seo-workday.cjs");
 const { compareHotspotPriority } = require("./seo-hotspot-priority.cjs");
 
@@ -46,23 +47,31 @@ const scopes = {
     && ["landing", "optimization", "cluster", "technical", "research"].includes(task.kind),
 };
 
+// Production claims are narrower than the public website and delivery checks.
+// Keep previous publications, translation acceptance and purely technical tasks accessible.
+function eligibleForProduction(task, publications) {
+  if (!websiteTaskAllowed(task)) return false;
+  if (!isSeoKeywordWork(task, publications)) return true;
+  const keyword = task.keyword || task.researchReview?.keyword;
+  return isSeoKeywordLanguage(task.language) && (!keyword || isSeoKeywordText(keyword));
+}
+
 function dueTasks(snapshot, scope, now = new Date()) {
   const inScope = scopes[scope];
   if (!inScope) throw Error("unknown_scope");
   if (!snapshot.workWeek) throw Error("operational_worklist_unavailable");
   const asOf = dayFormat.format(now);
-  if (!isSeoWorkday(now)) return { asOf, candidates: [] };
+  if (!isSeoWorkday(now) || now.getTime() < Date.parse(asOf + "T10:15:00+08:00")) return { asOf, candidates: [] };
   const overdue = new Set(snapshot.workWeek.overdueTaskIds);
   const awaitingReviewOrRelease = new Set(snapshot.workWeek.reviewOrReleaseTaskIds);
   const dependencyStatuses = snapshot.workWeek.dependencyStatuses;
-  const timeReservedToday = snapshot.tasks.some(task => !isExtra(task) && websiteTaskAllowed(task) && scopesForTask(task)
+  const timeReservedToday = snapshot.tasks.some(task => !isExtra(task) && eligibleForProduction(task, snapshot.publications) && scopesForTask(task)
     && open.has(task.status) && !awaitingReviewOrRelease.has(task.id) && dayFormat.format(new Date(task.dueAt)) === asOf
     && Date.parse(task.dueAt) > now.getTime());
   const candidates = snapshot.tasks.flatMap(task => {
-    if (!websiteTaskAllowed(task) || !open.has(task.status) || !inScope(task)) return [];
-    if (isExtra(task) && timeReservedToday) return [];
+    if (!eligibleForProduction(task, snapshot.publications) || !open.has(task.status) || !inScope(task)) return [];
     const dueDay = dayFormat.format(new Date(task.dueAt));
-    if (task.capacityClass === "authorized_weekly_growth_extra" && asOf > businessWeekEnd(dueDay)) return [];
+    if (task.capacityClass === "authorized_weekly_growth_extra" && (timeReservedToday || asOf > businessWeekEnd(dueDay))) return [];
     if (Date.parse(task.dueAt) > now.getTime()) return [];
     const failed = ["blocked", "failed"].includes(task.status);
     if (!failed) {

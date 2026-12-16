@@ -1,3 +1,4 @@
+import { isSeoKeywordLanguage, isSeoKeywordWork, keywordScopePublications, planningKeyword, seoKeywordLanguageMessage } from "./seo-keyword-scope";
 import { weeklyHotspotAdmissionProblem } from "./seo-weekly-hotspot";
 import { isSeoExtraCapacity, WEEKLY_GROWTH_EXTRA } from "./seo-extra-capacity";
 import { FLATKEY_LANDING_START, GROWTH_EXECUTION_SITES, GROWTH_BLOG_SITES } from "./seo-growth-markets";
@@ -81,8 +82,28 @@ function maintenanceHistory(all: WorkflowStoredRow[]): Parameters<typeof mainten
   ];
 }
 
+// Keep existing records available for verification, closeout and observation.
 function assertTask(task: WorkflowTask, previous: WorkflowTask | undefined, all: WorkflowStoredRow[], actor: WorkflowActor, now: Date, articleLeaseTaskId?: string) {
   const changingExecution = !previous || task.status !== previous.status;
+  const planning = ["planned", "researching", "ready", "drafting", "review_pending", "approved"].includes(task.status);
+  const published = keywordScopePublications(all);
+  const changedWord = previous && (previous.keyword !== task.keyword || previous.keywordId !== task.keywordId
+    || previous.language !== task.language || previous.country !== task.country);
+  const rebinding = previous && (changedWord || previous.topicId !== task.topicId
+    || previous.capacityClass !== task.capacityClass || previous.directionId !== task.directionId
+    || previous.dueAt !== task.dueAt || previous.weekStart !== task.weekStart
+    || previous.kind !== task.kind || previous.siteDomain !== task.siteDomain
+    || planning && (previous.pageUrl !== task.pageUrl || previous.contentVersion !== task.contentVersion
+      || !same(previous.research, task.research) || !same(previous.researchReview, task.researchReview)));
+  // A published page can be maintained in every supported locale. Replacing
+  // its keyword or language is a new selection even if its task ID is reused.
+  const selecting = isSeoKeywordWork(task, published) || isSeoKeywordWork(previous, published)
+    || (changedWord && !["technical", "review"].includes(task.kind) && Boolean(task.keyword || task.keywordId));
+  if (!task.deletedAt && selecting && (!previous || planning && changingExecution || rebinding)
+    && (!planningKeyword(task) || previous && previous.keyword === task.keyword && previous.language
+      && !isSeoKeywordLanguage(previous.language) && (planning || previous.language !== task.language))) {
+    reject("keyword_language_scope", seoKeywordLanguageMessage);
+  }
   if (changingExecution && (task.channel === "product" || task.channel !== "github" && !GROWTH_EXECUTION_SITES.some(site => site === task.siteDomain))) reject("task_scope_excluded", "该站点或产品渠道仅保留历史，不进入SEO执行队列");
   if (changingExecution && task.kind === "blog" && !GROWTH_BLOG_SITES.some(site => site === task.siteDomain)) reject("blog_scope_excluded", "博客制作仅限 Flatkey 和 ModelFit");
   if (isSeoExtraCapacity(task.capacityClass) && previous?.capacityClass !== task.capacityClass && actor !== "human") {
@@ -235,6 +256,10 @@ function assertPlan(plan: WorkflowPlan, previous: WorkflowPlan | undefined, all:
   const tasks = plan.taskIds.map(id => all.find(row => row.kind === "task" && row.record.id === id)?.record as WorkflowTask | undefined);
   const growth = "cadence" in plan.targets && plan.targets.cadence === "growth";
   if (tasks.some(task => !task || !growth && task.weekStart !== plan.weekStart)) reject("plan_task_missing", "计划只能引用同一工作周已有任务");
+  const retained = new Set(previous && isExecutableWorkflowPlan(previous.status) ? previous.taskIds : previous?.committedTaskIds);
+  const published = keywordScopePublications(all);
+  if (tasks.some(task => task && !retained.has(task.id) && !task.deletedAt && isSeoKeywordWork(task, published)
+    && !planningKeyword(task))) reject("keyword_language_scope", seoKeywordLanguageMessage);
   if (growth) { assertGrowthPlan(plan, previous, all, now); return; }
   if ("cadence" in plan.targets && plan.targets.cadence === "workdays") {
     const targets = plan.targets;

@@ -38,7 +38,13 @@ const budget = <T extends Record<string, number>>(weights: T) => z.object({ tota
 });
 export const marketResearchBudgetSchema = budget(MARKET_RESEARCH_WEIGHTS);
 const quarterMarketBudgetSchema = budget(QUARTER_NEW_MARKET_SHARES);
-const compatibleMarketBudgetSchema = z.union([marketResearchBudgetSchema, quarterMarketBudgetSchema]);
+// Keep both archived budget shapes readable. A rolling plan can assign
+// all remaining slots to either language or split them by verified demand.
+const rollingResearchBudgetSchema = z.object({
+  total: count, offset: count.optional(),
+  counts: z.object({ US: count, ES: count, JP: z.literal(0).optional(), SG: z.literal(0).optional(), other: z.literal(0).optional() }).strict(),
+}).strict().refine(row => row.counts.US + row.counts.ES === row.total, "英西语研究名额须与总量相符");
+const compatibleMarketBudgetSchema = z.union([marketResearchBudgetSchema, quarterMarketBudgetSchema, rollingResearchBudgetSchema]);
 export const deliveryBudgetSchema = budget(DELIVERY_WEIGHTS);
 export const businessDeliveryBudgetSchema = budget(BUSINESS_DELIVERY_WEIGHTS);
 const compatibleDeliveryBudgetSchema = z.union([deliveryBudgetSchema, businessDeliveryBudgetSchema]);

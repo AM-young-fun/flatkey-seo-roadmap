@@ -61,7 +61,7 @@ export function KeywordTopicAssociation({ identity }: { identity: TopicAssociati
     controller.current = next; setView(next.snapshot());
     return () => { active = false; controller.current = null; };
   }, [identity]);
-  return <main className={layout.shell}><PageHeader active="keywords" marketControl={false} />
+  return <main className={layout.shell}><PageHeader active="keywords" />
     <div className={layout.titleRow}><h1 className={layout.title}>关键词话题关联</h1><Link href="/opportunities">返回关键词目标</Link></div>
     {identity ? <TopicAssociationReviewPanel identity={identity} view={view}
       onPreview={() => { void controller.current?.preview(); }} onConfirm={() => { void controller.current?.confirm(); }} onReconcile={() => { void controller.current?.reconcile(); }} />

@@ -17,7 +17,7 @@ const config = require("../src/lib/data/seo-automation-config.json");
 const { configuredAutomationPlans, nextAutomationTime } = require("../src/lib/operations.ts");
 const { SeoAutomationSchedule } = require("../src/components/SeoAutomationSchedule.tsx");
 const makeStatus = () => ({
-  checkedAt: "2026-11-10T08:10:00Z", automationConfigurationVerifiedAt: config.verifiedAt,
+  checkedAt: "2026-11-10T08:10:00Z", automationConfigurationVerifiedAt: config.verifiedAt, executionEvidence: "available",
   controls: { enabled: false, emergencyStopped: false, maxRunCostMicros: 0, maxMonthCostMicros: 0, discoveryMaxCostMicros: 0 },
   scheduler: { configured: true, cadence: "每5分钟检查及续跑任务", state: "UNCONFIRMED", lastStartedAt: null, lastCompletedAt: null },
   plans: [
@@ -37,7 +37,8 @@ test("retired executors stay out of current plans while protected automations ke
     assert.ok(!config.verificationScope.includes(id));
   }
   assert.ok(config.tasks.every(task => task.kind === "cron"));
-  assert.equal(config.tasks.length, 9);
+  assert.equal(plans.length, config.tasks.length);
+  assert.equal(new Set(plans.map(row => row.id)).size, plans.length);
   for (const id of ["automation-2", "flatkey-5"]) {
     const status = config.tasks.find(task => task.id === id).status;
     assert.ok(["ACTIVE", "PAUSED"].includes(status));
@@ -51,24 +52,24 @@ test("Beijing schedules keep the original slots and show that production and col
   for (const id of ["seo-16-00-ga4-search-console", "seo-18-00", "seo"]) {
     const task = config.tasks.find(task => task.id === id);
     const plan = plans.find(plan => plan.id === id);
-    assert.equal(task.workdaysOnly, false);
-    assert.match(plan.cadence, /^每日 /);
+    assert.equal(task.workdaysOnly, id === "seo-16-00-ga4-search-console");
+    assert.match(plan.cadence, task.workdaysOnly ? /^工作日 / : /^每日 /);
     assert.match(plan.note, /\d{2}:\d{2}/);
     assert.doesNotMatch(plan.note, /真实DST/);
-    assert.ok(nextAutomationTime(task.rrule, new Date("2026-11-21T00:30:00Z"), "ACTIVE", task.workdaysOnly).startsWith("2026-11-21"), "candidate wakeups are not proof that business work may run");
+    assert.ok(nextAutomationTime(task.rrule, new Date("2026-11-21T00:30:00Z"), "ACTIVE", task.workdaysOnly).startsWith(task.workdaysOnly ? "2026-11-23" : "2026-11-21"), "candidate wakeups are not proof that business work may run");
     assert.equal(plan.nextAt !== null, task.status === "ACTIVE");
   }
   assert.ok(!config.tasks.some(task => task.id === "seo-09-00-github-traffic"));
   assert.equal(config.tasks.find(task => task.id === "flatkey-5").workdaysOnly, true);
   assert.equal(plans.find(plan => plan.id === "flatkey-5").cadence, "工作日 10:15、14:15");
   assert.match(plans.find(plan => plan.id === "flatkey-5").note, /独立页面可并行.*逐项.*结租/);
-  assert.match(plans.find(plan => plan.id === "seo-16-00-ga4-search-console").note, /三站巡检.*热点/);
+  assert.match(plans.find(plan => plan.id === "seo-16-00-ga4-search-console").note, /热点由独立任务扫描/);
   assert.match(plans.find(plan => plan.id === "seo-16-00-ga4-search-console").note, /11:00 独立采集/);
   assert.doesNotMatch(plans.find(plan => plan.id === "seo-16-00-ga4-search-console").dependencies.join(" "), /制作/);
   assert.match(plans.find(plan => plan.id === "seo-18-00").dependencies.join(" "), /前序终态回执/);
 });
 
-test("Thursday planning starts independently and the weekly report waits for its outcome", () => {
+test("Thursday growth review checks the existing quarterly plan without replacing it", () => {
   const plans = configuredAutomationPlans(new Date("2026-11-25T06:00:00Z"));
   const finalization = plans.find(plan => plan.id === "automation");
   const weekly = plans.find(plan => plan.id === "seo-09-30-2");
@@ -77,7 +78,7 @@ test("Thursday planning starts independently and the weekly report waits for its
     assert.equal(nextAutomationTime(task.rrule, new Date("2026-11-25T06:00:00Z"), "ACTIVE", task.workdaysOnly), date);
     assert.equal(plan.nextAt, task.status === "ACTIVE" ? date : null);
   }
-  assert.match(finalization.note, /14:20 独立/);
+  assert.match(finalization.note, /14:20 增长复盘.*季度计划只核对/);
   assert.doesNotMatch(finalization.dependencies.join(" "), /制作批次交接/);
   assert.match(weekly.note, /排期及采集巡检均有结果后/);
   assert.ok(weekly.dependencies.includes("下周正式计划或明确缺口"));
@@ -103,7 +104,8 @@ test("paused paid queries have no advertised next execution; resumed and emergen
 
 test("schedule renders only the requested page and preserves arrangement groups across pages", () => {
   const status = makeStatus();
-  for (let i = 1; i <= 4; i++) status.plans.push({ ...status.plans.find(plan => plan.id === "seo"), id: `local-${i}`, name: `额外测试任务 ${i}` });
+  status.plans = status.plans.slice(0, 10);
+  for (let i = 1; i <= 4; i++) status.plans.push({ ...status.plans[2], id: `local-${i}`, name: `额外测试任务 ${i}` });
   const first = automationSchedulePage(status, 1), second = automationSchedulePage(status, 2);
   assert.equal(first.rows.length, 10);
   assert.equal(second.rows.length, status.plans.length + 1 - first.rows.length);
@@ -113,7 +115,7 @@ test("schedule renders only the requested page and preserves arrangement groups 
   const rows = [...first.rows, ...second.rows];
   assert.equal(new Set(rows.map(row => row.id)).size, first.total);
   assert.ok(rows.every(row => row.id !== "seo-10-00-2"));
-  assert.deepEqual(Object.keys(first.rows[0]).sort(), ["cadence", "configurationState", "executionLocation", "id", "name"]);
+  assert.deepEqual(Object.keys(first.rows[0]).sort(), ["cadence", "configurationState", "executionLocation", "id", "name", "nextConfiguredAt", "note"]);
   response = { ...response, data: first, error: null };
   const firstHtml = render();
   assert.match(firstHtml, /Codex 定时任务/);
@@ -133,7 +135,7 @@ test("schedule renders only the requested page and preserves arrangement groups 
 });
 
 test("collection state is read-only and contains no continuation entry", () => {
-  const data = makeStatus(); data.controls.enabled = true;
+  const data = makeStatus(); data.plans = [data.plans[0]]; data.controls.enabled = true;
   response = { ...response, data: automationSchedulePage(data, 1), error: null };
   assert.equal(response.data.rows.find(row => row.id === "rankings").configurationState, "enabled");
   assert.match(render(), /已启用/);
@@ -151,12 +153,39 @@ test("failed reads do not invent enabled arrangements or zero runs", () => {
   assert.doesNotMatch(html, /已启用|服务器定时|已完成 0|0 项|0 次/);
 });
 
-test("actual completion receipts remain outside the arrangements page", () => {
+test("configuration, verified runs and missing receipts are separate", () => {
   const data = makeStatus();
-  data.scheduler.state = "HEALTHY"; data.scheduler.lastCompletedAt = "2026-11-10T08:00:00Z";
-  data.records = [{ id: "check:1", name: "线上调度检查", state: "已完成", startedAt: "2026-11-10T07:59:00Z", completedAt: "2026-11-10T08:00:00Z", detail: "付费提交 0 批" }];
-  response = { ...response, data: automationSchedulePage(data, 2), error: null };
+  data.scheduler.state = "HEALTHY";
+  data.records = [{ id: "check:1", name: "线上调度检查", state: "已完成", detail: "付费提交 0 批" }];
+  response = { ...response, data: automationSchedulePage(data, 1), error: null };
+  assert.match(render(), /本次未读到执行回执/);
+  assert.doesNotMatch(render(), /最近一次调度检查已完成|付费提交 0 批|data-state="completed"/);
+  data.receipts = ["failed", "partial", "completed", "blocked", "running"].map(outcome => ({
+    name: "数据采集", outcome, startedAt: "2026-11-10T07:59:00Z",
+    completedAt: outcome === "running" ? null : "2026-11-10T08:00:00Z",
+  }));
+  response.data = automationSchedulePage(data, 1);
   const html = render();
-  assert.match(html, /服务器调度检查与续跑/);
-  assert.doesNotMatch(html, /最近一次调度检查已完成|付费提交 0 批|2026\/11\/10/);
+  assert.match(html, /配置核对/);
+  assert.match(html, /下次计划/);
+  assert.match(html, /最近执行回执/);
+  assert.match(html, /2026\/11\/10 15:59/);
+  assert.match(html, /失败[\s\S]+部分完成[\s\S]+已完成[\s\S]+受阻[\s\S]+执行中/);
+  const { configurationOnlyOperationsStatus } = require("../src/lib/operations.ts");
+  response.data = automationSchedulePage(configurationOnlyOperationsStatus(new Date("2026-12-16T00:00:00Z")), 1);
+  assert.match(render(), /执行记录暂不可读取/);
+  assert.doesNotMatch(render(), /已完成 0|data-state="completed"|本次未读到执行回执/);
+});
+
+test("every enabled recurrence is on weekdays only with holiday checks and no early starts", () => {
+  const active = config.tasks.filter(t => t.status === "ACTIVE");
+  assert.equal(active.length,11);
+  for(const t of active){
+    assert.equal(t.workdaysOnly,true);
+    assert.match(t.rrule,/BYDAY=(MO|TU|WE|TH|FR)(,(MO|TU|WE|TH|FR))*(;|$)/);
+    const minute=Number(t.rrule.match(/BYMINUTE=(\d+)/)[1]);
+    for(const hour of t.rrule.match(/BYHOUR=([\d,]+)/)[1].split(","))assert.ok(Number(hour)*60+minute>=615,t.name);
+    const next=nextAutomationTime(t.rrule,new Date("2026-12-31T15:59Z"),"ACTIVE",true);
+    assert.ok(next>="2027-01-04T02:15:00.000Z", t.name);
+  }
 });

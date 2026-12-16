@@ -1,6 +1,7 @@
 import { KeywordType, Prisma, type SearchRegion } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { isSeoKeywordLanguage, isSeoKeywordText, seoKeywordLanguageMessage } from "@/lib/seo-keyword-scope";
 import { parseCsv, cleanCsvCell } from "@/lib/csv";
 import { isDatabaseConfigured } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
@@ -40,6 +41,7 @@ type ImportEntry = {
 };
 
 type HeaderIndexes = {
+  language?: number;
   keyword: number;
   topic: number;
   volumes: Partial<Record<SearchRegionCode, number>>;
@@ -79,13 +81,14 @@ function headerIndexes(row: string[]): HeaderIndexes | null {
 
   return {
     keyword: keywordIndex,
+    language: normalized.findIndex(cell => ["language", "lang", "语言", "语种"].includes(cell)),
     topic: topicIndex,
     volumes,
     observedAt: normalized.findIndex((cell) => OBSERVED_AT_HEADERS.has(cell))
   };
 }
 
-function parseImportEntries(csvText: string): {
+function parseImportEntries(csvText: string, language: string): {
   entries: ImportEntry[];
   errors: ImportError[];
   skipped: number;
@@ -129,6 +132,12 @@ function parseImportEntries(csvText: string): {
         keyword,
         message: "所属话题不能为空"
       });
+      return;
+    }
+
+    const tag = indexes.language == null || indexes.language < 0 ? language : cleanCsvCell(row[indexes.language]);
+    if (!isSeoKeywordLanguage(tag) || !isSeoKeywordText(keyword)) {
+      errors.push({ row: rowNumber, keyword, topic, message: seoKeywordLanguageMessage + " CSV 可填写 language 列。" });
       return;
     }
 
@@ -232,7 +241,7 @@ export async function POST(request: Request) {
   let parsedRows: ReturnType<typeof parseImportEntries>;
 
   try {
-    parsedRows = parseImportEntries(await file.text());
+    parsedRows = parseImportEntries(await file.text(), String(formData.get("language") ?? ""));
   } catch (error) {
     return NextResponse.json(
       {

@@ -123,6 +123,9 @@ test("new source and linked translation can publish without a human approval, fr
  const source=save(pub(),[t,scheduled],"record_publication"); assert.equal(source.record.approvalId,null);
  const translation=pub({id:"translation",kind:"translation",sourcePublicationId:"pub",country:null,language:"ja",keyword:null,pageUrl:"https://flatkey.ai/ja/blog/gpu-rental",contentVersion:"ja2",automaticWrite:{...pub().automaticWrite,sourceId:"cms-ja",contentVersion:"ja2"}});
  assert.equal(save(translation,[t,plan,source],"record_publication").record.kind,"translation");
+ const backfill = {...translation, kind:"backfill_translation", id:"backfill-ja"};
+ assert.equal(save(backfill,[t,plan,source],"record_publication").record.kind,"backfill_translation");
+ assert.throws(()=>save({...backfill,sourcePublicationId:"missing"},[t,plan,source],"record_publication"),/源文/);
  assert.throws(()=>save({...translation,sourcePublicationId:"missing"},[t,plan],"record_publication"),/源文/);
 });
 

@@ -1,3 +1,4 @@
+import { planningKeyword } from "./seo-keyword-scope";
 import type { KeywordPageRank } from "./keyword-page-ranking";
 import type { ApprovedCaptureRankedWord } from "./approved-weekly-keyword-capture";
 import { linkedPublishedKeywordUrls, publishedKeywordWordRows } from "./growth-keyword-inventory";
@@ -76,7 +77,14 @@ export function catalogPublishedCoverage(quarter: QuarterCalendarDisplay, worksp
 
 export function growthKeywordCatalog(quarter: QuarterCalendarDisplay | null, hotspots: GrowthHotspotItem[], workspace: GrowthWorkspace,
   ranked: ApprovedCaptureRankedWord[], query: string, page: number) {
-  const words = buildGrowthKeywordCatalog(quarter, hotspots, workspace, ranked);
+  // Scope active research before grouping aliases, pagination and rank lookup.
+  // The full historical catalog used by the overview remains untouched.
+  const active = (row: { language?: string | null }) => planningKeyword(row);
+  const scopedQuarter = quarter && { ...quarter, rows: quarter.rows.filter(active), scheduled: (quarter.scheduled ?? []).filter(active),
+    satellite: quarter.satellite && { ...quarter.satellite, rows: quarter.satellite.rows.filter(active) } };
+  const scopedWorkspace = { ...workspace, targets: workspace.targets.filter(row => planningKeyword(row)) };
+  const scopedRanks = ranked.filter(active);
+  const words = buildGrowthKeywordCatalog(scopedQuarter, hotspots.filter(active), scopedWorkspace, scopedRanks);
   const lookup = createKeywordLookup(query);
   const visible: CatalogWord[] = [];
   for (const { topicPages, ...word } of words.values()) {
@@ -88,7 +96,7 @@ export function growthKeywordCatalog(quarter: QuarterCalendarDisplay | null, hot
     }
   }
   const { rows, ...pagination } = seoTablePage(visible.sort((a, b) => a.keyword.localeCompare(b.keyword, "zh-CN")), page);
-  const ranks = new Map(publishedKeywordWordRows(workspace, ranked, { ...defaultGrowthScope, search: query })
+  const ranks = new Map(publishedKeywordWordRows(scopedWorkspace, scopedRanks, { ...defaultGrowthScope, search: query })
     .map(row => [growthWordKey(row.keyword), row]));
   return { rows: rows.map(row => {
     const ranked = ranks.get(growthWordKey(row.keyword));

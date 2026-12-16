@@ -11,9 +11,10 @@ except ModuleNotFoundError:
  print('This metadata reader requires Python 3.11 or later.',file=sys.stderr);sys.exit(1)
 
 BACKLINK_IDS=['efc7ab09-9b15-4a7e-869b-a3379227e21d','dde28eb9-940c-44b7-94aa-e7c9516733f5']
-IDS=['seo-09-30-2','flatkey-5','seo-16-00-ga4-search-console','automation','seo-18-00','seo','automation-2',*BACKLINK_IDS]
+LOOP_IDS=['ada2a405-d9e5-410a-b7ef-d3da891ffdbf','3d06c11b-427f-4914-afd2-01ce2b64be24','93bfe687-1f37-41b8-9530-57159dbc7c51','6a3f4979-3b7d-45ac-ad77-3539a1a0f9d0','79c1a021-e235-4f47-84d1-d75e7efb6a28']
+IDS=['seo-09-30-2','flatkey-5','seo-16-00-ga4-search-console','automation','seo-18-00','seo','automation-2',*BACKLINK_IDS,*LOOP_IDS]
 RETIRED=['seo-09-00-github-traffic','seo-09-10-flatkey','seo-10-00','seo-10-00-2','seo-14-00','seo-16-25','seo-17-30','seo-2']
-WORKDAYS_ONLY={'flatkey-5'}
+WORKDAYS_ONLY=set(IDS)-{'seo-09-30-2','seo-18-00','seo'}
 FIELDS=['id','name','kind','status','rrule','model','reasoning_effort','updated_at','target','cwds']
 sha=lambda data:hashlib.sha256(data).hexdigest()
 

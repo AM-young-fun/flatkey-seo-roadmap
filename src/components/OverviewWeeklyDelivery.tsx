@@ -10,7 +10,6 @@ export function OverviewWeeklyDelivery() {
   const week = read.data?.weeks[0];
   return <section className={styles.delivery} aria-labelledby="weekly-delivery" aria-busy={read.pending || undefined}>
     <h2 id="weekly-delivery">最近一周博客与落地页交付</h2>
-    <p className={styles.deliveryNote}>北京时间周五至周四。按正式上线日期统计已验收的新增和更新，同周同一规范地址计一次。</p>
     {read.error ? <div className="loadError" role="alert"><span>{read.error}</span>
       <button type="button" onClick={read.retry}>重试交付记录</button></div>
       : !read.data ? <p className={styles.deliveryNote} role="status">正在读取交付记录…</p>
@@ -25,5 +24,6 @@ export function OverviewWeeklyDelivery() {
         <div><dt>博客</dt><dd>{chartNumber(week.blog)}</dd></div>
         <div><dt>落地页</dt><dd>{chartNumber(week.landing)}</dd></div>
       </dl>}
+    <p className={styles.deliveryNote}>北京时间周五至周四。按正式上线日期统计已验收的新增和更新，同周同一规范地址计一次。</p>
   </section>;
 }

@@ -51,14 +51,16 @@ test("production optimization storage requires an explicit absolute durable dire
 
 test("optimization API enforces authorization, same-origin writes and the streaming body limit", async () => {
  let authorized = true, writes = 0;
+ const history = [{...fixture(),country:"BR",keyword:"preço da API",pageUrl:"https://flatkey.ai/pt/blog/api"}];
  const routeFile = path.join(__dirname, "../src/app/api/seo/optimization-plans/route.ts");
  const code = ts.transpileModule(fs.readFileSync(routeFile, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
  const module = { exports: {} };
  const stubs = {
+  "@/lib/seo-keyword-scope": require("../src/lib/seo-keyword-scope.ts"),
   "@/lib/seo-analytics-access": { analyticsLocalPreview: () => true, authorizeAnalyticsRead: async () => authorized, privateAnalyticsHeaders: { "Cache-Control": "private, no-store" } },
   "@/lib/services/import-tokens": { authenticateImportToken: async request => request.headers.get("authorization") === "Bearer unit-secret" },
   "@/lib/preview-origin": { isLocalPreviewOrigin: request => request.headers.get("origin") === "http://127.0.0.1:3104" },
-  "@/lib/seo-optimization-plans": { optimizationPlansDirectory: () => "/unit-test-only", readOptimizationPlans: async () => [], writeOptimizationPlan: async input => { writes++; return input; } },
+  "@/lib/seo-optimization-plans": { optimizationPlansDirectory: () => "/unit-test-only", readOptimizationPlans: async () => history, writeOptimizationPlan: async input => { writes++; return input; } },
  };
  new Function("require", "module", "exports", code)(name => { if (!(name in stubs)) throw Error(name); return stubs[name]; }, module, module.exports);
  const { GET, POST } = module.exports;
@@ -71,8 +73,16 @@ test("optimization API enforces authorization, same-origin writes and the stream
  assert.equal((await POST(new Request(url, { method: "POST", headers: { Origin: "https://evil.test" }, body: "{}" }))).status, 403);
  assert.equal((await POST(new Request(url, { method: "POST", headers: { Origin: "http://127.0.0.1:3104" }, body: "x".repeat(65537) }))).status, 413);
  assert.equal(writes, 0);
- const result = await POST(new Request(url, { method: "POST", headers: { Origin: "http://127.0.0.1:3104" }, body: JSON.stringify(fixture()) }));
+ const submit = overrides => POST(new Request(url, { method: "POST", headers: { Origin: "http://127.0.0.1:3104" }, body: JSON.stringify({ ...fixture(), ...overrides }) }));
+ for (const invalid of [{}, {language:"US"}, {language:"es-ES"}, {language:"pt-BR",country:"BR"}, {language:"en",keyword:"モデル価格"}]) {
+  assert.equal((await submit(invalid)).status, 422);
+ }
+ assert.equal(writes, 0);
+ const result = await submit({language:"en-US"});
  assert.equal(result.status, 200); assert.equal(writes, 1);
+ assert.equal((await submit({country:"ES",language:"es-MX",keyword:"precio de API",pageUrl:"https://flatkey.ai/es/blog/api"})).status,200);
+ assert.equal(writes,2);
  assert.equal((await GET(new Request(url, { headers: { Authorization: "Bearer unit-secret", Origin: "http://127.0.0.1:3104" } }))).status, 403);
  const list = await GET(new Request(url)); assert.equal(list.status, 200); assert.equal(list.headers.get("Cache-Control"), "private, no-store");
+ assert.deepEqual((await list.json()).plans, history);
 });

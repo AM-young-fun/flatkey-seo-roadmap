@@ -1,17 +1,17 @@
 :root {
   --ui-control-height: 36px;
-  --ui-radius: 6px;
+  --ui-radius: 4px;
   --ui-font-size: 13px;
-  --ui-border: #dfe5ed;
-  --ui-primary: #2563eb;
-  --ui-primary-hover: #1d4ed8;
-  --ui-primary-active: #1e40af;
-  --ui-focus-ring: 0 0 0 3px rgba(37, 99, 235, .12);
-  --ui-hover-border: #9eb9da;
-  --ui-text: #34445c;
-  --ui-muted: #64748b;
-  --ui-disabled-bg: #f3f5f8;
-  --ui-disabled-text: #98a3b2;
+  --ui-border: #d9d6df;
+  --ui-primary: var(--fk-purple);
+  --ui-primary-hover: #5920c5;
+  --ui-primary-active: #4b1c9f;
+  --ui-focus-ring: 0 0 0 3px rgba(112, 36, 244, .12);
+  --ui-hover-border: #bba3ef;
+  --ui-text: #3b3a42;
+  --ui-muted: var(--muted);
+  --ui-disabled-bg: #f4f3f6;
+  --ui-disabled-text: #98959f;
 }
 
 /* Ant Design owns the Select frame and keyboard interaction in every state. */
@@ -26,7 +26,7 @@
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius);
   background: #fff;
-  box-shadow: 0 8px 24px rgba(37, 51, 73, .10);
+  box-shadow: 0 8px 24px rgba(18, 11, 31, .10);
 }
 .uiSelectPopup .ant-select-item {
   border-radius: 4px;
@@ -67,7 +67,7 @@
   cursor: not-allowed;
   opacity: 1;
 }
-:where(main input, main textarea, .ui-input)::placeholder { color: #8b96a6; }
+:where(main input, main textarea, .ui-input)::placeholder { color: #84818d; }
 
 /* Opt-in button variants avoid changing text links, graph tools and segmented tabs. */
 .ui-button,
@@ -81,7 +81,7 @@
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius);
   background: #fff;
-  color: #435873;
+  color: #3b3a42;
   font: inherit;
   font-size: var(--ui-font-size);
   font-weight: 500;
@@ -91,7 +91,7 @@
   transition: border-color .15s, background-color .15s, box-shadow .15s;
 }
 .ui-button:hover:not(:disabled) { border-color: var(--ui-hover-border); color: var(--ui-primary); }
-.ui-button:active:not(:disabled) { border-color: var(--ui-primary); background: #edf4fb; color: var(--ui-primary-active); }
+.ui-button:active:not(:disabled) { border-color: var(--ui-primary); background: var(--fk-tint); color: var(--ui-primary-active); }
 .ui-button-primary { color: #fff; background: var(--ui-primary); border-color: var(--ui-primary); }
 .ui-button-primary:hover:not(:disabled) { color: #fff; background: var(--ui-primary-hover); border-color: var(--ui-primary-hover); }
 .ui-button-primary:active:not(:disabled) { background: var(--ui-primary-active); border-color: var(--ui-primary-active); }

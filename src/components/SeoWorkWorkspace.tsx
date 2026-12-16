@@ -1,5 +1,6 @@
 "use client";
-import { GROWTH_COUNTRIES, GROWTH_COUNTRY_LABELS, GROWTH_LANGUAGES } from "@/lib/seo-growth-markets";
+import { WORKFLOW_LANGUAGE_LABELS } from "@/lib/seo-workflow";
+import { GROWTH_COUNTRY_LABELS, GROWTH_LANGUAGES } from "@/lib/seo-growth-markets";
 
 import { FeedbackButton } from "./FeedbackButton";
 import { ReportLoading } from "./ReportLoading";
@@ -32,7 +33,7 @@ import { SeoAnchor } from "@/components/SeoAnchor";
 
 
 const sites = [{ value: "flatkey.ai", label: "Flatkey" }, { value: "jev-llm.com", label: "JEV LLM" }, { value: "mochichatbot.com", label: "MochiChatbot" }, { value: "modelfit.cc", label: "ModelFit" }, { value: "rackrate.org", label: "RackRate" }];
-const languages = [{ value: "en", label: "英语" }, { value: "ja", label: "日语" }, { value: "pt-BR", label: "巴西葡语" }, { value: "es-ES", label: "西班牙语" }];
+const languages = GROWTH_LANGUAGES.map(value => ({ value, label: WORKFLOW_LANGUAGE_LABELS[value] }));
 const markets = GROWTH_COUNTRY_LABELS;
 const statuses: Record<string, string> = { planned: "已排期", researching: "研究中", ready: "可制作", drafting: "制作中", review_pending: "待审批", missing_materials: "待补测试材料", approved: "已批准，待发布", published: "已发布待验收", verified: "已验收", observing: "观察中", blocked: "受阻", failed: "失败", unknown: "结果待核实", running: "执行中", completed: "已完成", partial: "部分完成", open: "待处理", investigating: "排查中", resolved: "已恢复", draft: "候选整理中", scheduled: "已自动排期", reviewed: "已排期", bootstrap: "本周补排", improved: "有改善", needs_investigation: "需排查", insufficient_data: "数据不足" };
 const taskKinds: Record<string, string> = { blog: "博客", landing: "落地页", optimization: "旧页优化", cluster: "集群交付", technical: "技术修复", research: "关键词研究", promotion: "推广与内链", review: "复盘" };
@@ -65,7 +66,7 @@ const siteName = (domain: string) => sites.find(site => site.value === domain)?.
 const displayTime = (value: string | null | undefined) => value ? `${shanghaiStamp(value)} 北京时间` : "待记录";
 const shiftDay = (day: string, offset: number) => new Date(Date.parse(day + "T00:00:00Z") + offset * 86_400_000).toISOString().slice(0, 10);
 const currentMonday = () => { const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date()); return shiftDay(today, -((new Date(today + "T00:00:00Z").getUTCDay() + 6) % 7)); };
-const pageHref = (url: string, country: string | null) => "/pages?" + new URLSearchParams({ pageUrl: url, ...(country ? { country } : {}) });
+const pageHref = (url: string) => "/pages?" + new URLSearchParams({ pageUrl: url });
 
 export function WorkflowStatus({ status }: { status: string }) {
   return <span className={styles.badge} data-state={status}>{stateLabel(status)}</span>;
@@ -166,7 +167,7 @@ function TaskDetail({ task, tasks, approvals, publications, optimizations, onSav
     <details className={styles.taskSupporting}><summary>执行记录与交付</summary>
       <details><summary>原始执行指令</summary><p className={styles.taskDescription}>{task.nextAction}</p></details>
       <p className={styles.muted}>负责人 {task.owner} · 内容版本 {task.contentVersion ?? "尚未制作"} · 最近记录 {displayTime(task.updatedAt)}</p>
-      {task.pageUrl ? <p><Link href={pageHref(task.pageUrl, task.country)}>查看已上线页面数据 →</Link></p> : null}
+      {task.pageUrl ? <p><Link href={pageHref(task.pageUrl)}>查看已上线页面数据 →</Link></p> : null}
       {task.dependencies.length ? <><h4>前置任务</h4><ul>{task.dependencies.map(id => { const dependency = tasks.find(item => item.id === id); return <li key={id}>{dependency ? <Link href={workTaskHref(dependency)}>{dependency.title}</Link> : id} · {dependency ? stateLabel(dependency.status) : "待核实"}</li>; })}</ul></> : null}
       {task.approval ? <p className={styles.muted}>历史任务审核：{task.approval.approvedBy} · {displayTime(task.approval.approvedAt)} · 版本 {task.approval.contentVersion}。此记录不作为当前页面发布授权。</p> : null}
       {approvals.filter(approval => approval.items.some(item => item.taskId === task.id)).map(approval => <p key={approval.id}><Link href={`/approvals?approvalId=${encodeURIComponent(approval.id)}`}>{approval.title} →</Link></p>)}
@@ -272,7 +273,7 @@ export function OptimizationHistory({ optimization }: { optimization: WorkflowOp
   const baseline = optimization.baseline;
   return <details className={styles.record}>
     <summary><span><strong>{optimization.keyword}</strong><small>{siteName(optimization.siteDomain)} · {markets[optimization.country]} · {optimization.pageUrl}</small></span><WorkflowStatus status={optimization.status} /></summary>
-    <div className={styles.detail}><p>{optimization.objective}</p><Link href={pageHref(optimization.pageUrl, optimization.country)}>查看页面实际效果 →</Link>
+    <div className={styles.detail}><p>{optimization.objective}</p><Link href={pageHref(optimization.pageUrl)}>查看页面实际效果 →</Link>
       <h4>优化前基线</h4><p>{baseline.periodStart} — {baseline.periodEnd} · {baseline.source} · 来源截至 {baseline.sourceDate} · {baseline.timezone} · {baseline.device}</p>
       <p className={styles.muted}>数据状态：{{ complete: "完整", partial: "部分", missing: "缺失", unverified: "未核实", not_connected: "未接入" }[baseline.dataStatus]}。首次基线保留，后续修改追加版本。</p>
       <dl className={styles.metadata}><div><dt>点击 / 曝光</dt><dd>{numberText(baseline.clicks)} / {numberText(baseline.impressions)}</dd></div><div><dt>CTR / 平均排名</dt><dd>{baseline.ctr == null ? "—" : (baseline.ctr * 100).toFixed(2) + "%"} / {baseline.averagePosition?.toFixed(1) ?? "—"}</dd></div><div><dt>自然访问 / 注册</dt><dd>{numberText(baseline.organicVisits)} / {numberText(baseline.registrations)}</dd></div><div><dt>激活 / 付费</dt><dd>{numberText(baseline.activation)} / {numberText(baseline.payment)}</dd></div></dl><WorkflowEvidence evidence={baseline.evidence} />
@@ -333,7 +334,7 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false }: { view?: 
   const time = useSeoListDateRange(isTaskList ? "work" : "calendar");
   const requestedPage = params.get("page") ?? "1";
   const page = /^[1-9]\d*$/.test(requestedPage) && Number.isSafeInteger(Number(requestedPage)) ? requestedPage : "1";
-  const taskCountry = GROWTH_COUNTRIES.find(value => value === params.get("country")) ?? "all";
+  const taskCountry = "all";
   const listParams = new URLSearchParams({ operational: "1", workList: "1", format: "list", page, site, country: taskCountry, language, business, taskType, status, q: taskQuery, range: time.preset === "custom" && !time.range ? "all" : time.preset });
   if (time.preset === "custom" && time.range) {
     listParams.set("rangeStart", time.range.start);
@@ -392,9 +393,10 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false }: { view?: 
     {!embedded ? <div className={workspace.titleRow}>
       <h1 className={workspace.title}>{title}</h1>
       <div className={styles.toolbarActions}>
+        {isTaskList ? <><Link className={styles.secondary} href="/results?view=hot">热点</Link><Link className={styles.secondary} href="/results?view=locales">多语言交付</Link><Link className={styles.secondary} href="/results?view=work">增长跟进</Link></> : null}
         {isTaskList && time.preset !== "nextWeek" ? <button type="button" className={styles.secondary} onClick={() => time.apply("nextWeek")}>下周排期</button> : null}
-        {isTaskList ? <Link className={styles.secondary} href={country === "all" ? "/deliveries" : `/deliveries?country=${country}`}>发布记录</Link> : null}
-        {view === "deliveries" ? <Link className={styles.secondary} href={country === "all" ? "/work" : `/work?country=${country}`}>返回工作任务</Link> : null}
+        {isTaskList ? <Link className={styles.secondary} href="/deliveries">发布记录</Link> : null}
+        {view === "deliveries" ? <Link className={styles.secondary} href="/work">返回工作任务</Link> : null}
         <FeedbackButton type="button" className={styles.secondary} onClick={result.retry} pending={isTaskList ? listResult.hasSettled && listResult.pending && !datePending : result.pending} pendingLabel="正在刷新…"><RefreshCw size={14} aria-hidden="true" />刷新</FeedbackButton>
       </div>
     </div> : null}
@@ -449,7 +451,7 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false }: { view?: 
         <div><span>已验收源文 / 翻译</span><strong>{verified.filter(row => row.kind === "source_blog").length}<em> / {verified.filter(row => ["translation", "backfill_translation"].includes(row.kind)).length}</em></strong><small>只统计正式链接验收成功</small></div>
         <div><span>已验收落地页 / 优化页</span><strong>{new Set(verified.filter(row => row.kind === "landing").map(row => row.pageUrl)).size}<em> / {new Set(verified.filter(row => row.kind === "optimization").map(row => row.pageUrl)).size}</em></strong><small>同一页面去重，修改版本保留</small></div>
       </section> : null}
-      {tab === "deliveries" ? <section aria-label="正式页面发布验收"><p className={styles.muted}>发布成功和验收成功分别保留。翻译、历史补译和源文单独统计；Sitemap 首次发现不计为发布。</p>{publications.length ? publications.map(record => <details key={record.id} className={styles.record}><summary><span><strong>{record.title}</strong><small>{publicationKinds[record.kind]} · {siteName(record.siteDomain)} · {record.language}</small></span><WorkflowStatus status={record.status} /></summary><div className={styles.detail}><SeoAnchor href={record.pageUrl} target="_blank" rel="noreferrer">{record.pageUrl} ↗</SeoAnchor><p>发布 {displayTime(record.publishedAt)} · 验收 {displayTime(record.verifiedAt)} · 版本 {record.contentVersion}</p><p>目标词：{record.keyword ?? "未核实"} · {record.country ? markets[record.country] : "未指定目标市场"}</p>{record.failureReason ? <p className={styles.warning}>{record.failureReason}</p> : null}{record.liveCheck ? <p><CheckCircle2 size={14} /> 正式内容、canonical、语言与链接已核对。此检查不等于 Google 已收录。</p> : <p className={styles.muted}>尚无正式页验收记录。</p>}<WorkflowEvidence evidence={record.evidence} />{record.approvalId ? <p><Link href={`/approvals?approvalId=${encodeURIComponent(record.approvalId)}`}>查看此次发布审批 →</Link></p> : <p className={styles.muted}>历史发布尚无本次规则的审批关联，不作为新发布授权。</p>}<Link href={pageHref(record.pageUrl, record.country)}>进入页面效果 →</Link></div></details>) : <p className={styles.empty}>尚无此范围的发布回执。</p>}{(data?.historicalImports ?? []).filter(archive => site === "all" || archive.siteDomain === site).map(archive => <HistoricalDeliveries key={archive.id} archive={archive} country={country} language={language} business={business} />)}</section> : null}
+      {tab === "deliveries" ? <section aria-label="正式页面发布验收"><p className={styles.muted}>发布成功和验收成功分别保留。翻译、历史补译和源文单独统计；Sitemap 首次发现不计为发布。</p>{publications.length ? publications.map(record => <details key={record.id} className={styles.record}><summary><span><strong>{record.title}</strong><small>{publicationKinds[record.kind]} · {siteName(record.siteDomain)} · {record.language}</small></span><WorkflowStatus status={record.status} /></summary><div className={styles.detail}><SeoAnchor href={record.pageUrl} target="_blank" rel="noreferrer">{record.pageUrl} ↗</SeoAnchor><p>发布 {displayTime(record.publishedAt)} · 验收 {displayTime(record.verifiedAt)} · 版本 {record.contentVersion}</p><p>目标词：{record.keyword ?? "未核实"} · {record.country ? markets[record.country] : "未指定目标市场"}</p>{record.failureReason ? <p className={styles.warning}>{record.failureReason}</p> : null}{record.liveCheck ? <p><CheckCircle2 size={14} /> 正式内容、canonical、语言与链接已核对。此检查不等于 Google 已收录。</p> : <p className={styles.muted}>尚无正式页验收记录。</p>}<WorkflowEvidence evidence={record.evidence} />{record.approvalId ? <p><Link href={`/approvals?approvalId=${encodeURIComponent(record.approvalId)}`}>查看此次发布审批 →</Link></p> : <p className={styles.muted}>历史发布尚无本次规则的审批关联，不作为新发布授权。</p>}<Link href={pageHref(record.pageUrl)}>进入页面效果 →</Link></div></details>) : <p className={styles.empty}>尚无此范围的发布回执。</p>}{(data?.historicalImports ?? []).filter(archive => site === "all" || archive.siteDomain === site).map(archive => <HistoricalDeliveries key={archive.id} archive={archive} country={country} language={language} business={business} />)}</section> : null}
       {tab === "optimizations" ? <section aria-label="优化版本与观察窗口">{optimizations.length ? optimizations.map(row => <OptimizationHistory key={row.id} optimization={row} />) : <p className={styles.empty}>尚无此范围的优化记录。先保存优化前基线，审核稿、上线回执和后续观察会关联到同一页面。</p>}</section> : null}
       {tab === "issues" ? <section className={styles.listPanel} aria-labelledby="issue-list-title">
         <div className={styles.sectionHeading}><h2 id="issue-list-title">问题台账</h2><span className={styles.count}>{issues.length} 项</span></div>

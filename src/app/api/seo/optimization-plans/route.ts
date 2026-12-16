@@ -1,3 +1,4 @@
+import { isSeoKeywordText, keywordLanguageGroup, seoKeywordLanguageMessage } from "@/lib/seo-keyword-scope";
 import { analyticsLocalPreview, authorizeAnalyticsRead, privateAnalyticsHeaders as headers } from "@/lib/seo-analytics-access";
 import { authenticateImportToken } from "@/lib/services/import-tokens";
 import { isLocalPreviewOrigin } from "@/lib/preview-origin";
@@ -37,7 +38,11 @@ export async function POST(request: Request) {
       if (length > 65536) { await reader.cancel(); return Response.json({ message: "优化目标超出大小限制" }, { status: 413, headers }); }
       chunks.push(value);
     }
-    const input: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const { language, ...input } = JSON.parse(Buffer.concat(chunks).toString("utf8")) ?? {};
+    const group = keywordLanguageGroup(language);
+    if (!group || input.country !== (group === "en" ? "US" : "ES") || typeof input.keyword !== "string" || !isSeoKeywordText(input.keyword)) {
+      return Response.json({ message: seoKeywordLanguageMessage }, { status: 422, headers });
+    }
     const plan = directory ? await writeOptimizationPlan(input, directory)
       : await (await import("@/lib/services/seo-action-storage")).saveDatabaseOptimizationPlan(input);
     return Response.json({ stored: true, storage: "server", plan }, { headers });

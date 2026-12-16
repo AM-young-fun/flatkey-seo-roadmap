@@ -40,19 +40,21 @@ test('reviewed pagination reserves each approved page once, durably stores raw r
 });
 
 
-test('original-period backfill binds exactly four original IDs and one first page without changing generic pagination',()=>{
+test('all four historical hashes remain valid while only English and Spanish can reserve a new first page',()=>{
  const at=new Date('2026-12-09T09:00:00Z');let total=0;
  for(const [country,language] of [['US','en'],['JP','ja'],['ES','es-ES'],['BR','pt-BR']]){
   const c={action:'prepare',id:`period_2026-12-01_${country}`,expectedVersion:0,site:'flatkey.ai',country,language,limit:1000,maxPages:1,periodKey:'2026-12-01'};
   const m=buildGrowthDiscoveryManifest(c,3,at);total+=m.maxCostMicros;
   assert.equal(m.pages[0].runId,`discovery-2026-12-01-flatkey-ai-${country}`);assert.equal(m.pages[0].offset,0);
   const state={id:m.id,version:1,manifest:m,approval:{actor:'human',hash:m.hash,maxCostMicros:m.maxCostMicros,approvedAt:at.toISOString()},pages:[],nextPage:0,complete:false,reason:'APPROVED'};
-  assert.equal(approvedDiscoveryPageRequest(state,at).task.tag,m.pages[0].runId);
+  require('../src/lib/growth-discovery.ts').assertGrowthDiscoveryManifest(m);
+  if (country==='US'||country==='ES') assert.equal(approvedDiscoveryPageRequest(state,at).task.tag,m.pages[0].runId);
+  else assert.throws(()=>approvedDiscoveryPageRequest(state,at),{code:'discovery_language_scope'});
   assert.throws(()=>buildGrowthDiscoveryManifest({...c,maxPages:2},3,at),/原期次/);
   assert.throws(()=>buildGrowthDiscoveryManifest({...c,site:'modelfit.cc'},3,at),/原期次/);
   assert.throws(()=>buildGrowthDiscoveryManifest({...c,id:'replacement'},3,at),/原期次/);
   assert.throws(()=>approvedDiscoveryPageRequest(state,new Date('2026-12-01T00:00:00Z')),/未到/);
-  const {collectionHash}=require('../src/lib/growth-collection.ts');const tampered=structuredClone(m);tampered.pages[0].runId='gd-replacement-0';const{hash,...content}=tampered;tampered.hash=collectionHash(content);
+  const {collectionHash}=require('../src/lib/growth-collection.ts');const tampered=structuredClone(m);tampered.pages[0].runId='gd-replacement-0';const{hash:_hash,...content}=tampered;tampered.hash=collectionHash(content);
   assert.throws(()=>approvedDiscoveryPageRequest({...state,manifest:tampered},at),/已变化/);
  }
  assert.equal(total,528000);

@@ -3,6 +3,7 @@ import type { GrowthTarget } from "./growth-types";
 import { growthLogicalTargetIdSchema } from "./growth-target-id-schema";
 import { GROWTH_MARKET_LANGUAGES } from "./seo-growth-markets";
 import { shiftDay, workWeekDateRange } from "./seo-date-range";
+import { isSeoKeywordLanguage } from "./seo-keyword-scope";
 import { isSeoWorkday } from "./seo-workday";
 
 export const QUARTER_NEW_WORD_COUNT = 1000;
@@ -68,7 +69,8 @@ export function quarterCalendarProblem(calendar: CalendarRow[], targets: Calenda
     intent.primaries += Number(row.primary);
     intents.set(row.intentId, intent);
   }
-  if (Object.values(shares).some(total => total !== QUARTER_NEW_WORD_COUNT / 5)) return "季度新词须按美国、日本、西班牙、新加坡及其他已授权市场各200词";
+  // Historical, mixed-language baselines retain their original validation only.
+  if (targets.some(target => !isSeoKeywordLanguage(target.language)) && Object.values(shares).some(total => total !== QUARTER_NEW_WORD_COUNT / 5)) return "季度新词须按美国、日本、西班牙、新加坡及其他已授权市场各200词";
   if ([...intents.values()].some(intent => intent.primaries !== 1)) return "每个制作意图簇须确定唯一主词";
 
   const dates = new Set([...intents.values()].map(intent => intent.slot.deliveryDate));

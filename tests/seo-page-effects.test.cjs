@@ -189,3 +189,14 @@ test("old-post scan reuses an older comparable window without treating it as cur
   const current = pageOptimizationPriorities(observations, { tasks: [], publications: [] }, [word], "flatkey.ai", "ES", now);
   assert.equal(current.rows[0].priority, "待核实");
 });
+
+test("combined priority view includes both languages with global GSC and separate task attribution", () => {
+  const tasks = [{ id: "wrong", kind: "optimization", status: "planned", country: "US", language: "es-ES", siteDomain: "flatkey.ai", keyword: "precio servidor GPU", pageUrl: url }];
+  const sources = [target(),target({id:"english", language:"en", country:"US",keyword:"cloud gpu"}),
+    target({id:"archived",language:"ja",country:"JP",keyword:"GPU サーバー"})];
+  const inputs = [day("2026-11-18", 10, 120),day("2026-11-11",5,60),
+    day("2026-11-18", 30, 300,{country:undefined}), day("2026-11-11", 20,200,{country:undefined})];
+  const view = pageOptimizationPriorities(inputs, {tasks,publications:[]}, sources, "flatkey.ai", "all", now);
+  assert.deepEqual(view.rows.map(r=>r.country).sort(),["ES","US"]);
+  assert.ok(view.rows.every(r=>r.taskId===null && r.current?.clicks===30));
+});

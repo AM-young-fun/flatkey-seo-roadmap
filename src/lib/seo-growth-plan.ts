@@ -3,9 +3,10 @@ import { FLATKEY_LANDING_START, FLATKEY_LANDING_WEEKLY_CAP, GROWTH_EXECUTION_SIT
 import { workWeekDateRange, shiftDay } from "./seo-date-range";
 import { isSeoWorkday } from "./seo-workday";
 import { workflowWeek, isExecutableWorkflowPlan, type WorkflowPlan, type WorkflowTask } from "./seo-workflow";
-import { WorkflowError, type WorkflowStoredRow } from "./seo-workflow-state";
+import { WorkflowError, workflowHash, type WorkflowStoredRow } from "./seo-workflow-state";
 import { deliveryWeights, type DeliveryBucket } from "./growth-quarter-planning";
-import { ROUTINE_LANGUAGE_GROUPS, ROUTINE_LANGUAGE_START, isRoutineKeywordTask, routineLanguageBudget, routineLanguageGroup, routineLanguageProblems } from "./seo-routine-languages";
+import { isSeoKeywordLanguage, keywordScopePublications } from "./seo-keyword-scope";
+import { ROUTINE_LANGUAGE_START, isRoutineKeywordTask, routineLanguageProblems } from "./seo-routine-languages";
 import { SATELLITE_QUARTER_SITES, satelliteProductionTask } from "./satellite-quarter";
 import { assertQuarterContentCapacity } from "./seo-quarter-content-capacity";
 
@@ -26,6 +27,12 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
   const flatkeyLandingCap = range.start >= FLATKEY_LANDING_START && workingDays ? FLATKEY_LANDING_WEEKLY_CAP : 0;
   if (targets.landing !== flatkeyLandingCap && (!flatkeyLandingCap || !previous || targets.landing !== previous.targets.landing)) {
     fail("flatkey_landing_capacity", "Flatkey新落地页从11月27日业务周起每周安排2页或记录真实缺口");
+  }
+  const previousTargets = previous?.targets;
+  if (range.start >= ROUTINE_LANGUAGE_START && GROWTH_LANGUAGES.some(language => !isSeoKeywordLanguage(language)
+    && targets.blogLanguages[language] > (previousTargets && "cadence" in previousTargets && previousTargets.cadence === "growth"
+      ? previousTargets.blogLanguages[language] : 0))) {
+    fail("growth_plan_language_targets", "周计划只可增加英语和西班牙语源文名额，按本周研究证据安排。");
   }
   const quarterly = Boolean(plan.quarterlyContent);
   const maintenance = targets.maintenanceVersion === "seo-maintenance-v1" || quarterly;
@@ -60,12 +67,18 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
   }
   const routine = [...selected].map(id => lookup.get(id)).filter((task): task is WorkflowTask => Boolean(task && !task.deletedAt && !isSeoExtraCapacity(task.capacityClass)));
   const allocation = plan.strategyAllocation;
+  const research = allocation?.marketResearchBudget;
+  if (research?.counts && research.total > 0 && workflowHash(previous?.strategyAllocation?.marketResearchBudget) !== workflowHash(research)
+    && (!("ES" in research.counts) || research.counts.US + research.counts.ES !== research.total)) {
+    fail("growth_plan_language_targets", "新增研究名额只用于英语和西班牙语。");
+  }
   const currentLanguagePolicy = range.start >= ROUTINE_LANGUAGE_START;
   const committedIds = new Set(all.flatMap(row => {
     if (row.kind !== "plan") return [];
     const existing = row.record as WorkflowPlan;
     return isExecutableWorkflowPlan(existing.status) ? existing.taskIds : existing.committedTaskIds ?? [];
   }));
+  const publications = keywordScopePublications(all);
   const addedKeywordWork = tasks.some(task => task && isRoutineKeywordTask(task) && !committedIds.has(task.id));
   if (allocation) {
     if (previous?.strategyAllocation?.satelliteQuarterHash && previous.strategyAllocation.satelliteQuarterHash !== allocation.satelliteQuarterHash) {
@@ -122,8 +135,8 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
       const dailySlots = new Map(dates.filter(date => date >= capacityStart && date <= capacityEnd).map(date => [date,
         Math.max(0, dailyDeliveryCapacity + budgeted.filter(task => task.kind === "landing" && day(task) === date).length
           - reservedTasks.filter(task => !separate(task) && task.kind !== "landing" && day(task) === date).length)]));
-      const problems = [...routineLanguageProblems({ tasks: budgeted, committedIds, capacity: allocation.futureBudget.total,
-        offset: allocation.futureBudget.offset, dailySlots }), ...routineLanguageProblems({ tasks: research, committedIds,
+      const problems = [...routineLanguageProblems({ publications, tasks: budgeted, committedIds, capacity: allocation.futureBudget.total,
+        offset: allocation.futureBudget.offset, dailySlots }), ...routineLanguageProblems({ publications, tasks: research, committedIds,
         capacity: allocation.marketResearchBudget.total, offset: allocation.marketResearchBudget.offset })];
       if (problems.length) fail(problems[0].code, problems[0].message);
     }
@@ -141,21 +154,8 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
   if (flatkeyBlogs.length > 5 * workingDays || modelFitBlogs.length > workingDays || landings.length > targets.clusterLanding || optimizations.length > 2 * workingDays) fail("growth_plan_shared_capacity", "跨计划业务周总量超出原额度，不能在另一个存储桶重复排产");
   if (currentLanguagePolicy) {
     const flatkeyCapacity = 5 * workingDays;
-    if (!previous || !isExecutableWorkflowPlan(previous.status) && previous.committedTaskIds === undefined) {
-      const budget = routineLanguageBudget(flatkeyCapacity);
-      for (const group of ROUTINE_LANGUAGE_GROUPS) {
-        const declared = GROWTH_LANGUAGES.filter(language => routineLanguageGroup(language) === group).reduce((total, language) => total + targets.blogLanguages[language], 0);
-        if (declared !== budget[group]) fail("growth_plan_language_targets", "新计划的Flatkey源文按中、日、英、西、其他已授权语种各20%分配");
-      }
-      for (const language of GROWTH_LANGUAGES) {
-        const planned = flatkeyBlogs.filter(task => task.language === language);
-        if (planned.length > Math.max(targets.blogLanguages[language], planned.filter(task => committedIds.has(task.id)).length)) {
-          fail("growth_plan_language_capacity", `${language} 源文超过本期声明名额；可在同组内修正预计语种分配并保留原任务`);
-        }
-      }
-    }
     if (addedKeywordWork) {
-      const problems = routineLanguageProblems({ tasks: flatkeyBlogs, committedIds, capacity: flatkeyCapacity,
+      const problems = routineLanguageProblems({ publications, tasks: flatkeyBlogs, committedIds, capacity: flatkeyCapacity,
         dailySlots: new Map(dates.map(date => [date, 5])) });
       if (problems.length) fail(problems[0].code, problems[0].message);
     }

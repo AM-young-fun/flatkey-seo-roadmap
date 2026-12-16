@@ -57,7 +57,6 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   const [scopeFilter,setScopeFilter] = useState("");
   const [discovery,setDiscovery] = useState<keyof typeof discoveryFilters>("all");
   const [focusCost,setFocusCost] = useState(false);
-  const [market,setMarket] = useState("");
   const [category,setCategory] = useState("");
   const [channel,setChannel] = useState("");
   const [stage,setStage] = useState("");
@@ -93,7 +92,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
     if (tab==="visits" && !i.watch) return false;
     if (tab==="todo" && !pending(i) || tab==="due" && !due(i) || tab==="live" && i.stage!=="live") return false;
     if (tab==="cost" && !i.expenses.some(e=>e.month===month)) return false;
-    if (market && market!==i.market || category && category!==i.category || channel && channel!==i.channel || stage && stage!==i.stage) return false;
+    if (category && category!==i.category || channel && channel!==i.channel || stage && stage!==i.stage) return false;
     return [i.name,i.sourceUrl,i.targetUrl,i.keyword,...(i.relatedKeywords??[]),i.competitor?.url,i.competitor?.keyword,i.contact,i.rivalUrl,i.owner,i.taskId,i.profile?.requirements,
       i.profile && submissionMethods[i.profile.method]].join(" ").toLowerCase().includes(search.trim().toLowerCase());
   });
@@ -106,7 +105,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   const filtered=freeReview&&discovery!=="all"?results.filter(i=>Boolean(i.competitor)===(discovery==="competitor")):results;
   const pagination = seoTablePage(filtered,page);
   function reset() {
-    setPage(1);setSearch("");setMarket("");setStage("");setCategory("");setChannel("");setScopeFilter("");setDiscovery("all");
+    setPage(1);setSearch("");setStage("");setCategory("");setChannel("");setScopeFilter("");setDiscovery("all");
   }
   function selectTab(next:Filter) {
     reset();
@@ -159,14 +158,14 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
     } catch {setError("请选择外链 JSON 文件，每次最多 100 条、126 KB。");}
   }
   const alert = error ? <p className={s.error} role="alert">{error}</p> : notice ? <p className={s.success} role="status">{notice}</p> : null;
-  const hasFilter = Boolean(search || channel || category || market || stage || scopeFilter || discovery!=="all");
+  const hasFilter = Boolean(search || channel || category || stage || scopeFilter || discovery!=="all");
   const freeCandidates = rows.filter(freePending);
   const counts = freeReview&&data?.scope ? reviewCounts(filtered,data.scope) : undefined;
   const live = rows.filter(i=>i.stage==="live");
   const submitted = rows.filter(i=>i.watch);
   const found = submitted.filter(needsAcceptance);
   return <main className={frame.shell}>
-    <PageHeader active="backlinks" marketControl={false}/>
+    <PageHeader active="backlinks"/>
     <div className={frame.titleRow}>
       <h1 className={frame.title}>外链建设</h1>
       <div className={s.actions}>
@@ -212,7 +211,6 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
           <Input allowClear className={s.search} prefix={<Search size={15} color="#79889e"/>} value={search} placeholder="搜索来源、关键词、网址或负责人" aria-label="搜索外链" onChange={e=>{setSearch(e.target.value);setPage(1);}}/>
           <UiSelect aria-label="方向" options={options("全部方向",categories)} value={category} onChange={v=>{setCategory(v);setPage(1);}}/>
           {!freeReview&&<UiSelect aria-label="渠道" options={options("全部渠道",channels)} value={channel} onChange={v=>{setChannel(v);setPage(1);}}/>}
-          <UiSelect aria-label="市场" options={options("全部市场",markets)} value={market} onChange={v=>{setMarket(v);setPage(1);}}/>
           {freeReview&&<UiSelect aria-label="目标范围" options={scopeOptions} value={scopeFilter} onChange={v=>{setScopeFilter(v);setPage(1);}}/>}
           {!freeReview&&<UiSelect aria-label="进度" options={options("全部进度",stages)} value={stage} onChange={v=>{setStage(v);setPage(1);}}/>}
           {hasFilter&&<Button className={s.text} onClick={reset}>清除筛选</Button>}

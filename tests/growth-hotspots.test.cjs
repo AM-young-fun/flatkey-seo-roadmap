@@ -96,3 +96,16 @@ test("saved source pairs with keyword identity stay visible while missing topic 
   assert.equal(flatkey.tasks[0].pageUrl, null, "an intended draft URL is not a publication");
   assert.deepEqual(view.items.find(item => item.site === "modelfit.cc").taskIds, [crossSiteResearch.id]);
 });
+
+test("the active hotspot list excludes other languages while retaining their published history", () => {
+  const market = { country: "BR", language: "pt-BR", keyword: "aluguel de GPU" };
+  const research = task("old-research", { ...market, kind: "research" });
+  const article = task("old-post", { ...market, kind: "blog", dependencies: [research.id] });
+  const spanish = task("spanish", { country: "MX", language: "es-MX", keyword: "alquiler de GPU" });
+  const before = structuredClone([research, article]);
+  assert.deepEqual(project([research, article, spanish]).items.map(item => item.language), ["es-MX"]);
+  const published = project([research, { ...article, status: "verified" }]).items;
+  assert.equal(published[0].stage, "published");
+  assert.equal(published[0].admission.status, "blocked");
+  assert.deepEqual([research, article], before);
+});

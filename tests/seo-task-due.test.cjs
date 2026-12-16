@@ -79,18 +79,18 @@ test("all production scopes pause on ordinary weekends and official weekday holi
   }
 });
 
-test("official makeup weekends allow overdue work in every authorized production scope", () => {
+test("makeup weekends do not start overdue production", () => {
   for (const day of ["2026-10-10", "2027-01-31", "2027-05-08"]) {
-    assert.equal(isSeoWorkday(instant(day)), true);
+    assert.equal(isSeoWorkday(instant(day)), false);
     for (const [scope, patch] of scopeFixtures) {
       const input = snapshot([task("delayed", "2026-10-09", patch)]);
-      assert.deepEqual(dueTasks(input, scope, instant(day)).candidates.map(row => row.task.id), ["delayed"], `${scope} on ${day}`);
+      assert.deepEqual(dueTasks(input, scope, instant(day)).candidates.map(row => row.task.id), [], `${scope} on ${day}`);
     }
   }
 });
 
-test("a makeup workday does not bypass future due times, dependencies, approval or paused landing scope", () => {
-  const day = "2027-01-31";
+test("a weekday does not bypass future due times, dependencies, approval or paused landing scope", () => {
+  const day = "2027-01-29";
   const input = snapshot([
     task("future-day", "2027-02-01"),
     task("future-time", day, { dueAt: day + "T10:16:00+08:00" }),
@@ -112,4 +112,117 @@ test("weekly growth waits behind normal work and the scanner excludes it after i
   assert.deepEqual(dueTasks(snapshot([boost, routine, future]), "optimization", instant("2026-11-25")).candidates.map(row => row.task.id), ["routine"]);
   assert.deepEqual(dueTasks(snapshot([boost, routine]), "optimization", instant("2026-11-25")).candidates.map(row => row.task.id), ["routine", "boost"]);
   assert.deepEqual(dueTasks(snapshot([boost, routine]), "optimization", instant("2026-11-27")).candidates.map(row => row.task.id), ["routine"]);
+});
+
+test("Beijing 10:15 is the earliest production claim, even for overdue work", () => {
+  const input = snapshot([task("overdue", "2026-11-20")]);
+  assert.deepEqual(dueTasks(input, "blog", new Date("2026-11-23T02:14:59.999Z")).candidates, []);
+  assert.equal(dueTasks(input, "blog", new Date("2026-11-23T02:15:00.000Z")).candidates.length, 1);
+});
+
+test("keyword claims use language, not geography, and leave legacy tasks, technical work and delivery checks intact", () => {
+  const day = "2026-11-25";
+  const rows = [
+    task("es", day, { country: "MX", language: "es-MX", keyword: "precios de API" }),
+    task("en", day, { country: "DE", language: "en", keyword: "API pricing" }),
+    task("pt", day, { country: "US", language: "pt-BR", keyword: "preço API" }),
+    task("old-failure", day, { country: "ES", language: "ja", keyword: "料金", status: "failed" }),
+    task("hot", day, { language: "de", capacityClass: "authorized_hotspot_extra", keyword: "Preise" }),
+    task("legacy-refresh", day, { kind: "optimization", language: "vi", keywordId: "old", workClass: "content_refresh" }),
+    task("conflict", day, { language: "en", keyword: "模型价格" }),
+    task("no-language", day, { language: null, keywordId: "test" }),
+    task("old-optimization", day, { kind: "optimization", language: "fr", keyword: "coût API" }),
+    task("old-landing", day, { kind: "landing", language: "fr", workflowContract: "growth-v1.5", keyword: "coût API", dueAt: "2026-11-27T00:00:00+08:00" }),
+    task("technical", day, { kind: "technical", language: "ja", keyword: "料金" }),
+    task("no-keyword", day, { kind: "optimization", language: "pt-BR", keyword: null }),
+    task("legacy-research", day, { kind: "research", language: "zh-CN", siteDomain: "rackrate.org", pageType: "tool", keyword: "接口费用" }),
+  ];
+  const input = snapshot(rows), before = structuredClone(input);
+  const ids = scope => dueTasks(input, scope, instant("2026-11-27")).candidates.map(row => row.task.id);
+  assert.deepEqual(ids("blog"), ["en", "es"]);
+  assert.deepEqual(ids("optimization"), ["no-keyword", "technical"]);
+  for (const scope of ["refresh", "cluster", "landing"]) assert.deepEqual(ids(scope), []);
+  assert.equal(websiteTaskAllowed({ ...rows[2], status: "published" }), true);
+  assert.deepEqual(input, before);
+});
+
+test("a deferred non-English/Spanish task does not reserve today's production slot", () => {
+  const day = "2026-11-25";
+  const tasks = [
+    task("boost", day, { capacityClass: "authorized_weekly_growth_extra", keyword: "API pricing" }),
+    task("old", day, { language: "ja", keyword: "料金", dueAt: day + "T17:00:00+08:00" }),
+  ];
+  assert.deepEqual(dueTasks(snapshot(tasks), "blog", instant(day)).candidates.map(row => row.task.id), ["boost"]);
+});
+
+test("multilingual maintenance and source delivery stay distinct from independent keyword selection", () => {
+  const day = "2026-12-16";
+  const source = task("source", day, { language: "ja", country: "JP", keyword: "モデルの価格", keywordId: "ja-source",
+    pageUrl: "https://flatkey.ai/ja/blog/model-pricing", contentVersion: "v1", status: "drafting" });
+  const receipt = { id: "pub", taskId: source.id, siteDomain: source.siteDomain, kind: "source_blog",
+    pageUrl: source.pageUrl, language: source.language, country: source.country, keyword: source.keyword,
+    contentVersion: source.contentVersion, status: "verified" };
+  const work = { kind: "optimization", language: "pt-BR", country: "BR", keyword: "preços da API", keywordId: "k",
+    pageUrl: "https://flatkey.ai/pt/blog/api-pricing" };
+  const rows = [source, task("sync", day, work), task("links", day, { ...work, workClass: "internal_linking" }),
+    task("refresh", day, { ...work, workClass: "content_refresh" }),
+    task("new-intent", day, { ...work, changeScope: "search_intent" }),
+    task("new-keyword", day, { ...work, kind: "blog", title: "Translation of an existing page" }),
+    task("other-task", day, { ...source, id: "other-task" })];
+  const input = { ...snapshot(rows), publications: [receipt] };
+  const before = structuredClone(input);
+  const ids = (scope, data = input) => dueTasks(data, scope, instant(day)).candidates.map(row => row.task.id);
+  assert.deepEqual(ids("optimization"), ["links", "sync"]);
+  assert.deepEqual(ids("refresh"), ["refresh"]);
+  assert.deepEqual(ids("blog"), ["source"]);
+  for (const patch of [{ contentVersion: "v2" }, { language: "en" }, { keyword: "changed" }, { kind: "translation" },
+    { status: "failed" }, { pageUrl: "https://flatkey.ai/blog/api" }, { siteDomain: "modelfit.cc" }]) {
+    assert.deepEqual(ids("blog", { ...input, publications: [{ ...receipt, ...patch }] }), []);
+  }
+  assert.deepEqual(input, before);
+});
+
+test("translation and backfill receipts require a real same-task source even when the translation has a keyword ID", () => {
+  const { isSeoKeywordWork, isSeoPageFollowUp } = require("../scripts/lib/seo-keyword-scope.cjs");
+  const source = { id: "pub-1", siteDomain: "flatkey.ai", taskId: "blog", kind: "source_blog", status: "verified",
+    pageUrl: "https://flatkey.ai/blog/api", language: "en" };
+  for (const kind of ["translation", "backfill_translation"]) {
+    const translated = { ...source, id: "pub-2", kind, sourcePublicationId: "pub-1", language: "ja", keywordId: "ja-1",
+      pageUrl: "https://flatkey.ai/ja/blog/api", keyword: "API 料金" };
+    assert.ok(isSeoPageFollowUp(translated, [source]));
+    assert.equal(isSeoKeywordWork(translated, [source]), false);
+    for (const patch of [{ taskId: "other" }, { id: "wrong" }, { siteDomain: "other.example" }, { status: "unknown" }]) {
+      assert.equal(isSeoPageFollowUp(translated, [{ ...source, ...patch }]), false);
+    }
+  }
+  assert.equal(isSeoKeywordWork({ kind: "review", language: "ja", keywordId: "k" }), false);
+  assert.ok(isSeoKeywordWork({ kind: "research", language: "ja", keywordId: "k", pageUrl: source.pageUrl }, [source]));
+});
+
+test("the two pre-existing localized tool records use their verified English sources only", () => {
+  const { seoToolLocalizationSource } = require("../scripts/lib/seo-keyword-scope.cjs");
+  const day = "2026-12-18";
+  const pair = [
+    [task("seo-20261224-flatkey-jp-google-search-rank-api-japanese-localization", day, {
+      kind: "landing", workflowContract: "growth-v1.5", country: "JP", language: "ja", pageType: "tool",
+      keyword: "google 検索 順位 api", keywordId: "cmx05mkn3000vjv07o5syjioj",
+      pageUrl: "https://flatkey.ai/ja/tools/google-search-api" }), "https://flatkey.ai/tools/google-search-api"],
+    [task("seo-20261224-flatkey-br-web-scraping-api-brazil-localization", day, {
+      kind: "landing", workflowContract: "growth-v1.5", country: "BR", language: "pt-BR", pageType: "tool",
+      keyword: "web scraping api", keywordId: "cmx05xii40001jw08gb24ggnm",
+      pageUrl: "https://flatkey.ai/pt/tools/web-scraping-api" }), "https://flatkey.ai/tools/web-scraping-api"],
+  ];
+  for (const [row, sourceUrl] of pair) {
+    const allowed = (record, workWeek) => dueTasks(snapshot([record], workWeek), "landing", instant(day)).candidates.length;
+    assert.equal(seoToolLocalizationSource(row).url, sourceUrl);
+    assert.equal(allowed(row), 1);
+    assert.equal(allowed(row, { reviewOrReleaseTaskIds: [row.id] }), 0);
+    for (const patch of [{ id: "other" }, { keywordId: "different" }, { keyword: "new query" }, { country: "US" },
+      { pageUrl: "https://flatkey.ai/ja/tools/different" }, { kind: "research" }, { siteDomain: "modelfit.cc" }]) {
+      assert.equal(seoToolLocalizationSource({ ...row, ...patch }), null);
+      assert.equal(allowed({ ...row, ...patch }), 0);
+    }
+    assert.equal(allowed({ ...row, dependencies: ["unverified"] }), 0);
+    assert.equal(allowed({ ...row, workflowContract: undefined }), 0);
+  }
 });

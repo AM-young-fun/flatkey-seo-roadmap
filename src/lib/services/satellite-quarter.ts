@@ -1,3 +1,4 @@
+import { planningKeyword, seoKeywordLanguageMessage } from "../seo-keyword-scope";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -8,8 +9,9 @@ import { MARKET_ASSIGNMENT_SOURCE_ID } from "../keyword-market-policy";
 import { QuarterMembershipError, quarterMembershipHash, quarterWordKey } from "../quarter-membership";
 import { quarterWordResearchProblem } from "../quarter-word-research";
 import { SATELLITE_QUARTER_SITES, SATELLITE_QUARTER_VERSION, SATELLITE_QUARTER_EXTENSION_VERSION, satelliteQuarterBound, satelliteQuarterCommandSchema,
-  satelliteQuarterAppliedAt, satelliteQuarterCounts, satelliteQuarterHash, satelliteQuarterInputRowSchema, satelliteQuarterProblem,
+  satelliteQuarterAppliedAt, satelliteQuarterCounts, satelliteQuarterInputRowSchema, satelliteQuarterProblem,
   satelliteQuarterStoredSchema, type SatelliteQuarter } from "../satellite-quarter";
+import { satelliteQuarterHash } from "../satellite-quarter-hash";
 import { GROWTH_EXECUTION_SITES, isGrowthTopicPlaceholder } from "../seo-growth-markets";
 import { readGrowthStrategy } from "./growth-strategy";
 import { verifiedWorkflowMarketAssignment } from "./keyword-market-assignment";
@@ -102,6 +104,9 @@ export async function applySatelliteQuarter(input: unknown, actor: SatelliteQuar
         throw new QuarterMembershipError("satellite_receipt_changed", "生产两站补充批次与原确切回执不一致");
       }
       return { ...await verifyReadback(tx, pool, new Date(satelliteQuarterAppliedAt(pool))), strategyVersion: replay.version, replay: true };
+    }
+    if (command.rows.some(row => !planningKeyword(row))) {
+      throw new QuarterMembershipError("keyword_language_scope", seoKeywordLanguageMessage, 422);
     }
     if (current.version !== command.expectedVersion) throw new QuarterMembershipError("version_conflict", "季度策略已更新，请先重新读取当前生产版本");
     if (current.satelliteQuarter && command.mode !== "extend") throw new QuarterMembershipError("satellite_already_applied", "两站季度词批次已确认，沿原回执查证");

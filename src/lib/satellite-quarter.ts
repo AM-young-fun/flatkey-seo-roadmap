@@ -4,7 +4,7 @@ import { growthLogicalTargetIdSchema } from "./growth-target-id-schema";
 import type { GrowthStrategy } from "./growth-strategy";
 import { QUARTER_NEW_WORD_COUNT, QUARTER_NEW_WORD_VERSION } from "./growth-quarter-calendar";
 import { isOwnedBrandKeyword } from "./keyword-market-policy";
-import { quarterMembershipHash, quarterWordKey } from "./quarter-membership";
+import { quarterWordKey } from "./quarter-word-key";
 import { quarterWordResearchProblem, quarterWordResearchRowSchema } from "./quarter-word-research";
 import { isSeoWorkday } from "./seo-workday";
 import type { WorkflowTask } from "./seo-workflow";
@@ -121,9 +121,4 @@ export function satelliteQuarterTaskMember(task: WorkflowTask, pool: SatelliteQu
 
 export function satelliteQuarterCounts(pool: SatelliteQuarter) {
   return Object.fromEntries(SATELLITE_QUARTER_SITES.map(site => [site, pool.members.filter(row => row.siteDomain === site).length]));
-}
-
-export function satelliteQuarterHash(rows: SatelliteQuarterCommand["rows"]) {
-  return quarterMembershipHash([...rows].sort((left, right) => left.siteDomain.localeCompare(right.siteDomain)
-    || quarterWordKey(left.keyword).localeCompare(quarterWordKey(right.keyword))));
 }

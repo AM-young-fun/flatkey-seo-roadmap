@@ -6,7 +6,8 @@ import { decryptDataForSeoCredentials } from "@/lib/dataforseo-credentials";
 import { workflowWeek } from "@/lib/seo-workflow";
 import { collectionHash,GrowthCollectionError } from "@/lib/growth-collection";
 import { ENDPOINT,normalizeApprovedRankedKeywordsPage } from "@/lib/dataforseo-labs.cjs";
-import { GROWTH_DISCOVERY_KIND,growthDiscoveryCommandSchema,buildGrowthDiscoveryManifest,assertGrowthDiscoveryManifest,approvedDiscoveryPageRequest,type GrowthDiscoveryState } from "@/lib/growth-discovery";
+import { allowsDiscovery } from "@/lib/seo-discovery-scope";
+import { assertDiscoveryScope,GROWTH_DISCOVERY_KIND,growthDiscoveryCommandSchema,buildGrowthDiscoveryManifest,assertGrowthDiscoveryManifest,approvedDiscoveryPageRequest,type GrowthDiscoveryState } from "@/lib/growth-discovery";
 import { postDataForSeoLabsTask } from "./dataforseo-labs-client";
 const json=(value:unknown)=>JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue,key=(id:string)=>`${GROWTH_DISCOVERY_KIND}:${id}`;
 export async function loadGrowthDiscovery(id:string){const row=await prisma.seoWorkflowRecord.findUnique({where:{key:key(id)},select:{payload:true}});return row?row.payload as unknown as GrowthDiscoveryState:null;}
@@ -14,12 +15,14 @@ export async function loadGrowthDiscovery(id:string){const row=await prisma.seoW
  * existing worker and durably reserve it; saved raw receipts advance the cursor. */
 export async function saveGrowthDiscovery(raw:unknown,actor:"human"|"collector",now=new Date()){
   const command=growthDiscoveryCommandSchema.parse(raw);
+  if(command.action==="prepare")assertDiscoveryScope(command);
   return prisma.$transaction(async tx=>{
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"dataforseo:discovery-budget"}))`;
     const row=await tx.seoWorkflowRecord.findUnique({where:{key:key(command.id)}}),current=row?.payload as unknown as GrowthDiscoveryState|null;
     if((current?.version??0)!==command.expectedVersion)throw new GrowthCollectionError("discovery_version","分页记录已变化，请读回原版本");
     let state:GrowthDiscoveryState,request:unknown=null;
     if(command.action==="prepare"){
+      if(current)assertDiscoveryScope(current.manifest);
       if(current?.pages.length)throw new GrowthCollectionError("discovery_started","已有原分页账本，不能替换或重置游标");
       const connection=await tx.dataForSeoConnection.findUnique({where:{siteDomain:"flatkey.ai"}});if(!connection)throw new GrowthCollectionError("discovery_connection","缺少真实连接，不猜账号");
       const manifest=buildGrowthDiscoveryManifest(command,connection.connectionVersion,now);
@@ -34,6 +37,7 @@ export async function saveGrowthDiscovery(raw:unknown,actor:"human"|"collector",
     }else{
       if(!current)throw new GrowthCollectionError("discovery_missing","请先冻结辅助发现分页清单");assertGrowthDiscoveryManifest(current.manifest);
       if(command.manifestHash!==current.manifest.hash)throw new GrowthCollectionError("discovery_hash","不是用户当前审核的确切分页清单");
+      if(command.action!=="receipt")assertDiscoveryScope(current.manifest);
       state=structuredClone(current);state.version++;
       if(command.action==="approve"){
         if(actor!=="human")throw new GrowthCollectionError("human_required","分页及费用只能由真实登录用户同源确认",403);
@@ -110,7 +114,9 @@ export async function runGrowthDiscoveryCron(options:{deadline?:number;now?:Date
   const deadline=options.deadline??Date.now()+210000,clock=()=>options.now??new Date();let paidRequests=0;
   if(envBool("DISABLE_EXTERNAL_FETCH"))return{status:"DISABLED",paidRequests};
   const records=await prisma.seoWorkflowRecord.findMany({where:{kind:GROWTH_DISCOVERY_KIND},select:{payload:true},orderBy:{updatedAt:"asc"},take:100});
-  const pending=records.map(row=>row.payload as unknown as GrowthDiscoveryState).filter(state=>state.approval&&!state.complete);
+  // An older locale is eligible only to reconcile a page already reserved.
+  const pending=records.map(row=>row.payload as unknown as GrowthDiscoveryState).filter(state=>state.approval&&!state.complete
+    && (allowsDiscovery(state.manifest)||state.pages.some(page=>page.status!=="SAVED")));
   let state=pending.find(state=>!["APPROVED_PAGE_LIMIT_REACHED","SHORT_PAGE","TOTAL_CHANGED"].includes(state.reason));
   if(!state)return{status:pending.length?"DISCOVERY_REVIEW_REQUIRED":"AWAITING_REVIEWED_DISCOVERY_MANIFEST",paidRequests};
   while(Date.now()+15000<deadline){
@@ -125,6 +131,7 @@ export async function runGrowthDiscoveryCron(options:{deadline?:number;now?:Date
       try{const saved=await saveGrowthDiscovery({action:"receipt",id:state.id,expectedVersion:state.version,manifestHash:state.manifest.hash,page:unresolved.index,collectedAt:run.collectedAt.toISOString(),raw:JSON.parse(run.rawResponse),rawText:run.rawResponse},"collector",clock());state=saved.state;if(state.pages.some(page=>page.status==="UNKNOWN"))return{status:"NEEDS_REVIEW",paidRequests,manifestId:state.id};if(state.complete)return{status:"COMPLETE",paidRequests,manifestId:state.id};continue;}
       catch{await markDiscoveryPageUnknown(state.id,unresolved.index,"CACHED_PAGE_REQUIRES_REVIEW");return{status:"NEEDS_REVIEW",paidRequests,manifestId:state.id};}
     }
+    if(!allowsDiscovery(state.manifest))return{status:"DISCOVERY_REVIEW_REQUIRED",paidRequests,manifestId:state.id};
     let next:ReturnType<typeof approvedDiscoveryPageRequest>;
     try{next=approvedDiscoveryPageRequest(state,clock());}catch{return{status:"NEEDS_REVIEW",paidRequests,manifestId:state.id};}
     if(!next)return{status:state.complete?"COMPLETE":state.reason,paidRequests,manifestId:state.id};

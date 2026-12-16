@@ -1,7 +1,9 @@
 "use client";
 
+import { SeoAnchor } from "./SeoAnchor";
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { ArrowDown } from "lucide-react";
 import type { OverviewKeywordSummary, OverviewTrafficGoal } from "@/lib/overview-summary";
 import { PageHeader } from "./PageHeader";
 import { useSeoRange } from "./SeoDateControl";
@@ -31,7 +33,7 @@ function OverviewTopicNetwork() {
     observer.observe(container.current);
     return () => observer.disconnect();
   }, [visible]);
-  return <div ref={container} className={styles.network}>
+  return <div ref={container} id="topic-network" className={styles.network}>
     {visible ? <GrowthTopicNetwork /> : <ChartPanel title="话题关系图"><button type="button" onClick={() => setVisible(true)}>加载关系图</button></ChartPanel>}
   </div>;
 }
@@ -44,9 +46,18 @@ export function SeoOverview() {
   return <main className={workspace.shell}>
     <PageHeader active="overview" />
     <div className={styles.content}>
-      <h1 className={styles.title}>流量与 SEO 总览</h1>
-      <OverviewGoalSection traffic={goal} />
-      <OverviewWeeklyDelivery />
+      <div className={styles.heading}>
+        <h1>流量与 SEO 总览</h1>
+        <nav className={styles.shortcuts} aria-label="总览快速定位">
+          <SeoAnchor href="#flatkey-traffic-registration">流量趋势<ArrowDown size={14} aria-hidden="true" /></SeoAnchor>
+          <SeoAnchor href="#core-keywords">核心词<ArrowDown size={14} aria-hidden="true" /></SeoAnchor>
+          <SeoAnchor href="#topic-network">话题关系<ArrowDown size={14} aria-hidden="true" /></SeoAnchor>
+        </nav>
+      </div>
+      <div className={styles.summary}>
+        <OverviewGoalSection traffic={goal} />
+        <OverviewWeeklyDelivery />
+      </div>
       <TrafficRegistrationSummary dates={context} read={traffic} />
       <OverviewKeywordProgress growth={growth} />
       <OverviewTopicNetwork />

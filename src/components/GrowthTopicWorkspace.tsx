@@ -17,6 +17,7 @@ import { displayRankPosition } from "@/lib/rank-display";
 import { publishedRankFilters, type PublishedKeywordRank, type PublishedRankFilter } from "@/lib/published-keyword-rank";
 import { GrowthTopicDirections } from "./GrowthTopicDirections";
 import { GrowthKeywordNetwork } from "./GrowthKeywordNetwork";
+import { isSeoKeywordLanguage } from "@/lib/seo-keyword-scope";
 import { GrowthDirectionReview } from "./GrowthGoalSummary";
 import { GrowthKeywordCatalog } from "./GrowthKeywordCatalog";
 import { KeywordCategories, KeywordNumericHeader, KeywordPages, KeywordTopics } from "./KeywordTableCells";
@@ -36,7 +37,7 @@ const workStates = { planned: "已规划", scheduled: "已排期", researching: 
 const sourceNames = { serp: "SERP实查", database: "域名词库", gsc: "GSC观察" };
 const count = (value: number) => value.toLocaleString("zh-CN");
 const keywordTabs = [
-  { id: "keywords", label: "全部关键词", description: "原词、市场与关联任务" },
+  { id: "keywords", label: "英西语关键词", description: "原词、市场与关联任务" },
   { id: "quarter", label: "季度关键词", description: "本季计划交付的原词" },
   { id: "hotspots", label: "近期热点词", description: "按话题查看每周新增热点" },
   { id: "published", label: "已有内容与排名", description: "已上线页面、排名与优化线索" },
@@ -64,7 +65,7 @@ function useGrowthScope(initialSearch = "") {
     setScope(next);
     const params = new URLSearchParams(location.search);
     const nextParams = new URLSearchParams(growthLink(next).split("?")[1] || "");
-    for (const key of ["site", "country", "language", "pool", "q", "target"]) {
+    for (const key of ["site", "country", "region", "market", "language", "pool", "q", "target"]) {
       const value = nextParams.get(key); if (value) params.set(key, value); else params.delete(key);
     }
     history.replaceState(null, "", location.pathname + (params.size ? `?${params}` : ""));
@@ -74,13 +75,11 @@ function useGrowthScope(initialSearch = "") {
 }
 
 function GrowthFilters({ data, scope, change, fixedSite, pageLookup = false }: { data: Pick<GrowthWorkspace, "sites" | "markets">; scope: GrowthScope; change: (patch: Partial<GrowthScope>) => void; fixedSite?: boolean; pageLookup?: boolean }) {
-  const countries = [...new Set(data.markets.map(market => market.country))];
-  const languages = [...new Set(data.markets.filter(market => scope.country === "all" || market.country === scope.country).map(market => market.language))];
+  const languages = [...new Set(data.markets.map(market => market.language).filter(language => pageLookup || isSeoKeywordLanguage(language)))];
   const searchLabel = pageLookup ? "搜索网址、路由、关键词或话题" : "搜索话题或关键词";
   return <div className={styles.filters}>
     {!fixedSite ? <label>站点<UiSelect aria-label="规划站点" value={scope.site} onChange={site => change({ site })} options={[{ value: "all", label: "全部规划站点" }, ...data.sites.filter(site => site.keywordGoals).map(site => ({ value: site.domain, label: site.name }))]} /></label> : null}
-    <label>国家 / 地区<UiSelect aria-label="目标国家或地区" value={scope.country} onChange={country => change({ country, language: "all" })} options={[{ value: "all", label: "全部国家 / 地区" }, ...countries.map(country => ({ value: country, label: data.markets.find(market => market.country === country)?.label.split(" · ")[0] || country }))]} /></label>
-    <label>关键词语言<UiSelect aria-label="关键词语言" value={scope.language} onChange={language => change({ language })} options={[{ value: "all", label: "全部语言" }, ...languages.map(language => ({ value: language, label: data.markets.find(market => market.language === language)?.label.split(" · ").slice(1).join(" · ") || language }))]} /></label>
+    <label>关键词语言<UiSelect aria-label="关键词语言" value={scope.language} onChange={language => change({ language })} options={[{ value: "all", label: pageLookup ? "全部语言" : "英语和西班牙语" }, ...languages.map(language => ({ value: language, label: data.markets.find(market => market.language === language)?.label.split(" · ").slice(1).join(" · ") || language }))]} /></label>
     <label className={styles.search}>{searchLabel}<input aria-label={searchLabel} maxLength={pageLookup ? 2000 : 240} value={scope.search} onChange={event => change({ search: event.target.value })} placeholder={pageLookup ? "例如 /blog/gpu、GPU rental" : "按话题方向、关键词查找"} /></label>
   </div>;
 }
@@ -108,7 +107,7 @@ export function GrowthTargetTable({ data, targets, scope, topic, selectedTarget,
             [growthRankText(target), source, target.checkedAt?.slice(0, 10), target.languageStatus !== "match" ? target.languageReason : null].filter(Boolean).join(" · ")}>
           {displayRankPosition(rank)}
         </span></td>
-        <td>{actualUrls.map(url => <div key={url} className={styles.pageLink}><SeoAnchor href={url} target="_blank" rel="noreferrer">{new URL(url).pathname || "/"} ↗</SeoAnchor><Link href={"/opportunities?" + new URLSearchParams({ view: "analysis", targetUrl: url, site: target.site, ...(target.country ? { country: target.country.toLowerCase() } : {}) })}>页面分析与效果</Link></div>)}
+        <td>{actualUrls.map(url => <div key={url} className={styles.pageLink}><SeoAnchor href={url} target="_blank" rel="noreferrer">{new URL(url).pathname || "/"} ↗</SeoAnchor><Link href={"/opportunities?" + new URLSearchParams({ view: "analysis", targetUrl: url, site: target.site })}>页面分析与效果</Link></div>)}
           {plannedUrls.length ? <details className={styles.planned}><summary>{plannedUrls.length} 个规划地址</summary>{plannedUrls.map(url => <span key={url}>{url}</span>)}</details> : null}{!actualUrls.length && !plannedUrls.length ? <small>尚未关联页面</small> : null}
           {rankingUrl && <SeoAnchor className={styles.textLink} href={rankingUrl} target="_blank" rel="noreferrer">实际排名页 ↗</SeoAnchor>}
           {Boolean(target.relatedObservations?.length) && <details className={styles.planned}>
@@ -137,7 +136,6 @@ function KeywordInventory({ scope, change, page, setPage }: { scope: GrowthScope
   if (rank !== "all") params.set("rank", rank);
   if (sort) params.set("sort", sort);
   if (scope.site !== "all") params.set("site", scope.site);
-  if (scope.country !== "all") params.set("country", scope.country);
   if (scope.language !== "all") params.set("language", scope.language);
   if (scope.search.trim()) params.set("q", scope.search.trim().slice(0, 2000));
   const { data, previousData, error, retry, retrying } = useSeoRead<PublishedKeywordWords>("/api/seo/growth?" + params, { showFeedback: false, keepPreviousData: true });
@@ -211,7 +209,8 @@ export function GrowthTopicWorkspace({ topicId, initialTab = "quarter", initialS
     setPage(1);
     const params = new URLSearchParams(location.search);
     params.delete("publishedView");
-    if (value === "quarter") params.delete("tab"); else params.set("tab", value);
+    for (const key of ["country", "region", "market"]) params.delete(key);
+    params.set("tab", value);
     history.replaceState(null, "", location.pathname + (params.size ? `?${params}` : ""));
   };
   const published = !topicId && tab === "published";
@@ -220,11 +219,10 @@ export function GrowthTopicWorkspace({ topicId, initialTab = "quarter", initialS
   const quarterPlan = quarterHome ? calendar.data?.plan : null;
   const quarter = Boolean(topicId) || quarterHome && !quarterPlan && !calendar.loading && !calendar.error;
   const { scope: savedScope, change: changeScope, selectedTarget } = useGrowthScope(initialSearch);
-  const scope = { ...savedScope, membership: "formal" as const };
+  const scope = { ...savedScope, language: published || isSeoKeywordLanguage(savedScope.language) ? savedScope.language : "all", membership: "formal" as const };
   const query = new URLSearchParams({ view: "quarter", page: String(page), new: "1" });
   if (topicId) query.set("topic", topicId);
   if (scope.site !== "all") query.set("site", scope.site);
-  if (scope.country !== "all") query.set("country", scope.country);
   if (scope.language !== "all") query.set("language", scope.language);
   if (scope.search.trim()) query.set("q", scope.search.trim().slice(0, 240));
   if (related) query.set("related", "1");
@@ -248,8 +246,10 @@ export function GrowthTopicWorkspace({ topicId, initialTab = "quarter", initialS
     setUseSelectedTarget(false); setRelated(Boolean(result?.showRelated)); setPage(next);
   };
   const loading = quarterHome && calendar.loading && !calendar.retrying || quarter && read.loading && !read.retrying;
-  return <main className={workspace.shell}><PageHeader active="opportunities" marketControl={false} /><div className={styles.content}>
-    <div className={styles.heading}><div>{topicId ? <Link className={styles.back} href={growthLink(scope)}><ArrowLeft size={14} aria-hidden="true" />返回话题列表</Link> : null}<h1>{topicId ? topic?.name || "话题详情" : "关键词目标"}</h1><p>{topicId ? "同一话题下按国家、语言查看关键词、页面、任务与排名。" : "以 TopicMap 话题为主线，包含规划中、进行中与已完成目标。"}</p></div>{quarter && (data || read.error || read.retrying) ? <FeedbackButton className={styles.more} onClick={read.retry} pending={read.retrying} pendingLabel="正在刷新…"><RefreshCw size={14} aria-hidden="true" />刷新</FeedbackButton> : null}</div>
+  return <main className={workspace.shell}><PageHeader active="opportunities" /><div className={styles.content}>
+    <div className={styles.heading}><div><Link className={styles.back} href={topicId ? growthLink(scope) : "/opportunities"}><ArrowLeft size={14} aria-hidden="true" />返回关键词目标</Link>
+      <h1>{topicId ? topic?.name || "话题详情" : keywordTabs.find(item => item.id === tab)?.label}</h1>
+      {topicId ? <p>查看话题下英语和西班牙语的关键词、页面、任务与排名。</p> : null}</div>{quarter && (data || read.error || read.retrying) ? <FeedbackButton className={styles.more} onClick={read.retry} pending={read.retrying} pendingLabel="正在刷新…"><RefreshCw size={14} aria-hidden="true" />刷新</FeedbackButton> : null}</div>
     {!topicId && !(tab === "hotspots" && hotspotTopic) ? <div className={styles.keywordTabs} role="group" aria-label="关键词分类">{keywordTabs.map(({ id, label, description }) => <button type="button" key={id} aria-pressed={tab === id} onClick={() => changeTab(id)}><strong>{label}</strong><span>{description}</span></button>)}</div> : null}
     {loading && <section className={styles.panel} aria-busy="true"><p role="status">正在读取季度关键词…</p></section>}
     {quarterPlan ? <GrowthQuarterCalendarWorkspace plan={quarterPlan} />
@@ -260,14 +260,13 @@ export function GrowthTopicWorkspace({ topicId, initialTab = "quarter", initialS
     {read.error && !read.retrying ? <div className={styles.panel} role="alert">话题与关键词暂时无法读取：{read.error}</div> : !result || !data ? null : !result.frozen ? <section className={styles.panel}><p>季度词目标尚未冻结。</p></section> : topicId && !topic ? <div className={styles.panel}>此站点下未找到对应话题。<Link href={growthLink({ ...scope, site: "all" })}>返回全部话题</Link></div> : <>
       <section className={styles.panel}>
         <GrowthFilters data={data} scope={effectiveScope} change={change} fixedSite={Boolean(topic)} />
-        <p className={styles.note}>季度冻结清单 {count(result.frozenTotal ?? 0)} 词。当前筛选有 {count(result.stats.total)} 个待新增关键词。已关联上线原页的词可在 <Link href="/opportunities?tab=published" className={styles.textLink}>已有内容与排名</Link> 查看。</p>
+        <p className={styles.note}>季度英西语目标 {count(result.frozenTotal ?? 0)} 词。当前筛选有 {count(result.stats.total)} 个待新增关键词。已关联上线原页的词可在 <Link href="/opportunities?tab=published" className={styles.textLink}>已有内容与排名</Link> 查看。</p>
         {result.selectedPublished ? <p className={styles.note}><Link className={styles.textLink} href={"/opportunities?" + new URLSearchParams({
           tab: "published", site: result.selectedPublished.site, q: result.selectedPublished.keyword,
-          ...(result.selectedPublished.country ? { country: result.selectedPublished.country } : {}),
           ...(result.selectedPublished.language ? { language: result.selectedPublished.language } : {}),
         })}>在已有内容与排名中查看「{result.selectedPublished.keyword}」 →</Link></p> : null}
         {topic ? <>
-          <div className={styles.marketSlices}>{result.markets.map(market => <button type="button" key={`${market.country}:${market.language}`} onClick={() => change({ country: market.country || "all", language: market.language || "all" })} aria-pressed={scope.country === market.country && scope.language === market.language}>{growthMarketLabel(data, market.country, market.language)}<span>{market.total} 目标 · {result.rankAvailable ? `${market.ranked} 前100` : "排名待核"}</span></button>)}</div>
+          <div className={styles.marketSlices}>{result.markets.map(market => <div key={`${market.country}:${market.language}`}>{growthMarketLabel(data, market.country, market.language)}<span>{market.total} 目标 · {result.rankAvailable ? `${market.ranked} 前100` : "排名待核"}</span></div>)}</div>
           <p className={styles.note}>主归属目标 {result.ownTotal} 个，含子话题 {result.stats.total} 个。</p>
           {result.relatedTotal > 0 ? <div className={styles.tabs} role="group" aria-label="关键词归属">
             <button type="button" aria-pressed={!result.showRelated} onClick={() => { setUseSelectedTarget(false); setRelated(false); setPage(1); }}>本话题</button>
@@ -285,7 +284,7 @@ export function GrowthTopicWorkspace({ topicId, initialTab = "quarter", initialS
         </tbody></table></div> : <p className={styles.empty}>当前筛选没有季度话题。</p>}
         <SeoTablePagination pagination={result.pagination} onPage={turnPage} />
       </section>
-      {topic ? <GrowthTopicDirections site={topic.site} topicId={topic.topicId} country={effectiveScope.country} language={effectiveScope.language} /> : null}
+      {topic ? <GrowthTopicDirections site={topic.site} topicId={topic.topicId} language={effectiveScope.language} /> : null}
       <div className={styles.related}><Link href="/">总览与业务词库关系图</Link><Link href="/work">工作任务</Link></div>
     </>}
     </>}

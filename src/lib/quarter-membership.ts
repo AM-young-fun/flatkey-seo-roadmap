@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { quarterWordKey } from "./quarter-word-key";
+export { quarterWordKey };
 import { isGrowthTopicPlaceholder } from "./seo-growth-markets";
 
 export const QUARTER_MEMBERSHIP_STATUS = "QUARTER_MEMBERSHIP_APPLIED";
@@ -9,7 +11,6 @@ export function quarterMembershipStatus(version: QuarterMembershipSelection["ver
   return version === QUARTER_NEW_MEMBERSHIP_VERSION ? QUARTER_NEW_MEMBERSHIP_STATUS : QUARTER_MEMBERSHIP_STATUS;
 }
 const hash = z.string().regex(/^[a-f0-9]{64}$/), id = z.string().trim().min(1).max(200);
-export const quarterWordKey = (word: string) => word.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
 export function quarterMembershipHash(value: unknown): string {
   const order = (item: unknown): unknown => item instanceof Date ? item.toISOString() : Array.isArray(item) ? item.map(order) : item && typeof item === "object" ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b)).map(([key, child]) => [key, order(child)])) : item;
   return createHash("sha256").update(JSON.stringify(order(value))).digest("hex");
@@ -17,7 +18,7 @@ export function quarterMembershipHash(value: unknown): string {
 export const quarterMembershipSelectionSchema = z.object({
   version: z.enum(["quarter-membership-v1", QUARTER_NEW_MEMBERSHIP_VERSION]), quarterId: z.literal("2026-close"),
   sourceReference: z.string().min(1).max(3000), sourceHash: hash,
-  members: z.array(z.object({ siteDomain: z.enum(["flatkey.ai", "rackrate.org", "modelfit.cc"]), keywordId: id, keyword: z.string().min(1).max(2000), topicId: id }).strict()).min(1000).max(4800),
+  members: z.array(z.object({ siteDomain: z.enum(["flatkey.ai", "rackrate.org", "modelfit.cc"]), keywordId: id, keyword: z.string().min(1).max(2000), topicId: id, language: z.string().max(40).optional() }).strict()).min(1000).max(4800),
 }).strict().superRefine((value, ctx) => {
   const words = new Set(value.members.map(row => quarterWordKey(row.keyword))).size;
   if (value.version === QUARTER_NEW_MEMBERSHIP_VERSION ? words !== 1000 || value.members.length !== 1000 : words !== 1600)

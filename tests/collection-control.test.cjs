@@ -43,7 +43,7 @@ beforeEach(t => {
 });
 test("preview is free; explicit activation changes both switches, not provider state", async () => {
   const preview = await previewCollectionSchedule();
-  assert.equal(preview.serpMaxCostMicros, 24000); assert.equal(preview.discoveryMaxCostMicros, 528000); assert.equal(preview.queryCount, 4);
+  assert.equal(preview.serpMaxCostMicros, 24000); assert.equal(preview.discoveryJobs, 2); assert.equal(preview.discoveryMaxCostMicros, 264000); assert.equal(preview.queryCount, 4);
   assert.equal(preview.periodKey, "2026-10-20"); assert.equal(paidCalls, 0); assert.equal(config.paidEnabled, false);
   await mutateCollectionControl({ action: "enableSchedule", previewToken: preview.previewToken });
   assert.equal(config.paidEnabled, true); assert.equal(config.authorizationVersion, 1); assert.equal(connection.scheduleEnabled, true); assert.equal(paidCalls, 0);

@@ -45,7 +45,8 @@ test("topic totals preserve distinct market targets and separate outside opportu
   const workspace = data([target("us"), target("jp", { country: "JP", language: "ja", keyword: "GPUレンタル" }), target("opportunity", { membership: "opportunity" })]);
   const selected = selectGrowthTargets(workspace, defaultGrowthScope);
   assert.equal(selected.length, 2);
-  assert.equal(selectGrowthTargets(workspace, { ...defaultGrowthScope, country: "JP" })[0].id, "jp");
+  assert.deepEqual(selectGrowthTargets(workspace, readGrowthScope(new URLSearchParams("country=JP&region=JP&market=JP"))).map(row=>row.id), ["us", "jp"]);
+  assert.deepEqual(selectGrowthTargets(workspace, readGrowthScope(new URLSearchParams("country=US&language=ja"))).map(row=>row.id), ["jp"]);
   assert.equal(selectGrowthTargets(workspace, { ...defaultGrowthScope, membership: "opportunity" })[0].id, "opportunity");
   assert.equal(growthCounts(selected).ranked, 2);
 });
@@ -89,10 +90,10 @@ test("only eligible actual SERP rankings count and unknown never shares confirme
   assert.match(growthRankText(observed), /待核定/); assert.equal(growthRankText(outside), "已查未进前100");
 });
 
-test("topic and graph deep links retain original market, language and target identity", () => {
+test("topic and graph deep links retain language and target identity without reviving a country filter", () => {
   const scope = readGrowthScope(new URLSearchParams({ country: "jp", language: "ja", pool: "review" }));
   const url = new URL(growthLink(scope, topic, "word:JP:ja"), "https://seo.example");
-  assert.equal(url.pathname, "/topics/topic%2F1"); assert.equal(url.searchParams.get("country"), "JP");
+  assert.equal(url.pathname, "/topics/topic%2F1"); assert.equal(scope.country, "all"); assert.equal(url.searchParams.has("country"), false);
   assert.equal(url.searchParams.get("language"), "ja"); assert.equal(url.searchParams.get("pool"), "review");
   assert.equal(url.searchParams.get("target"), "word:JP:ja"); assert.equal(url.searchParams.get("site"), "flatkey.ai");
 });
@@ -183,15 +184,15 @@ test("quarter detail sends ten matching rows and preserves full stats, filters a
   const rows = Array.from({ length: 27 }, (_, index) => target("keyword-" + index, { keyword: "GPU rental " + index, country: index < 23 ? "US" : "JP" }));
   const { growthQuarterPage } = require("../src/lib/growth-quarter-page.ts");
   const workspace = data(rows);
-  const scope = { ...defaultGrowthScope, country: "US" };
+  const scope = readGrowthScope(new URLSearchParams("country=US&region=US"));
   const first = growthQuarterPage(workspace, { scope, topicId: topic.topicId, page: 1, related: false });
   const second = growthQuarterPage(workspace, { scope, topicId: topic.topicId, page: 2, related: false });
   const linked = growthQuarterPage(workspace, { scope, topicId: topic.topicId, page: 1, related: false, selected: "keyword-22" });
   assert.equal(first.data.targets.length, 10);
   assert.deepEqual(second.data.targets.map(row => row.id), rows.slice(10, 20).map(row => row.id));
-  assert.equal(second.stats.total, 23);
+  assert.equal(second.stats.total, 27);
   assert.equal(linked.pagination.page, 3);
-  assert.equal(linked.data.targets.length, 3);
+  assert.equal(linked.data.targets.length, 7);
   assert.equal(linked.frozen, true);
   assert.deepEqual(Object.keys(linked.data).sort(), ["generatedAt", "markets", "sites", "targets", "topics"]);
   assert.equal(growthQuarterPage(workspace, { scope, page: 1, related: false }).data.targets.length, 0);
@@ -224,7 +225,7 @@ test("existing-content inventory preserves exact pages and prioritizes verified 
   readData = workspace;
   try {
     const html = renderToStaticMarkup(React.createElement(GrowthTopicWorkspace, { initialTab: "published" }));
-    assert.match(html, /全部关键词[\s\S]*季度关键词[\s\S]*近期热点词[\s\S]*已有内容与排名/);
+    assert.match(html, /英西语关键词[\s\S]*季度关键词[\s\S]*近期热点词[\s\S]*已有内容与排名/);
     assert.match(html, /<select aria-label="排名"[\s\S]*已有有效排名[\s\S]*已核实未进前100[\s\S]*排名待核/);
     assert.match(html, /先核验原词与已上线页面的搜索意图/);
     assert.match(html, /https:\/\/flatkey.ai\/gpu/);
@@ -253,9 +254,7 @@ test("catalog overview counts exactly the three visible groups and groups linked
   assert.equal(rows.find(row => row.keyword === "GPU rental").rank.position, 22);
   assert.equal(rows.find(row => row.keyword === "old published keyword").rank.position, 63);
   assert.equal(rows.find(row => row.keyword === "planned quarter term").rank, null);
-  assert.equal(growthKeywordCatalog(null, [], workspace, capture, "/ja/gpu", 1).rows[0].rank, null);
-  assert.deepEqual(growthKeywordCatalog(null, [], workspace, capture, "/ja/gpu", 1).rows[0].bindings.map(row => [row.url, row.country]),
-    [["https://flatkey.ai/ja/gpu", "JP"]]);
+  assert.deepEqual(growthKeywordCatalog(null, [], workspace, capture, "/ja/gpu", 1).rows, []);
   assert.deepEqual(new Set(overview.targets.map(row => row.keyword.normalize("NFKC").toLowerCase())), new Set(rows.map(row => row.keyword.toLowerCase())));
   const list = publishedKeywordWords(workspace, capture, defaultGrowthScope, 1, "all");
   assert.equal(list.pagination.total, 2);
@@ -263,7 +262,7 @@ test("catalog overview counts exactly the three visible groups and groups linked
   assert.equal(list.rows[0].best.position, 22);
   assert.equal(list.rows[1].best.historical, true);
   assert.equal(publishedKeywordWords(workspace, capture, defaultGrowthScope, 1, "top100").pagination.total, 1);
-  assert.equal(publishedKeywordWords(workspace, capture, { ...defaultGrowthScope, country: "JP" }, 1, "pending").pagination.total, 1);
+  assert.equal(publishedKeywordWords(workspace, capture, readGrowthScope(new URLSearchParams("country=US&language=ja")), 1, "pending").pagination.total, 1);
   const html = renderToStaticMarkup(React.createElement(GrowthTopicClusters, { data: overview, scope: defaultGrowthScope, targets: overview.targets }));
   assert.match(html, /4 个关键词/);
   assert.match(html, /data-kind="top100"/);

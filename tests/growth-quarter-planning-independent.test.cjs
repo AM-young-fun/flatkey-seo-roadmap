@@ -6,7 +6,7 @@ const { assertGrowthPlan } = require("../src/lib/seo-growth-plan.ts");
 const { prepareWorkflowMutation } = require("../src/lib/seo-workflow-state.ts");
 const { allocateIntegerBudget, BUSINESS_DELIVERY_WEIGHTS, quarterAllocationProblems } = require("../src/lib/growth-quarter-planning.ts");
 const { routineDailyLanguageBudgets, routineLanguageBudget, routineLanguageGroup, routineLanguageProblems } = require("../src/lib/seo-routine-languages.ts");
-const languages = { en: 8, ja: 6, "pt-BR": 5, "zh-CN": 5, "es-ES": 1, fr: 0, de: 0, ru: 0, vi: 0, id: 0 };
+const languages = { en: 22, ja: 0, "pt-BR": 0, "zh-CN": 0, "es-ES": 3, fr: 0, de: 0, ru: 0, vi: 0, id: 0 };
 const dates = ["2026-11-27", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03"];
 function plan(patch = {}) {
   return { id: "quarter-independent-plan", weekStart: "2026-11-30", title: "Preserve original task and approved quarter contract", status: "scheduled", taskIds: [], owner: "AI", preparedAt: "2026-11-24T05:00:00Z", reviewedAt: null, reviewedBy: null,
@@ -74,15 +74,19 @@ test("small daily capacity rotates across the full week, pooling only authorized
 });
 
 test("prior commitments and qualified extra work survive the new routine ceilings", () => {
-  const original = (id, language, extra = {}) => ({ ...task, id, keyword: "original " + id, language, ...extra });
-  const old = [original("old-1", "en"), original("old-2", "en")];
+  const original = (id, language, extra = {}) => ({ ...task, kind: "blog", id, keyword: "original " + id, language, ...extra });
+  const old = [original("old-1", "ja"), original("old-2", "en")];
   const extra = original("hotspot", "en", { capacityClass: "authorized_hotspot_extra" });
   const committedIds = new Set(old.map(row => row.id));
   const options = { capacity: 5, committedIds, dailySlots: new Map([["2026-12-01", 5]]) };
-  assert.deepEqual(routineLanguageProblems({ ...options, tasks: [...old, extra, original("new-ja", "ja")] }), []);
-  assert.equal(routineLanguageProblems({ ...options, tasks: [...old, extra, original("new-en", "en")] })[0].code, "routine_weekly_language_capacity");
+  assert.deepEqual(routineLanguageProblems({ ...options, tasks: [...old, extra, original("new-en", "en"), original("new-es", "es-ES")] }), []);
+  const maintenance = original("update-ja", "ja", { kind: "optimization", country: "JP", pageUrl: "https://flatkey.ai/ja/blog/original" });
+  assert.deepEqual(routineLanguageProblems({ ...options, tasks: [...old, maintenance] }), []);
+  assert.equal(routineLanguageProblems({ ...options, tasks: [...old, { ...maintenance, changeScope: "search_intent" }] })[0].code, "routine_keyword_language_scope");
+  assert.equal(routineLanguageProblems({ ...options, tasks: [...old, extra, original("new-ja", "ja")] })[0].code, "routine_keyword_language_scope");
+  assert.equal(routineLanguageProblems({ ...options, capacity: 2, tasks: [...old, extra, original("new-en", "en")] })[0].code, "routine_weekly_language_capacity");
   assert.equal(routineLanguageProblems({ ...options, tasks: [...old, original("new-ru", "ru")] })[0].code, "routine_keyword_language_scope");
-  assert.equal(routineLanguageProblems({ ...options, capacity: 10, tasks: [original("new-fr", "fr"), original("new-de", "de")] })[0].code, "routine_daily_language_capacity");
+  assert.equal(routineLanguageProblems({ ...options, capacity: 10, dailySlots: new Map([["2026-12-01",1]]), tasks: [original("new-es", "es"), original("new-en", "en")] })[0].code, "routine_daily_language_capacity");
 });
 
 test("two-site production links the supplement without borrowing Flatkey workstreams or growing caps", () => {
@@ -103,7 +107,7 @@ test("two-site production links the supplement without borrowing Flatkey workstr
     gaps: Object.entries(counts).map(([bucket, count]) => ({ bucket, count })) };
   const base = plan();
   const record = plan({ taskIds: [original.id, blog.id, rack.id], strategyAllocation: allocation,
-    targets: { ...base.targets, blogLanguages: { en: 5, ja: 5, "pt-BR": 5, "zh-CN": 5, "es-ES": 5, fr: 0, de: 0, ru: 0, vi: 0, id: 0 } } });
+    targets: { ...base.targets, blogLanguages: languages } });
   assert.doesNotThrow(() => assertGrowthPlan(record, undefined, records));
   assert.deepEqual(quarterAllocationProblems(record, strategy, [original, blog, rack]), []);
   assert.match(quarterAllocationProblems({ ...record, strategyAllocation: { ...allocation, satelliteQuarterHash: undefined } }, strategy, [original, blog, rack]).join(" "), /确切季度词批次/);
@@ -114,17 +118,18 @@ test("two-site production links the supplement without borrowing Flatkey workstr
     { code: "satellite_allocation_immutable" });
 });
 
-test("formal growth save accepts new Spanish and pooled languages under the new budgets and preserves a legacy plan on extra-only append", () => {
-  const newRows = ["zh-CN", "ja", "en", "es-ES", "fr"].map((language, index) => ({ ...task, id: `blog-${index}`, kind: "blog", business: "GPU", keyword: `original ${index}`, language }));
+test("formal growth save accepts evidence-based English or Spanish work without language shares and preserves a legacy plan on extra-only append", () => {
+  const newRows = ["en", "en", "en", "es-ES", "en"].map((language, index) => ({ ...task, id: `blog-${index}`, kind: "blog", business: "GPU", keyword: `original ${index}`, language }));
   const empty = plan(), taskIds = newRows.map(row => row.id), records = newRows.map(record => ({ kind: "task", record }));
   const budget = allocateIntegerBudget(57, BUSINESS_DELIVERY_WEIGHTS);
   const allocation = { version: "quarter-planning-v2", futureBudget: { total: 57, counts: budget }, preservedTaskIds: [], marketResearchBudget: { total: 0 },
     tasks: taskIds.map(taskId => ({ taskId, bucket: "gpu", workstreamId: "gpu-workstream" })),
     gaps: Object.entries(budget).map(([bucket, count]) => ({ bucket, count: count - (bucket === "gpu" ? taskIds.length : 0) })) };
-  const targets = { ...empty.targets, blogLanguages: { en: 5, ja: 5, "pt-BR": 2, "zh-CN": 5, "es-ES": 5, fr: 1, de: 1, ru: 0, vi: 0, id: 1 } };
+  const targets = { ...empty.targets, blogLanguages: languages };
+  const legacy = { ...empty.targets, blogLanguages: { en: 5, ja: 5, "pt-BR": 2, "zh-CN": 5, "es-ES": 5, fr: 1, de: 1, ru: 0, vi: 0, id: 1 } };
   const next = plan({ taskIds, targets, strategyAllocation: allocation });
   assert.doesNotThrow(() => assertGrowthPlan(next, undefined, records));
-  assert.throws(() => assertGrowthPlan({ ...next, targets: empty.targets }, undefined, records), { code: "growth_plan_language_targets" });
+  assert.throws(() => assertGrowthPlan({ ...next, targets: legacy }, undefined, records), { code: "growth_plan_language_targets" });
 
   const page = (id, date) => ({ ...task, id, kind: "landing", keyword: id, workflowContract: "growth-v1.5", pageUrl: `https://flatkey.ai/gpu/${id}`, dueAt: `${date}T06:00:00Z` });
   const landings = [page("first-page", dates[0]), page("second-page", dates[4])];
@@ -136,7 +141,7 @@ test("formal growth save accepts new Spanish and pooled languages under the new 
     [...landingRecords, { kind: "task", record: third }]), { code: "flatkey_landing_capacity" });
   assert.throws(() => assertGrowthPlan({ ...withLanding, targets: { ...targets, landing: 0 } }, undefined, landingRecords), { code: "flatkey_landing_capacity" });
 
-  const previous = plan({ taskIds, strategyAllocation: allocation });
+  const previous = plan({ taskIds, targets: legacy, strategyAllocation: allocation });
   const hotspot = { ...newRows[0], id: "hotspot-extra", capacityClass: "authorized_hotspot_extra" };
   assert.doesNotThrow(() => assertGrowthPlan({ ...previous, taskIds: [...taskIds, hotspot.id] }, previous,
     [...records, { kind: "task", record: hotspot }, { kind: "plan", record: previous }]));

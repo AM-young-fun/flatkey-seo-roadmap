@@ -1,3 +1,4 @@
+import { isSeoKeywordLanguage, isSeoKeywordText, seoKeywordLanguageMessage } from "@/lib/seo-keyword-scope";
 import { researchReadAccess } from "@/lib/services/seo-research-read";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -9,7 +10,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const createKeywordSchema = z.object({
-  text: z.string().trim().min(1).max(160),
+  language: z.string().trim().refine(isSeoKeywordLanguage, seoKeywordLanguageMessage),
+  text: z.string().trim().min(1).max(160).refine(isSeoKeywordText, seoKeywordLanguageMessage),
   type: z.enum(["MAIN", "LONG_TAIL"]).default("MAIN"),
   topicId: z.string().trim().min(1),
   parentId: z.string().trim().min(1).nullable().optional()
@@ -74,9 +76,7 @@ export async function POST(request: Request) {
 
   if (!parsed.success) {
     return NextResponse.json(
-      {
-        message: "Invalid keyword payload"
-      },
+      { message: parsed.error.issues.some(issue => issue.path[0] === "language" || issue.message === seoKeywordLanguageMessage) ? seoKeywordLanguageMessage : "Invalid keyword payload" },
       {
         status: 400
       }

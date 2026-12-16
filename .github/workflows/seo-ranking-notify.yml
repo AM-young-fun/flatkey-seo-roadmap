@@ -1,7 +1,7 @@
 name: DataForSEO result notifications
 on:
   schedule:
-    - cron: '17 2-15 * * *'
+    - cron: '17 2-15 * * 1-5'
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +15,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - name: Check the Shanghai working calendar
+        id: calendar
+        run: echo "working=$(node -p "require('./scripts/lib/seo-workday.cjs').isSeoWorkday(new Date())")" >> "$GITHUB_OUTPUT"
       - name: Read an eligible ranking result
+        if: steps.calendar.outputs.working == 'true'
         id: receipt
         env:
           SEO_IMPORT_TOKEN: ${{ secrets.SEO_IMPORT_TOKEN }}

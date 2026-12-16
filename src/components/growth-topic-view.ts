@@ -30,7 +30,6 @@ export function quarterTargetWorkspace(data: GrowthWorkspace): GrowthWorkspace {
 export function growthRankingEvidence(data: GrowthWorkspace, scope: GrowthScope, view: GrowthRankingView) {
   const targets = [...new Map(data.targets.map(target => [target.id, target])).values()].filter(target =>
     (view === "all" || target.membership === "formal") && (scope.site === "all" || target.site === scope.site)
-    && (scope.country === "all" || target.country?.toUpperCase() === scope.country)
     && (scope.language === "all" || target.language === scope.language));
   const summary = currentRankingSummary(targets, data.generatedAt);
   const ranked = summary.combinations;
@@ -45,14 +44,13 @@ export function growthRankingEvidence(data: GrowthWorkspace, scope: GrowthScope,
 
 export function readGrowthScope(params: URLSearchParams): GrowthScope {
   const membership = params.get("pool");
-  return { site: params.get("site") || "all", country: (params.get("country") || "all").toUpperCase().replace(/^ALL$/, "all"),
+  return { site: params.get("site") || "all", country: "all",
     language: params.get("language") || "all", membership: membership === "opportunity" || membership === "review" ? membership : "formal", search: params.get("q") || "" };
 }
 
 export function growthLink(scope: GrowthScope, topic?: GrowthTopic, targetId?: string): string {
   const params = new URLSearchParams();
   if (scope.site !== "all" || topic) params.set("site", topic?.site || scope.site);
-  if (scope.country !== "all") params.set("country", scope.country);
   if (scope.language !== "all") params.set("language", scope.language);
   if (scope.membership !== "formal") params.set("pool", scope.membership);
   if (scope.search) params.set("q", scope.search);
@@ -67,7 +65,6 @@ export function selectGrowthTargets(data: GrowthWorkspace, scope: GrowthScope, t
   const matchedTopics = query ? data.topics.filter(item => item.name.toLocaleLowerCase().includes(query)).map(item => ({ site: item.site, ids: growthDescendantIds(data.topics, item) })) : [];
   return data.targets.filter(target => (allMemberships || target.membership === scope.membership)
     && (scope.site === "all" || target.site === scope.site)
-    && (scope.country === "all" || target.country?.toUpperCase() === scope.country)
     && (scope.language === "all" || target.language === scope.language)
     && (!topic || target.site === topic.site && target.topicId != null && descendants!.has(target.topicId))
     && (!query || `${target.keyword} ${target.topicName || ""}`.toLocaleLowerCase().includes(query)

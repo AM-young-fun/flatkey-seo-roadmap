@@ -19,8 +19,8 @@ export function GrowthKeywordCatalog({ search, onSearchChange, page, onPageChang
   const params = new URLSearchParams({ view: "keywords", page: String(page), q: search.trim() });
   const read = useSeoRead<GrowthKeywordCatalogPage>("/api/seo/growth?" + params, { showFeedback: false, keepPreviousData: true });
   const data = read.data ?? read.previousData;
-  return <section className={styles.panel} aria-label="全部关键词">
-    <h2 className={styles.panelTitle}>全部关键词</h2>
+  return <section className={styles.panel} aria-label="英语和西班牙语关键词">
+    <h2 className={styles.panelTitle}>英语和西班牙语关键词</h2>
     <div className={`${styles.filters} ${styles.inventoryFilters}`}>
       <label className={styles.search}>搜索网址、路由、关键词或话题<input maxLength={2000} placeholder="例如 /blog/gpu、GPU rental" value={search} onChange={event => onSearchChange(event.target.value)} /></label>
     </div>

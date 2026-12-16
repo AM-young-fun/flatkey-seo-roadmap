@@ -1,3 +1,4 @@
+import { planningKeyword } from "./seo-keyword-scope";
 import { hasQuarterDelivery, QUARTER_NEW_WORD_VERSION } from "./growth-quarter-calendar";
 import type { GrowthStrategy } from "./growth-strategy";
 import { seoToday } from "./seo-date-range";
@@ -27,7 +28,7 @@ export function quarterCalendarDisplay(state: GrowthStrategy, targets: GrowthTar
     const target = byId.get(row.targetId);
     const actualDate = target ? committed.get(identityKey(target.site, target.topicId, target.keywordId, target.keyword, target.country, target.language)) : undefined;
     return {
-      id: row.targetId, keyword: row.ahrefs.keyword, country: row.ahrefs.country, volume: row.ahrefs.volume,
+      id: row.targetId, keyword: row.ahrefs.keyword, country: row.ahrefs.country, language: target?.language ?? null, wordLanguage: target?.wordLanguage, languageStatus: target?.languageStatus, volume: row.ahrefs.volume,
       site: target?.site ?? null, topicId: target?.topicId ?? null, topicName: target?.topicName ?? null,
       researchDate: row.researchDate, deliveryDate: actualDate ?? (hasQuarterDelivery(row) ? row.deliveryDate : null),
     };
@@ -36,7 +37,7 @@ export function quarterCalendarDisplay(state: GrowthStrategy, targets: GrowthTar
   const satellite = pool ? {
     siteCounts: satelliteQuarterCounts(pool),
     rows: pool.members.map(row => ({
-      id: row.targetId, keyword: row.keyword, country: row.country, volume: row.volume, site: row.siteDomain,
+      id: row.targetId, keyword: row.keyword, country: row.country, language: row.language, volume: row.volume, site: row.siteDomain,
       topicId: row.topicId, topicName: byId.get(row.targetId)?.topicName ?? null, researchDate: row.researchDate,
       deliveryDate: committed.get(identityKey(row.siteDomain, row.topicId, row.keywordId, row.keyword, row.country, row.language)) ?? null,
     })),
@@ -52,3 +53,17 @@ export function quarterCalendarDisplay(state: GrowthStrategy, targets: GrowthTar
 }
 
 export type QuarterCalendarDisplay = NonNullable<ReturnType<typeof quarterCalendarDisplay>>;
+
+/** Scope only the planning endpoint. Preserve collection and ranking history. */
+export function planningCalendar(plan: QuarterCalendarDisplay | null) {
+  if (!plan) return null;
+  const rows = plan.rows.filter(row => planningKeyword(row));
+  const scheduled = plan.scheduled.filter(row => planningKeyword(row));
+  const satelliteRows = plan.satellite?.rows.filter(row => planningKeyword(row)) ?? [];
+  const satellite = plan.satellite && {
+    rows: satelliteRows,
+    siteCounts: Object.fromEntries(Object.keys(plan.satellite.siteCounts).map(site => [site, satelliteRows.filter(row => row.site === site).length])),
+  };
+  return { ...plan, rows, scheduled, satellite, total: rows.length, days: [...new Set(rows.map(row => row.researchDate))].sort(),
+    deliveryPending: rows.filter(row => !row.deliveryDate).length };
+}

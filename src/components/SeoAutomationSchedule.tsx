@@ -1,58 +1,97 @@
 "use client";
 
+import { SeoAnchor } from "./SeoAnchor";
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
-import type { AutomationSchedulePage, AutomationScheduleRow } from "@/lib/seo-automation-schedule";
+import { automationDate, type AutomationSchedulePage, type AutomationScheduleRow } from "@/lib/seo-automation-schedule";
 import { useSeoRead } from "./useSeoAnalytics";
 import { FeedbackButton } from "./FeedbackButton";
 import { SeoTablePagination } from "./SeoTablePagination";
 import styles from "./SeoAutomationSchedule.module.css";
 
 const states = { enabled: "已启用", paused: "已暂停", unknown: "待核实" };
+const outcomes = { running: "执行中", completed: "已完成", partial: "部分完成", failed: "失败", blocked: "受阻", unverified: "待核实" };
 const groups = [
   { location: "computer", title: "Codex 定时任务" },
   { location: "server", title: "服务器定时任务" },
   { location: "unknown", title: "执行位置待核实" },
 ] as const;
 
-/** Display the saved arrangement only; this view has no collection or payment actions. */
-function SchedulePlans({ plans }: { plans: AutomationScheduleRow[] }) {
-  return <div className={styles.tableScroll}><table className={styles.table}>
-    <thead><tr><th>任务名称</th><th>频率</th><th>北京时间</th><th>启停</th></tr></thead>
+function Timestamp({ value }: { value: string }) {
+  return <time dateTime={value}>{automationDate(value)}</time>;
+}
+
+function SchedulePlans({ plans, title }: { plans: AutomationScheduleRow[]; title: string }) {
+  return <table className={styles.table} aria-label={title}>
+    <thead><tr><th scope="col">任务名称</th><th scope="col">频率与北京时间</th><th scope="col">下次计划</th><th scope="col">启停</th></tr></thead>
     <tbody>{plans.map(plan => {
       const cadence = plan.cadence.replace(/^候选唤醒：/, "");
       const timeIndex = cadence.search(/\d{1,2}:\d{2}/);
-      const frequency = timeIndex < 0 ? cadence : cadence.slice(0, timeIndex).trim();
-      const time = timeIndex < 0 ? "待核实" : cadence.slice(timeIndex).trim();
-      return <tr key={plan.id}><th scope="row">{plan.name}</th><td>{frequency || "按配置"}</td><td>{time}</td>
-        <td><span className={styles.state} data-state={plan.configurationState}>{states[plan.configurationState]}</span></td></tr>;
+      return <tr key={plan.id}>
+        <th scope="row">{plan.name}{plan.note && <small>{plan.note}</small>}</th>
+        <td>{timeIndex < 0 ? cadence : <>{cadence.slice(0, timeIndex).trim()}<span>{cadence.slice(timeIndex)}</span></>}</td>
+        <td data-label="下次计划">{plan.configurationState === "paused" ? "暂停期间不排期" : plan.nextConfiguredAt
+          ? <Timestamp value={plan.nextConfiguredAt} /> : "待核实"}</td>
+        <td><span className={styles.state} data-state={plan.configurationState}>{states[plan.configurationState]}</span></td>
+      </tr>;
     })}</tbody>
-  </table></div>;
+  </table>;
 }
 
+function ExecutionReceipts({ data }: { data: AutomationSchedulePage }) {
+  return <section className={styles.history} id="recent-runs" aria-labelledby="receipt-heading">
+    <h2 id="receipt-heading">最近执行回执</h2>
+    <p className={styles.note}>按开始时间显示最近读回的工作流和服务器检查。各阶段独立记录，调度检查完成不代表业务任务成功。</p>
+    {data.evidenceNote ? <p className={styles.error} role="status">{data.evidenceNote}</p>
+      : data.executionEvidence === "unavailable" ? <p className={styles.error} role="status">执行记录暂不可读取。</p> : null}
+    {data.receipts.length ? <ol className={styles.receipts}>{data.receipts.map((receipt, index) =>
+      <li key={receipt.startedAt + receipt.name + index}>
+        <div><strong>{receipt.name}</strong>
+          <span className={styles.state} data-state={receipt.outcome}>{outcomes[receipt.outcome]}</span>
+        </div>
+        <p>开始 <Timestamp value={receipt.startedAt} /></p>
+        {receipt.completedAt && <p>结束 <Timestamp value={receipt.completedAt} /></p>}
+      </li>)}</ol> : data.executionEvidence === "available" && <p className={styles.empty}>本次未读到执行回执，运行结果待核实。</p>}
+  </section>;
+}
+
+/** Read-only. No provider calls or job control actions. */
 export function SeoAutomationSchedule() {
   const [page, setPage] = useState(1);
-  const { data, error, retry, pending } = useSeoRead<AutomationSchedulePage>(`/api/operations?view=schedule&page=${page}`);
+  const { data, error, retry, pending } = useSeoRead<AutomationSchedulePage>(
+    `/api/operations?view=schedule&page=${page}`, { showFeedback: false, ttlMs: 15_000 });
   return <section className={styles.root} aria-labelledby="automation-schedule-title">
     <div className={styles.heading}>
-      <div><h2 id="automation-schedule-title">全部定时任务安排</h2><p>统一显示北京时间及配置启停状态。</p></div>
-      <FeedbackButton onClick={retry} className={styles.refresh} pending={pending} pendingLabel="正在刷新安排…"><RefreshCw size={14} aria-hidden="true" />刷新安排</FeedbackButton>
+      <div><h2 id="automation-schedule-title">全部定时任务安排</h2>
+        <p className={styles.note}>北京时间 · 工作日 10:15 起执行，周末与法定假日跳过，节后 11:00 补查。下次计划按已保存的配置推算。实际启停以执行端为准。</p>
+        {data && <p className={styles.meta}>
+          <span>Codex 配置核对 <Timestamp value={data.configurationVerifiedAt} /></span>
+          <span>本次读取 <Timestamp value={data.checkedAt} /></span>
+        </p>}
+      </div>
+      <div className={styles.controls}>
+        {data && <SeoAnchor href="#recent-runs" className={styles.jump}>执行回执</SeoAnchor>}
+        <FeedbackButton onClick={retry} className={styles.refresh} pending={pending} pendingLabel="正在刷新…">
+          <RefreshCw size={14} aria-hidden="true" />刷新安排
+        </FeedbackButton>
+      </div>
     </div>
     {error ? <div className={styles.error} role="alert"><strong>任务安排暂时无法读取</strong><p>{error}</p>
-        {page > 1 ? <FeedbackButton className={styles.refresh} onClick={() => setPage(1)}>回到第一页</FeedbackButton> : null}
-      </div>
-      : !data ? <p className={styles.note} role="status">正在读取任务安排…</p>
-      : <>
-        {groups.map(({ location, title }) => {
-          const rows = data.rows.filter(row => row.executionLocation === location);
-          if (!rows.length) return null;
-          const id = `${location}-automation-title`;
-          return <section key={location} className={styles.group} aria-labelledby={id}>
-            <h3 id={id}>{title}</h3><SchedulePlans plans={rows} />
-            {location === "server" && data.executionEvidence === "unavailable" ? <p className={styles.note}>服务器安排暂未核实，待恢复读取。</p> : null}
-          </section>;
-        })}
-        <SeoTablePagination pagination={data} onPage={setPage} />
-      </>}
+      {page > 1 ? <FeedbackButton className={styles.refresh} onClick={() => setPage(1)}>回到第一页</FeedbackButton> : null}
+    </div>
+      : !data ? <p className={styles.empty} role="status">正在读取任务安排…</p>
+      : <div className={styles.layout}>
+        <div className={styles.plans}>
+          {groups.map(({ location, title }) => {
+            const rows = data.rows.filter(row => row.executionLocation === location);
+            if (!rows.length) return null;
+            return <section key={location} className={styles.group} aria-label={title}>
+              <h3>{title}</h3><SchedulePlans plans={rows} title={title} />
+            </section>;
+          })}
+          <SeoTablePagination pagination={data} onPage={setPage} />
+        </div>
+        <ExecutionReceipts data={data} />
+      </div>}
   </section>;
 }

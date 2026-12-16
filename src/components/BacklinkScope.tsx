@@ -24,11 +24,6 @@ type ScopeProps = {
 };
 type MatchedSource = { item:Backlink; eligible:boolean; reason:string; related:boolean };
 const marketNames = { US:"英语 · 美国", ES:"西语 · 西班牙", BR:"葡语 · 巴西" };
-const marketOptions = [
-  { value:"main", label:"英语和西语" },
-  { value:"", label:"全部语种" },
-  ...Object.entries(marketNames).map(([value,label])=>({value,label})),
-];
 const groupNames = { all:"全部目标", core:"核心词", token:"Token 核心词", other:"其他核心词", top:"本站前十词", priority:"P0 付费优先", normal:"P1 其他核心" };
 type Group = keyof typeof groupNames;
 const coverageOptions = [
@@ -316,7 +311,6 @@ function SpanishCoreImport({save,saving,reset}:Pick<ScopeProps,"save"|"saving">&
 
 export function BacklinkScope({data,onShow,onCreate,save,saving}:ScopeProps) {
   const [group,setGroup]=useState<Group>("all");
-  const [market,setMarket]=useState("main");
   const [coverage,setCoverage]=useState("focus");
   const [search,setSearch]=useState("");
   const [page,setPage]=useState(1);
@@ -324,7 +318,6 @@ export function BacklinkScope({data,onShow,onCreate,save,saving}:ScopeProps) {
   const entries=useMemo(()=>assignments(data),[data]);
   const query=search.trim().toLowerCase();
   const visible=entries.filter(({target:t,matched,covered,focus,serp,live})=>{
-    if (market==="main"?t.market==="BR":market&&t.market!==market) return false;
     if (coverage==="focus"&&!focus || coverage==="outside"&&focus || coverage==="unranked"&&t.position!=null) return false;
     if (coverage==="serp"&&(!focus||!serp) || coverage==="noSerp"&&(!focus||serp)) return false;
     if (coverage==="matched"&&(!focus||!covered) || coverage==="missing"&&(!focus||covered||live)) return false;
@@ -341,9 +334,9 @@ export function BacklinkScope({data,onShow,onCreate,save,saving}:ScopeProps) {
   const liveWords=new Set(focused.filter(e=>e.live).map(e=>wordKey(e.target)));
   const missing=[...words].filter(k=>!liveWords.has(k)&&!coveredWords.has(k)).length;
   const pagination=seoTablePage(filtered,page);
-  const active=!!search || market!=="main" || group!=="all" || coverage!=="focus";
+  const active=!!search || group!=="all" || coverage!=="focus";
   function reset() {
-    setGroup("all");setMarket("main");setCoverage("focus");setSearch("");setPage(1);
+    setGroup("all");setCoverage("focus");setSearch("");setPage(1);
   }
   return <>
     {scope?.warning&&<p role="status" className={styles.warning}>{scope.warning}</p>}
@@ -355,11 +348,10 @@ export function BacklinkScope({data,onShow,onCreate,save,saving}:ScopeProps) {
       </div>
       {scope?.period&&<span className={styles.period}>最近排名周期 {scope.period}</span>}
     </div>
-    <SpanishCoreImport key={data.version} save={save} saving={saving} reset={()=>{reset();setGroup("core");setMarket("ES");setCoverage("");}}/>
+    <SpanishCoreImport key={data.version} save={save} saving={saving} reset={()=>{reset();setGroup("core");setCoverage("");}}/>
     <div className={styles.tools}>
       <Input allowClear className={styles.search} prefix={<Search size={15} color="#79889e"/>} value={search}
         placeholder="搜索原词、目标网址或来源" aria-label="搜索目标词" onChange={e=>{setSearch(e.target.value);setPage(1);}}/>
-      <UiSelect aria-label="语种和市场" options={marketOptions} value={market} onChange={v=>{setMarket(v);setPage(1);if(v==="BR"||!v)setCoverage("");}}/>
       <UiSelect aria-label="来源缺口" options={coverageOptions} value={coverage} onChange={v=>{setCoverage(v);setPage(1);}}/>
       {active&&<Button className={s.text} onClick={reset}>恢复默认范围</Button>}
     </div>

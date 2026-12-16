@@ -32,3 +32,14 @@ test('cap control requires explicit confirmation and sends only original revisio
 test('each Labs approval needs its own checkbox and uses its exact independent original hash and cap',async t=>{slots=['2026-11-17',view,'',false,false,0,controls,null,{US:lab},false,{}];const calls=[];t.mock.method(globalThis,'fetch',async(url,options={})=>{calls.push({url,options});return new Response(JSON.stringify(url==='/api/serp-monitor'?controls:{state:lab}));});let tree=render();const label='批准 US Labs 首批费用';assert.equal(button(tree,label).props.disabled,true);await button(tree,label).props.onClick();assert.equal(calls.length,0);slots[10]={US:true};tree=render();await button(tree,label).props.onClick();await new Promise(resolve=>setImmediate(resolve));const writes=calls.filter(c=>c.options.method==='POST');assert.equal(writes.length,1);assert.equal(writes[0].url,'/api/seo/growth/discovery');assert.deepEqual(JSON.parse(writes[0].options.body),{action:'approve',id:lab.id,expectedVersion:1,manifestHash:lab.manifest.hash,maxCostMicros:132000});assert.ok(!writes.some(c=>/claim|resume/.test(c.options.body)));});
 
 test('manual frozen-manifest refresh clears prior confirmation before a changed hash/version can be approved',async t=>{slots=['2026-11-17',view,'',false,true,0];const changed={...view,state:{...view.state,version:8,manifest:{...manifest,hash:'c'.repeat(64)}}};t.mock.method(globalThis,'fetch',async()=>new Response(JSON.stringify(changed)));let tree=render();assert.equal(button(tree,'批准此清单及费用').props.disabled,false);await button(tree,'刷新已保存清单').props.onClick();await new Promise(resolve=>setImmediate(resolve));tree=render();assert.equal(slots[1].state.version,8);assert.equal(slots[1].state.manifest.hash,changed.state.manifest.hash);assert.equal(slots[4],false);assert.equal(button(tree,'批准此清单及费用').props.disabled,true);});
+
+test('retired Labs scopes remain readable without an approval action',()=>{
+ const scope=(country,language)=>({...lab,id:'period_2026-11-17_'+country,manifest:{...lab.manifest,country,language}});
+ slots=['2026-11-17',view,'',false,false,0,controls,null,{US:lab,ES:scope('ES','es-ES'),JP:scope('JP','ja'),BR:scope('BR','pt-BR')},false,{JP:true,BR:true}];
+ const tree=render();
+ for(const country of ['JP','BR']){
+   assert.equal(button(tree,'批准 '+country+' Labs 首批费用'),undefined);
+   assert.ok(nodes(tree).some(n=>n.type==='p' && [n.props.children].flat().includes('period_2026-11-17_'+country)));
+ }
+ for(const country of ['US','ES']) assert.equal(button(tree,'批准 '+country+' Labs 首批费用').props.disabled,true);
+});

@@ -1,4 +1,5 @@
 "use client";
+import { isSeoKeywordLanguage } from "@/lib/seo-keyword-scope";
 import { useCallback, useEffect, useState } from "react";
 import type { GrowthReportSnapshot, GrowthStrategy } from "@/lib/growth-strategy";
 import styles from "./GrowthGoalSummary.module.css";
@@ -27,6 +28,7 @@ export function GrowthReportDirections({ directions, title }: { directions: Grow
 }
 
 type DirectionView = { state: Pick<GrowthStrategy, "version" | "directions"> };
+
 
 export function GrowthDirectionReview() {
   const [view, setView] = useState<DirectionView | null>(null);
@@ -67,7 +69,7 @@ export function GrowthDirectionReview() {
     window.addEventListener("hashchange", readHash);
     return () => window.removeEventListener("hashchange", readHash);
   }, [load]);
-  const direction = view?.state.directions.find(item => item.id === directionId);
+  const direction = view?.state.directions.find(item => item.id === directionId && item.scope.every(scope => isSeoKeywordLanguage(scope.language)));
   useEffect(() => {
     if (direction) document.getElementById(`growth-direction-${direction.id}`)?.scrollIntoView({ block: "start" });
   }, [direction]);

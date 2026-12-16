@@ -19,7 +19,17 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-CN">
-      <body><UiProvider><PreviewModeProvider enabled={process.env.NODE_ENV === "development" && Boolean(process.env.SEO_PREVIEW_UPSTREAM_TOKEN)}>{children}</PreviewModeProvider></UiProvider></body>
+      <head>
+        <link rel="preload" as="font" href="/subpage-chrome/geist-light.woff2" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" as="font" href="/subpage-chrome/geist-semibold.woff2" type="font/woff2" crossOrigin="anonymous" />
+      </head>
+      <body>
+        <UiProvider>
+          <PreviewModeProvider enabled={process.env.NODE_ENV === "development" && Boolean(process.env.SEO_PREVIEW_UPSTREAM_TOKEN)}>
+            {children}
+          </PreviewModeProvider>
+        </UiProvider>
+      </body>
     </html>
   );
 }

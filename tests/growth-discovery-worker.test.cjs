@@ -37,3 +37,45 @@ test('approved page and original monthly fee caps stop the worker without expans
  // unchanged $5 month ceiling before any request or third page reservation.
  let other=await approve('monthly',1);setReserved(5000000);await assert.rejects(api.saveGrowthDiscovery({action:'claim',id:other.id,expectedVersion:other.version,manifestHash:other.manifest.hash},'collector',now),/月度/);assert.equal(runs.size,2);assert.equal(requests.length,2);
 }));
+
+function originalManifest(country,language){
+ const id='legacy_'+country;
+ const manifest=require('../src/lib/growth-discovery.ts').buildGrowthDiscoveryManifest({action:'prepare',id,expectedVersion:0,site:'flatkey.ai',country,language,limit:1000,maxPages:2},3,now);
+ return {id,manifest,version:1,approval:null,pages:[],nextPage:0,complete:false,reason:'REVIEW_PENDING'};
+}
+test('a retired Labs locale cannot be prepared, renamed, approved, claimed or auto-started',()=>fixture(async({api,records,runs,requests,events})=>{
+ for (const [country,language] of [['JP','ja'],['BR','pt-BR'],['FR','fr']]){
+   const state=originalManifest(country,language);
+   const row={version:1,payload:state};
+   records.set('growth-discovery:'+state.id,row);
+   const action={id:state.id,expectedVersion:1,manifestHash:state.manifest.hash};
+   const prepare={action:'prepare',site:'flatkey.ai',id:state.id,expectedVersion:1,country,language,limit:1000,maxPages:2};
+   const block={code:'discovery_language_scope'};
+   await assert.rejects(api.saveGrowthDiscovery({...prepare,id:'new_'+country,expectedVersion:0},'collector',now),block);
+   await assert.rejects(api.saveGrowthDiscovery({...prepare,country:'US',language:'en'},'collector',now),block);
+   await assert.rejects(api.saveGrowthDiscovery({...action,action:'approve',maxCostMicros:state.manifest.maxCostMicros},'human',now),block);
+   state.approval={actor:'human',hash:state.manifest.hash,maxCostMicros:state.manifest.maxCostMicros,approvedAt:now.toISOString()};
+   state.reason='APPROVED';
+   await assert.rejects(api.saveGrowthDiscovery({...action,action:'claim'},'collector',now),block);
+   assert.deepEqual(await api.loadGrowthDiscovery(state.id),state);
+ }
+ assert.equal((await api.runGrowthDiscoveryCron({now})).paidRequests,0);
+ assert.equal(requests.length,0);assert.equal(events.length,0);assert.equal(runs.size,0);
+}));
+test('a cached Japanese receipt settles once without a second page or any new charge',()=>fixture(async({api,records,runs,requests})=>{
+ const state=originalManifest('JP','ja'),manifest=state.manifest;
+ state.approval={actor:'human',hash:manifest.hash,maxCostMicros:manifest.maxCostMicros,approvedAt:now.toISOString()};
+ const runId=manifest.pages[0].runId;
+ state.pages=[{index:0,runId,offset:0,status:'CLAIMED',rawHash:null,returned:null,total:null,truncated:null,collectedAt:null,actualCostMicros:null}];
+ state.reason='CLAIMED';
+ records.set('growth-discovery:'+state.id,{version:1,payload:state});
+ const task={tag:runId,target:'flatkey.ai',offset:0,limit:1000,location_code:2392,language_code:'ja'};
+ const rawResponse=JSON.stringify(rawPage(task,2000));
+ runs.set(runId,{requestId:runId,rawResponse,status:'RECEIVED',collectedAt:now,budgetCostMicros:132000});
+ for(let cycle=0;cycle<2;cycle++)assert.equal((await api.runGrowthDiscoveryCron({now})).paidRequests,0);
+ const result=await api.loadGrowthDiscovery(state.id);
+ assert.equal(result.pages[0].status,'SAVED');
+ assert.equal(result.pages[0].actualCostMicros,100000);
+ assert.equal(result.nextPage,1);assert.equal(result.pages.length,1);assert.equal(result.complete,false);
+ assert.equal(runs.get(runId).rawResponse,rawResponse);assert.equal(runs.size,1);assert.equal(requests.length,0);
+}));

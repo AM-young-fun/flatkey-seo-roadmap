@@ -1,4 +1,5 @@
 import "server-only";
+import { planningKeyword, seoKeywordLanguageMessage } from "../seo-keyword-scope";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -26,6 +27,9 @@ export async function stageQuarterWordResearch(input: unknown, now = new Date())
     if (saved) {
       if (saved.payloadHash !== hash || saved.status !== auditStatus) throw new QuarterMembershipError("idempotency_conflict", "此请求编号已用于其他研究批次");
       return { status: "STAGED", auditId, replay: true, receipt: saved.summary };
+    }
+    if (command.rows.some(row => !planningKeyword(row))) {
+      throw new QuarterMembershipError("keyword_language_scope", seoKeywordLanguageMessage, 422);
     }
     const strategy = await readGrowthStrategy(tx);
     if (!strategy.baseline?.frozenAt || strategy.baseline.targets.length !== 1600) {

@@ -7,15 +7,15 @@ require.extensions[".ts"] = (module, filename) => module._compile(ts.transpileMo
 }).outputText, filename);
 const { keywordWorkspaceHref } = require("../src/lib/keyword-workspace-routes.ts");
 
-test("legacy keyword links retain market, keyword, business, optimized status and cross-language scope", () => {
-  const url = new URL(keywordWorkspaceHref({ country: "BR", keyword: "preço API de IA", business: "CLOUD_GPU", status: "optimized", crossLanguage: "1" }, "keywords"), "https://seo.example");
+test("legacy keyword links retain language, keyword, business and status while dropping country filters", () => {
+  const url = new URL(keywordWorkspaceHref({ country: "BR", region: "BR", market: "US", language: "pt-BR", keyword: "preço API de IA", business: "CLOUD_GPU", status: "optimized", crossLanguage: "1" }, "keywords"), "https://seo.example");
   assert.equal(url.pathname, "/opportunities");
   assert.equal(url.searchParams.get("details"), "keywords");
   assert.equal(url.searchParams.get("keyword"), "preço API de IA");
-  assert.equal(url.searchParams.get("country"), "BR");
+  assert.equal(url.searchParams.get("language"), "pt-BR");
+  for (const key of ["country", "region", "market", "crossLanguage"]) assert.equal(url.searchParams.has(key), false);
   assert.equal(url.searchParams.get("business"), "CLOUD_GPU");
   assert.equal(url.searchParams.get("status"), "optimized");
-  assert.equal(url.searchParams.get("crossLanguage"), "1");
   assert.equal(url.hash, "#keyword-evidence");
 });
 

@@ -13,6 +13,7 @@ import { readGrowthStrategy } from "./growth-strategy";
 import { saveWorkflowMutation } from "./seo-workflow";
 import { assertPublishedMaintenanceTasks } from "./seo-published-maintenance";
 import type { WeeklyGrowthReview } from "../weekly-growth-review";
+import { isSeoKeywordWork, planningKeyword, seoKeywordLanguageMessage } from "../seo-keyword-scope";
 import { isGrowthTopicPlaceholder } from "../seo-growth-markets";
 
 type EvidenceReader = Pick<Prisma.TransactionClient, "seoReportVersion" | "seoWorkflowEvent" | "seoWorkflowLease">;
@@ -46,6 +47,7 @@ function plansForWeek(plans: WorkflowPlan[], evidence: WeeklyGrowthEvidence) {
  * quarter. This runs inside the task CAS transaction; later gates can abort
  * the entire write, including the keyword and its site membership. */
 export async function confirmWeeklyGrowthBlogKeyword(db: Prisma.TransactionClient, task: WorkflowTask, now: Date) {
+  if (!planningKeyword({ language: task.language, keyword: task.keyword ?? undefined })) throw new WorkflowError("keyword_language_scope", seoKeywordLanguageMessage, 422);
   const word = task.keyword;
   if (!word || !task.topicId) throw new WorkflowError("weekly_growth_blog_identity", "新增加推须有原词和既有话题", 422);
   const state = await readGrowthStrategy(db), direction = state.directions.find(row => row.id === task.directionId);
@@ -195,6 +197,9 @@ export async function admitApprovedWeeklyGrowthDirection(directionId: string, re
       }
       const existing = originalPlans.find(plan => plan.taskIds.includes(taskId));
       if (existing) { results.push({ taskId, status: "reused", planId: existing.id }); continue; }
+      if (isSeoKeywordWork(task) && !planningKeyword(task)) {
+        pending(seoKeywordLanguageMessage); continue;
+      }
       const candidates = plansForWeek(originalPlans, evidence);
       if (candidates.length !== 1) { pending("增长证据对应业务周缺少唯一可追加的正式原计划"); continue; }
       if (task.status !== "ready" && !(task.kind === "blog" && ["planned", "researching"].includes(task.status))) {

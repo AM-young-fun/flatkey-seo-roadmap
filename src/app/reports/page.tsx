@@ -5,7 +5,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Wor
   const params = await searchParams;
   const query = new URLSearchParams();
   if (params.view === "published") {
-    for (const key of ["publication", "country"]) {
+    for (const key of ["publication"]) {
       if (typeof params[key] === "string") query.set(key, params[key]);
     }
     redirect(query.size ? `/optimization-effects?${query}` : "/optimization-effects");
