@@ -17,7 +17,6 @@ require.extensions[".ts"] = (module, filename) => module._compile(ts.transpileMo
 
 const clone = value => structuredClone(value);
 let state, targets, queue, inTransaction, fetches, respond, events, liveBalance, balanceRequests, clockOffset, oneBatchDeadline, activeWorkerOptions, fixtureCheckedAt;
-const realNow = Date.now.bind(Date);
 const originalLoad = Module._load;
 Module._load = function(name, ...rest) { if (name === "server-only") return {}; return originalLoad.call(this, name, ...rest); };
 function matches(row, where = {}) {
@@ -201,8 +200,11 @@ async function runWorker(options = {}) {
 }
 beforeEach(t => {
   delete process.env.DATAFORSEO_SERP_PAID_ENABLED; delete process.env.DISABLE_EXTERNAL_FETCH;
+  // The fixture period opens on Tuesday, but the paid slot is Thursday 16:00 Beijing.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-17T09:00:00Z") });
+  const fixtureNow = Date.now.bind(Date);
   clockOffset = 0; oneBatchDeadline = false; activeWorkerOptions = null; fixtureCheckedAt = new Date().toISOString();
-  t.mock.method(Date, "now", () => realNow() + clockOffset);
+  t.mock.method(Date, "now", () => fixtureNow() + clockOffset);
   targets = [target("model api price"), target("brand key")];
   state = { records: [], collectionEvents: [], config: { id: "default", ...SERP_DEFAULT_CONFIG, revision: 1, authorizationVersion: 1 }, connection: true, runs: [], tasks: [] };
   queue = Promise.resolve(); inTransaction = false; fetches = []; events = []; balanceRequests = []; liveBalance = 100;
@@ -276,7 +278,7 @@ test("every daily cron while paused is a zero-provider-call no-op, including no 
   assert.equal(state.runs.length, 0); assert.equal(fetches.length, 0);
 });
 test("a future 16:00 slot does not reactivate the old 10:10 paid cursor", async t => {
-  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-03T07:59:59Z") });
+  t.mock.timers.setTime(Date.parse("2026-12-03T07:59:59Z"));
   state.config.paidEnabled = true; state.config.nextDueAt = new Date("2026-12-03T02:10:00Z");
   const before = clone(state.config);
   assert.equal((await runSerpMonitorCron()).reason, "REVIEWED_MANIFEST_REQUIRED");
@@ -286,7 +288,7 @@ test("a future 16:00 slot does not reactivate the old 10:10 paid cursor", async 
 });
 
 test("both the corrected slot and old server time stay free of new standing paid submissions", async t => {
-  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-04T23:59:59Z") });
+  t.mock.timers.setTime(Date.parse("2026-11-04T23:59:59Z"));
   state.config.paidEnabled = true; state.config.nextDueAt = new Date("2026-11-03T02:30:00Z");
   const before = clone(state.config);
   for (const advance of [0, 1000, 10.5*60*60*1000]) {
@@ -388,6 +390,16 @@ test("lost paid responses remain UNKNOWN and neither same-id nor different-id re
   assert.equal((await start()).duplicate, true);
   await assert.rejects(start("fictional-different-run"), error => error.status === 409);
   assert.equal(fetches.length, 1);
+});
+
+test("the current 14-day identity never authorizes a reserve before its Thursday slot", async t => {
+  t.mock.timers.setTime(Date.parse("2026-12-17T07:59:59Z"));
+  assert.equal(serpPeriod(new Date()).key, "2026-12-15");
+  assert.equal(serpPeriod(new Date()).dueAt, "2026-12-17T08:00:00.000Z");
+  await assert.rejects(reserveReviewed("before-due"), error => error.code === "not_due");
+  assert.equal(state.runs.length, 0);
+  assert.equal(fetches.length, 0);
+  assert.equal(balanceRequests.length, 0);
 });
 
 test("manifest hash, exact fee cap, due time and existing budgets all reject before any provider call", async () => {
@@ -968,7 +980,7 @@ test("management routes require a logged-in session and only accept disabled set
   delete process.env.CRON_SECRET;
   assert.equal((await cronRoute(new Request("https://flatkey.test/api/cron/serp-monitor"))).status, 401);
   process.env.CRON_SECRET = "fictional-serp-cron-secret";
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-17T02:15:00Z") });
+  t.mock.timers.setTime(Date.parse("2026-11-17T02:15:00Z"));
   assert.equal((await cronRoute(new Request("https://flatkey.test/api/cron/serp-monitor", { headers: { Authorization: "Bearer fictional-serp-cron-secret" } }))).status, 200);
   assert.equal(fetches.length, 0);
 });

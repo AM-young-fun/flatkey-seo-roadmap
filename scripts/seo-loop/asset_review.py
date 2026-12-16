@@ -321,7 +321,8 @@ def run(root, day, website=None, online=False, stage=False):
         if not online or not proof or not sitemap or not all(proof.get(u, {}).get("status") for u in urls):
             raise ValueError("存在来源缺口，保留已存报告，核对 model-cycle/evidence.json 后重试")
         for key, result in reports.items():
-            dump(folder/(key+".json"), result)
+            from followup_evidence import with_review
+            dump(folder/(key+".json"), with_review(folder,result))
     print(model_summary, astra_summary)
     if stage:
         print("rtk proxy node .local/seo-rank-loop/dashboard.cjs publish", *reports)

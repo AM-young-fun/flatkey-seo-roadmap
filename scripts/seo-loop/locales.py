@@ -250,8 +250,7 @@ def audit(today):
     candidates={}
     for u in pending:
         if not live(u,code(rows[u]["language"]),proof[u]):continue
-        # For older optimizations, reconcile the original CMS group before probing any translation.
-        if rows[u].get('kind')=='optimization':continue
+        # A public alternate is a technical check only. It cannot prove a translation's content version.
         refs=proof[u].get("alternates",{})
         for language in expected:
             if language in rows[u]["versions"]:continue
@@ -309,12 +308,13 @@ def audit(today):
         part="locales"+("-"+str(1+i//60) if i else "")
         parts.append(part)
         title="多语言页面交付检查"+(f"（{i//60+1}/{(len(tasks)+59)//60}）" if len(tasks)>60 else "")
-        dump(folder/(part+".json"),report(today,"-"+part,title,summary,
+        from followup_evidence import with_review
+        dump(folder/(part+".json"),with_review(folder,report(today,"-"+part,title,summary,
             "Flatkey · 当前工作周、跨周待核发布记录和专项复查地址",[
             section("交付范围","、".join(labels.values())+"。选词以英语和西语为准，翻译沿原任务追踪，不另建外语选题。"),
             section("跨周复核",f"原发布周暂不可读 {sum(bool(r.get('unavailableWeeks')) for r in rows.values())} 项。另有 {len(withdrawn)} 项原发布已不在返回记录中，保留原编号待对账，不计为交付。"),
             section("待核范围",f"{updates} 个原页更新待对账，另有 {len(tasks)-updates} 个源页或专项页面待核。已有语言链接不等于译文与新版内容一致。未查到回执时先核原任务与 CMS，避免重复翻译。"),
-            section("证据",f"已核到 {archived} 条原任务与版本回执。按源发布关联译稿，原页改版后单独复核同版同步。落地页仅按已验收的双向语言链接合并。公开地址检查仅核 HTTP、语言、标题、canonical 和索引指令。找不到证据时先复查 CMS，不直接判断译文不存在。")],tasks[i:i+60]))
+            section("证据",f"已核到 {archived} 条原任务与版本回执。按源发布关联译稿，原页改版后单独复核同版同步。落地页仅按已验收的双向语言链接合并。公开地址检查仅核 HTTP、语言、标题、canonical 和索引指令。找不到证据时先复查 CMS，不直接判断译文不存在。")],tasks[i:i+60])))
     print(summary)
     print("rtk proxy node .local/seo-rank-loop/dashboard.cjs publish",*parts)
 

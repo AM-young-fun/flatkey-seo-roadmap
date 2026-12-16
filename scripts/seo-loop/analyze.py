@@ -429,10 +429,40 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--day",default=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date().isoformat())
     parser.add_argument("--root",type=Path,default=ROOT)
+    parser.add_argument("--review-pages",action="store_true",help="Check official landing pages and reciprocal language links")
     args=parser.parse_args()
     dt.date.fromisoformat(args.day)
     print(json.dumps(generate(args.root,args.day),ensure_ascii=False))
+    target=args.root/"data"/args.day
+    if args.review_pages:
+        import subprocess
+        if args.root.resolve()!=ROOT.resolve() or args.day!=dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date().isoformat():
+            raise ValueError("live page and traffic review is limited to today's run directory")
+        if subprocess.run(["node",str(ROOT/"traffic-check.cjs")],check=False).returncode:
+            print("流量复核未完成，保留原始缺口。")
+    from traffic_review import enrich as traffic_review
+    traffic_review(target,args.day)
     bundle(args.root,args.day)
     from movements import generate as generate_movements
     generate_movements(args.root, args.day)
+    from release_windows import enrich as release_review
+    review=release_review(args.root, args.day, target)
+    if review and args.review_pages and review["pendingRequests"]:
+        code=subprocess.run(["node",str(ROOT/"release-collect.cjs")],check=False).returncode
+        review=release_review(args.root,args.day,target)
+        if code:
+            print("精确窗口回执尚未齐全，按实际缺口回写。")
+    if review:
+        from movements import add_release_signals
+        snapshot=value(target/"movement-evidence.json")
+        if add_release_signals(snapshot["releases"],review,args.day,snapshot["end"]):
+            generate_movements(args.root,args.day,review=review)
+            review=release_review(args.root,args.day,target)
+        print("原发布复查",review["summary"])
+    if args.review_pages:
+        from page_review import enrich
+        print("检查官网原页",enrich(args.root/"data"/args.day,args.day))
+    if review:
+        from page_review import link_windows
+        print("原任务回填",link_windows(target,review))
     print("rtk proxy node .local/seo-rank-loop/dashboard.cjs publish daily")

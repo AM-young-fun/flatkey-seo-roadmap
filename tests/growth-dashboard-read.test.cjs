@@ -7,6 +7,7 @@ const now = new Date('2026-11-25T04:00:00Z');
 const checkedAt = new Date('2026-11-24T04:00:00Z');
 const site = 'flatkey.ai', url = 'https://flatkey.ai/cloud/gpu', keyword = 'gpu pricing', keywordId = 'gpu-keyword';
 const goalSites = [site, 'rackrate.org', 'modelfit.cc'];
+const evidenceDomains = goalSites.flatMap(domain => [domain, "www." + domain]);
 const targetId = 'flatkey.ai:gpu%20pricing:US:en';
 const workflowQueries = [], serpQueries = [];
 let failSerp = false;
@@ -53,7 +54,7 @@ const prisma = {
     if (failSerp) throw Error('source unavailable');
     if (historicalEvidence) {
       assert.match(query.sql, /t\.id IN \(\?\)/);
-      assert.deepEqual(query.values, ['matching-task']);
+      assert.deepEqual(query.values, [...evidenceDomains, 'matching-task']);
       return [];
     }
     return [{ id: 'saved-serp', runId: 'original-run', keyword, checkedAt, providerTaskId: 'provider-receipt',
@@ -102,7 +103,8 @@ test('dashboard bounds saved SERP by the exact eligibility window and omits hist
     assert.match(serpQueries[0].sql, /t\."checkedAt" BETWEEN \? AND \?/);
     assert.match(serpQueries[0].sql, /jsonb_agg\(jsonb_build_object\('url', item->'url', 'rankGroup', item->'rankGroup'\)\)/);
     assert.match(serpQueries[0].sql, /'language_code', t\."requestJson"->'language_code'\) AS "requestJson"/);
-    assert.deepEqual(serpQueries[0].values.map(value => value.toISOString()), ['2026-11-11T04:00:00.000Z', now.toISOString()]);
+    assert.match(serpQueries[0].sql, /item->>'domain' IN \(\?,\?,\?,\?,\?,\?\)/);
+    assert.deepEqual(serpQueries[0].values, [...evidenceDomains, new Date('2026-11-11T04:00:00.000Z'), now]);
     const target = workspace.targets.find(row => row.id === targetId);
     assert.equal(target.rankEligible, true);
     assert.equal(target.rank, 4);

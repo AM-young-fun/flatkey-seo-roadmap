@@ -56,12 +56,17 @@ async function gsc(){
  if(!end||!dates[shift(end,-27)])throw Error('incomplete_window')
  const start=shift(end,-27),url='https://www.googleapis.com/webmasters/v3/sites/'+encodeURIComponent(property)+'/searchAnalytics/query'
  const days=[],gaps=[]
- for(let d=start;d<=end;d=shift(d,1)){
+ // Retain the original 28-day ledger and an independent, equally long comparison period.
+ const historyOnly=process.argv.includes('--history-only')
+ if(historyOnly&&read(path.join(dir,'gsc.json')).end!==end)throw Error('different_final_day')
+ const historyStart=shift(end,-55), historyEnd=shift(start,-1)
+ async function period(first,last,days,gaps){
+ for(let d=first;d<=last;d=shift(d,1)){
    if(!dates[d]){gaps.push(d);continue}
    const file=path.join(cache,d+'.json')
    if(fs.existsSync(file)&&(!fresh||d<shift(end,-2))){
     const v=read(file)
-    if(v.date===d&&v.complete===true&&v.property===property&&v.type==='web'&&v.dataState==='final'&&v.dimensions.join(',')==='country,page,query'){days.push(d);continue}
+    if(v.date===d&&v.startDate===d&&v.endDate===d&&v.aggregationType==='byPage'&&v.complete===true&&v.property===property&&v.type==='web'&&v.dataState==='final'&&v.dimensions.join(',')==='country,page,query'){days.push(d);continue}
    }
    const req={startDate:d,endDate:d,type:'web',dataState:'final',aggregationType:'byPage',dimensions:['country','page','query'],rowLimit:25000}
    const rows=[],seen=new Set();let complete=false
@@ -79,12 +84,47 @@ async function gsc(){
    else days.push(d)
    save(file,{date:d,observedAt:stamp(),property,...req,complete,rows})
  }
+ }
+ if(!historyOnly){
+ await period(start,end,days,gaps)
  save(path.join(dir,'gsc.json'),{readAt:stamp(),property,start,end,cutoff,days,gaps})
  console.log('Final days',start,end,days.length,'cutoff',cutoff,'gaps',gaps)
  if(gaps.length)throw Error('missing_days')
+ }
+ const before=[],missing=[]
+ try { await period(historyStart,historyEnd,before,missing) }
+ catch { for(let d=historyStart;d<=historyEnd;d=shift(d,1))if(!before.includes(d)&&!missing.includes(d))missing.push(d) }
+ save(path.join(dir,'gsc-before.json'),{readAt:stamp(),property,start:historyStart,end:historyEnd,cutoff,days:before,gaps:missing})
+ console.log('Comparison dates',historyStart,historyEnd,before.length,'gaps',missing.length)
+ if(!historyOnly && before.length===28 && days.length===28){
+   const file=path.join(dir,'gsc-ranges.json')
+   const prior=fs.existsSync(file)?read(file):null
+   const ranges=[]
+   for(const [period,startDate,endDate] of [['before',historyStart,historyEnd],['after',start,end]]){
+    for(const country of ['usa','esp']){
+     const request={startDate,endDate,type:'web',dataState:'final',aggregationType:'byPage',dimensions:['country','page','query'],rowLimit:25000,
+       dimensionFilterGroups:[{filters:[{dimension:'country',operator:'equals',expression:country}]}]}
+     const saved=prior?.ranges?.find(r=>r.period===period&&r.country===country&&r.property===property&&r.complete&&r.status==='ok'&&
+        !r.sourceRowsSha256&&r.rows?.length===r.sourceRowCount&&JSON.stringify(r.request)===JSON.stringify(request))
+     if(!fresh&&saved&&prior.day===today&&prior.property===property){ranges.push(saved);continue}
+     const meta={country,period,property,request,observedAt:stamp()}
+     try {
+       const v=await(await get(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(request)})).json()
+       const rows=v.rows??[]
+       if(v.responseAggregationType!=='byPage'||!Array.isArray(rows)||rows.length>=request.rowLimit)throw Error('partial_range')
+       ranges.push({...meta,status:'ok',complete:true,rows,sourceRowCount:rows.length})
+     }catch{
+       ranges.push({...meta,status:'unavailable',complete:false})
+     }
+    }
+   }
+   save(file,{schemaVersion:1,day:today,property,timeZone:'America/Los_Angeles',ranges})
+   console.log('Final market periods',ranges.filter(r=>r.complete).length,'/4')
+ }
+ if(historyOnly&&missing.length)throw Error('missing_comparison_dates')
 }
 ;(async()=>{
- const jobs={catalog,sitemaps,gsc}
+ const jobs=process.argv.includes('--history-only')?{gsc}:{catalog,sitemaps,gsc}
  for(const [name,fn] of Object.entries(jobs)){
   try{await fn()}catch(e){const m=/^[A-Za-z_0-9]{1,45}$/.test(e.message)?e.message:(e.cause?.code||e.name);console.error(name,m);process.exitCode=1}
  }
