@@ -14,6 +14,22 @@ const dates=["2026-11-20","2026-11-23","2026-11-24","2026-11-25","2026-11-26"];
 const plan=()=>({id:"original-plan",weekStart:"2026-11-23",title:"原计划",status:"scheduled",taskIds:["ordinary"],committedTaskIds:["ordinary"],owner:"AI",preparedAt:stamp,reviewedAt:null,reviewedBy:null,targets:{cadence:"growth",executionRange:{start:"2026-11-20",end:"2026-11-26"},landing:0,clusterLanding:7,apiBlogs:10,gpuBlogs:15,optimizedPages:10,maintenanceVersion:"seo-maintenance-v1",contentRefreshPages:10,blogLanguages:{en:8,ja:6,"pt-BR":5,"zh-CN":5,"es-ES":1,fr:0,de:0,ru:0,vi:0,id:0}},gaps:[...dates.flatMap(date=>[{category:"modelFitBlogs",date,siteDomain:"modelfit.cc",count:1,reason:"独立需求证据待补"},{category:"contentRefreshPages",date,count:2,reason:"原文候选待核"}]),...[ ["apiBlogs",10],["gpuBlogs",15],["optimizedPages",10],["clusterLanding",7] ].map(([category,count])=>({category,count,reason:"原计划真实缺口"}))],evidence,notes:"原计划记录不改",version:5,recordedAt:stamp,updatedAt:stamp});
 function fixture(){const scope={site:"flatkey.ai",topicId:"gpu",country:"US",language:"en",kinds:["blog","research"],maxTasks:20,validUntil:"2026-11-29T00:00:00Z"};const direction={id:"direction",revision:2,title:"GPU事件方向",updatedAt:stamp,expiresAt:"2026-11-29T00:00:00Z",experimentId:"experiment",scope:[scope],taskIds:["research","blog"],decision:{actor:"human",decision:"approve",revision:2,decidedAt:stamp,scope:[scope]}};return{strategy:{baseline:{targets:[]},directions:[direction],observations:[]},workspace:{targets:[{id:"target",keywordId:"kw",keyword:"gpu rental opportunity",site:"flatkey.ai",topicId:"gpu",country:"US",language:"en",membership:"formal",languageStatus:"match",sourceActive:true}],topics:[{id:"gpu",topicId:"gpu",site:"flatkey.ai",name:"GPU"}]},workflow:{tasks:[task("research",{kind:"research",status:"verified"}),task("blog",{dependencies:["research"]}),task("ordinary",{kind:"research",keyword:"other term",keywordId:"other",topicId:"other",evidence:[]})],publications:[],runs:[]},plans:[plan()],leases:[]};}
 const command={directionId:"direction",revision:2,taskIds:["blog"]};
+test("manual locale fallback leases require one exact original review and a valid attempt time", () => {
+  const { createHash } = require("node:crypto");
+  const original = task("seo-improve-delivery-original", { kind: "review" });
+  const lease = { runId: "locale-manual:" + "b".repeat(28), status: "running",
+    stage: "LOCALE_MANUAL_" + createHash("sha256").update(JSON.stringify(original.id)).digest("hex").slice(0, 20).toUpperCase(),
+    scheduledFor: stamp, leaseUntil: "2026-11-24T08:00:00Z" };
+  const check = (ids=["blog"], candidate=lease, originals=[original]) => hotspotLeaseConflict(ids, [], [candidate], now, originals);
+  assert.equal(check(), null);
+  assert.match(check([original.id]), /租约/);
+  assert.match(check(["blog"], { ...lease, stage: "LOCALE_MANUAL_UNKNOWN" }), /租约/);
+  assert.match(check(["blog"], { ...lease, scheduledFor: event }), /租约/);
+  assert.match(check(["blog"], { ...lease, scheduledFor: "2026-11-24T09:00:00Z" }), /租约/);
+  assert.match(check(["blog"], { ...lease, runId: "locale-manual:short" }), /租约/);
+  assert.match(check(["blog"], lease, [{ ...original, kind: "blog" }]), /租约/);
+  assert.match(check(["blog"], lease, [original, original]), /租约/);
+});
 test("an exact unrelated locale delivery lease does not block independent admission", () => {
   const { createHash } = require("node:crypto");
   const original = task("seo-improve-delivery-original", { kind: "review" });
