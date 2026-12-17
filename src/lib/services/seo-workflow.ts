@@ -1,5 +1,5 @@
 import { linkedWeeklyHotspot, weeklyHotspotAdmissionProblem } from "@/lib/seo-weekly-hotspot";
-import { isSeoExtraCapacity, seoExtraCapacityProblem, WEEKLY_GROWTH_EXTRA } from "../seo-extra-capacity";
+import { isSeoExtraCapacity, seoExtraCapacityProblem, UNCENSORED_EXTRA, WEEKLY_GROWTH_EXTRA } from "../seo-extra-capacity";
 import { indexing404History, indexing404HistoryLimit, indexing404RunPrefix, type Indexing404Response } from "@/lib/seo-indexing-404";
 import { isGrowthTopicPlaceholder } from "@/lib/seo-growth-markets";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -231,6 +231,24 @@ export async function saveWorkflowMutation(input: unknown, actor: WorkflowActor,
         operation = { ...request, record: { ...rawRecord, keywordId } };
       }
     }
+    if (actor === "human" && request.action === "save_task" && rawRecord?.capacityClass === UNCENSORED_EXTRA
+      && rawRecord.status === "ready") {
+      const previous = all.find(row => row.kind === "task" && row.record.id === rawRecord.id)?.record as WorkflowTask | undefined;
+      if (previous && ["planned", "researching"].includes(previous.status)) {
+        const record = workflowTaskSchema.parse(rawRecord);
+        if (previous.version !== request.expectedVersion || previous.keywordId !== record.keywordId
+          || previous.siteDomain !== record.siteDomain || previous.topicId !== record.topicId || previous.keyword !== record.keyword
+          || previous.country !== record.country || previous.language !== record.language
+          || previous.pageUrl !== record.pageUrl || previous.dueAt !== record.dueAt || previous.weekStart !== record.weekStart) {
+          throw new WorkflowError("uncensored_original_required", "确认前请沿原候选保存确切原词、市场、话题、拟发页与交付日", 409);
+        }
+        const { confirmIndependentBlogKeyword } = await import("./growth-weekly-admission");
+        const keywordId = await confirmIndependentBlogKeyword(tx, { ...record, version: previous.version,
+          recordedAt: previous.recordedAt, updatedAt: previous.updatedAt }, "UNCENSORED_EXTRA_CONFIRMED",
+          `Uncensored 独立额度，原任务 ${record.id}`);
+        operation = { ...request, record: { ...rawRecord, keywordId } };
+      }
+    }
     const prepared = prepareWorkflowMutation(operation, all, actor, now, leasedArticleId);
     const newMaintenance = publishedMaintenanceMutationTasks(prepared.kind, prepared.record, all);
     await assertPublishedMaintenanceTasks(tx, newMaintenance, all, new Date(prepared.record.updatedAt));
@@ -286,6 +304,11 @@ export async function saveWorkflowMutation(input: unknown, actor: WorkflowActor,
           }
         }
         if (task || plan && isExecutableWorkflowPlan(plan.status)) {
+          const uncensored = extraTasks.filter(task => task.capacityClass === UNCENSORED_EXTRA);
+          if (uncensored.length) {
+            const { assertUniqueGrowthBlog } = await import("./growth-weekly-admission");
+            for (const task of uncensored) await assertUniqueGrowthBlog(tx, task, all);
+          }
           const weekly = extraTasks.filter(task => task.capacityClass === WEEKLY_GROWTH_EXTRA);
           if (weekly.length) {
             const { assertWeeklyGrowthAdmission } = await import("./growth-weekly-admission");

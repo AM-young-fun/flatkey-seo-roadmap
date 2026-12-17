@@ -1,6 +1,6 @@
 import { isSeoKeywordLanguage, isSeoKeywordWork, keywordScopePublications, planningKeyword, seoKeywordLanguageMessage } from "./seo-keyword-scope";
 import { weeklyHotspotAdmissionProblem } from "./seo-weekly-hotspot";
-import { isSeoExtraCapacity, WEEKLY_GROWTH_EXTRA } from "./seo-extra-capacity";
+import { isSeoExtraCapacity, UNCENSORED_EXTRA, UNCENSORED_TOPIC_ID, WEEKLY_GROWTH_EXTRA } from "./seo-extra-capacity";
 import { FLATKEY_LANDING_START, GROWTH_EXECUTION_SITES, GROWTH_BLOG_SITES } from "./seo-growth-markets";
 import { assertGrowthPlan } from "./seo-growth-plan";
 import { taskNeedsChineseBrief, workflowTaskBriefProblems } from "./seo-task-brief";
@@ -123,6 +123,24 @@ function assertTask(task: WorkflowTask, previous: WorkflowTask | undefined, all:
     const tasks = all.filter(row => row.kind === "task").map(row => row.record as WorkflowTask);
     const problem = weeklyHotspotAdmissionProblem(task, tasks, now);
     if (problem) reject("weekly_hotspot_scope", problem);
+  }
+  if (previous?.capacityClass === UNCENSORED_EXTRA && !same(
+    [previous.capacityClass, previous.dueAt, previous.weekStart, previous.country, previous.language, previous.keyword, previous.keywordId, previous.topicId, previous.directionId, previous.experimentId, previous.pageUrl],
+    [task.capacityClass, task.dueAt, task.weekStart, task.country, task.language, task.keyword, task.keywordId, task.topicId, task.directionId, task.experimentId, task.pageUrl],
+  )) reject("uncensored_extra_identity_immutable", "保留已确认的 Uncensored 独立交付身份及日期");
+  if (task.capacityClass === UNCENSORED_EXTRA) {
+    const eligibleMarket = task.country === "US" && task.language === "en" || task.country === "ES" && task.language === "es-ES";
+    if (task.siteDomain !== "flatkey.ai" || task.topicId !== UNCENSORED_TOPIC_ID || task.kind !== "blog"
+      || !eligibleMarket || !task.pageUrl || !task.researchReview || !task.directionId || !task.experimentId) {
+      reject("uncensored_extra_scope", "Uncensored 独立额度仅用于 Flatkey 原话题下完成研究的美英或西班牙西语新增博客");
+    }
+    if (previous?.capacityClass !== UNCENSORED_EXTRA && (!previous || !["planned", "researching"].includes(previous.status) || task.status !== "ready")) {
+      reject("uncensored_extra_research_required", "请沿原研究候选确认 Uncensored 独立排期");
+    }
+    if (changingExecution && task.status !== "ready" && productionStates.has(task.status)
+      && !all.some(row => row.kind === "plan" && executablePlanIncludesTask(row.record as WorkflowPlan, task))) {
+      reject("uncensored_extra_plan_required", "Uncensored 加推须进入正式周计划后执行");
+    }
   }
   if (previous?.capacityClass === WEEKLY_GROWTH_EXTRA && (task.capacityClass !== previous.capacityClass || task.weeklyGrowthRevision !== previous.weeklyGrowthRevision || task.directionId !== previous.directionId || task.topicId !== previous.topicId || task.dueAt !== previous.dueAt || task.pageUrl !== previous.pageUrl || task.country !== previous.country || task.language !== previous.language || task.keywordId !== previous.keywordId || task.keyword !== previous.keyword)) reject("weekly_growth_identity_immutable", "保留上涨加推的原任务、方向版本、交付日和原页身份");
   if (task.capacityClass === WEEKLY_GROWTH_EXTRA) {
@@ -644,7 +662,7 @@ export function prepareWorkflowMutation(input: unknown, all: WorkflowStoredRow[]
     // The server selects the new contract for new content; clients cannot opt out
     // by dropping the field. Original persisted records retain their old contract.
     if ((contentKinds.has(task.kind) || task.workClass) && (!oldTask && now >= new Date("2026-11-23T00:00:00Z") || oldTask?.workflowContract === "growth-v1.5")) task.workflowContract = "growth-v1.5";
-    if (task.capacityClass === undefined && oldTask?.capacityClass === WEEKLY_GROWTH_EXTRA) task.capacityClass = oldTask.capacityClass;
+    if (task.capacityClass === undefined && (oldTask?.capacityClass === WEEKLY_GROWTH_EXTRA || oldTask?.capacityClass === UNCENSORED_EXTRA)) task.capacityClass = oldTask.capacityClass;
     if (task.weeklyGrowthRevision === undefined && oldTask?.weeklyGrowthRevision) task.weeklyGrowthRevision = oldTask.weeklyGrowthRevision;
     if (task.workClass === undefined && oldTask?.workClass) task.workClass = oldTask.workClass;
     if (task.maintenance === undefined && oldTask?.maintenance) task.maintenance = oldTask.maintenance;
@@ -842,7 +860,7 @@ function operationalWorkflowSnapshot(snapshot: WorkflowSnapshot, all: WorkflowSt
       && ["planned", "researching", "ready"].includes(task.status)
       && !(task.status === "ready" && matchesReservedOriginal(task, reservedOriginalAdmissions?.get(task.id)))
       && (task.status !== "ready" || task.capacityClass !== "authorized_hotspot_extra" || !plans.some(plan => executablePlanIncludesTask(plan, task)))) return false;
-    if (task.capacityClass === WEEKLY_GROWTH_EXTRA && !plans.some(plan => executablePlanIncludesTask(plan, task))) return false;
+    if ((task.capacityClass === WEEKLY_GROWTH_EXTRA || task.capacityClass === UNCENSORED_EXTRA) && !plans.some(plan => executablePlanIncludesTask(plan, task))) return false;
     const version = JSON.stringify([task.id, task.contentVersion]);
     return pendingRollbacks.has(task.id) || tasksWithPendingPostReview.has(version) ||
       !["verified", "observing"].includes(task.status) && !verifiedTasks.has(version);

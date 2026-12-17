@@ -54,27 +54,35 @@ export async function confirmWeeklyGrowthBlogKeyword(db: Prisma.TransactionClien
   const evidence = await readWeeklyGrowthEvidence(db, direction?.weeklyGrowth);
   const problem = weeklyGrowthTaskProblem(state, task, evidence, now, evidence?.kind === "weekly" ? await publishedArticleAnchors(db, task, direction) : []);
   if (problem) throw new WorkflowError("weekly_growth_evidence_required", problem, 422);
+  return confirmIndependentBlogKeyword(db, task, "WEEKLY_GROWTH_CONFIRMED",
+    `已确认上涨加推 ${task.directionId} v${task.weeklyGrowthRevision}，原任务 ${task.id}`);
+}
+
+export async function confirmIndependentBlogKeyword(db: Prisma.TransactionClient, task: WorkflowTask, reviewStatus: string, auditReason: string) {
+  const { keyword: word, topicId } = task;
+  if (!word || !topicId || !planningKeyword({ language: task.language, keyword: word })) {
+    throw new WorkflowError("growth_blog_identity", "加推博客须保留原市场关键词和既有话题", 422);
+  }
   await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`seo-import:${task.siteDomain}`}))`;
   const matches = await db.keyword.findMany({ where: { text: { equals: word, mode: "insensitive" } },
     select: { id: true, text: true, active: true }, take: 2 });
   const existing = matches[0];
   if (matches.length > 1 || existing && (!existing.active || existing.text !== word)) throw new WorkflowError("weekly_growth_keyword_conflict", "原词已有其他有效身份或已停用，请先沿原词核对", 409);
   if (task.keywordId && existing?.id !== task.keywordId) throw new WorkflowError("weekly_growth_keyword_conflict", "任务原词 ID 与库中现有身份不一致", 409);
-  const keyword = existing ?? await db.keyword.create({ data: { text: word, type: "LONG_TAIL", topicId: task.topicId, active: true }, select: { id: true } });
+  const keyword = existing ?? await db.keyword.create({ data: { text: word, type: "LONG_TAIL", topicId, active: true }, select: { id: true } });
   const identity = { siteDomain: task.siteDomain, keywordId: keyword.id }, where = { siteDomain_keywordId: identity };
   const member = await db.siteKeyword.findUnique({ where });
-  if (member && (!member.active || member.topicId !== task.topicId || !["RESEARCH", "FORMAL"].includes(member.pool)
+  if (member && (!member.active || member.topicId !== topicId || !["RESEARCH", "FORMAL"].includes(member.pool)
     || member.targetUrls.length || member.pool === "RESEARCH" && member.protected)) {
     throw new WorkflowError("weekly_growth_keyword_conflict", "本站原词已有已发页面、其他话题或原筛检记录，请沿原记录核对", 409);
   }
-  const confirmed = { pool: "FORMAL", reviewStatus: "WEEKLY_GROWTH_CONFIRMED",
-    auditReason: `已确认上涨加推 ${task.directionId} v${task.weeklyGrowthRevision}，原任务 ${task.id}` };
+  const confirmed = { pool: "FORMAL", reviewStatus, auditReason };
   if (!member) {
-    await db.siteKeyword.create({ data: { ...identity, topicId: task.topicId, origin: "RESEARCH", ...confirmed } });
+    await db.siteKeyword.create({ data: { ...identity, topicId, origin: "RESEARCH", ...confirmed } });
   } else if (member.pool === "RESEARCH") {
     await db.siteKeyword.update({ where, data: confirmed });
   }
-  const edge = { ...identity, topicId: task.topicId };
+  const edge = { ...identity, topicId };
   await db.siteKeywordTopic.upsert({ where: { siteDomain_keywordId_topicId: edge }, create: edge, update: {} });
   return keyword.id;
 }
@@ -126,7 +134,7 @@ async function publishedArticleAnchors(db: Pick<Prisma.TransactionClient, "siteK
     .map(pageUrl => ({ siteDomain: task.siteDomain, topicId: task.topicId, pageUrl })));
 }
 
-async function assertUniqueGrowthBlog(db: Prisma.TransactionClient, task: WorkflowTask, rows: WorkflowStoredRow[]) {
+export async function assertUniqueGrowthBlog(db: Prisma.TransactionClient, task: WorkflowTask, rows: WorkflowStoredRow[]) {
   const page = growthWebsitePageUrl(task.pageUrl, task.siteDomain);
   if (!page || !task.keywordId || !task.keyword) throw new WorkflowError("weekly_growth_blog_identity", "新增加推博客须保存拟发规范地址和正式原词", 422);
   const samePage = (url: string | null) => growthWebsitePageUrl(url, task.siteDomain) === page;

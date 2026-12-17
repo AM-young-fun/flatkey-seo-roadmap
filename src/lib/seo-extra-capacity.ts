@@ -1,16 +1,32 @@
 import { seoToday, workWeekDateRange } from "./seo-date-range";
+import { isSeoWorkday } from "./seo-workday";
 import type { WorkflowTask } from "./seo-workflow";
 
 export const HOTSPOT_EXTRA = "authorized_hotspot_extra";
 export const WEEKLY_GROWTH_EXTRA = "authorized_weekly_growth_extra";
+export const UNCENSORED_EXTRA = "authorized_uncensored_extra";
+export const UNCENSORED_TOPIC_ID = "cmx8ojqqu0001l208e272no5g";
+export const UNCENSORED_DAILY_LIMIT = 2;
 export const WEEKLY_GROWTH_DELIVERY_LIMIT = 3;
 export const WEEKLY_GROWTH_NEW_PAGE_LIMIT = 2;
 
 export function isSeoExtraCapacity(value: unknown) {
-  return value === HOTSPOT_EXTRA || value === WEEKLY_GROWTH_EXTRA;
+  return value === HOTSPOT_EXTRA || value === WEEKLY_GROWTH_EXTRA || value === UNCENSORED_EXTRA;
 }
 
 export function seoExtraCapacityProblem(tasks: WorkflowTask[], scheduledIds: ReadonlySet<string>, newIds: ReadonlySet<string>) {
+  const uncensored = tasks.filter(task => scheduledIds.has(task.id) && !task.deletedAt && task.capacityClass === UNCENSORED_EXTRA);
+  const uncensoredByDay = new Map<string, number>();
+  for (const task of uncensored) {
+    const day = seoToday(new Date(task.dueAt));
+    uncensoredByDay.set(day, (uncensoredByDay.get(day) ?? 0) + 1);
+  }
+  for (const task of uncensored) {
+    if (!newIds.has(task.id)) continue;
+    const date = new Date(task.dueAt);
+    if (!isSeoWorkday(date)) return "Uncensored 加推只在项目工作日排期";
+    if ((uncensoredByDay.get(seoToday(date)) ?? 0) > UNCENSORED_DAILY_LIMIT) return "当日 Uncensored 加推已达到两篇上限";
+  }
   // Authorized hotspots have no delivery quota. Only growth boosts share these limits.
   const scheduled = tasks.filter(task => scheduledIds.has(task.id) && !task.deletedAt && task.capacityClass === WEEKLY_GROWTH_EXTRA)
     .map(task => ({ task, day: seoToday(new Date(task.dueAt)) }));
