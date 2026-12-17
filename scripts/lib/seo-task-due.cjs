@@ -4,7 +4,7 @@ const { compareHotspotPriority } = require("./seo-hotspot-priority.cjs");
 
 const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" });
 const open = new Set(["planned", "researching", "ready", "drafting", "review_pending", "approved", "blocked", "failed"]);
-const isExtra = task => ["authorized_hotspot_extra", "authorized_weekly_growth_extra"].includes(task.capacityClass);
+const isExtra = task => ["authorized_hotspot_extra", "authorized_weekly_growth_extra", "authorized_uncensored_extra"].includes(task.capacityClass);
 const businessWeekEnd = date => {
   const day = new Date(date + "T00:00:00Z");
   day.setUTCDate(day.getUTCDate() + (11 - day.getUTCDay()) % 7);

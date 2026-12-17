@@ -26,7 +26,7 @@ function evidenceFile(reference) {
   if (hash(bytes) !== reference.sha256) throw Error("recovery_receipt_hash_changed");
   return bytes;
 }
-const isExtra = task => ["authorized_hotspot_extra", "authorized_weekly_growth_extra"].includes(task?.capacityClass);
+const isExtra = task => ["authorized_hotspot_extra", "authorized_weekly_growth_extra", "authorized_uncensored_extra"].includes(task?.capacityClass);
 function category(task) {
   if (isExtra(task)) return null;
   if (task?.workClass === "content_refresh" && ["flatkey.ai", "modelfit.cc"].includes(task.siteDomain) && task.kind === "optimization") return "refresh";

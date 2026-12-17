@@ -302,3 +302,18 @@ test("landing update exception requires exact update approval and never applies 
   assert.throws(() => save({...page, contentVersion: "unapproved"}, [first, decision], "record_publication", "collector"));
   assert.throws(() => save({...page, pageUrl: "https://flatkey.ai/other"}, [first, decision], "record_publication", "collector"));
 });
+
+test("Uncensored has two independent slots on each project workday", () => {
+  const { isSeoExtraCapacity, seoExtraCapacityProblem, UNCENSORED_EXTRA, WEEKLY_GROWTH_EXTRA } = require("../src/lib/seo-extra-capacity.ts");
+  const extra = (id, date, capacityClass = UNCENSORED_EXTRA) => ({ id, dueAt: date + "T14:15:00+08:00", kind: "blog", capacityClass });
+  const schedule = rows => seoExtraCapacityProblem(rows, new Set(rows.map(row => row.id)), new Set(rows.map(row => row.id)));
+  const firstDay = [extra("one", "2026-12-21"), extra("two", "2026-12-21")];
+  const followingDay = [extra("four", "2026-12-22"), extra("five", "2026-12-22")];
+  assert.equal(isSeoExtraCapacity(UNCENSORED_EXTRA), true);
+  assert.equal(schedule([...firstDay, ...followingDay, extra("regular", "2026-12-21", "routine"),
+    extra("weekly-growth", "2026-12-21", WEEKLY_GROWTH_EXTRA)]), null);
+  assert.match(schedule([...firstDay, extra("three", "2026-12-21")]), /两篇/);
+  assert.match(schedule([extra("weekend", "2026-12-19")]), /工作日/);
+  assert.match(schedule([extra("already-one", "2026-12-21", WEEKLY_GROWTH_EXTRA),
+    extra("already-two", "2026-12-21", WEEKLY_GROWTH_EXTRA)]), /一个上涨加推/);
+});
