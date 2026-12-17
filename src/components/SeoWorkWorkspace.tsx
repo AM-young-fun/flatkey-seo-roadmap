@@ -16,9 +16,10 @@ import { useSearchParams } from "next/navigation";
 import { useFeedbackRouter as useRouter } from "./useFeedbackRouter";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, ChevronRight, CircleAlert, Clock3, RefreshCw } from "lucide-react";
-import { approvalReviewReadiness, workflowRecordIdSchema } from "@/lib/seo-workflow";
+import { UNCENSORED_EXTRA, UNCENSORED_TOPIC_ID } from "@/lib/seo-extra-capacity";
+import { approvalReviewReadiness, workflowRecordIdSchema, workflowTaskSchema, workflowPlanSchema, isExecutableWorkflowPlan } from "@/lib/seo-workflow";
 import type { SeoLoopDecision, SeoLoopResponse } from "@/lib/seo-loop";
-import type { LoopWork, WorkflowSnapshot, WorkflowTask, WorkflowTaskDetail, WorkflowOptimization, WorkflowIssue, WorkflowHistoricalImport, WorkflowApproval, WorkflowPublication, WorkflowWorkBoardPlan } from "@/lib/seo-workflow";
+import type { LoopWork, WorkflowSnapshot, WorkflowTask, WorkflowTaskDetail, WorkflowOptimization, WorkflowIssue, WorkflowHistoricalImport, WorkflowApproval, WorkflowPublication, WorkflowWorkBoardPlan, WorkflowPlan } from "@/lib/seo-workflow";
 import { PageDeliveryActions } from "./PageDeliveryActions";
 import { WorkflowEvidence } from "./WorkflowEvidence";
 import { PageHeader } from "./PageHeader";
@@ -122,6 +123,107 @@ async function mutateWorkflow(body: object) {
   const result = await response.json();
   if (!response.ok) throw new Error(result.message ?? "保存失败，请保留当前内容后重试。");
   return result;
+}
+
+async function readUncensoredTask(id: string): Promise<WorkflowTask | null> {
+  const response = await fetch(`/api/seo/workflow?taskId=${encodeURIComponent(id)}`, { cache: "no-store" });
+  const body = await response.json();
+  if (response.status === 404 && body.code === "task_not_found") return null;
+  if (!response.ok || !body.task) throw new Error(body.message ?? "未能读回任务。");
+  return body.task;
+}
+
+async function readUncensoredPlan(weekStart: string): Promise<WorkflowPlan> {
+  const response = await fetch(`/api/seo/workflow?week=${encodeURIComponent(weekStart)}`, { cache: "no-store" });
+  const body = await response.json();
+  const plan: WorkflowPlan | undefined = body.plan;
+  if (!response.ok || !plan || !isExecutableWorkflowPlan(plan.status)) throw new Error(body.message ?? "该周没有可追加的原正式计划。");
+  return plan;
+}
+
+function UncensoredAdmission({ onSaved }: { onSaved: () => void }) {
+  const [input, setInput] = useState("");
+  const [candidate, setCandidate] = useState<ReturnType<typeof workflowTaskSchema.parse> | null>(null);
+  const [message, setMessage] = useState("");
+  const action = useActionFeedback("正在登记、排期并核对生产台账…");
+
+  function review(event: FormEvent) {
+    event.preventDefault();
+    try {
+      const raw = JSON.parse(input);
+      const task = workflowTaskSchema.parse(raw.record ?? raw);
+      if (task.siteDomain !== "flatkey.ai" || task.topicId !== UNCENSORED_TOPIC_ID || task.kind !== "blog"
+        || !task.directionId || !task.experimentId || !task.researchReview || task.capacityClass
+        || task.status !== "researching") throw new Error("请输入已完成研究的 Uncensored 博客候选。");
+      setCandidate(task);
+      setMessage("");
+    } catch (error) {
+      setCandidate(null);
+      setMessage(error instanceof SyntaxError ? "候选材料必须是 JSON。" : error instanceof Error ? error.message : "无法读取候选材料。");
+    }
+  }
+
+  async function admit() {
+    if (!candidate || !action.start()) return;
+    setMessage("");
+    try {
+      await readUncensoredPlan(candidate.weekStart);
+      let saved = await readUncensoredTask(candidate.id);
+      if (!saved) {
+        const result = await mutateWorkflow({ requestId: crypto.randomUUID(), action: "save_task", expectedVersion: 0,
+          record: { ...candidate, source: "human" } });
+        saved = result.record as WorkflowTask;
+      }
+      if (!saved || saved.siteDomain !== candidate.siteDomain || saved.kind !== candidate.kind
+        || saved.topicId !== candidate.topicId || saved.keyword !== candidate.keyword || saved.pageUrl !== candidate.pageUrl
+        || saved.country !== candidate.country || saved.language !== candidate.language || saved.dueAt !== candidate.dueAt
+        || saved.directionId !== candidate.directionId || saved.experimentId !== candidate.experimentId || saved.weekStart !== candidate.weekStart) {
+        throw new Error("原任务与确认内容不一致，请核对后重试。");
+      }
+      if (saved.capacityClass !== UNCENSORED_EXTRA) {
+        if (saved.status !== "researching" && saved.status !== "planned") throw new Error("原任务已进入其他交付流程。");
+        const { version, recordedAt: _recordedAt, updatedAt: _updatedAt, ...record } = saved;
+        const result = await mutateWorkflow({ requestId: crypto.randomUUID(), action: "save_task", expectedVersion: version,
+          record: { ...record, capacityClass: UNCENSORED_EXTRA, status: "ready" } });
+        saved = result.record as WorkflowTask;
+      }
+      const plan = await readUncensoredPlan(candidate.weekStart);
+      if (!plan.taskIds.includes(saved.id)) {
+        const { version, recordedAt: _recordedAt, updatedAt: _updatedAt, ...record } = plan;
+        await mutateWorkflow({ requestId: crypto.randomUUID(), action: "save_plan", expectedVersion: version,
+          record: { ...workflowPlanSchema.parse(record), taskIds: [...plan.taskIds, saved.id] } });
+      }
+      const [confirmedTask, confirmedPlan] = await Promise.all([readUncensoredTask(candidate.id), readUncensoredPlan(candidate.weekStart)]);
+      if (confirmedTask?.capacityClass !== UNCENSORED_EXTRA || confirmedTask.dueAt !== saved.dueAt
+        || !confirmedPlan.taskIds.includes(candidate.id)) throw new Error("正式任务与周计划读回未匹配，请通过同一候选续办。");
+      const confirmation = `已排 ${displayTime(confirmedTask.dueAt)} · Uncensored 独立名额 · 正式计划 v${confirmedPlan.version}`;
+      setMessage(confirmation);
+      actionSucceeded(confirmation);
+      onSaved();
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "暂时无法完成排期。";
+      setMessage(reason);
+      actionFailed(reason);
+    } finally {
+      action.finish();
+    }
+  }
+
+  return <details className={styles.record}>
+    <summary>Uncensored 人工登记与独立排期</summary>
+    <form className={styles.reviewForm} onSubmit={review}>
+      <label>候选任务 JSON<textarea required rows={5} value={input} disabled={action.pending}
+        onChange={event => { setInput(event.target.value); setCandidate(null); }} /></label>
+      <button type="submit" className={styles.secondary} disabled={action.pending}>核对候选</button>
+      {candidate ? <div>
+        <p>{candidate.title} · {candidate.keyword} · {candidate.country} / {candidate.language} · {displayTime(candidate.dueAt)}（北京时间）</p>
+        <p>仅追加到原正式计划的 Uncensored 独立额度。</p>
+        <FeedbackButton type="button" className={styles.primary} onClick={() => void admit()}
+          pending={action.pending} pendingLabel="正在排期…">确认独立排期</FeedbackButton>
+      </div> : null}
+      {message ? <p role="status">{message}</p> : null}
+    </form>
+  </details>;
 }
 
 function TaskDetail({ task, tasks, approvals, publications, optimizations, onSaved }: { task: WorkflowTask; tasks: WorkflowTask[]; approvals: WorkflowApproval[]; publications: WorkflowPublication[]; optimizations: WorkflowOptimization[]; onSaved: () => void }) {
@@ -428,6 +530,7 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false, framed = fa
       <UiSelect aria-label="页面语言筛选" value={language} onChange={value => filter("language", value)} options={[{ value: "all", label: "全部语言" }, ...languages]} /></> : null}
     </div> : null}
     {view === "runs" ? <SeoAutomationSchedule /> : null}
+    {isTaskList && !embedded ? <UncensoredAdmission onSaved={result.retry} /> : null}
     {isTaskList ? <section className={styles.listPanel} aria-labelledby="work-list-title">
       <div className={styles.sectionHeading}><h2 id="work-list-title">任务列表</h2>{pagination ? <span className={styles.count}>{pagination.total} 项</span> : null}</div>
       <p className={styles.muted}>任务排期、日期筛选与执行时间均按北京时间（UTC+8），工作周为周五至周四。{!datePending && time.preset === "week" && time.range ? `本周 ${time.range.start} — ${time.range.end}，另含此前未完成的延期任务。` : ""}</p>
