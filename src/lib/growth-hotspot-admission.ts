@@ -64,6 +64,15 @@ export function hotspotLeaseConflict(taskIds: string[], runs: Pick<WorkflowRun, 
         && lease.stage === "LOCALE_SYNC_V2_" + createHash("sha256").update(task.id).digest("hex").slice(0, 20).toUpperCase());
       if (matchingTasks.length === 1 && !ids.has(matchingTasks[0].id)) continue;
     }
+    // The reviewed manual translation fallback uses a JSON-string task hash
+    // and an actual attempt time, instead of the original delivery dueAt.
+    if (!run?.taskIds.length && /^locale-manual:[a-f0-9]{28}$/.test(lease.runId) && lease.scheduledFor) {
+      const scheduledFor = Date.parse(lease.scheduledFor);
+      const matchingTasks = tasks.filter(task => task.kind === "review" && task.id.startsWith("seo-improve-delivery-")
+        && scheduledFor >= Date.parse(task.recordedAt) && scheduledFor <= now.getTime()
+        && lease.stage === "LOCALE_MANUAL_" + createHash("sha256").update(JSON.stringify(task.id)).digest("hex").slice(0, 20).toUpperCase());
+      if (matchingTasks.length === 1 && !ids.has(matchingTasks[0].id)) continue;
+    }
     return `有效租约 ${lease.runId}（${lease.stage ?? "阶段待核"}）的原任务归属待核实，请沿原运行读回后重试`;
   }
   return null;
