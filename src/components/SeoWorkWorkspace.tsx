@@ -184,7 +184,8 @@ function UncensoredAdmission({ onSaved }: { onSaved: () => void }) {
         if (saved.status !== "researching" && saved.status !== "planned") throw new Error("原任务已进入其他交付流程。");
         const { version, recordedAt: _recordedAt, updatedAt: _updatedAt, ...record } = saved;
         const result = await mutateWorkflow({ requestId: crypto.randomUUID(), action: "save_task", expectedVersion: version,
-          record: { ...record, capacityClass: UNCENSORED_EXTRA, status: "ready" } });
+          record: { ...record, research: candidate.research ?? record.research, researchReview: candidate.researchReview,
+            capacityClass: UNCENSORED_EXTRA, status: "ready" } });
         saved = result.record as WorkflowTask;
       }
       const plan = await readUncensoredPlan(candidate.weekStart);
