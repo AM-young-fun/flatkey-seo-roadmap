@@ -66,3 +66,24 @@ test("legacy non-English research can be read and stopped but cannot become fres
   }
   assert.equal(save({nextAction:"保留原有历史记录，暂停新增制作"}).record.status,"planned");
 });
+
+test("delivery of a researched scheduled original keeps its term while new selection stays scoped", () => {
+  const now = new Date("2026-12-17T04:00:00Z");
+  const evidence = [{label:"Original research",url:"https://flatkey.ai/docs",observedAt:"2026-11-28T01:00:00Z"}];
+  const task = workflowTaskSchema.parse({id:"old-ready",weekStart:"2026-12-14",title:"原排期教程",siteDomain:"flatkey.ai",
+    kind:"blog",country:"BR",language:"pt-BR",business:"API",pageType:"blog",keyword:"gemini cli usar chave api",
+    pageUrl:"https://flatkey.ai/pt/blog/cli",owner:"AI",dueAt:"2026-12-17T10:30:00+08:00",status:"ready",
+    dependencies:[],evidence,nextAction:"制作",contentVersion:null,acceptanceCriteria:["核原配置"],approval:null,source:"automation",
+    research:{volume:20,kd:10,businessValue:3,exceptionReason:null,intent:"configure",observedAt:evidence[0].observedAt,evidence}});
+  const previous={kind:"task",record:{...task,version:1,recordedAt:"2026-11-28T01:00:00Z",updatedAt:"2026-11-28T01:00:00Z"}};
+  const plan={kind:"plan",record:{id:"existing-plan",weekStart:"2026-12-14",status:"scheduled",taskIds:[task.id]}};
+  const save=(patch={},rows=[previous,plan])=>prepareWorkflowMutation({action:"save_task",requestId:"retained",expectedVersion:1,
+    record:{...task,status:"drafting",...patch}},rows,"collector",now);
+  assert.equal(save().record.status,"drafting");
+  assert.equal(save({contentVersion:"sha256:"+"a".repeat(64)}).record.contentVersion,"sha256:"+"a".repeat(64));
+  for(const patch of [{keyword:"outra consulta"},{country:"US",language:"en"},{pageUrl:"https://flatkey.ai/pt/blog/other"},
+    {dueAt:"2026-12-18T10:30:00+08:00"},{topicId:"different"}])assert.throws(()=>save(patch),{code:"keyword_language_scope"});
+  assert.throws(()=>save({},[previous]),{code:"keyword_language_scope"});
+  assert.throws(()=>save({},[previous,{...plan,record:{...plan.record,status:"draft"}}]),{code:"keyword_language_scope"});
+  assert.throws(()=>save({},[{...previous,record:{...previous.record,recordedAt:now.toISOString()}},plan]),{code:"keyword_language_scope"});
+});
