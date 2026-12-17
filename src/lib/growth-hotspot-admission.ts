@@ -30,7 +30,7 @@ const word = (value: string | null) => value?.normalize("NFKC").trim().toLowerCa
 
 /** Unknown leases are not guessed away. Known unrelated task runs can continue. */
 export function hotspotLeaseConflict(taskIds: string[], runs: Pick<WorkflowRun, "id" | "status" | "taskIds">[], leases: HotspotLease[],
-  now = new Date(), tasks: Pick<WorkflowTask, "id" | "recordedAt" | "version">[] = []): string | null {
+  now = new Date(), tasks: Pick<WorkflowTask, "id" | "kind" | "dueAt" | "recordedAt" | "version">[] = []): string | null {
   const ids = new Set(taskIds);
   if (runs.some(run => run.status === "running" && run.taskIds.some(id => ids.has(id)))) return "原任务已有进行中的运行，保留原租约和执行状态，不登记或替换在途任务";
   for (const lease of leases) {
@@ -52,6 +52,16 @@ export function hotspotLeaseConflict(taskIds: string[], runs: Pick<WorkflowRun, 
         }
         return false;
       });
+      if (matchingTasks.length === 1 && !ids.has(matchingTasks[0].id)) continue;
+    }
+    // Locale delivery acquires its original lease before the final run receipt.
+    // Match both the original delivery review's stage fingerprint and its dueAt.
+    // A prefix alone, an unknown owner, or our own task still blocks admission.
+    if (!run?.taskIds.length && /^locale-sync-v2:[a-f0-9]{24}$/.test(lease.runId) && lease.scheduledFor) {
+      const scheduledFor = Date.parse(lease.scheduledFor);
+      const matchingTasks = tasks.filter(task => task.kind === "review" && task.id.startsWith("seo-improve-delivery-")
+        && Date.parse(task.dueAt) === scheduledFor
+        && lease.stage === "LOCALE_SYNC_V2_" + createHash("sha256").update(task.id).digest("hex").slice(0, 20).toUpperCase());
       if (matchingTasks.length === 1 && !ids.has(matchingTasks[0].id)) continue;
     }
     return `有效租约 ${lease.runId}（${lease.stage ?? "阶段待核"}）的原任务归属待核实，请沿原运行读回后重试`;
