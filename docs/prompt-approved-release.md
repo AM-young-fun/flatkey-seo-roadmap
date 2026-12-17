@@ -6,9 +6,11 @@
 
 `node scripts/seo-prompt-release.cjs --input=<qualified.json>` 只预检；加 `--execute` 执行本次合格条目的 create-only 自动导入，不再传逐页审批或 release-authorized 参数。输入保留 `version:1, taskId, weekStart, approvedItemJSON, contentVersion`；`approvedItemJSON` 只是兼容后端协议的字段名，不表示人审。十语言页面从实际规范路由和条目 slug 派生，不接受客户端自定义审批 URL。
 
+素材来源站点、国家、题材和原始语言不限。`approvedItemJSON` 必须保留原文 `prompt` 和不受英西语枚举限制的 `source_language`，并同时包含 `en`、`es`、`zh`、`ja`、`pt`、`fr`、`ru`、`de`、`id`、`vi` 完整的 `prompt_localizations`、`instructions`、`title` 与 `summary`。缺任一语言就停在准备阶段；不能拿英文或西语回填冒充译文。发现、归档、解码与关键帧、授权、真实模型和输入、生产去重、十语制作、create-only 导入、公开读回及页面验收是一条完整链路，不得把“素材准备完成”当成“已经导入”。
+
 来源、作者许可、原帖、精确生成模型、完整媒体复核、可用公开 CDN、去重、十语言文本及其证据必须绑定同一 SHA256。候选池不等于合格素材；缺任何项只记录缺口。只使用现有 import-only Keychain 凭据，不新增管理员凭据，不把 SEO_IMPORT_TOKEN 当生产写入密钥。
 
-执行器先核对平台 `capabilities.automaticPublicationPolicy=1` 和后端 `X-Prompt-Import-Protocol: approved-create-only-v1`，缺新版协议停止。持久 workflow claim 与数据库唯一 slug 共同防重；凭据检查在 POST 尝试标记之前。标记之后请求结果未知，只按精确版本公开读回恢复，不能盲重发。正式 API 写入回读生成 `kind=prompt,status=published` 台账，十个页面不计十篇博客；未做 HTML/canonical/语言/正文/链接验收前不会标 verified。
+执行器先核对平台 `capabilities.automaticPublicationPolicy=1` 和后端 `X-Prompt-Import-Protocol: approved-create-only-v2`，缺新版协议停止。`v2` 表示后端会持久化并公开读回原文语言、十语 Prompt 正文和十语使用说明；旧 `v1` 不得写入新版素材。持久 workflow claim 与数据库唯一 slug 共同防重；凭据检查在 POST 尝试标记之前。标记之后请求结果未知，只按精确版本公开读回恢复，不能盲重发。正式 API 写入回读生成 `kind=prompt,status=published` 台账，十个页面不计十篇博客；未做 HTML/canonical/语言/正文/链接验收前不会标 verified。
 
 ## 平台自动发布回执
 

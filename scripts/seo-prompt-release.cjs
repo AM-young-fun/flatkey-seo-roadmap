@@ -4,18 +4,12 @@
 const fs = require("node:fs/promises"), path = require("node:path"), crypto = require("node:crypto");
 const { execFile } = require("node:child_process"), { promisify } = require("node:util");
 const SEO = "https://flatkey-seo-roadmap.vercel.app", CONSOLE = "https://console.flatkey.ai";
-const PROTOCOL = "approved-create-only-v1";
+const PROTOCOL = "approved-create-only-v2";
 const POST_MARKER = "PROMPT_POST_ATTEMPT_V1";
 const LANGUAGES = { en: "en-US", zh: "zh-CN", es: "es-ES", fr: "fr-FR", pt: "pt-BR", ru: "ru-RU", ja: "ja-JP", vi: "vi-VN", de: "de-DE", id: "id-ID" };
-const CATALOGS = new Set([
-  "https://huggingface.co/datasets/Goku-OpenLab/gpt-image-2-prompts-datasets",
-  "https://huggingface.co/datasets/GokuScraper/seedance-2-prompts-datasets",
-  "https://huggingface.co/datasets/ml-resources/MiniMax-H3-Self-Generated-Dataset",
-  "https://github.com/flatkey-ai/awesome-images",
-  "https://github.com/flatkey-ai/awesome-seedance-prompts",
-]);
 const sha = value => crypto.createHash("sha256").update(value).digest("hex");
 const object = value => value && typeof value === "object" && !Array.isArray(value);
+const hasText = value => typeof value === "string" && Boolean(value.trim());
 class ReleaseError extends Error { constructor(code) { super(code); this.code = code; } }
 const fail = code => { throw new ReleaseError(code); };
 function https(value) { try { const u = new URL(value); return u.protocol === "https:" && !u.username && !u.password && !u.port; } catch { return false; } }
@@ -24,27 +18,28 @@ function validateInput(input) {
   if (!object(input) || input.version !== 1 || typeof input.approvedItemJSON !== "string" || Buffer.byteLength(input.approvedItemJSON) > 1024 * 1024) fail("invalid_release_input");
   let item; try { item = JSON.parse(input.approvedItemJSON); } catch { fail("invalid_item_json"); }
   if (!object(item) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.slug) || item.slug.length > 160 || !["image", "video"].includes(item.category)) fail("invalid_prompt_identity");
-  const models = { image: ["gpt-image-2"], video: ["seedance-2.0", "MiniMax-H3"] };
-  if (!models[item.category].includes(item.model) || typeof item.prompt !== "string" || !item.prompt.trim() || item.prompt !== item.prompt.trim()) fail("invalid_prompt_model_or_content");
+  if (!hasText(item.model) || typeof item.prompt !== "string" || !item.prompt.trim() || item.prompt !== item.prompt.trim()) fail("invalid_prompt_model_or_content");
   if (!object(item.artifact) || item.artifact.kind !== item.category || !https(item.artifact.url) || !object(item.source) || !https(item.source.url) || !item.source.platform || !item.source.label) fail("invalid_prompt_provenance");
   if (new URL(item.artifact.url).search || !Array.isArray(item.tags) || item.tags.some(tag => typeof tag !== "string") || !object(item.output) || Object.keys(item.source).some(key => !["label", "platform", "url", "captured_at"].includes(key)) || ["label", "platform", "url", "captured_at"].some(key => typeof item.source[key] !== "string" || item.source[key] !== item.source[key].trim())) fail("noncanonical_import_fields");
   // These quality/provenance checks are bound into the immutable content hash. An existing
   // candidate pool is not evidence that any of these checks passed.
   const review = item._seo_review;
-  if (!object(review) || !CATALOGS.has(review.catalogUrl) || !/^[a-f0-9]{40}$/.test(review.revision) || review.originalSourceUrl !== item.source.url || !review.author || !review.license || !review.reviewer || !Number.isFinite(Date.parse(review.checkedAt)) || !/^[a-f0-9]{64}$/.test(review.artifactSha256)) fail("review_evidence_missing");
+  if (!object(review) || !https(review.catalogUrl) || !hasText(review.revision) || review.originalSourceUrl !== item.source.url || !review.author || !review.license || !review.reviewer || !Number.isFinite(Date.parse(review.checkedAt)) || !/^[a-f0-9]{64}$/.test(review.artifactSha256)) fail("review_evidence_missing");
   for (const key of ["originalAuthorAndLicense", "fullMediaReview", "publicCdnVerified", "duplicateCheck", "generationModelVerified"]) if (review[key] !== true) fail("review_evidence_incomplete");
   if (item.category === "video" && (review.fullDecode !== true || review.keyframesReviewed !== true)) fail("video_review_incomplete");
   if (!Array.isArray(review.evidence) || !review.evidence.length || review.evidence.some(e => !object(e) || !https(e.url) || !e.label)) fail("review_evidence_missing");
   const contentVersion = "sha256:" + sha(input.approvedItemJSON);
   if (input.contentVersion !== contentVersion || typeof input.taskId !== "string" || !/^[a-zA-Z0-9_.:-]{1,160}$/.test(input.taskId) || !/^\d{4}-\d{2}-\d{2}$/.test(input.weekStart) || new Date(input.weekStart + "T00:00:00Z").getUTCDay() !== 1) fail("release_version_or_week_mismatch");
-  if (!object(item.title) || !object(item.summary) || Object.keys(LANGUAGES).some(lang => !item.title[lang]?.trim() || !item.summary[lang]?.trim())) fail("ten_language_content_required");
+  if (!hasText(item.source_language) || item.source_language.length > 35 || !object(item.title) || !object(item.summary) ||
+    !object(item.prompt_localizations) || !object(item.instructions) || Object.keys(LANGUAGES).some(lang =>
+      !item.title[lang]?.trim() || !item.summary[lang]?.trim() || !item.prompt_localizations[lang]?.trim() || !item.instructions[lang]?.trim())) fail("ten_language_content_required");
   if (input.approvals !== undefined) fail("prompt_approval_not_required");
   const pages = Object.keys(LANGUAGES).map(language => ({ language, pageUrl: `https://flatkey.ai/${language === "en" ? "" : language + "/"}prompts/${item.category}/${item.slug}` }));
   return { ...input, item, pages, contentVersion };
 }
 function exactPublicItem(actual, input) {
   if (!object(actual) || actual.contentVersion !== input.contentVersion || !Number.isSafeInteger(actual.createdAt) || actual.createdAt <= 0 || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(actual.importCreatedAt ?? "") || !Number.isFinite(Date.parse(actual.importCreatedAt)) || Math.floor(Date.parse(actual.importCreatedAt) / 1000) !== actual.createdAt) return false;
-  return ["slug", "category", "model", "prompt", "title", "summary", "tags", "artifact", "output", "source"].every(key => stable(actual[key] ?? null) === stable(input.item[key] ?? null));
+  return ["slug", "category", "model", "prompt", "source_language", "prompt_localizations", "instructions", "title", "summary", "tags", "artifact", "output", "source"].every(key => stable(actual[key] ?? null) === stable(input.item[key] ?? null));
 }
 async function readKeychain() {
   // Existing import-only Integration AccessKey; not an SEO approval token.
