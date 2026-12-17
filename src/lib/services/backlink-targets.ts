@@ -12,6 +12,18 @@ const language = { US: "en", ES: "es", BR: "pt-BR" } as const;
 const wordKey = (market: string, keyword: string) => market + ":" + growthWordKey(keyword);
 const pageKey = (word: string, path: string) => JSON.stringify([word, path]);
 
+// Confirmed backlink bindings have their own scope and do not enroll keywords in ranking collection.
+const approvedBacklinkCore = [
+  ["US", "deepseek v4.1 flash uncensored api", "/models/deepseek-v4.1-1214-uncensored"],
+  ["ES", "deepseek sin censura", "/es/models/deepseek-v4.1-1214-uncensored"],
+  ["US", "uncensored llm api", "/models/deepseek-v4.1-1214-uncensored"],
+  ["US", "minimax h3 uncensored", "/models/minimax-h3-uncensored"],
+  ["US", "minimax h3 uncensored api", "/models/minimax-h3-uncensored"],
+  ["ES", "minimax h3 sin censura", "/es/models/minimax-h3-uncensored"],
+  ["US", "ai infrastructure platform", "/ai-infrastructure-platform"],
+  ["ES", "plataforma de infraestructura de ia", "/es/ai-infrastructure-platform"],
+] as const;
+
 function tokenTopic(keyword: string, path: string) {
   return /-api-(pricing|cost)(?:[/?-]|$)/i.test(path)
     || (/\b(?:tokens?|api|llm)\b/iu.test(keyword) && /\b(?:pricing|prices?|costs?|billing|precios?|costes?|costos?|tarifas?|preços?)\b/iu.test(keyword));
@@ -40,6 +52,9 @@ function coreTargets(spanishBacklinkCore: BacklinkTarget[]) {
   }
   for (const word of closeoutCoreKeywords) {
     if (!words.has(wordKey(word.country, word.keyword))) addOverview(word.country, word.language, word.keyword, word.path);
+  }
+  for (const [market, keyword, path] of approvedBacklinkCore) {
+    addOverview(market, GROWTH_MARKET_LANGUAGES[market], keyword, path);
   }
   for (const target of spanishBacklinkCore) {
     if (target.market === "ES" && target.language === "es" && target.core) {

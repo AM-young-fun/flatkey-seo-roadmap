@@ -52,24 +52,33 @@ test("current overview bindings and Spanish backlink words are available offline
   assert.match(warning, /2026-12-17 16:00/);
   assert.ok(targets.every(t => t.core && !t.position && t.url.startsWith("https://flatkey.ai/")));
   const us = targets.filter(t => t.market === "US");
-  assert.equal(us.length, 12);
+  assert.equal(us.length, 17);
   assert.equal(us.find(t => t.keyword === "ai gateway").url, "https://flatkey.ai/gateway");
   assert.equal(us.find(t => t.keyword === "ai api gateway").url, "https://flatkey.ai/blog/ai-api-gateway");
   assert.deepEqual(us.filter(t => t.keyword === "h100 rental").map(t => t.url), ["https://flatkey.ai/compute/gpus/h100"]);
   assert.ok(!us.find(t => t.keyword === "gpu rental prices").token);
   assert.equal(us.filter(t => t.token).length, 4);
   assert.equal(targets.filter(t => t.market === "BR").length, 10);
-  assert.deepEqual(targets.filter(t => t.market === "ES"), spanishBacklinkCore);
+  const es = targets.filter(t => t.market === "ES");
+  assert.deepEqual(es.filter(t => t.keyword === spanishBacklinkCore[0].keyword), spanishBacklinkCore);
+  assert.deepEqual(es.filter(t => t.keyword !== spanishBacklinkCore[0].keyword).map(t => [t.keyword, t.url]), [
+    ["deepseek sin censura", "https://flatkey.ai/es/models/deepseek-v4.1-1214-uncensored"],
+    ["minimax h3 sin censura", "https://flatkey.ai/es/models/minimax-h3-uncensored"],
+    ["plataforma de infraestructura de ia", "https://flatkey.ai/es/ai-infrastructure-platform"],
+  ]);
+  assert.equal(us.find(t => t.keyword === "uncensored llm api").url, "https://flatkey.ai/models/deepseek-v4.1-1214-uncensored");
+  assert.equal(us.find(t => t.keyword === "minimax h3 uncensored api").url, "https://flatkey.ai/models/minimax-h3-uncensored");
+  assert.equal(us.find(t => t.keyword === "ai infrastructure platform").url, "https://flatkey.ai/ai-infrastructure-platform");
   assert.doesNotMatch(warning, /西语暂未/);
 });
 
-test("no Spanish core is assumed; duplicate private bindings cannot inject rankings", async () => {
+test("confirmed Spanish core loads offline; duplicate private bindings cannot inject rankings", async () => {
   const empty = await loadBacklinkTargets(true, now);
-  assert.match(empty.warning, /西语暂未/);
-  assert.ok(!empty.targets.some(t => t.market === "ES"));
+  assert.doesNotMatch(empty.warning, /西语暂未/);
+  assert.equal(empty.targets.filter(t => t.market === "ES").length, 3);
   const injected = { ...spanishBacklinkCore[0], position: 1, period: "2026-12-01", evidenceId: "fake", checkedAt: checkedAt.toISOString() };
   const result = await loadBacklinkTargets(false, now, [injected, ...spanishBacklinkCore, { ...injected, url: usPricing }]);
-  assert.deepEqual(result.targets.filter(t => t.market === "ES"), spanishBacklinkCore);
+  assert.deepEqual(result.targets.filter(t => t.market === "ES" && t.keyword === injected.keyword), spanishBacklinkCore);
 });
 
 test("rank data comes only from matching saved English/Spanish receipts and stays on the actual page", async () => {
@@ -163,7 +172,7 @@ test("keeps the original positions and Flatkey slots, including an exact ten wit
   assert.equal(us.position, 3);
   assert.equal(us.serp.pages[2].url, usPricing);
   assert.deepEqual(us.serp.pages.map(x => x.position), [1,2,3,4,5,6,7,8,9,10]);
-  const es = targets.find(t => t.market === "ES");
+  const es = targets.find(t => t.market === "ES" && t.keyword === missing.keyword);
   assert.equal(es.position, undefined);
   assert.deepEqual(es.serp, {
     period: "2026-12-01", checkedAt: checkedAt.toISOString(), evidenceId: "es-original",
