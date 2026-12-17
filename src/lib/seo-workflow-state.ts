@@ -99,7 +99,17 @@ function assertTask(task: WorkflowTask, previous: WorkflowTask | undefined, all:
   // its keyword or language is a new selection even if its task ID is reused.
   const selecting = isSeoKeywordWork(task, published) || isSeoKeywordWork(previous, published)
     || (changedWord && !["technical", "review"].includes(task.kind) && Boolean(task.keyword || task.keywordId));
-  if (!task.deletedAt && selecting && (!previous || planning && changingExecution || rebinding)
+  // Retain already researched, scheduled originals when the selection policy
+  // changes. This is delivery of the same term, never a new selection or slot.
+  const retainedDelivery = Boolean(previous && previous.recordedAt
+    && Date.parse(previous.recordedAt) < Date.parse("2026-12-16T00:00:00+08:00")
+    && ["ready", "drafting", "review_pending", "approved"].includes(previous.status)
+    && ["kind", "siteDomain", "keyword", "keywordId", "topicId", "language", "country",
+      "pageUrl", "dueAt", "weekStart", "capacityClass", "directionId", "research", "researchReview"]
+      .every(key => same(previous[key as keyof WorkflowTask], task[key as keyof WorkflowTask]))
+    && all.some(row => row.kind === "plan"
+      && executablePlanIncludesTask(row.record as WorkflowPlan, previous)));
+  if (!task.deletedAt && !retainedDelivery && selecting && (!previous || planning && changingExecution || rebinding)
     && (!planningKeyword(task) || previous && previous.keyword === task.keyword && previous.language
       && !isSeoKeywordLanguage(previous.language) && (planning || previous.language !== task.language))) {
     reject("keyword_language_scope", seoKeywordLanguageMessage);
