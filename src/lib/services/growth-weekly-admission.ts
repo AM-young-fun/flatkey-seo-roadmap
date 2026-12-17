@@ -69,20 +69,20 @@ export async function confirmIndependentBlogKeyword(db: Prisma.TransactionClient
   const existing = matches[0];
   if (matches.length > 1 || existing && (!existing.active || existing.text !== word)) throw new WorkflowError("weekly_growth_keyword_conflict", "原词已有其他有效身份或已停用，请先沿原词核对", 409);
   if (task.keywordId && existing?.id !== task.keywordId) throw new WorkflowError("weekly_growth_keyword_conflict", "任务原词 ID 与库中现有身份不一致", 409);
-  const keyword = existing ?? await db.keyword.create({ data: { text: word, type: "LONG_TAIL", topicId: task.topicId, active: true }, select: { id: true } });
+  const keyword = existing ?? await db.keyword.create({ data: { text: word, type: "LONG_TAIL", topicId, active: true }, select: { id: true } });
   const identity = { siteDomain: task.siteDomain, keywordId: keyword.id }, where = { siteDomain_keywordId: identity };
   const member = await db.siteKeyword.findUnique({ where });
-  if (member && (!member.active || member.topicId !== task.topicId || !["RESEARCH", "FORMAL"].includes(member.pool)
+  if (member && (!member.active || member.topicId !== topicId || !["RESEARCH", "FORMAL"].includes(member.pool)
     || member.targetUrls.length || member.pool === "RESEARCH" && member.protected)) {
     throw new WorkflowError("weekly_growth_keyword_conflict", "本站原词已有已发页面、其他话题或原筛检记录，请沿原记录核对", 409);
   }
   const confirmed = { pool: "FORMAL", reviewStatus, auditReason };
   if (!member) {
-    await db.siteKeyword.create({ data: { ...identity, topicId: task.topicId, origin: "RESEARCH", ...confirmed } });
+    await db.siteKeyword.create({ data: { ...identity, topicId, origin: "RESEARCH", ...confirmed } });
   } else if (member.pool === "RESEARCH") {
     await db.siteKeyword.update({ where, data: confirmed });
   }
-  const edge = { ...identity, topicId: task.topicId };
+  const edge = { ...identity, topicId };
   await db.siteKeywordTopic.upsert({ where: { siteDomain_keywordId_topicId: edge }, create: edge, update: {} });
   return keyword.id;
 }
