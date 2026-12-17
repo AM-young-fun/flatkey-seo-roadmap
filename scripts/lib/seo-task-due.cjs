@@ -1,4 +1,4 @@
-const { isSeoKeywordLanguage, isSeoKeywordText, isSeoKeywordWork } = require("./seo-keyword-scope.cjs");
+const { isSeoKeywordLanguage, isSeoKeywordText, isSeoKeywordWork, seoToolLocalizationSource } = require("./seo-keyword-scope.cjs");
 const { isSeoWorkday } = require("./seo-workday.cjs");
 const { compareHotspotPriority } = require("./seo-hotspot-priority.cjs");
 
@@ -47,13 +47,42 @@ const scopes = {
     && ["landing", "optimization", "cluster", "technical", "research"].includes(task.kind),
 };
 
-// Production claims are narrower than the public website and delivery checks.
-// Keep previous publications, translation acceptance and purely technical tasks accessible.
+const productionMarkets = new Map([
+  ["en", new Set(["US"])], ["es", new Set(["ES"])], ["zh", new Set(["SG", "CN"])],
+  ["ja", new Set(["JP"])], ["pt", new Set(["BR"])], ["fr", new Set(["FR"])],
+  ["de", new Set(["DE"])], ["ru", new Set(["RU"])], ["vi", new Set(["VN"])],
+  ["id", new Set(["ID"])],
+]);
+const reservedToolLocalizations = new Set([
+  "seo-20261224-flatkey-jp-google-search-rank-api-japanese-localization",
+  "seo-20261224-flatkey-br-web-scraping-api-brazil-localization",
+]);
+function productionLanguage(task) {
+  if (typeof task?.language !== "string" || typeof task?.country !== "string") return null;
+  const tag = /^([a-z]{2})(?:[-_](?:[A-Z][a-z]{3}[-_])?([a-z]{2}|\d{3}))?$/i.exec(task.language.trim());
+  if (!tag) return null;
+  const base = tag[1].toLowerCase(), region = tag[2]?.toUpperCase(), country = task.country.trim().toUpperCase();
+  const markets = productionMarkets.get(base);
+  if (!markets?.has(country) || region && base !== "zh" && region !== country || region && base === "zh" && !markets.has(region)) return null;
+  return base;
+}
+function productionKeywordText(keyword, language) {
+  if (typeof keyword !== "string") return false;
+  const normalized = keyword.normalize("NFKC").trim();
+  if (!normalized || normalized.length > 500 || /[\p{Cc}\p{Cs}]/u.test(normalized)) return false;
+  return !["en", "es"].includes(language) || isSeoKeywordText(normalized);
+}
+
+// Production covers every supported locale. Independent keyword research keeps
+// its separate English/Spanish rule in the shared keyword-scope helper.
 function eligibleForProduction(task, publications) {
   if (!websiteTaskAllowed(task)) return false;
+  if (reservedToolLocalizations.has(task.id) && !seoToolLocalizationSource(task)) return false;
   if (!isSeoKeywordWork(task, publications)) return true;
   const keyword = task.keyword || task.researchReview?.keyword;
-  return isSeoKeywordLanguage(task.language) && (!keyword || isSeoKeywordText(keyword));
+  if (task.kind === "research") return isSeoKeywordLanguage(task.language) && (!keyword || isSeoKeywordText(keyword));
+  const language = productionLanguage(task);
+  return Boolean(language && (!keyword || productionKeywordText(keyword, language)));
 }
 
 function dueTasks(snapshot, scope, now = new Date()) {
