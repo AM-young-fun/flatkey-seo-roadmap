@@ -58,6 +58,10 @@
     "missing-receipt": "Check original version, process and stored readback; never assume success or zero spend from a missing acknowledgement.",
     "source-collision": "Merge exact URL evidence, publisher/contact identity, original targets and history. Never contact twice, retry a bounce or treat submission as acceptance.",
     "delivery-failed": "Stop new contact, verify the official free entry and permission. Track bounced, uncertain, received and verified states separately.",
-    "unknown": "Store a fingerprint and keep the affected step on hold. Reproduce with sanitized evidence, specify the correction and add a regression before adoption."
+    "unknown": "Store a fingerprint and keep the affected step on hold. Reproduce with sanitized evidence, specify the correction and add a regression before adoption.",
+    "topic-gap": "Check the local search task and existing draft before adding a format. Keep direct competitors separate from the previous generation. Missing evidence is a research item, never a publishing quota.",
+    "topic-unchecked": "A new or revised topic needs classification from the complete text and query intent. Verify the localized article before treating it as coverage.",
+    "weekly-scope": "Compare projected and displayed rows for every week, including archived languages, undated sources and the original market of each saved ranking receipt.",
+    "view-policy": "Use shared link safety controls and check browser navigation on both viewport sizes after any menu changes."
   }
 }

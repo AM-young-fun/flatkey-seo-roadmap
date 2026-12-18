@@ -143,6 +143,11 @@ def main():
         if args.action=="sync":
             d=LOOP/"data"/args.day
             if not d.is_dir(): raise ValueError("no dated evidence directory")
+            from topic_coverage import collect
+            try:
+                collect(args.day, LOOP, db, atomic)
+            except (KeyError, ValueError, TypeError, AttributeError, OSError) as error:
+                db.scan(args.job,"topic-mix",{"violations":[{"id":"topic-input","code":"missing-data","issue":type(error).__name__}]},args.day)
             for path in sorted(d.glob("*.json")):
                 if path.is_symlink() or path.stat().st_size>32_000_000 or not SAFE_ID.fullmatch(path.stem):continue
                 try: data=json.loads(path.read_bytes())

@@ -16,7 +16,8 @@ function permitRelease(task,candidate){
   try{
     const stage=new URL(candidate.previewUrl),live=new URL(candidate.pageUrl);
     return live.origin==="https://flatkey.ai" && stage.origin==="https://staging-website.flatkey.ai"
-      && !stage.username && !stage.password && !stage.search && !stage.hash && stage.pathname===live.pathname
+      && !live.username && !live.password && !live.search && !live.hash && task.pageUrl===candidate.pageUrl &&
+      !stage.username && !stage.password && !stage.search && !stage.hash && stage.pathname===live.pathname
       && (candidate.contentVersion??candidate.codeSource?.commitSha)===task.contentVersion && Boolean(candidate.approvalId && task.contentVersion);
   }catch{return false;}
 }
@@ -40,7 +41,7 @@ function editorialSlot(t){
   if(t.pageUrl){
     try {
       const u=new URL(t.pageUrl);
-      if(u.origin!=="https://flatkey.ai"||!u.pathname.startsWith((base==="en"?"":"/"+base)+"/blog/"))return null;
+      if(u.origin!=="https://flatkey.ai"||u.username||u.password||u.search||u.hash||!u.pathname.startsWith((base==="en"?"":"/"+base)+"/blog/"))return null;
     }catch{return null;}
   }
   return {language:tags[base],kind:t.kind==="blog"?"new":"refresh"};

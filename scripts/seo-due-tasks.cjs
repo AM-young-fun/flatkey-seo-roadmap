@@ -102,7 +102,8 @@ async function main() {
     return;
   }
   const recovery = createRecoveryGuard(project);
-  const result = recovery.filter(dueTasks(snapshot, scope), snapshot);
+  const {filterDrafts,reserveDraft}=require(path.join(project,"scripts/lib/flatkey-draft-slots.cjs"));
+  const result = filterDrafts(recovery.filter(dueTasks(snapshot, scope), snapshot), local);
   const [taskId, owner] = args;
   if (!taskId) {
     console.log(JSON.stringify({ storage: "database", ...result }));
@@ -129,6 +130,7 @@ async function main() {
   const base = resumedBase ?? acceptance(task);
   // Reserve one actual original work unit under the same host ledger before
   // asking the normal server lease API. Unknown outcomes remain conservative.
+  reserveDraft(task,local);
   const reservation = recovery.reserve(task, snapshot, { ...base, owner });
   let claim;
   try {
