@@ -100,3 +100,13 @@ test("an asset retains prior keywords and version events outside the selected pu
  const [r]=search({tasks:[{...task,pageUrl:null}],publications:[first]}).keywords;
  assert.ok(r.detail.some(x=>x.url===base.pageUrl));
 });
+
+test('weekly status uses the original ledger outcomes and ignores free text that mentions a bounce',()=>{
+ const check=(note,outcome)=>({...link,history:[{at:"2026-12-18T05:00:00Z",label:"跟进",note,outcome},...link.history]});
+ const uncertain=check('response missing','uncertain');
+ assert.equal(linkRows([uncertain],current)[0].level,'blocked');
+ assert.equal(linkRows([uncertain],next).length,0);
+ assert.equal(linkRows([check("没有退信。参考 mail-0102/bounce-8")],next)[0].action,'回访验收');
+ assert.equal(linkRows([check("mail-0102/bounce-8 · 邮箱无效")],next).length,0);
+ assert.equal(linkRows([check("cleared","cleared")],next)[0].status,"未到期");
+});

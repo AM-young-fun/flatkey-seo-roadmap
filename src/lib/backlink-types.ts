@@ -50,6 +50,11 @@ export type BacklinkSeed = {
   profile?: SiteProfile;
 };
 export type Stage = keyof typeof stages;
+export const followUpOutcomes = {
+  bounced: "退信", uncertain: "送达待核", auto: "自动回复",
+  limited: "提交受限", unconfirmed: "提交待核", cleared: "恢复原进度",
+};
+export type FollowUpOutcome = keyof typeof followUpOutcomes;
 export type Quote = {
   id: string; month: string; amountCents: number; extraCents: number; visits: number;
   rateBps: number; cacCents: number; evidence: string; state: keyof typeof costStages;
@@ -60,7 +65,7 @@ export type Quote = {
 export type Backlink = BacklinkSeed & {
   stage: Stage; owner?: string; nextDate?: string; expenses: Quote[];
   watch?: BacklinkWatch;
-  history: { at: string; label: string; note: string }[];
+  history: { at: string; label: string; note: string; outcome?: FollowUpOutcome }[];
   publication?: { url: string; anchor: string; rel: keyof typeof relLabels; date: string };
   metrics?: { visits: number; signups: number; payers: number; date: string };
 };
@@ -123,11 +128,32 @@ export function reviewDate(date: string, today = seoToday()) {
   return followUps.map(n => shiftDay(date, n)).find(day => day > today);
 }
 
+// The original receipt format optionally prefixes the marker with a timestamp
+// and operator. Do not scan free text for quoted markers or mentions of bounces.
+export function legacyOutcome(note: string): FollowUpOutcome | undefined {
+  const body = note.trim().replace(/^\d{4}-\d{2}-\d{2} \d\d:\d\d(?::\d\d)? 北京时间\s*·\s*[^·\n]{1,64}·\s*/, "");
+  if (/^投递失败，暂停原地址。.*找不到地址.*未送达/.test(body)) return "bounced";
+  const tag = /^mail-\d+\/(bounce|question|auto|hold|confirmed|queue)-\d+(?=$|[\s·])/i.exec(body)?.[1].toLowerCase();
+  switch (tag) {
+    case "bounce": return "bounced";
+    case "question": return "uncertain";
+    case "auto": return "auto";
+    case "hold": return /too many submissions|提交.{0,6}上限|当日限额/i.test(note) ? "limited" : "unconfirmed";
+    case "confirmed":
+    case "queue": return "cleared";
+  }
+}
+
 export function stoppedContact(history: Backlink["history"], watch?:BacklinkWatch) {
-  return watch?.checks.some(c=>c.result==="rejected") || history.some(e=>{
-    const text=(e.label+" "+e.note).replace(/未退信|无退信|未拒收|no bounce/gi,"");
-    return /退信|地址无效|拒收|拒绝联系|对方拒绝|退订|投递结果未知|发送结果未知|\bbounc(?:e|ed)\b|do not contact|unsubscribe/i.test(text);
-  });
+  if (watch?.checks.at(-1)?.result==="rejected")return true;
+  for (const event of history) {
+    if (/^(退信|拒绝联系|退订|拒收|地址无效|投递结果未知|发送结果未知)$/.test(event.label))return true;
+    if (event.label!=="跟进")continue;
+    const result=event.outcome??legacyOutcome(event.note);
+    if (result==="cleared")return false;
+    if (result==="bounced"||result==="uncertain")return true;
+  }
+  return false;
 }
 export function priorContact(item: Backlink) {
   return Boolean(item.watch || item.publication || stoppedContact(item.history,item.watch) ||

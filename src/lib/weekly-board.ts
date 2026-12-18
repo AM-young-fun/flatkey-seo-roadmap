@@ -1,6 +1,7 @@
 import type { WorkflowSnapshot } from "./seo-workflow";
 import { blogPage, editorialState, validBlogMarket } from "./flatkey-editorial";
-import { stages, visitLabels, stoppedContact, type Backlink } from "./backlink-types";
+import { currentStatus, statusLabels } from "./backlink-status";
+import { visitLabels, stoppedContact, type Backlink } from "./backlink-types";
 
 export const firstWeek="2026-12-18";
 export const views={overview:"总览",keywords:"关键词建设",backlinks:"外链建设"} as const;
@@ -73,7 +74,10 @@ export function linkRows(items:Backlink[],p:Period,unscheduled=false){
     const prior=!unscheduled&&Boolean(day(events.at(-1)?.at)>p.end||contacted>p.end||live>p.end);
     const checks=(t.watch?.checks||[]).filter(c=>day(c.date)<=p.end);
     const last=checks.at(-1);
-    const blocked=stoppedContact(asOf,t.watch?{...t.watch,checks}:undefined);
+    const history=t.history.filter(e=>day(e.at)<=p.end);
+    const watch=t.watch?{...t.watch,checks}:undefined;
+    const observed=currentStatus({...t,history,watch});
+    const blocked=(prior||!["closed","live","replied"].includes(t.stage))&&(stoppedContact(history,watch)||observed.key==="limited"||observed.key==="unconfirmed");
     const closed=t.stage==="closed"?day(events.at(-1)?.at):"";
     const sent=Boolean((contacted&&contacted<=p.end)||(!prior&&["contacted","replied","live"].includes(t.stage)));
     const verified=Boolean(live&&live<=p.end);
@@ -83,13 +87,14 @@ export function linkRows(items:Backlink[],p:Period,unscheduled=false){
     const slot=unscheduled?{date:"",original:"",carried:false,finished:false}:
       placement(follow?next:original,follow?"":closed||live,p);
     if(!slot||slot.carried&&(blocked||!follow&&sent&&!(closed&&falls(closed,p))&&!(live&&falls(live,p))))continue;
-    const state=prior?asOf.at(-1)?.label||"历史记录":stages[t.stage];
+    const state=prior?asOf.at(-1)?.label||"历史记录":statusLabels[observed.key];
     const due=follow&&next<=p.today;
     const action=blocked?"停止联系":slot.finished?(verified?"已验收":"已关闭"):follow?(verified?"复查效果":"回访验收"):
       last?.result==="found"?"验收链接":t.stage==="replied"&&!prior?"核对回复":sent?"等待回复":"核实来源";
     const level:Level=blocked?"blocked":slot.finished?"done":follow?(due?"open":"active"):sent?"active":t.stage==="pending"?"review":"open";
     const detail=[entry("原始关键词",t.keyword),entry("目标市场",t.market),entry("来源页面",t.sourceUrl,t.sourceUrl),
       entry("目标页面",t.targetUrl,t.targetUrl),entry("原始计划",original),entry("已联系",contacted<=p.end?contacted:null),entry("下次回访",blocked?null:next)];
+    if(!prior&&observed.reason)detail.push(entry("结果",observed.reason));
     const screening=t.profile?.screening;
     if(screening)detail.push(entry("来源语言",screening.language==="other"?screening.sourceLocale:screening.language),entry("稿件语言",screening.draftLanguage==="other"?screening.draftLocale:screening.draftLanguage));
     if(t.profile)detail.push(entry("站方规则",t.profile.checkedAt,t.profile.evidenceUrl));
@@ -100,7 +105,7 @@ export function linkRows(items:Backlink[],p:Period,unscheduled=false){
     else detail.push(entry("转化记录","暂无已核数据"));
     if(last)detail.push(entry("最近核对",day(last.date)+" · "+visitLabels[last.result],last.url));
     detail.push(...asOf.slice(-8).reverse().map(e=>entry(day(e.at),e.label)));
-    rows.push({id:t.id,kind:"link",name:t.name,action:unscheduled&&!blocked?"核对排期":action,status:blocked?"停止联系 · 待核回执":follow?due?"待复查":"未到期":state,level,
+    rows.push({id:t.id,kind:"link",name:t.name,action:unscheduled&&!blocked?"核对排期":action,status:blocked?state:follow?due?"待复查":"未到期":state,level,
       carried:slot.carried||follow&&original<p.start,date:slot.date,original,country:t.market,locale:({US:"EN",ES:"ES",BR:"PT",GLOBAL:"待核"})[t.market],
       keyword:t.keyword,url:safeHref(t.targetUrl),source:safeHref(t.sourceUrl),detail,href:"/backlinks?view=all&taskId="+encodeURIComponent(t.id)+"&planWeek="+p.start});
   }

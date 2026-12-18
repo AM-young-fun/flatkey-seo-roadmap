@@ -8,6 +8,7 @@ require.extensions[".ts"] = (module, file) => module._compile(ts.transpileModule
 
 const { BacklinkError, readBacklinkBook, changeBacklinkBook } = require("../src/lib/backlinks.ts");
 const { budgetFor, estimate, reviewDate } = require("../src/lib/backlink-types.ts");
+const { currentStatus } = require("../src/lib/backlink-status.ts");
 const now = new Date("2026-11-30T16:30:00Z"); // Already December 1 in Beijing.
 const budget = { referenceCents: 70_000, ceilingCents: 90_000 };
 const source = {
@@ -43,6 +44,47 @@ const propose = (overrides = {}) => changeBacklinkBook({items:[],budget},
 const observation = { action:"visit", result:"waiting", note:"Checked the public product page" };
 const later = days => new Date(now.getTime()+days*86400000);
 
+test("delivery events are scoped to the current attempt and separate from approval, cost and follow-up dates", () => {
+  const status = book => currentStatus(book.items[0]);
+  const note = (book, text, outcome) => apply(book, {action:"note",note:text,outcome});
+  const approved = advance(create(), "pending", "approved");
+  const hold = note(approved, "2026-01-02 11:43:21 北京时间 · Test · mail-0102/hold-8 · Too many submissions today.");
+  assert.equal(status(hold).key,"limited");
+  assert.equal(status(note(approved,"mail-0102/hold-9 · error")).key,"unconfirmed");
+  const sent = advance(hold, "contacted");
+  assert.equal(status(sent).key,"contacted");
+  const bounce = note(sent,"2026-01-02 11:43 北京时间 · Test · mail-0102/bounce-8 · Gmail 退信「找不到地址」。");
+  assert.equal(status(note(sent,"投递失败，暂停原地址。Gmail 返回“找不到地址”。未送达。")).key,"bounced");
+  assert.equal(status(note(sent,"请检查是否投递失败，暂停原地址。找不到地址。未送达。")).key,"contacted");
+  const follow = note(bounce,"Review alternative address");
+  assert.equal(status(follow).key,"bounced");
+  assert.equal(status(follow).reason,"收件地址不可用");
+  assert.equal(status(follow).evidence.note,bounce.items[0].history[0].note);
+  assert.equal(status(note(sent,"mail-0102/bounce-5 · 对方邮件服务器配置错误")).reason,"对方邮件服务器配置错误");
+  assert.equal(status(note(sent,"mail-0102/question-5 · 转发异常")).key,"uncertain");
+  assert.equal(status(note(sent,"mail-0102/auto-5 · 退信处理指南")).key,"auto");
+  assert.equal(status(note(sent,"没有退信。参考 mail-0102/bounce-8")).key,"contacted");
+  assert.equal(status(note(sent,"mail-0102/bounce-8-draft")).key,"contacted");
+  assert.equal(status(advance(follow,"replied")).key,"replied");
+  assert.equal(status(advance(follow,"closed")).key,"closed");
+  assert.throws(()=>advance(follow,"closed","candidate","pending","approved","contacted"),/重复联系/);
+  rejected(()=>apply(follow,{action:"note",note:"Do not retry a bounced address",date:"2026-12-10"}));
+  const recorded = note(sent,"Recipient server failure","bounced");
+  assert.equal(status(recorded).key,"bounced");
+  assert.equal(recorded.items[0].history[0].outcome,"bounced");
+  assert.equal(recorded.items[0].stage,"contacted");
+  assert.equal(recorded.items[0].nextDate,sent.items[0].nextDate);
+  assert.deepEqual(recorded.items[0].expenses,sent.items[0].expenses);
+  assert.equal(status(note(recorded,"Correction","cleared")).key,"contacted");
+  assert.equal(status(note(recorded,"Checking","uncertain")).key,"uncertain");
+  assert.equal(status(note(approved,"Form failed","unconfirmed")).key,"unconfirmed");
+  rejected(()=>note(approved,"Invalid","bounced"));
+  rejected(()=>note(sent,"Invalid","limited"));
+  rejected(()=>note(replied(),"Invalid","bounced"));
+  rejected(()=>note(sent,"Invalid","live"));
+  assert.equal(currentStatus({category:"gpu",stage:"candidate"}).key,"materials");
+});
+
 test("free proposals enter internal review with evidence and never assume consent", () => {
   const pending = propose();
   assert.equal(pending.items[0].stage, "pending");
@@ -58,6 +100,7 @@ test("free proposals enter internal review with evidence and never assume consen
 
 test("free follow-up starts next Beijing day, requires actual listing and never auto-verifies", () => {
   const sent = advance(propose(),"approved","contacted","replied");
+  assert.equal(currentStatus(advance(propose(),"approved","contacted").items[0]).key,"submitted");
   assert.equal(sent.items[0].nextDate,"2026-12-02");
   rejected(()=>apply(sent,observation));
   const uncertain = apply(sent,{...observation,result:"unknown"},later(1));
@@ -66,16 +109,19 @@ test("free follow-up starts next Beijing day, requires actual listing and never 
   rejected(()=>apply(uncertain,found,later(2)));
   rejected(()=>apply(uncertain,{...found,url:"https://fake.example/"},later(2)));
   const discovered = apply(uncertain,{...found,url:verification.url},later(2));
+  assert.equal(currentStatus(discovered.items[0]).key,"found");
   assert.equal(discovered.items[0].stage,"replied");
   assert.equal(discovered.items[0].publication,undefined);
   assert.equal(discovered.items[0].nextDate,undefined);
   rejected(()=>apply(discovered,observation,later(3)));
   assert.equal(apply(discovered,verification,later(3)).items[0].stage,"live");
+  assert.equal(currentStatus(apply(discovered,verification,later(3)).items[0]).key,"live");
 });
 
 test("failed readings do not consume seven checks and rejection stops without changing approvals", () => {
   const sent = advance(propose(),"approved","contacted");
   const declined = apply(sent,{...observation,result:"rejected"},later(1));
+  assert.equal(currentStatus(declined.items[0]).key,"rejected");
   assert.equal(declined.items[0].stage,"contacted");
   rejected(()=>apply(declined,observation,later(2)));
   let book = apply(sent,{...observation,result:"unknown"},later(1));
