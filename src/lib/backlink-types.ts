@@ -50,6 +50,11 @@ export type BacklinkSeed = {
   profile?: SiteProfile;
 };
 export type Stage = keyof typeof stages;
+export const followUpOutcomes = {
+  bounced: "退信", uncertain: "送达待核", auto: "自动回复",
+  limited: "提交受限", unconfirmed: "提交待核", cleared: "恢复原进度",
+};
+export type FollowUpOutcome = keyof typeof followUpOutcomes;
 export type Quote = {
   id: string; month: string; amountCents: number; extraCents: number; visits: number;
   rateBps: number; cacCents: number; evidence: string; state: keyof typeof costStages;
@@ -60,7 +65,7 @@ export type Quote = {
 export type Backlink = BacklinkSeed & {
   stage: Stage; owner?: string; nextDate?: string; expenses: Quote[];
   watch?: BacklinkWatch;
-  history: { at: string; label: string; note: string }[];
+  history: { at: string; label: string; note: string; outcome?: FollowUpOutcome }[];
   publication?: { url: string; anchor: string; rel: keyof typeof relLabels; date: string };
   metrics?: { visits: number; signups: number; payers: number; date: string };
 };
