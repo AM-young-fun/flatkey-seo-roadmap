@@ -50,7 +50,7 @@ export function summarizeDigestWorkPlan(snapshots: WorkflowSnapshot[], weekStart
     const kind = task.kind === "blog" || task.kind === "optimization" || task.kind === "research" ? task.kind
       : task.kind === "landing" ? task.siteDomain === "flatkey.ai" ? "landing" : "cluster_landing"
       : task.siteDomain === "flatkey.ai" ? "other_work" : "cluster_work";
-    const automatic = kind === "blog" && !task.pageUrl || Boolean(automaticTaskPolicy(task));
+    const automatic = Boolean(automaticTaskPolicy(task));
     const pending = task.status === "review_pending";
     const canReview = pending && !automatic && allApprovals.some(approval => approval.items.some(item =>
       item.taskId === task.id && item.contentVersion === task.contentVersion && approvalReviewReadiness(item).ready

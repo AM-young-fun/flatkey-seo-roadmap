@@ -56,7 +56,7 @@ export async function GET(request: Request) {
       if (rollbackQueue) return workflowJson({ candidates: workflowClusterRollbackCandidates(snapshot), storage: snapshot.storage });
       if (materialQueue) return workflowJson({ candidates: approvalMaterialBacklog(snapshot.approvals, snapshot.tasks), storage: snapshot.storage });
       if (releaseQueue) return workflowJson({ candidates: workflowReleaseCandidates(snapshot), storage: snapshot.storage });
-      return workflowJson({ ...snapshot, capabilities: { promptPublication: 1, automaticPublicationPolicy: 1 } });
+      return workflowJson({ ...snapshot, capabilities: { promptPublication: 1, automaticPublicationPolicy: 1, automaticBlogPublication: false, blogPublicationHeld: true, flatkeyStageRequired: true } });
     } catch (error) { return workflowErrorResponse(error); }
   });
   const response = result.value;

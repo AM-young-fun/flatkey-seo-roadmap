@@ -125,6 +125,8 @@ export function BacklinkEditor({item,initial,save,saving,cancel,scope}: Actions 
         <UiSelect aria-label={checks[k]} options={[{value:"",label:"未核对"},...options(screeningOptions[k])]}
           value={screening[k]??""} onChange={v=>updateCheck({[k]:v||undefined})}/>
       </label>)}
+      {screening.language==="other"&&<label>来源语言代码<Input required maxLength={40} placeholder="例如 sv-SE" value={screening.sourceLocale??""} onChange={e=>updateCheck({sourceLocale:e.target.value})}/></label>}
+      {screening.draftLanguage==="other"&&<label>稿件语言代码<Input required maxLength={40} placeholder="例如 sv-SE" value={screening.draftLocale??""} onChange={e=>updateCheck({draftLocale:e.target.value})}/></label>}
       <label className={s.wide}>同类页面网址<Input type="url" maxLength={2048} value={screening.exampleUrl??""} onChange={e=>updateCheck({exampleUrl:e.target.value})}/></label>
       <label className={s.wide}>稿件与落点匹配依据<Input.TextArea rows={3} maxLength={1000} value={screening.fit??""} onChange={e=>updateCheck({fit:e.target.value})} placeholder="读者要解决什么问题，站方是否接受该语种、文案和指定内页"/></label>
       {!item?.profile&&<Button className={s.text} onClick={()=>setProfile(undefined)}>取消添加条件</Button>}
@@ -144,7 +146,7 @@ function SubmissionRules({profile,channel}:{profile:SiteProfile;channel:Backlink
       <dt>材料与要求</dt><dd>{profile.requirements}</dd>
       <dt>审核周期</dt><dd>{profile.turnaround}</dd>
       {profile.caution&&<><dt>注意事项</dt><dd>{profile.caution}</dd></>}
-      {screening?<><dt>渠道核验</dt><dd>{checkKeys.map(k=><div key={k}>{checks[k]} · {(screeningOptions[k] as Record<string,string>)[screening[k]??""]??"未核对"}</div>)}</dd>
+      {screening?<><dt>渠道核验</dt><dd>{checkKeys.map(k=><div key={k}>{checks[k]} · {screening[k]==="other"&&(k==="language"||k==="draftLanguage")?(k==="language"?screening.sourceLocale:screening.draftLocale)||"待核":(screeningOptions[k] as Record<string,string>)[screening[k]??""]??"未核对"}</div>)}</dd>
         <dt>同类页面</dt><dd><Out href={screening.exampleUrl}/></dd>
         <dt>匹配依据</dt><dd>{screening.fit||"待补"}</dd></>:<><dt>渠道核验</dt><dd>尚未逐项核实语言、内页链接和限制</dd></>}
     </dl>

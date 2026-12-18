@@ -43,7 +43,7 @@ test("Spanish matching requires the same market, full original word and real dee
 });
 test("no unverified, sponsored, reciprocal or untranslated recommendation passes free review",()=>{
   for(const rules of [{origin:"rival"},{availability:"paid"},{availability:"reciprocal"},{availability:"unknown"},
-    {industry:"other"},{destination:"home"},{destination:"product"},{language:"en"},{draftLanguage:"en"},{access:"unknown"},
+    {industry:"other"},{destination:"home"},{destination:"product"},{language:"en"},{language:"es",draftLanguage:"en"},{access:"unknown"},
     {type:"unknown"},{rel:"sponsored"},{fit:""},{indexing:"noindex"},{exampleUrl:undefined}])
     assert.equal(check({},rules).eligible,false);
   assert.equal(check({},{rel:"nofollow"}).eligible,true);
@@ -54,7 +54,8 @@ test("top-ten qualifier is independent from core, requires a receipt and exclude
   for(const bad of [{position:0},{position:11},{checkedAt:""},{evidenceId:""},{period:undefined}])
     assert.equal(isTopTen({...ranked,...bad}),false);
   assert.equal(inFocus({...ranked,keyword:"precio gpu"}),false);
-  assert.equal(inFocus({...targets[0],market:"BR",language:"pt-BR",url:"https://flatkey.ai/pt/blog/example"}),false);
+  assert.equal(inFocus({...targets[0],market:"BR",language:"pt-BR",url:"https://flatkey.ai/pt/blog/example"}),true);
+  assert.equal(inFocus({...targets[0],market:"BR",language:"pt-BR",url:"https://flatkey.ai/es/blog/example"}),false);
 });
 
 test("one outreach task may cover several exact same-page terms but only one source and one cost",()=>{
@@ -255,4 +256,20 @@ test("comparison detail batches retain legacy evidence, merge exact URLs and per
   assert.equal(current(again)[1].observedAt,second);
   assert.equal(current(again).length,97);
   assert.throws(()=>write(again,sources,first));
+});
+
+test("source languages are independent of the target, with exact custom locale evidence",()=>{
+ for(const lang of ["ja","pt-BR","ar","de","vi"])assert.equal(check({},{language:lang,draftLanguage:lang}).eligible,true);
+ const custom={language:"other",draftLanguage:"other",sourceLocale:"sv-SE",draftLocale:"sv-se"};
+ assert.equal(check({},custom).eligible,true);
+ for (const v of ["und","other","en","sv-FI",undefined])assert.equal(check({},{...custom,draftLocale:v}).eligible,false);
+ assert.equal(check({},{...custom,sourceLocale:undefined}).eligible,false);
+});
+test("a closed source with a prior attempt, a bounced alias or a shared editor cannot be resubmitted",()=>{
+ const same={...item,contact:"test@example.org",stage:"closed",history:[{label:"已联系",note:"退信",at:"2026-12-18T05:00:00Z"}],expenses:[]};
+ const other={...item,id:"alias",sourceUrl:"https://new.example/guide",contact:"mailto:TEST@example.org",stage:"candidate",history:[],expenses:[]};
+ for(const current of [other,{...same,stage:"candidate"}]){
+   const items=current.id===same.id?[current]:[current,same];
+   assert.throws(()=>changeBacklinkBook({items},{action:"advance",id:current.id,next:"pending",note:"Review"}),/重复联系|同一投稿/);
+ }
 });

@@ -126,7 +126,7 @@ test("collection accepts only proposals and due visits, hides internal data, req
   assert.equal((await collection.GET(new Request(scopeUrl))).status,403);
   const scope=await (await collection.GET(new Request(scopeUrl,{headers}))).json();
   assert.ok(scope.targets.some(t=>t.keyword===target.keyword && t.market==="ES"));
-  assert.ok(scope.targets.every(t=>t.market!=="BR" && !t.sample && !t.basis && !t.evidenceId));
+  assert.ok(scope.targets.every(t=>["US","ES","BR"].includes(t.market) && !t.sample && !t.basis && !t.evidenceId));
   assert.doesNotMatch(JSON.stringify(scope),/private|example.org/);
   const approval={action:"advance",id:item.id,next:"approved",note:"test"};
   row.payload.items[0].market="GLOBAL";

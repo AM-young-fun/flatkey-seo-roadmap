@@ -50,7 +50,6 @@ export const scopeOptions = [
 ];
 
 function referenceReason(t:BacklinkTarget) {
-  if (t.market==="BR") return "葡语仅供参考";
   if (targetCategory(t)==="gpu") return "GPU 只备材料";
   if (!t.url) return "目标页待核";
   if (!t.core&&!isTopTen(t)) return "缺前十凭证";

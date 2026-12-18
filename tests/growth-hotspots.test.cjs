@@ -98,7 +98,7 @@ test("saved source pairs with keyword identity stay visible while missing topic 
 });
 
 test("the active hotspot list excludes other languages while retaining their published history", () => {
-  const market = { country: "BR", language: "pt-BR", keyword: "aluguel de GPU" };
+  const market = { country: "FR", language: "fr", keyword: "location de GPU" };
   const research = task("old-research", { ...market, kind: "research" });
   const article = task("old-post", { ...market, kind: "blog", dependencies: [research.id] });
   const spanish = task("spanish", { country: "MX", language: "es-MX", keyword: "alquiler de GPU" });

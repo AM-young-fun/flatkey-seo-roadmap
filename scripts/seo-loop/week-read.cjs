@@ -27,7 +27,7 @@ function keep(row, keys) {
   return Object.fromEntries(keys.map(k=>[k,row[k]??null]));
 }
 function taskFields(t, publications=[]) {
-  return {...keep(t,['id','version','siteDomain','keyword','keywordId','topicId','pageUrl','language','country',
+  return {...keep(t,['id','version','contentVersion','siteDomain','keyword','keywordId','wordLanguage','topicId','pageUrl','pageType','language','country',
     'status','dueAt','kind','workClass','capacityClass','weekStart','updatedAt','dependencies','business','title']),
     pageFollowUp:isSeoPageFollowUp(t,publications),dueDate:day(t.dueAt)};
 }
@@ -124,8 +124,8 @@ async function readWeeks(client, asOf) {
   const issues=weeks.flatMap(w=>w.issues.map(i=>({role:w.role,...i})));
   const crossed=weeks[0].taskIds.filter(id=>weeks[1].taskIds.includes(id));
   if(crossed.length) issues.push({code:'duplicate_across_business_weeks',taskIds:crossed});
-  const publications=[...new Map(buckets.flatMap(b=>b.publications??[]).map(p=>[p.id,p])).values()];
-  return {schemaVersion:2,publications,status:issues.length?'partial':'completed',asOf,timeZone:'Asia/Shanghai',
+  const sourcePublications=[...new Map(buckets.flatMap(b=>b.publications??[]).map(p=>[p.id,p])).values()];
+  return {schemaVersion:2,publications:sourcePublications,status:issues.length?'partial':'completed',asOf,timeZone:'Asia/Shanghai',
     source:'GET /api/seo/workflow?week=YYYY-MM-DD',buckets:buckets.map(b=>({weekStart:b.key,generatedAt:b.generatedAt??null,
       planId:b.plan?.id??null,version:b.plan?.version??null,range:b.plan?.targets?.executionRange??null,
       count:b.tasks?.length??null,missingPublications:!!b.missingPublications,error:b.error??null})),weeks,issues};

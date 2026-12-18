@@ -7,8 +7,8 @@ const { prepareWorkflowMutation } = require("../src/lib/seo-workflow-state.ts");
 const { workflowTaskSchema } = require("../src/lib/seo-workflow.ts");
 
 test("keyword scope uses the actual language, permits regional tags, and rejects contradictions", () => {
-  for (const tag of ["en", "EN-gb", "es", "es-MX", "es_419", "en-Latn-US"]) assert.ok(isSeoKeywordLanguage(tag), tag);
-  for (const tag of [null, undefined, "", "US", "BR", "English", "pt-BR", "ja", "en-XX", "es-bad", "es-US-extra"]) {
+  for (const tag of ["en", "pt-BR", "EN-gb", "es", "es-MX", "es_419", "en-Latn-US"]) assert.ok(isSeoKeywordLanguage(tag), tag);
+  for (const tag of [null, undefined, "", "US", "BR", "English", "pt-PT", "ja", "en-XX", "es-bad", "es-US-extra"]) {
     assert.equal(isSeoKeywordLanguage(tag), false, String(tag));
   }
   assert.equal(planningKeyword({language:"en-GB", wordLanguage:"en"},"en"), true);
@@ -55,13 +55,13 @@ test("legacy non-English research can be read and stopped but cannot become fres
   const now = new Date("2026-12-16T02:00:00Z");
   const evidence = [{ label:"原有任务记录",url:"https://flatkey.ai/docs",observedAt:"2026-12-15T01:00:00Z"}];
   const old = workflowTaskSchema.parse({id:"legacy-1", weekStart:"2026-12-14", title:"原词待研究", siteDomain:"flatkey.ai",
-    kind:"blog", country:"BR", language:"pt-BR", business:"API", pageType:"blog",keyword:"preço da API",pageUrl:"https://flatkey.ai/pt/blog/test",
+    kind:"blog", country:"FR", language:"fr", business:"API", pageType:"blog",keyword:"prix de l’API",pageUrl:"https://flatkey.ai/fr/blog/test",
     owner:"负责人", dueAt:"2026-12-17T08:00:00Z", status:"planned", dependencies:[], evidence,
     nextAction:"原记录待核实", contentVersion:null, acceptanceCriteria:["确认原始需求"], approval:null, source:"human"});
   const previous = {kind:"task",record:{...old,version:1,recordedAt:now.toISOString(),updatedAt:now.toISOString()}};
   const save = patch => prepareWorkflowMutation({action:"save_task",requestId:"scope-test",expectedVersion:1,record:{...old,...patch}}, [previous], "human",now);
   for (const patch of [{status:"researching"},{status:"drafting"},{country:"US",language:"en"},
-    {keyword:"outra consulta"}, {capacityClass:"authorized_hotspot_extra"}]) {
+    {keyword:"autre recherche"}, {capacityClass:"authorized_hotspot_extra"}]) {
     assert.throws(()=>save(patch), {code:"keyword_language_scope"});
   }
   assert.equal(save({nextAction:"保留原有历史记录，暂停新增制作"}).record.status,"planned");
@@ -71,8 +71,8 @@ test("delivery of a researched scheduled original keeps its term while new selec
   const now = new Date("2026-12-17T04:00:00Z");
   const evidence = [{label:"Original research",url:"https://flatkey.ai/docs",observedAt:"2026-11-28T01:00:00Z"}];
   const task = workflowTaskSchema.parse({id:"old-ready",weekStart:"2026-12-14",title:"原排期教程",siteDomain:"flatkey.ai",
-    kind:"blog",country:"BR",language:"pt-BR",business:"API",pageType:"blog",keyword:"gemini cli usar chave api",
-    pageUrl:"https://flatkey.ai/pt/blog/cli",owner:"AI",dueAt:"2026-12-17T10:30:00+08:00",status:"ready",
+    kind:"blog",country:"FR",language:"fr",business:"API",pageType:"blog",keyword:"utiliser une clé api gemini cli",
+    pageUrl:"https://flatkey.ai/fr/blog/cli",owner:"AI",dueAt:"2026-12-17T10:30:00+08:00",status:"ready",
     dependencies:[],evidence,nextAction:"制作",contentVersion:null,acceptanceCriteria:["核原配置"],approval:null,source:"automation",
     research:{volume:20,kd:10,businessValue:3,exceptionReason:null,intent:"configure",observedAt:evidence[0].observedAt,evidence}});
   const previous={kind:"task",record:{...task,version:1,recordedAt:"2026-11-28T01:00:00Z",updatedAt:"2026-11-28T01:00:00Z"}};
@@ -81,7 +81,7 @@ test("delivery of a researched scheduled original keeps its term while new selec
     record:{...task,status:"drafting",...patch}},rows,"collector",now);
   assert.equal(save().record.status,"drafting");
   assert.equal(save({contentVersion:"sha256:"+"a".repeat(64)}).record.contentVersion,"sha256:"+"a".repeat(64));
-  for(const patch of [{keyword:"outra consulta"},{country:"US",language:"en"},{pageUrl:"https://flatkey.ai/pt/blog/other"},
+  for(const patch of [{keyword:"autre recherche"},{country:"US",language:"en"},{pageUrl:"https://flatkey.ai/fr/blog/other"},
     {dueAt:"2026-12-18T10:30:00+08:00"},{topicId:"different"}])assert.throws(()=>save(patch),{code:"keyword_language_scope"});
   assert.throws(()=>save({},[previous]),{code:"keyword_language_scope"});
   assert.throws(()=>save({},[previous,{...plan,record:{...plan.record,status:"draft"}}]),{code:"keyword_language_scope"});

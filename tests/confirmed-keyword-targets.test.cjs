@@ -29,9 +29,9 @@ test("only admitted sources count, retaining site, market, unscheduled formal ta
     row("unassigned", {country: null, language: null, plannedUrls: ["https://flatkey.ai/planned"]}),
   ]);
   const formal = confirmedKeywordPage(data, [planned], [], scope, "formal", 1);
-  assert.equal(formal.pagination.total, 3);
-  assert.deepEqual(formal.rows.map(row => row.language).sort(), ["en", "en", "es-ES"]);
-  assert.equal(confirmedKeywordPage(data, [planned], [], { ...scope, language: "pt-BR" }, "formal", 1).pagination.total, 0);
+  assert.equal(formal.pagination.total, 4);
+  assert.deepEqual(formal.rows.map(row => row.language).sort(), ["en", "en", "es-ES","pt-BR"]);
+  assert.equal(confirmedKeywordPage(data, [planned], [], { ...scope, language: "pt-BR" }, "formal", 1).pagination.total, 1);
   assert.ok(data.targets.some(item => item.language === "pt-BR"), "source history is preserved");
   const scheduled = confirmedKeywordPage(data, [planned], [], scope, "scheduled", 1);
   assert.deepEqual(scheduled.rows.map(item => item.keyword), ["planned item"]);

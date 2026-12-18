@@ -111,7 +111,7 @@ test("automatic route/task policy rejects functional pages and host/path imperso
  assert.equal(automaticPageRoute("https://flatkey.ai/pt/blog/gpu-rental","flatkey.ai"),"blog");
  for(const url of ["https://flatkey.ai/gpu","https://flatkey.ai/blog","https://flatkey.ai/blog/x?x=1","https://flatkey.ai//blog/x","https://flatkey.ai/blog/%2e%2e","https://www.flatkey.ai/blog/x","https://flatkey.ai.evil/blog/x","https://evil@flatkey.ai/blog/x","http://flatkey.ai/blog/x","https://flatkey.ai/blog/x/"]) assert.equal(automaticPageRoute(url,"flatkey.ai"),null,url);
  for(const patch of [{kind:"landing"},{kind:"technical"},{pageType:"tool"},{channel:"product"},{pageUrl:"https://flatkey.ai/pricing"}]) assert.equal(automaticTaskPolicy(task(patch)),null);
- assert.equal(automaticTaskPolicy(task({kind:"optimization"})),"auto_blog");
+ assert.equal(automaticTaskPolicy(task({kind:"optimization"})),null);
 });
 test("new source and linked translation can publish without a human approval, from an automatically scheduled plan",()=>{
  const t=save(task());assert.throws(()=>save(pub(),[t],"record_publication"),/本周最新计划已排期/);
@@ -155,12 +155,12 @@ test("non-blog optimization still cannot bypass approval by selecting automatic 
  assert.equal(workflowPublicationSchema.safeParse(manual).success,false);
  assert.throws(()=>save({...manual,approvalId:"absent",approvalItemId:"absent"},[t],"record_publication"),/审批单/);
 });
-test("legacy pending blog tickets stay immutable history but disappear from actionable counts",()=>{
+test("legacy tickets remain immutable and pending review never means auto-publish",()=>{
  const blog=save(task({status:"review_pending"})),landing=save(task({id:"landing-task",kind:"landing",pageType:"landing",pageUrl:"https://flatkey.ai/gpu",status:"review_pending"}));
  const a={kind:"approval",record:{id:"ticket",weekStart:"2026-11-09",siteDomain:"flatkey.ai",status:"pending",items:[{id:"blog-item",taskId:"blog-task",pageUrl:blog.record.pageUrl,language:"en"},{id:"landing-item",taskId:"landing-task",pageUrl:landing.record.pageUrl,language:"en"}],decisions:[],supersedesApprovalIds:[]}};
  const beforeJSON=JSON.stringify(a),view=workflowSnapshot([blog,landing,a],{week:"2026-11-09"},"database",now);
- assert.equal(view.summary.pendingApprovalItems,0);assert.equal(view.summary.pendingApprovals,0);assert.equal(view.summary.reviewPending,1);assert.equal(JSON.stringify(a),beforeJSON);
- assert.equal(approvalItemNeedsHuman(a.record.items[0],[blog.record,landing.record]),false);
+ assert.equal(view.summary.pendingApprovalItems,0);assert.equal(view.summary.pendingApprovals,0);assert.equal(view.summary.reviewPending,2);assert.equal(JSON.stringify(a),beforeJSON);
+ assert.equal(approvalItemNeedsHuman(a.record.items[0],[blog.record,landing.record]),true);
 });
 
 test("explicit human target does not need an additional weekly approval; collector cannot forge it",()=>{
@@ -190,7 +190,7 @@ test("public code releases require exact deploy evidence and preserve Flatkey la
   const change=task({id:"compute-repair",kind:"technical",pageType:"technical",channel:"website",pageUrl:"https://flatkey.ai/compute",contentVersion:sha,codeSource,artifactUrl:"https://staging-website.flatkey.ai/compute",keyword:null,country:null});
   const original=save(change);
   const item={taskId:change.id,pageUrl:change.pageUrl};
-  assert.equal(approvalItemNeedsHuman(item,[original.record]),false);
+  assert.equal(approvalItemNeedsHuman(item,[original.record]),true);
   assert.equal(approvalItemNeedsHuman(item,[{...original.record,pageType:"landing"}]),true);
   for (const patch of [{channel:"product"},{channel:"github"},{pageUrl:"https://flatkey.ai/fr/api/private"},{pageUrl:"https://flatkey.ai/%61dmin"},{siteDomain:"jev-llm.com"},{codeSource:{...codeSource,repository:"other/flatkey"}}]) {
     const blocked={...change,...patch};
@@ -243,4 +243,10 @@ test("verified source correction requires its exact unfinished original delivery
  assert.equal(save(update,rows,"record_publication").record.kind,"optimization");
  assert.throws(()=>save(update,[...rows.slice(0,-1),{...run,record:{...run.record,status:"completed"}}],"record_publication"));
  assert.throws(()=>save({...update,runId:"foreign-run"},rows,"record_publication"));
+});
+
+test("after cutover a backdated blog receipt cannot enable a fresh release",()=>{
+ const change=save(task());
+ assert.throws(()=>prepareWorkflowMutation({requestId:"old-policy",action:"record_publication",expectedVersion:0,record:pub()},[change,plan],"collector",new Date("2026-12-18T12:00Z")),{code:"blog_publication_held"});
+ assert.throws(()=>prepareWorkflowMutation({requestId:"old-status",action:"save_task",expectedVersion:1,record:task({status:"review_pending"})},[change,plan],"collector",new Date("2026-12-18T12:00Z")),{code:"blog_review_required"});
 });

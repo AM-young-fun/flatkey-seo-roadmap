@@ -84,7 +84,9 @@ async function main() {
   if (!Array.isArray(snapshot.workWeek?.reviewOrReleaseTaskIds)) throw Error("operational_worklist_unavailable");
   if (scope === "release" || scope === "rollback") {
     const [taskId, approvalId, version, owner] = args;
-    const { candidates } = await read(scope + "Queue=1");
+    const { candidates: allCandidates } = await read(scope + "Queue=1");
+    const { permitRelease } = require(path.join(project,"scripts/lib/flatkey-delivery.cjs"));
+    const candidates = scope==="release" ? allCandidates.filter(row=>permitRelease(snapshot.tasks.find(t=>t.id===row.taskId),row)) : allCandidates;
     if (!taskId) {
       console.log(JSON.stringify({ storage: "database", candidates }));
       return;

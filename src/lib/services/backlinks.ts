@@ -98,7 +98,7 @@ async function applyChange(previous: Snapshot, input: z.infer<typeof mutation>,
     const allowed=new Set(retainRanks(scope,trackedRanks).targets.filter(inCoverage).map(t=>t.url));
     const landingChecks={...book.landingChecks};
     for (const {url,...check} of sync.data.checks??[]) {
-      if (!allowed.has(url) || Date.parse(check.checkedAt)>Date.now()) throw new BacklinkError("验收记录须对应当前英西语目标和真实检查时间。");
+      if (!allowed.has(url) || Date.parse(check.checkedAt)>Date.now()) throw new BacklinkError("验收记录须对应当前英西葡目标和真实检查时间。");
       if (!landingChecks[url] || landingChecks[url].checkedAt<check.checkedAt) landingChecks[url]=check;
     }
     if (JSON.stringify(trackedRanks)===JSON.stringify(book.trackedRanks??[]) &&
@@ -125,13 +125,13 @@ async function applyChange(previous: Snapshot, input: z.infer<typeof mutation>,
       const reason=competitorIssue(item,classifyBacklink(item,scope).target);
       if(reason) throw new BacklinkError(reason);
       if(!offers.includes(item) && !sourcePriority(item,scope))
-        throw new BacklinkError("请先核实英西语主词和正式落点。GPU、历史待核排名及异常页面仅可备料。");
+        throw new BacklinkError("请先核实英西葡主词和正式落点。GPU、历史待核排名及异常页面仅可备料。");
     }
     if (previous.book.comparisons!==book.comparisons) {
       const permitted=new Set(scope.targets.filter(inCoverage).flatMap(t=>t.serp?.pages.map(p=>p.comparison)??[]));
       for (const [key,data] of Object.entries(book.comparisons??{}))
         if (data!==previous.book.comparisons?.[key] && !permitted.has(data))
-          throw new BacklinkError("来源抽样须对应英西语原词同一期次的完整自然前十。");
+          throw new BacklinkError("来源抽样须对应英西葡原词同一期次的完整自然前十。");
     }
     for(const item of bindings){
       const match=classifyBacklink(item,scope);
@@ -271,4 +271,9 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
       attempts: item.watch?.checks.filter(check => check.result !== "unknown").length,
     })),
   };
+}
+
+// Authenticated read-only weekly projection. Never expose contact details or outreach drafts.
+export async function weeklyBacklinks(localPreview:boolean) {
+  return (await readSnapshot(localPreview ? previewDirectory() : null)).book;
 }

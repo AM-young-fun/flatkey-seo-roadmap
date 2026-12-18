@@ -41,7 +41,10 @@ const maintenance=selectedDependencies(maintenanceSource,new Set(["maintenanceWo
 // The maintenance module has its own stamp/text/url validators. Keep their
 // original scope instead of colliding with the task contract's shared names.
 const maintenanceBlock='const { maintenanceWorkClassSchema, maintenancePlanSchema } = (() => {\n'+maintenance.join('\n')+'\nreturn { maintenanceWorkClassSchema, maintenancePlanSchema };\n})();';
-const combined=[...markets,maintenanceBlock,...chunks].join("\n");
+const editorialSource=fs.readFileSync(path.join(root,"src/lib/flatkey-editorial.ts"),"utf8");
+const editorial=selectedDependencies(editorialSource,new Set(["editorialReview"]));
+const editorialBlock='const editorialReview = (() => {\n'+editorial.join('\n')+'\nreturn editorialReview;\n})();';
+const combined=[...markets,maintenanceBlock,editorialBlock,...chunks].join("\n");
 const hash=crypto.createHash("sha256").update(combined).digest("hex");
 const generated=ts.transpileModule('const { z } = require("zod");\n'+combined.replace(/^export /gm,""),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText.replace(/^"use strict";\n/u,"").trim();
 const file=path.join(root,"scripts/lib/seo-content-review-schema.cjs");

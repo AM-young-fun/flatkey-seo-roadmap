@@ -12,7 +12,7 @@ export async function admitQuarterKeyword(
   tx: Prisma.TransactionClient, task: Omit<WorkflowTask, "version" | "recordedAt" | "updatedAt">,
   all: WorkflowStoredRow[], strategy: GrowthStrategy, now: Date,
 ) {
-  if (!planningKeyword({ language: task.language, keyword: task.keyword ?? undefined })) throw new WorkflowError("keyword_language_scope", seoKeywordLanguageMessage, 422);
+  if (!planningKeyword({ siteDomain: task.siteDomain, country: task.country, language: task.language, keyword: task.keyword ?? undefined })) throw new WorkflowError("keyword_language_scope", seoKeywordLanguageMessage, 422);
   const { keyword, siteDomain, topicId, research, researchReview } = task;
   const page = growthWebsitePageUrl(task.pageUrl, siteDomain);
   const planHash = strategy.baseline?.planHash;

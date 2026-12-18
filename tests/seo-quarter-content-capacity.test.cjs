@@ -156,7 +156,9 @@ test("49 workdays provide 265 Flatkey slots and new keyword assignments are limi
   const spanish = task("es", days[0], { country: "ES", language: "es-ES", keyword: "precios de API" });
   fill(plan, days[0], "apiBlogs", [english, spanish]);
   assert.doesNotThrow(() => assertQuarterContentCapacity(plan, undefined, [english, spanish], days, now));
-  const legacy = task("es", days[0], { country: "BR", language: "pt-BR", keyword: "preço da API" });
+  const brazil = task("es", days[0], { country: "BR", language: "pt-BR", keyword: "preço da API" });
+  assert.doesNotThrow(() => assertQuarterContentCapacity(plan, undefined, [english,brazil], days, now));
+  const legacy = task("es", days[0], { country: "JP", language: "ja", keyword: "API 料金" });
   assert.throws(() => assertQuarterContentCapacity(plan, undefined, [english, legacy], days, now), { code: "keyword_language_scope" });
   const committed = structuredClone(plan);
   const before = structuredClone(legacy);

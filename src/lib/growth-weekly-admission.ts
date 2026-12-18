@@ -7,7 +7,7 @@ import type { SeoDigest } from "./seo-digest";
 import { weeklyGrowthReviewProblem, weeklyGrowthReviewWindow } from "./weekly-growth-review";
 import { hasMaintenanceIntentReview } from "./seo-published-maintenance";
 import { isSeoWorkday } from "./seo-workday";
-import { automaticPageRoute, automaticTaskPolicy, type WorkflowRun, type WorkflowTask } from "./seo-workflow";
+import { automaticPageRoute, type WorkflowRun, type WorkflowTask } from "./seo-workflow";
 
 export type WeeklyGrowthReport = Pick<SeoDigest, "id" | "hash" | "kind" | "date" | "generatedAt" | "growthSnapshot"> & Partial<Pick<SeoDigest, "pagePerformance">>;
 export type WeeklyGrowthEvidence = WeeklyGrowthReport | { kind: "review"; run: WorkflowRun };
@@ -122,7 +122,7 @@ export function weeklyGrowthTaskProblem(state: GrowthStrategy, task: WorkflowTas
       : "沿原交付日进入周报后的北京时间周五至周四工作日，并在方向有效期内完成";
   }
   if (!growthWebsitePageUrl(task.pageUrl, task.siteDomain)) return "加推须沿本站原优化页或拟新增博客执行";
-  if (kind === "blog" && automaticTaskPolicy(task) !== "auto_blog") return "新增加推须使用本站的正式博客发布路由";
+  if (kind === "blog" && (task.pageType !== "blog" || task.kind !== "blog" || !!task.codeSource || task.changeScope === "search_intent" || automaticPageRoute(task.pageUrl!,task.siteDomain) !== "blog")) return "新增加推须使用本站的正式博客发布路由";
   if (!hasMaintenanceIntentReview(task) || !completeHotspotTaskResearch(task, now) || (task.research?.businessValue ?? 0) <= 0) return "须先完成页面意图、真实商业承接、当地SERP和去重研究";
   return null;
 }

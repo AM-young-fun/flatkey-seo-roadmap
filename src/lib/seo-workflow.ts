@@ -1,3 +1,4 @@
+import { CUTOVER, editorialReview, blogPage, BLOG_HOLD, officialStage } from "./flatkey-editorial";
 import { z } from "zod";
 import { weeklyGrowthReviewProblem, weeklyGrowthReviewSchema } from "./weekly-growth-review";
 import { GROWTH_COUNTRIES, GROWTH_LANGUAGES, GROWTH_MARKET_LANGUAGES } from "./seo-growth-markets";
@@ -72,6 +73,7 @@ export const loopWorkSchema = z.strictObject({
 });
 export type LoopWork = z.infer<typeof loopWorkSchema>;
 export const workflowTaskSchema = z.object({
+  editorialReview: editorialReview.optional(),
   loopWork: loopWorkSchema.optional(),
   id, weekStart: workflowWeekSchema, title: z.string().trim().min(1).max(500), siteDomain: site, deletedAt: stamp.optional(),
   channel: z.enum(["website", "github", "product"]).optional(),
@@ -273,12 +275,17 @@ export function automaticPageRoute(pageUrl: string, siteDomain: string): "blog" 
   } catch { /* Unknown routes retain individual approval. */ }
   return null;
 }
-export function automaticTaskPolicy(task: Pick<WorkflowTask, "siteDomain" | "kind" | "pageType" | "pageUrl" | "channel" | "changeScope" | "codeSource"> | undefined, pageUrl = task?.pageUrl): "auto_blog" | "auto_prompt" | null {
+export function historicalTaskPolicy(task: Pick<WorkflowTask, "siteDomain" | "kind" | "pageType" | "pageUrl" | "channel" | "changeScope" | "codeSource"> | undefined, pageUrl = task?.pageUrl): "auto_blog" | "auto_prompt" | null {
   if (!task || task.changeScope === "search_intent" || task.channel && task.channel !== "website" || !pageUrl) return null;
   const route = automaticPageRoute(pageUrl, task.siteDomain);
   if (route === "blog" && !task.codeSource && task.pageType === "blog" && ["blog", "optimization"].includes(task.kind)) return "auto_blog";
   if (route === "prompt" && task.kind === "technical" && task.pageType === "other") return "auto_prompt";
   return null;
+}
+export function automaticTaskPolicy(task: Parameters<typeof historicalTaskPolicy>[0], pageUrl = task?.pageUrl) {
+  const policy = historicalTaskPolicy(task, pageUrl);
+  if (task?.siteDomain === "flatkey.ai" || policy === "auto_blog" && BLOG_HOLD) return null;
+  return policy;
 }
 const automaticWebsiteRepositories = {
   "flatkey.ai": "solvea-plg/flatkey",
@@ -295,7 +302,7 @@ function automaticWebsiteRepository(siteDomain: string, pageUrl: string) {
       /^(?:api|admin|console|router|auth|login|sign-in|sign-up|signup|account|dashboard|billing|settings|_next)$/.test(parts[0] ?? "")) return null;
   return automaticWebsiteRepositories[siteDomain as keyof typeof automaticWebsiteRepositories];
 }
-export function automaticWebsiteRelease(task: Pick<WorkflowTask, "siteDomain" | "kind" | "pageType" | "pageUrl" | "channel" | "codeSource"> | undefined, pageUrl = task?.pageUrl): boolean {
+export function historicalWebsitePolicy(task: Pick<WorkflowTask, "siteDomain" | "kind" | "pageType" | "pageUrl" | "channel" | "codeSource"> | undefined, pageUrl = task?.pageUrl): boolean {
   if (!task?.codeSource || task.channel && task.channel !== "website" || !pageUrl || task.pageUrl !== pageUrl ||
       !["landing", "optimization", "cluster", "technical"].includes(task.kind) ||
       task.siteDomain === "flatkey.ai" && (task.kind === "landing" || task.pageType === "landing")) return false;
@@ -304,6 +311,9 @@ export function automaticWebsiteRelease(task: Pick<WorkflowTask, "siteDomain" | 
   } catch {
     return false;
   }
+}
+export function automaticWebsiteRelease(task: Parameters<typeof historicalWebsitePolicy>[0], pageUrl = task?.pageUrl) {
+  return task?.siteDomain !== "flatkey.ai" && historicalWebsitePolicy(task,pageUrl);
 }
 export function approvalItemNeedsHuman(item: { taskId: string; pageUrl: string; contentVersion?: string }, tasks: WorkflowTask[]): boolean {
   const task = tasks.find(task => task.id === item.taskId);
@@ -533,7 +543,7 @@ export function workflowReleaseCandidates(snapshot: Pick<WorkflowSnapshot, "task
   const tasks = new Map(snapshot.tasks.map(task => [task.id, task]));
   return snapshot.approvals.flatMap(approval => approval.items.flatMap(item => {
     const task = tasks.get(item.taskId);
-    if (!task?.codeSource || snapshot.generatedAt && Date.parse(task.dueAt) > Date.parse(snapshot.generatedAt) ||
+    if (!task?.codeSource || (!(Date.parse(snapshot.generatedAt || "")<CUTOVER) && ((BLOG_HOLD && blogPage(task,item.pageUrl)) || task.siteDomain==="flatkey.ai" && !officialStage(item.previewUrl,item.pageUrl))) || snapshot.generatedAt && Date.parse(task.dueAt) > Date.parse(snapshot.generatedAt) ||
         !item.codeSource || approval.siteDomain !== "flatkey.ai" || item.postPublicationId || task.siteDomain !== approval.siteDomain || ["blocked", "failed"].includes(task.status) ||
         !["blog", "landing", "optimization", "cluster", "technical"].includes(task.kind) || task.channel === "github" || !approvalItemNeedsHuman(item, [task]) ||
         task.codeSource.repository !== item.codeSource.repository || task.codeSource.branch !== item.codeSource.branch ||

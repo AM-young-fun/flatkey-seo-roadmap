@@ -82,7 +82,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
       if (controller.signal.aborted) return;
       setData(next);
       if (taskId && new URL(location.href).searchParams.get("taskId") === taskId) {
-        const target = next.book.items.find(i=>i.taskId===taskId);
+        const target = next.book.items.find(i=>i.taskId===taskId||i.id===taskId);
         if (target) setSelected(target.id);
         else setError("未找到任务对应的外链来源，可在下方搜索台账。");
       }

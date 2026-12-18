@@ -4,8 +4,9 @@
 const regions = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
 function isSeoKeywordLanguage(language) {
   if (typeof language !== "string") return false;
-  const tag = /^(en|es)(?:[-_](?:Latn[-_])?([a-z]{2}|\d{3}))?$/i.exec(language.trim());
+  const tag = /^(en|es|pt)(?:[-_](?:Latn[-_])?([a-z]{2}|\d{3}))?$/i.exec(language.trim());
   if (!tag) return false;
+  if (tag[1].toLowerCase()==="pt") return !tag[2] || tag[2].toUpperCase()==="BR";
   if (!tag[2]) return true;
   const region = tag[2].toUpperCase();
   return region !== "ZZ" && regions.of(region) !== undefined;

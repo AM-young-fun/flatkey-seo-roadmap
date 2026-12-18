@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { dueForVisit, budgetFor, canQuoteArticle, isArticleQuote, publisher, money, stages, reviewDate, submissionMethods, visitLabels, type Backlink, type BacklinkBook, type BacklinkSeed, type Stage } from "./backlink-types";
+import { priorContact, stoppedContact, dueForVisit, budgetFor, canQuoteArticle, isArticleQuote, publisher, money, stages, reviewDate, submissionMethods, visitLabels, type Backlink, type BacklinkBook, type BacklinkSeed, type Stage } from "./backlink-types";
 import { seoToday, shiftDay } from "./seo-date-range";
 import { screeningOptions } from "./backlink-types";
 import { sourceFamily, backlinkPage, comparisonKey, type LinkComparison, inCoverage, snapshotKey, spanishGatewayPages, type BacklinkScopeData, type GoogleSnapshot } from "./backlink-scope";
@@ -28,6 +28,7 @@ const screening = z.strictObject({
   origin:choice("origin"), availability:choice("availability"), access:choice("access"), type:choice("type"),
   industry:choice("industry"), destination:choice("destination"), language:choice("language"),
   draftLanguage:choice("draftLanguage"), rel:choice("rel"), indexing:choice("indexing"),
+  sourceLocale:text.max(40).optional(), draftLocale:text.max(40).optional(),
   exampleUrl:optionalUrl, fit:text.max(1000).optional(),
 });
 const profile = z.strictObject({
@@ -102,11 +103,11 @@ function articleKey(raw: string) {
 
 function matchesGoogleQuery(item: GoogleSnapshot) {
   const query = new URL(item.queryUrl);
-  const hosts = item.market === "US" ? ["google.com"] : ["google.com", "google.es"];
+  const hosts = item.market === "US" ? ["google.com"] : item.market === "BR" ? ["google.com","google.com.br"] : ["google.com", "google.es"];
   const params = query.searchParams;
   return query.protocol === "https:" && !query.port && !query.hash && hosts.includes(publicHost(item.queryUrl)) &&
     query.pathname === "/search" && params.size === 4 && params.get("q") === item.keyword &&
-    params.get("gl") === item.market.toLowerCase() && params.get("hl") === (item.market === "US" ? "en" : "es") &&
+    params.get("gl") === item.market.toLowerCase() && params.get("hl") === (item.market === "US" ? "en" : item.market === "BR" ? "pt" : "es") &&
     params.get("pws") === "0";
 }
 
@@ -114,7 +115,7 @@ export const supplement = z.strictObject({
   action: z.literal("supplement"),
   period: z.iso.date(),
   items: z.array(z.strictObject({
-    keyword: required.max(250), market: z.enum(["US", "ES"]), queryUrl: url, checkedAt: z.iso.datetime(),
+    keyword: required.max(250), market: z.enum(["US", "ES","BR"]), queryUrl: url, checkedAt: z.iso.datetime(),
     pages: z.array(z.strictObject({ position: z.int().min(1).max(10), url })).length(10),
   })).min(1).max(25),
 });
@@ -131,7 +132,7 @@ export function supplementBook(book: BacklinkBook, scope: BacklinkScopeData, op:
     const targets = scope.targets.filter(t => t.market === item.market && t.keyword === item.keyword &&
       !t.previousRank && inCoverage(t));
     if (!targets.length || targets.some(t => t.serp) || seen.has(key)) {
-      reject("仅补查当期缺完整前十的英西语原词，每词每市场限一份。");
+      reject("仅补查当期缺完整前十的英西葡原词，每词每市场限一份。");
     }
     seen.add(key);
     const at = Date.parse(item.checkedAt);
@@ -206,17 +207,18 @@ function reject(message: string): never { throw new BacklinkError(message); }
 // note or a provider's homepage as a key for a whole channel.
 function intakeKey(item: Backlink) {
   const contact=item.contact.trim();
-  if (item.channel==="editorial" || item.profile?.method==="email") {
+  if (contact.includes("@")) {
     const email=contact.replace(/^mailto:/i,"").toLowerCase();
     if (z.email().safeParse(email).success) return email;
   }
   if (url.safeParse(contact).success && new URL(contact).pathname!=="/") return articleKey(contact);
 }
 function requireUniqueChannel(item:Backlink, others:Backlink[]) {
+  if (priorContact(item)) reject("已有联系、退信或拒绝记录，请核对原回执，不得重复联系。");
   const key=intakeKey(item);
   if (!key) return;
   const duplicate=others.some(other=>other.id!==item.id &&
-    (other.stage!=="candidate" && other.stage!=="closed" || other.watch || other.publication) && intakeKey(other)===key);
+    (other.stage!=="candidate" && other.stage!=="closed" || priorContact(other)) && intakeKey(other)===key);
   if (duplicate) reject("同一投稿表单或编辑邮箱已有在途或已提交记录，请核对原单。");
 }
 
@@ -361,7 +363,7 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
         reject("历史赞助记录不能再送审、批准或建联。");
       if (gpu && !["closed","candidate"].includes(op.next)) reject("GPU 仅准备建联材料。");
       if (op.next === "pending") requireDraft(item);
-      if (op.next === "pending" || op.next === "approved") requireUniqueChannel(item,book.items);
+      if (op.next === "pending" || op.next === "approved" || op.next === "contacted") requireUniqueChannel(item,book.items);
       if (op.next === "closed" && item.expenses.some(e => e.state === "reserved" || e.state === "pending"))
         reject("请先处理待审与已承诺费用。");
       if (op.next === "contacted" && op.date && op.date > today) reject("联系日期不能晚于今天。");
@@ -393,6 +395,7 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
     }
     case "note":
       if (item.stage === "closed") reject("已关闭的记录不能安排跟进。");
+      if (op.date && stoppedContact(item.history,item.watch)) reject("退信或拒绝联系的来源不得安排重复跟进。");
       if (op.date) item.nextDate = op.date;
       log("跟进", op.note);
       break;

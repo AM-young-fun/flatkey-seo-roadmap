@@ -23,13 +23,13 @@ export const screeningOptions = {
   type: { directory:"目录或产品发布", community:"社区或论坛", owned:"自主发布", editorial:"编辑推荐", unknown:"待核实" },
   industry: { ai:"AI 产品", tech:"开发与技术", general:"综合平台", other:"其他行业", unknown:"待核实" },
   destination: { home:"仅首页", product:"仅产品页", deep:"支持指定内页", none:"不能留链接", unknown:"待核实" },
-  language: { en:"英语", es:"西语", both:"英语和西语", other:"其他语言", unknown:"待核实" },
-  draftLanguage: { en:"英语", es:"西语", other:"其他语言", unknown:"待核实" },
+  language: { en:"英语", es:"西语", "pt-BR":"巴西葡语", both:"英语和西语", zh:"中文", ja:"日语", fr:"法语", de:"德语", ru:"俄语", vi:"越南语", id:"印尼语", it:"意大利语", ro:"罗马尼亚语", uk:"乌克兰语", ko:"韩语", ar:"阿拉伯语", tr:"土耳其语", pl:"波兰语", nl:"荷兰语", other:"其他语言", unknown:"待核实" },
+  draftLanguage: { en:"英语", es:"西语", "pt-BR":"巴西葡语", zh:"中文", ja:"日语", fr:"法语", de:"德语", ru:"俄语", vi:"越南语", id:"印尼语", it:"意大利语", ro:"罗马尼亚语", uk:"乌克兰语", ko:"韩语", ar:"阿拉伯语", tr:"土耳其语", pl:"波兰语", nl:"荷兰语", other:"其他语言", unknown:"待核实" },
   rel: { ...relLabels, unknown:"待核实" },
   indexing: { allowed:"未见禁止索引", noindex:"禁止索引", unknown:"待核实" },
 } as const;
 export type Screening = { [K in keyof typeof screeningOptions]?: keyof (typeof screeningOptions)[K] } & {
-  exampleUrl?: string; fit?: string;
+  exampleUrl?: string; fit?: string; sourceLocale?:string; draftLocale?:string;
 };
 export type SiteProfile = {
   method: keyof typeof submissionMethods; evidenceUrl: string; checkedAt: string;
@@ -123,8 +123,18 @@ export function reviewDate(date: string, today = seoToday()) {
   return followUps.map(n => shiftDay(date, n)).find(day => day > today);
 }
 
+export function stoppedContact(history: Backlink["history"], watch?:BacklinkWatch) {
+  return watch?.checks.some(c=>c.result==="rejected") || history.some(e=>{
+    const text=(e.label+" "+e.note).replace(/未退信|无退信|未拒收|no bounce/gi,"");
+    return /退信|地址无效|拒收|拒绝联系|对方拒绝|退订|投递结果未知|发送结果未知|\bbounc(?:e|ed)\b|do not contact|unsubscribe/i.test(text);
+  });
+}
+export function priorContact(item: Backlink) {
+  return Boolean(item.watch || item.publication || stoppedContact(item.history,item.watch) ||
+    item.history.some(e=>/已联系|已回复|已发出|已投稿|已提交|发送成功/.test(e.label)));
+}
 export function dueForVisit(item: Backlink, today: string) {
-  if (!item.watch || item.channel !== "free" || !["contacted", "replied"].includes(item.stage)
+  if (!item.watch || stoppedContact(item.history,item.watch) || item.channel !== "free" || !["contacted", "replied"].includes(item.stage)
     || item.category === "gpu" || !item.nextDate || item.nextDate > today || item.watch.submittedAt >= today) return false;
   const last = item.watch.checks.at(-1);
   return (!last || (last.date < today && !["found","rejected"].includes(last.result)))

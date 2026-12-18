@@ -45,7 +45,7 @@ test('exactly1600 original words include cross-site memberships once and reject 
   assert.throws(() => planQuarterMembership({ action: 'preview', requestId: 'preview', selection: selection(), selectionHash: 'b'.repeat(64) }, state.rows, state.topics), { code: 'selection_changed' });
 });
 test('new membership requires explicit English or Spanish while historical selection schemas still read', async () => {
-  for (const language of [undefined, 'US', 'pt-BR', 'ja']) {
+  for (const language of [undefined, 'US', 'pt-PT', 'ja']) {
     const sel = selection();
     sel.members[0].language = language;
     assert.equal(quarterMembershipSelectionSchema.safeParse(sel).success, true);

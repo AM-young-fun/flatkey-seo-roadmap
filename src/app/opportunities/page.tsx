@@ -1,3 +1,4 @@
+import {WeeklyBoard} from "@/components/WeeklyBoard";
 import { ConfirmedKeywordTargets } from "@/components/ConfirmedKeywordTargets";
 import { GrowthCollectionReview } from "@/components/GrowthCollectionReview";
 import { KeywordOpportunities } from "@/components/KeywordOpportunities";
@@ -9,7 +10,7 @@ import { KeywordGoals } from "@/components/KeywordGoals";
 import { GrowthTopicWorkspace } from "@/components/GrowthTopicWorkspace";
 import { parseGrowthKeywordTab } from "@/components/growth-topic-view";
 
-export const metadata = { title: "关键词目标 · Flatkey SEO" };
+export const metadata = { title: "关键词建设 · Flatkey SEO" };
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
@@ -23,6 +24,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   if (params.view === "legacy" || params.keyword || params.status || params.business) return <KeywordDetails initialBusiness={params.business === "FLATKEY_API" || params.business === "CLOUD_GPU" ? params.business : "all"}
     initialSearch={typeof params.keyword === "string" ? params.keyword : ""} initiallyOptimized={params.status === "optimized"} />;
   if (!params.tab && !params.target && !params.pool && !params.topic && !params.publishedView && !params.hotspotTopic) {
+    if(!params.view&&!params.site&&!params.language&&!params.q)return <WeeklyBoard view="keywords"
+      initialWeek={typeof params.planWeek==="string"?params.planWeek:undefined}
+      initialSection={params.section==="assets"||params.section==="inventory"||params.section==="issues"||params.section==="archive"?params.section:""}/>;
     const value = (key: string) => typeof params[key] === "string" ? params[key].slice(0, 240) : "";
     const initial = { site: value("site") || "all",
       language: value("language") || "all", search: value("q") };

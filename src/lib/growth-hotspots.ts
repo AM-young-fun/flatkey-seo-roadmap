@@ -97,7 +97,7 @@ export function buildGrowthHotspotView(strategy: GrowthStrategy, workflow: Pick<
     const inPlan = currentContent.some(task => scheduled.has(task.id));
     const blocked = content.find(task => ["blocked", "failed"].includes(task.status));
     let admission: GrowthHotspotItem["admission"];
-    if (!planningKeyword({ language: seed.language, keyword: seed.keyword ?? undefined })) admission = { status: "blocked", reason: seoKeywordLanguageMessage };
+    if (!planningKeyword({ siteDomain: seed.siteDomain, country: seed.country, language: seed.language, keyword: seed.keyword ?? undefined })) admission = { status: "blocked", reason: seoKeywordLanguageMessage };
     else if (expired) admission = { status: "blocked", reason: "原事件或升温已超过7天有效期；须重核官方及独立需求，不自动续期" };
     else if (blocked) admission = { status: "blocked", reason: blocked.failureReason ?? "原任务受阻，保留原ID与交付日" };
     else if (!seed.topicId) admission = { status: "needs_topic_link", reason: "已保存事件证据和原任务，待关联本站话题并核验研究后才能追加计划" };

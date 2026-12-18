@@ -232,6 +232,15 @@ async function readTrafficOverview(request: Request, search: URLSearchParams, ra
   try {
     const kinds = ["ga4-pages"] as const;
     const local = analyticsLocalPreview(request);
+    if (local && requested && process.env.NODE_ENV === "development" && process.env.SEO_WORKFLOW_PREVIEW_DIR && !process.env.DATABASE_URL) {
+      const { readFile } = await import("node:fs/promises");
+      const { join, isAbsolute } = await import("node:path");
+      const directory=process.env.SEO_WORKFLOW_PREVIEW_DIR;
+      if(!isAbsolute(directory))throw Error("Invalid preview directory");
+      const periods=trafficSummaryPeriodSchema.array().parse(JSON.parse(await readFile(join(directory,"traffic-periods.json"),"utf8")));
+      const comparison=trafficPeriodComparison(requested,periods);
+      return Response.json({...trafficOverview(requested,requested,[],[]),comparison}, {headers});
+    }
     const archived = !requested && !local ? await readOverviewAcquisition(latest) : null;
     const selected = requested ?? (archived && archived.week.end < latest ? archived.week : null);
     const scan = selected ?? { start: shiftDay(latest, -34), end: latest };

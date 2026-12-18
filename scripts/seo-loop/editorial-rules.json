@@ -1,0 +1,63 @@
+{
+  "version": "2026-12-18.2",
+  "blogHold": true,
+  "weeklyBoundary": "Friday",
+  "timeZone": "Asia/Shanghai",
+  "markets": {
+    "en": "US",
+    "es": "ES",
+    "pt": "BR"
+  },
+  "slotsPerWorkdayPerLocale": {
+    "new": 1,
+    "refresh": 1
+  },
+  "writers": [
+    "claude-opus-5",
+    "flatkey:gemini-4-neon",
+    "Codex"
+  ],
+  "scoreFloor": 90,
+  "observationDays": [
+    7,
+    14,
+    28
+  ],
+  "types": [
+    "comparison",
+    "alternative",
+    "best-of",
+    "tutorial",
+    "troubleshooting",
+    "review",
+    "pricing",
+    "use-case",
+    "glossary",
+    "template"
+  ],
+  "checks": {
+    "missing-data": "Keep unknown distinct from zero. Verify complete source dates, canonical, indexing, sitemap and alternate URLs before acting.",
+    "low-ctr": "Separate intent, SERP format and rank from title issues. Compare the exact query, market and device; protect successful sections.",
+    "decline": "Check indexing, demand, ranking, CTR and conversions separately against equal final periods. Inspect brand mix, release changes and unaffected controls.",
+    "growth": "Reproduce the query and landing page change. Protect existing winners; test a distinct decision or a useful tool before adding a URL.",
+    "top-ten": "Review result format, unmet task and competing own pages. Prefer improving the existing URL before commissioning a new one.",
+    "technical": "Recheck HTTP status, indexability, self canonical, language links, sitemap and crawlable incoming links on both layouts.",
+    "wrong-market": "Keep the observed spelling and query language unchanged. Confirm locale and country independently. Stop new blog work outside en-US, es-ES and pt-BR.",
+    "overlap": "Check same-locale intent and actual query overlap. Protect clicks, conversions and backlinks. Preserve unique facts and alternatives; never infer a redirect from similarity alone.",
+    "unsafe-retirement": "Retain live page. Require history, external link, internal link, conversion, replacement, rollback and staging checks. Never redirect to a generic page.",
+    "wrong-format": "Reject JSON-escaped Markdown, echoed instructions, invalid code or a missing brief section. Recheck the exact output bytes.",
+    "bad-math": "Recompute units, percentages, percentage points, baseline and totals. Show assumptions and report actual billed usage separately.",
+    "unsupported-claim": "Use direct Flatkey CLI evidence for measured behavior. If unavailable cite dated official, independent or reproducible community evidence and label it as reported.",
+    "unsafe-example": "Redact credentials and private inputs. Keep error codes and request IDs only when safe. Do not recommend storing raw API payloads.",
+    "invalid-image": "Hold the version until the evidence, rights, actual model, alt text, rendering and size are verified; never fabricate product screenshots or benchmark charts.",
+    "writer-unavailable": "Check the original process and receipt. Follow the authorized writer order. Keep the first valid version and its verification.",
+    "duplicate-attempt": "Check request, response, valid draft, prior ledger and immutable IDs before creating an attempt. Never retry an unknown or paid request blindly.",
+    "truncated": "Keep billed partial response in the ledger. Reject it as a draft. Reconcile the cap and fail over without an automatic paid retry.",
+    "unreviewed": "Require a distinct AI run on this exact language, article and evidence hash. Edits invalidate approval. Hold even after passing.",
+    "publication-held": "Keep CMS, translations, links, redirects and production unchanged. Preserve prior evidence and dates.",
+    "missing-receipt": "Check original version, process and stored readback; never assume success or zero spend from a missing acknowledgement.",
+    "source-collision": "Merge exact URL evidence, publisher/contact identity, original targets and history. Never contact twice, retry a bounce or treat submission as acceptance.",
+    "delivery-failed": "Stop new contact, verify the official free entry and permission. Track bounced, uncertain, received and verified states separately.",
+    "unknown": "Store a fingerprint and keep the affected step on hold. Reproduce with sanitized evidence, specify the correction and add a regression before adoption."
+  }
+}
