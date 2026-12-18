@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { dueForVisit, budgetFor, canQuoteArticle, isArticleQuote, publisher, money, stages, reviewDate, submissionMethods, visitLabels, type Backlink, type BacklinkBook, type BacklinkSeed, type Stage } from "./backlink-types";
 import { seoToday, shiftDay } from "./seo-date-range";
-import { screeningOptions } from "./backlink-types";
+import { followUpOutcomes, screeningOptions, type FollowUpOutcome } from "./backlink-types";
+import { allowedOutcomes } from "./backlink-status";
 import { sourceFamily, backlinkPage, comparisonKey, type LinkComparison, inCoverage, snapshotKey, spanishGatewayPages, type BacklinkScopeData, type GoogleSnapshot } from "./backlink-scope";
 import { nextSerpPeriodKey, periodDue } from "./serp-periods";
 
@@ -180,7 +181,8 @@ const changes = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("create"), values: fields }),
   z.strictObject({ action: z.literal("edit"), id, values: fields }),
   z.strictObject({ action: z.literal("advance"), id, next: z.enum(["pending","approved","candidate","contacted","replied","closed"]), note, date: z.iso.date().optional() }),
-  z.strictObject({ action: z.literal("note"), id, note, date: z.iso.date().optional() }),
+  z.strictObject({ action: z.literal("note"), id, note, date: z.iso.date().optional(),
+    outcome: z.enum(Object.keys(followUpOutcomes) as FollowUpOutcome[]).optional() }),
   z.strictObject({ action: z.literal("offer"), id, quote }),
   z.strictObject({ action: z.literal("decide"), id, quoteId: id, next: z.enum(["reserved","paid","cancelled"]), note }),
   z.strictObject({ action: z.literal("verify"), id, url, anchor: required.max(300), rel: z.enum(["editorial","nofollow","sponsored","both","ugc"]), date: z.iso.date(), note }),
@@ -333,7 +335,8 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
   if (!previous && op.action !== "create") throw new BacklinkError("找不到这条记录，请刷新。", 404);
   const item = previous ? structuredClone(previous) : op.action === "create"
     ? initial({ ...op.values, id: crypto.randomUUID() }) : reject("找不到记录");
-  const log = (label: string, note: string) => item.history.unshift({ at: now.toISOString(), label, note });
+  const log = (label: string, note: string, outcome?: FollowUpOutcome) =>
+    item.history.unshift({ at: now.toISOString(), label, note, ...(outcome && {outcome}) });
   const gpu = item.category === "gpu";
   switch (op.action) {
     case "create":
@@ -393,8 +396,9 @@ export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new
     }
     case "note":
       if (item.stage === "closed") reject("已关闭的记录不能安排跟进。");
+      if (op.outcome && !allowedOutcomes(item).includes(op.outcome)) reject("当前进度不支持此跟进结果。");
       if (op.date) item.nextDate = op.date;
-      log("跟进", op.note);
+      log("跟进", op.note, op.outcome);
       break;
     case "offer": {
       if (!book.budget) reject("请先导入月度预算。");

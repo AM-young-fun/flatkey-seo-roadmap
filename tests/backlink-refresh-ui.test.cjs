@@ -6,8 +6,9 @@ const { renderToStaticMarkup: render } = require("react-dom/server");
 const Module = require("node:module");
 const original = Module._load;
 let cached;
+let query = "view=scope";
 Module._load = function(name, parent, ...args) {
-  if (name === "next/navigation") return {useSearchParams:()=>new URLSearchParams("view=scope")};
+  if (name === "next/navigation") return {useSearchParams:()=>new URLSearchParams(query)};
   if (name === "react" && parent?.filename.endsWith("/BacklinkWorkspace.tsx")) {
     return {...React, useState: initial => {
       if (initial !== undefined || !cached) return React.useState(initial);
@@ -26,6 +27,31 @@ Module._load = function(name, parent, ...args) {
 };
 const { BacklinkWorkspace } = require("../src/components/BacklinkWorkspace.tsx");
 Module._load = original;
+
+test("status links filter before pagination, retain the other counts and match row badges", t => {
+  t.after(()=>{query="view=scope";});
+  const row = {market:"US",category:"other",channel:"editorial",stage:"contacted",history:[],
+    sourceUrl:"https://test.example/a",targetUrl:"https://flatkey.ai/gateway",keyword:"gateway",expenses:[]};
+  const rows = Array.from({length:12},(_,i)=>({...row,id:"r"+i,name:"Regular"+i}));
+  rows.push({...row,id:"b",name:"Returned",history:[{label:"跟进",note:"2026-01-02 12:34:56 北京时间 · Test · mail-0102/bounce-3 · 找不到地址"}]},
+    {...row,id:"s",name:"Submission",channel:"free",watch:{checks:[],submittedAt:"2026-12-01"}});
+  function view(search) {
+    query=search;
+    cached={version:1,book:{items:rows}};
+    return render(React.createElement(BacklinkWorkspace,{taskId:""}));
+  }
+  const html=view("status=bounced");
+  assert.match(html,/退信 · 共 1 条/);
+  assert.match(html,/收件地址不可用/);
+  assert.match(html,/已联系 <b>12<\/b>/);
+  assert.match(html,/已投稿 <b>1<\/b>/);
+  assert.match(html,/Returned/);
+  assert.doesNotMatch(html,/Regular|Submission/);
+  assert.match(view("status=submitted"),/Submission/);
+  assert.doesNotMatch(view("status=contacted"),/Returned|Submission|Regular10/);
+  assert.match(view("view=visits&status=bounced"),/退信 · 共 0 条/);
+  assert.match(view("status=constructor"),/共 14 条/);
+});
 
 test("a refreshing backlink ledger keeps read navigation and filters interactive while blocking edits", () => {
   const view = () => render(React.createElement(BacklinkWorkspace,{taskId:""}));

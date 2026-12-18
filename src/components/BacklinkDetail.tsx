@@ -6,7 +6,8 @@ import { Copy, ExternalLink, Pencil } from "lucide-react";
 import { seoToday } from "@/lib/seo-date-range";
 import { backlinkPage, classifyBacklink, referenceIssue, samePageTargets, type BacklinkScopeData } from "@/lib/backlink-scope";
 import { screeningOptions, type Screening } from "@/lib/backlink-types";
-import { categories, channels, markets, stages, relLabels, submissionMethods, visitLabels, dueForVisit,
+import { allowedOutcomes, currentStatus, statusLabels } from "@/lib/backlink-status";
+import { categories, channels, markets, followUpOutcomes, relLabels, submissionMethods, visitLabels, dueForVisit,
   type Backlink, type BacklinkResponse, type BacklinkWatch, type SiteProfile, type Stage } from "@/lib/backlink-types";
 import { BacklinkCosts } from "./BacklinkCosts";
 import { SeoAnchor } from "./SeoAnchor";
@@ -175,6 +176,8 @@ function Visits({watch,archived}:{watch:BacklinkWatch;archived:boolean}) {
 
 function Progress({item,save,saving,eligible=true}:Actions&{item:Backlink;eligible?:boolean}) {
   const [action,setAction]=useState("");
+  const [outcome,setOutcome]=useState("");
+  const outcomes=allowedOutcomes(item);
   const [rel,setRel]=useState<string>("editorial");
   const [result,setResult]=useState("waiting");
   const today=seoToday();
@@ -211,7 +214,7 @@ function Progress({item,save,saving,eligible=true}:Actions&{item:Backlink;eligib
     if(action==="visit") void save({action,id,result,url:fd.url||undefined,note:fd.note});
     else if(action==="verify") void save({action,id,...fd,rel});
     else if(action==="measure") void save({action,id,note:fd.note,visits:Number(fd.visits),signups:Number(fd.signups),payers:Number(fd.payers)});
-    else if(action==="note") void save({action,id,note:fd.note,date:fd.date||undefined});
+    else if(action==="note") void save({action,id,note:fd.note,date:fd.date||undefined,outcome:outcome||undefined});
     else void save({action:"advance",id,next:action as Stage,note:fd.note,date:fd.date||undefined});
   }
   return <div className={s.section}>
@@ -220,6 +223,10 @@ function Progress({item,save,saving,eligible=true}:Actions&{item:Backlink;eligib
     {action?<form className={s.form} onSubmit={submit}>
       <strong className={s.wide}>{choices.find(([k])=>k===action)?.[1]}</strong>
       {hints[action]&&<span className={s.wide}>{hints[action]}</span>}
+      {action==="note"&&outcomes.length>0&&<label className={s.wide}>跟进结果
+        <UiSelect aria-label="跟进结果" value={outcome} onChange={setOutcome}
+          options={[{value:"",label:"保持当前状态"},...outcomes.map(value=>({value,label:followUpOutcomes[value]}))]}/>
+      </label>}
       {action==="visit"&&<>
         <label className={s.wide}>回访结果<UiSelect aria-label="回访结果" options={options(visitLabels)} value={result} onChange={setResult}/></label>
         <label className={s.wide}>{result==="found"?"实际发布页":"核查页面（选填）"}<Input type="url" name="url" required={result==="found"} placeholder="https://"/></label>
@@ -234,7 +241,7 @@ function Progress({item,save,saving,eligible=true}:Actions&{item:Backlink;eligib
       {action==="measure"&&(["visits","signups","payers"] as const).map((key,i)=><label key={key}>{["有效访客","注册人数","首次付费人数"][i]}<Input type="number" min="0" required name={key} defaultValue={item.metrics?.[key]}/></label>)}
       <label className={s.wide}>经办人、说明及凭证<Input.TextArea required name="note" rows={3} maxLength={2000}/></label>
       <div className={s.actions}><Button className="ui-button ui-button-primary" type="submit" pending={saving}>确认记录</Button>
-        <Button className="ui-button" disabled={saving} onClick={()=>setAction("")}>取消</Button></div>
+        <Button className="ui-button" disabled={saving} onClick={()=>{setAction("");setOutcome("");}}>取消</Button></div>
     </form>:<div className={s.actions}>{choices.map(([key,label],i)=><Button key={key} className={i===0?"ui-button ui-button-primary":"ui-button"} onClick={()=>setAction(key)}>{label}</Button>)}</div>}
   </div>;
 }
@@ -279,14 +286,21 @@ function Overview({item,data,save,saving}:Props) {
 export function BacklinkDetail(props:Props) {
   const {item,focusCost}=props;
   const [tab,setTab]=useState(focusCost?"cost":"details");
+  const {key,reason,evidence}=currentStatus(item);
   return <div className={s.detail}>
-    <div className={s.actions}><span className={s.badge} data-state={item.stage}>{item.watch&&item.stage==="contacted"?"已投稿":stages[item.stage]}</span>
+    <div className={s.actions}><span className={s.badge} data-state={key}>{statusLabels[key]}</span>
+      {reason&&<strong>{reason}</strong>}
       {markets[item.market]} · {categories[item.category]} · {channels[item.channel]}</div>
+    {evidence&&tab==="details"&&<div className={s.evidence} data-state={key}>
+      <div className={s.row}><strong>{new Date(evidence.at).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})} 北京时间</strong>
+        <Button className={s.text} onClick={()=>setTab("history")}>查看操作记录</Button></div>
+      <TextLinks text={evidence.note}/>
+    </div>}
     <Tabs activeKey={tab} onChange={setTab} items={[
       {key:"details",label:"资料与建联",children:<Overview key={props.data.version} {...props}/>},
       {key:"cost",label:"报价与费用",children:<BacklinkCosts {...props}/>},
       {key:"history",label:"操作记录",children:item.history.length?item.history.map((h,i)=><div className={s.history} key={i}>
-        <strong>{h.label}</strong> · <small>{new Date(h.at).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})} 北京时间</small>
+        <strong>{h.label}{h.outcome&&" · "+followUpOutcomes[h.outcome]}</strong> · <small>{new Date(h.at).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})} 北京时间</small>
         <TextLinks text={h.note}/></div>):<p>暂无操作记录</p>},
     ]}/>
   </div>;
