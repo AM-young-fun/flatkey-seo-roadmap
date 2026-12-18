@@ -16,7 +16,10 @@ export const editorialReview = z.object({
   scores:z.object({intent:points(15), audience:points(15), accuracy:points(20), originality:points(15),
     fluency:points(15), structure:points(10), product:points(5), technical:points(5)}).strict(),
   checks:z.object({facts:z.boolean(), links:z.boolean(), locale:z.boolean(), claims:z.boolean(),
-    intent:z.boolean(), unique:z.boolean(), useful:z.boolean(), examples:z.boolean(), images:z.boolean(), arithmetic:z.boolean()}).strict(),
+    intent:z.boolean(), unique:z.boolean(), useful:z.boolean(), examples:z.boolean(), images:z.boolean(), arithmetic:z.boolean(),
+    // Legacy receipts remain readable. They cannot pass the updated reader checks.
+    queryFit:z.boolean().optional(), titlePromises:z.boolean().optional(),
+    buyerQuestions:z.boolean().optional(), addedValue:z.boolean().optional()}).strict(),
   blockers:z.array(detail).max(30), feedback:detail, verdict:z.enum(["pass","revise"]),
 }).strict().superRefine((v,ctx)=>{
   if(v.writingRun===v.reviewRun || /^(?:unknown|und|mul|zxx)$/i.test(v.queryLanguage) || v.country!==BLOG_MARKETS[v.language] || v.evidenceHash===v.contentVersion)
@@ -48,7 +51,9 @@ export function editorialState(task:Page,now=Date.now()){
   const r=parsed.data;
   if(!validBlogMarket(task)||r.taskId!==task.id||r.contentVersion!==task.contentVersion||r.pageUrl!==task.pageUrl||
     r.language!==task.language||r.country!==task.country||task.keyword!==r.rawQuery||Date.parse(r.reviewedAt)>now)return "stale";
-  return r.verdict==="pass"?"held":"revise";
+  if (r.verdict !== "pass") return "revise";
+  if (!r.checks.queryFit || !r.checks.titlePromises || !r.checks.buyerQuestions || !r.checks.addedValue) return "stale";
+  return "held";
 }
 export function officialStage(preview:string|null|undefined,page:string){
   try{

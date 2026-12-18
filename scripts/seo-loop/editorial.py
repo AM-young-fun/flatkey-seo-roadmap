@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from datetime import datetime
 from quality import RULES, SHA, canonical, Journal, TZ
+from reader_check import validate_reader_answers
 
 def route(order):
     """All statuses are reconciled against original processes before the next writer is eligible."""
@@ -67,6 +68,7 @@ def inspect(doc,markdown):
         else:
             need(f.get("basis") in ("official","community","independent") and proof_url(f.get("source")),"unsupported-claim")
             if f.get('operation'):need(f.get('cliLookupHash') and f.get('limitations') and f.get('version'),"unsupported-claim")
+    validate_reader_answers(doc,markdown,need)
     images=doc.get('images',[])
     need(sum(i.get("role")=="cover" for i in images)==1,"invalid-image")
     for i in images:
@@ -92,7 +94,8 @@ def inspect(doc,markdown):
     caps=dict(intent=15,audience=15,accuracy=20,originality=15,fluency=15,structure=10,product=5,technical=5)
     need(scores.keys()==caps.keys() and all(type(scores[k]) is int and 0<=scores[k]<=v for k,v in caps.items())
          and sum(scores.values())>=RULES['scoreFloor'] and all(review.get("checks",{}).get(k) is True for k in
-             ("facts","links","locale","claims","intent","unique","useful","examples","images","arithmetic")),"unreviewed")
+             ("facts","links","locale","claims","intent","unique","useful","examples","images","arithmetic",
+              "queryFit","titlePromises","buyerQuestions","addedValue")),"unreviewed")
     return dict(state="revise" if issues else "held",releaseAllowed=False,outputHash=digest,evidenceHash=evidenceHash,
                 violations=[{"code":c,"id":doc.get("taskId"),"version":digest,"evidence":evidenceHash} for c in issues])
 

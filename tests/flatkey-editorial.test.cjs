@@ -4,7 +4,7 @@ const {editorialState,validBlogMarket,officialStage,newPublicationBlock,editoria
 const {automaticTaskPolicy,automaticWebsiteRelease,approvalItemNeedsHuman}=require("../src/lib/seo-workflow.ts");
 const {websiteTaskAllowed}=require("../scripts/lib/seo-task-due.cjs");
 const page={id:"fk",pageUrl:"https://flatkey.ai/pt/blog/valor",country:"BR",language:"pt-BR",siteDomain:"flatkey.ai",kind:"blog",pageType:"blog",keyword:"api gemini preço",contentVersion:"sha256:"+"a".repeat(64)};
-const evidence={taskId:page.id,contentVersion:page.contentVersion,pageUrl:page.pageUrl,country:page.country,language:page.language,rawQuery:page.keyword,queryLanguage:"pt",querySource:"GSC final",audience:"Developers",contribution:"Measured cost",writer:"Writer",reviewer:"Reviewer",writingRun:"source-1",reviewRun:"review-2",reviewedAt:"2026-01-02T00:00:00Z",evidenceHash:"sha256:"+"b".repeat(64),reviewReceipt:"review-2.json",sourceEvidence:["https://flatkey.ai/pricing"],scores:{intent:15,audience:15,accuracy:20,originality:15,fluency:15,structure:10,product:5,technical:5},checks:{facts:true,links:true,locale:true,claims:true,intent:true,unique:true,useful:true,examples:true,images:true,arithmetic:true},blockers:[],verdict:"pass",feedback:"Test fixture"};
+const evidence={taskId:page.id,contentVersion:page.contentVersion,pageUrl:page.pageUrl,country:page.country,language:page.language,rawQuery:page.keyword,queryLanguage:"pt",querySource:"GSC final",audience:"Developers",contribution:"Measured cost",writer:"Writer",reviewer:"Reviewer",writingRun:"source-1",reviewRun:"review-2",reviewedAt:"2026-01-02T00:00:00Z",evidenceHash:"sha256:"+"b".repeat(64),reviewReceipt:"review-2.json",sourceEvidence:["https://flatkey.ai/pricing"],scores:{intent:15,audience:15,accuracy:20,originality:15,fluency:15,structure:10,product:5,technical:5},checks:{facts:true,links:true,locale:true,claims:true,intent:true,unique:true,useful:true,examples:true,images:true,arithmetic:true,queryFit:true,titlePromises:true,buyerQuestions:true,addedValue:true},blockers:[],verdict:"pass",feedback:"Test fixture"};
 test("editorial status cannot grant publication authority",()=>{
  assert.equal(editorialState(page),"pending");assert.equal(editorialState({...page,editorialReview:evidence}),"held");
  for(const policy of ["auto_blog","auto_website","cluster_post_review",undefined])assert.equal(newPublicationBlock(page,page.pageUrl,policy),"blog_publication_held");
@@ -50,4 +50,16 @@ test("every keyword row reflects the exact editorial version, vetoes and publica
  const rejected=read({editorialReview:{...evidence,blockers:["Unsupported claim"],verdict:"revise"}});
  assert.equal(rejected.status,"退回修改");
  assert.ok(rejected.detail.some(x=>x.label==="否决项"));
+});
+
+test("legacy review receipts remain readable but a missing reader check requires a new review", () => {
+ for (const key of ["queryFit","titlePromises","buyerQuestions","addedValue"]) {
+  const checks={...evidence.checks};
+  delete checks[key];
+  const legacy={...evidence,checks};
+  assert.equal(editorialReview.safeParse(legacy).success,true);
+  assert.equal(editorialState({...page,editorialReview:legacy}),"stale");
+  assert.equal(editorialState({...page,editorialReview:{...evidence,checks:{...evidence.checks,[key]:false}}}),"invalid");
+  assert.equal(editorialState({...page,editorialReview:{...legacy,verdict:"revise"}}),"revise");
+ }
 });

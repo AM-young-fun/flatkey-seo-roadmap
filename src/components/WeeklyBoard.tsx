@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {Archive,ChevronLeft,ChevronRight,X,ArrowRight,Search} from "lucide-react";
 import Link from "./AppLink";
+import {HeatMark} from "./HeatMark";
 import { SeoAnchor } from "./SeoAnchor";
 import {PageHeader} from "./PageHeader";
 import {views,period,shift,menuWeeks,type View,type Row,type summary} from "@/lib/weekly-board";
@@ -92,10 +93,10 @@ function Overview({data,open}:{data:Data;open:(r:Row)=>void}){
  </>;
 }
 
-export function WeeklyBoard({view,initialWeek,initialSection=""}:{view:View;initialWeek?:string;initialSection?:string}){
+export function WeeklyBoard({view,initialWeek,initialSection="",initialHot=false}:{view:View;initialWeek?:string;initialSection?:string;initialHot?:boolean}){
  const initial=period(initialWeek);
  const [week,setWeek]=useState(initial.start),[section,setSection]=useState(initialSection);
- const [text,setText]=useState(""),[query,setQuery]=useState(""),[status,setStatus]=useState("all"),[page,setPage]=useState(1);
+ const [text,setText]=useState(""),[query,setQuery]=useState(""),[status,setStatus]=useState(initialHot?"hot":"all"),[page,setPage]=useState(1);
  const [detail,setDetail]=useState<Row|null>(null);
  const params=new URLSearchParams({view,planWeek:week,section,q:query,status,page:String(page)});
  const {data,error,retry}=useReport<Data>("/api/seo/weekly?"+params);
@@ -120,14 +121,14 @@ export function WeeklyBoard({view,initialWeek,initialSection=""}:{view:View;init
  useEffect(()=>{const timer=setTimeout(()=>{setQuery(text);setPage(1);},220);return ()=>clearTimeout(timer);},[text]);
  function select(next:string,sub:string=section,write=true){
    setDetail(null);setStatus("all");setPage(1);setText("");setQuery("");setWeek(next);setSection(sub);
-   if(write){const url=new URL(location.href);url.searchParams.set("planWeek",next);
+   if(write){const url=new URL(location.href);url.searchParams.set("planWeek",next);url.searchParams.delete("focus");
     if(sub)url.searchParams.set("section",sub);else url.searchParams.delete("section");
     history.pushState(null,"",url);}
  }
  useEffect(()=>{
-   const onBack=()=>{const p=new URLSearchParams(location.search);select(period(p.get("planWeek")).start,p.get("section")||"",false)};
+   const onBack=()=>{const p=new URLSearchParams(location.search);select(period(p.get("planWeek")).start,p.get("section")||"",false);if(view==="keywords"&&p.get("focus")==="hot"&&!p.get("section"))setStatus("hot");};
    addEventListener("popstate",onBack);return ()=>removeEventListener("popstate",onBack);
- },[]);
+ },[view]);
  const texts=links?["发布方与目标词","语言 · 市场","计划动作","计划日","状态"]:
    [asset?"页面标题":issues?"异常":"原始关键词","语言 · 市场",asset?"上线类型":"计划动作",asset?"上线日":"计划日","状态"];
  return <main className={s.shell}>
@@ -146,7 +147,7 @@ export function WeeklyBoard({view,initialWeek,initialSection=""}:{view:View;init
    <div className={s.sub}>{full(week)}</div>
    {view==="keywords"&&<div className={s.controls} aria-label="关键词视图">
     {[["","周计划"],["assets","上线页面"],["inventory","资产历史"],["issues","异常"]].map(([key,val])=><button key={key} aria-pressed={section===key} onClick={()=>select(week,key)}>{val}</button>)}
-    <Link className={s.more} href={"/opportunities?tab=hotspots&planWeek="+week}>热点与选题</Link>
+    <Link className={[s.more,s.hotLink].join(" ")} href={"/opportunities?tab=hotspots&planWeek="+week}><HeatMark size={16}/>热点与选题</Link>
     <Link className={s.more} href={"/opportunities?view=targets&planWeek="+week}>全部原词</Link>
    </div>}
    {error?<p role="alert">{error}<button onClick={retry}>重试</button></p>:view==="overview"?(data?<Overview data={data} open={setDetail}/>:<p role="status">正在读取周计划…</p>):<>
@@ -157,7 +158,14 @@ export function WeeklyBoard({view,initialWeek,initialSection=""}:{view:View;init
    {!asset&&section!=="unplanned"&&section!=="archive"&&<div className={s.summary}>{data?.counts?<Stats value={data.counts}/>:<span>{!data?"正在汇总…":"缺少有效记录"}</span>}</div>}
    <div className={s.toolbar}>
     <label><Search size={16}/><input type="search" aria-label="搜索计划" value={text} placeholder={links?"搜索发布方、原词或网址":asset?"搜索原词、标题或网址":"搜索原词、市场或动作"} onChange={e=>setText(e.target.value)}/></label>
-    {!asset&&section!=="archive"&&<select aria-label="状态" value={status} onChange={e=>{setStatus(e.target.value);setPage(1)}}>
+    {!asset&&section!=="archive"&&<select aria-label="状态" value={status} onChange={e=>{
+      setStatus(e.target.value);setPage(1);
+      if(view==="keywords"&&!section){
+        const url=new URL(location.href);
+        if(e.target.value==="hot")url.searchParams.set("focus","hot");else url.searchParams.delete("focus");
+        history.replaceState(null,"",url);
+      }
+    }}>
       {[["all","全部状态"],["open","待处理"],["active","进行中"],["review","待确认"],...(!links&&!issues?[["held","审核通过待确认"],["hot","热点与加推"]]:[]),["blocked","受阻"],["done","已完成"],["carry","顺延"]].map(([v,t])=><option key={v} value={v}>{t}</option>)}
     </select>}
     <span aria-live="polite">{data?data.total+" 项":"读取中…"}</span>

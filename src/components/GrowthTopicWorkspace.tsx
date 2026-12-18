@@ -37,9 +37,9 @@ const workStates = { planned: "已规划", scheduled: "已排期", researching: 
 const sourceNames = { serp: "SERP实查", database: "域名词库", gsc: "GSC观察" };
 const count = (value: number) => value.toLocaleString("zh-CN");
 const keywordTabs = [
-  { id: "keywords", label: "英西语关键词", description: "原词、市场与关联任务" },
+  { id: "keywords", label: "全部原词", description: "原词、市场与关联任务" },
   { id: "quarter", label: "季度关键词", description: "本季计划交付的原词" },
-  { id: "hotspots", label: "近期热点词", description: "按话题查看每周新增热点" },
+  { id: "hotspots", label: "近期热点词", description: "看事件证据与到期时间" },
   { id: "published", label: "已有内容与排名", description: "已上线页面、排名与优化线索" },
 ] as const;
 function safeUrl(value: string): string | null { try { const url = new URL(value); return url.protocol === "https:" ? url.href : null; } catch { return null; } }
@@ -79,7 +79,7 @@ function GrowthFilters({ data, scope, change, fixedSite, pageLookup = false }: {
   const searchLabel = pageLookup ? "搜索网址、路由、关键词或话题" : "搜索话题或关键词";
   return <div className={styles.filters}>
     {!fixedSite ? <label>站点<UiSelect aria-label="规划站点" value={scope.site} onChange={site => change({ site })} options={[{ value: "all", label: "全部规划站点" }, ...data.sites.filter(site => site.keywordGoals).map(site => ({ value: site.domain, label: site.name }))]} /></label> : null}
-    <label>关键词语言<UiSelect aria-label="关键词语言" value={scope.language} onChange={language => change({ language })} options={[{ value: "all", label: pageLookup ? "全部语言" : "英语和西班牙语" }, ...languages.map(language => ({ value: language, label: data.markets.find(market => market.language === language)?.label.split(" · ").slice(1).join(" · ") || language }))]} /></label>
+    <label>关键词语言<UiSelect aria-label="关键词语言" value={scope.language} onChange={language => change({ language })} options={[{ value: "all", label: pageLookup ? "全部语言" : "全部选词语言" }, ...languages.map(language => ({ value: language, label: data.markets.find(market => market.language === language)?.label.split(" · ").slice(1).join(" · ") || language }))]} /></label>
     <label className={styles.search}>{searchLabel}<input aria-label={searchLabel} maxLength={pageLookup ? 2000 : 240} value={scope.search} onChange={event => change({ search: event.target.value })} placeholder={pageLookup ? "例如 /blog/gpu、GPU rental" : "按话题方向、关键词查找"} /></label>
   </div>;
 }
@@ -185,12 +185,14 @@ export function GrowthTopicNetwork() {
   return <section className={styles.panel}><GrowthFilters data={data} scope={scope} change={change} /><GrowthTopicClusters data={data} scope={scope} targets={targets} /></section>;
 }
 
-export function GrowthTopicWorkspace({ topicId, initialTab = "quarter", initialSearch = "", hotspotTopic, hotspotPage = 1 }: {
+export function GrowthTopicWorkspace({ topicId, initialTab = "quarter", initialSearch = "", planWeek, hotspotTopic, hotspotActive = false, hotspotPage = 1 }: {
   topicId?: string;
   initialTab?: GrowthKeywordTab;
   initialSearch?: string;
+  planWeek?: string;
   hotspotTopic?: string;
   hotspotPage?: number;
+  hotspotActive?: boolean;
 }) {
   const [tab, setTab] = useState(initialTab);
   const [page, setPage] = useState(1);
@@ -209,7 +211,7 @@ export function GrowthTopicWorkspace({ topicId, initialTab = "quarter", initialS
     setPage(1);
     const params = new URLSearchParams(location.search);
     params.delete("publishedView");
-    for (const key of ["country", "region", "market"]) params.delete(key);
+    for (const key of ["country", "region", "market", "hotspotPage", "hotspotActive"]) params.delete(key);
     params.set("tab", value);
     history.replaceState(null, "", location.pathname + (params.size ? `?${params}` : ""));
   };
@@ -246,21 +248,21 @@ export function GrowthTopicWorkspace({ topicId, initialTab = "quarter", initialS
     setUseSelectedTarget(false); setRelated(Boolean(result?.showRelated)); setPage(next);
   };
   const loading = quarterHome && calendar.loading && !calendar.retrying || quarter && read.loading && !read.retrying;
-  return <main className={workspace.shell}><PageHeader active="opportunities" /><div className={styles.content}>
-    <div className={styles.heading}><div><Link className={styles.back} href={topicId ? growthLink(scope) : "/opportunities"}><ArrowLeft size={14} aria-hidden="true" />返回关键词目标</Link>
+  return <main className={workspace.shell}><PageHeader active="opportunities" planWeek={planWeek} /><div className={styles.content} data-heat={tab === "hotspots" || undefined}>
+    <div className={styles.heading}><div><Link className={styles.back} href={topicId ? growthLink(scope) : planWeek ? "/opportunities?planWeek="+planWeek : "/opportunities"}><ArrowLeft size={14} aria-hidden="true" />返回关键词建设</Link>
       <h1>{topicId ? topic?.name || "话题详情" : keywordTabs.find(item => item.id === tab)?.label}</h1>
-      {topicId ? <p>查看话题下英语和西班牙语的关键词、页面、任务与排名。</p> : null}</div>{quarter && (data || read.error || read.retrying) ? <FeedbackButton className={styles.more} onClick={read.retry} pending={read.retrying} pendingLabel="正在刷新…"><RefreshCw size={14} aria-hidden="true" />刷新</FeedbackButton> : null}</div>
+      {topicId ? <p>查看话题下的原词、页面、任务与排名。</p> : null}</div>{quarter && (data || read.error || read.retrying) ? <FeedbackButton className={styles.more} onClick={read.retry} pending={read.retrying} pendingLabel="正在刷新…"><RefreshCw size={14} aria-hidden="true" />刷新</FeedbackButton> : null}</div>
     {!topicId && !(tab === "hotspots" && hotspotTopic) ? <div className={styles.keywordTabs} role="group" aria-label="关键词分类">{keywordTabs.map(({ id, label, description }) => <button type="button" key={id} aria-pressed={tab === id} onClick={() => changeTab(id)}><strong>{label}</strong><span>{description}</span></button>)}</div> : null}
     {loading && <section className={styles.panel} aria-busy="true"><p role="status">正在读取季度关键词…</p></section>}
     {quarterPlan ? <GrowthQuarterCalendarWorkspace plan={quarterPlan} />
       : quarterHome && calendar.error ? <p role="alert">{calendar.error} <button type="button" onClick={calendar.retry}>重新加载季度排期</button></p>
-      : !topicId && tab === "hotspots" ? <GrowthHotspotWorkspace key={hotspotTopic ?? `topics-${hotspotPage}`} topicKey={hotspotTopic} listPage={hotspotPage} />
+      : !topicId && tab === "hotspots" ? <GrowthHotspotWorkspace key={JSON.stringify([hotspotTopic, hotspotPage, hotspotActive])} planWeek={planWeek} onlyActive={hotspotActive} topicKey={hotspotTopic} listPage={hotspotPage} />
       : !topicId && tab === "keywords" ? <GrowthKeywordCatalog search={scope.search} onSearchChange={search => change({ search })} page={page} onPageChange={setPage} />
       : published ? <KeywordInventory scope={scope} change={change} page={page} setPage={setPage} /> : <>
     {read.error && !read.retrying ? <div className={styles.panel} role="alert">话题与关键词暂时无法读取：{read.error}</div> : !result || !data ? null : !result.frozen ? <section className={styles.panel}><p>季度词目标尚未冻结。</p></section> : topicId && !topic ? <div className={styles.panel}>此站点下未找到对应话题。<Link href={growthLink({ ...scope, site: "all" })}>返回全部话题</Link></div> : <>
       <section className={styles.panel}>
         <GrowthFilters data={data} scope={effectiveScope} change={change} fixedSite={Boolean(topic)} />
-        <p className={styles.note}>季度英西语目标 {count(result.frozenTotal ?? 0)} 词。当前筛选有 {count(result.stats.total)} 个待新增关键词。已关联上线原页的词可在 <Link href="/opportunities?tab=published" className={styles.textLink}>已有内容与排名</Link> 查看。</p>
+        <p className={styles.note}>季度目标 {count(result.frozenTotal ?? 0)} 词。当前筛选有 {count(result.stats.total)} 个待新增关键词。已关联上线原页的词可在 <Link href="/opportunities?tab=published" className={styles.textLink}>已有内容与排名</Link> 查看。</p>
         {result.selectedPublished ? <p className={styles.note}><Link className={styles.textLink} href={"/opportunities?" + new URLSearchParams({
           tab: "published", site: result.selectedPublished.site, q: result.selectedPublished.keyword,
           ...(result.selectedPublished.language ? { language: result.selectedPublished.language } : {}),

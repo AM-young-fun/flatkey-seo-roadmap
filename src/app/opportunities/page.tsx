@@ -24,7 +24,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   if (params.view === "legacy" || params.keyword || params.status || params.business) return <KeywordDetails initialBusiness={params.business === "FLATKEY_API" || params.business === "CLOUD_GPU" ? params.business : "all"}
     initialSearch={typeof params.keyword === "string" ? params.keyword : ""} initiallyOptimized={params.status === "optimized"} />;
   if (!params.tab && !params.target && !params.pool && !params.topic && !params.publishedView && !params.hotspotTopic) {
-    if(!params.view&&!params.site&&!params.language&&!params.q)return <WeeklyBoard view="keywords"
+    if(!params.view&&!params.site&&!params.language&&!params.q)return <WeeklyBoard view="keywords" initialHot={params.focus === "hot" && !params.section}
       initialWeek={typeof params.planWeek==="string"?params.planWeek:undefined}
       initialSection={params.section==="assets"||params.section==="inventory"||params.section==="issues"||params.section==="archive"?params.section:""}/>;
     const value = (key: string) => typeof params[key] === "string" ? params[key].slice(0, 240) : "";
@@ -37,5 +37,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const hotspotTopic = hotspots && typeof params.hotspotTopic === "string" ? params.hotspotTopic : undefined;
   const hotspotPage = typeof params.hotspotPage === "string" && /^[1-9]\d*$/.test(params.hotspotPage) ? Number(params.hotspotPage) : 1;
   return <GrowthTopicWorkspace initialTab={tab} initialSearch={typeof params.q === "string" ? params.q : ""}
-    hotspotTopic={hotspotTopic} hotspotPage={Number.isSafeInteger(hotspotPage) ? hotspotPage : 1} />;
+    planWeek={typeof params.planWeek === "string" && /^(?:past|\d{4}-\d\d-\d\d)$/.test(params.planWeek) ? params.planWeek : undefined}
+    hotspotTopic={hotspotTopic} hotspotActive={params.hotspotActive === "1"} hotspotPage={Number.isSafeInteger(hotspotPage) ? hotspotPage : 1} />;
 }

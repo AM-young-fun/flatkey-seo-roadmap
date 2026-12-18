@@ -72,3 +72,44 @@ test("topic-first hotspot reads page groups before returning unchanged original 
     assert.equal(reads, count);
   } finally { items = []; }
 });
+
+test("event highlights need a live window and separate saved sources before global filtering and pagination", () => {
+  const {growthHotspotTopicPage}=require("../src/lib/growth-hotspot-topics.ts");
+  const generatedAt="2026-12-19T12:00:00Z", eventAt="2026-12-13T12:00:00Z", validUntil="2026-12-20T12:00:00Z";
+  const officialEvidence=[{url:"https://vendor.test/event",observedAt:eventAt}],demandEvidence=[{url:"https://research.test/need",observedAt:eventAt}];
+  const row=(key, patch={})=>({id:"hotspot:"+key+"|flatkey.ai|US|en|"+key,site:"flatkey.ai",title:key,stage:"scheduled",taskIds:[key],keyword:key,eventAt,validUntil,officialEvidence,demandEvidence,...patch});
+  const mixed=[
+    row("expired",{validUntil:generatedAt,stage:"published"}),row("rejected",{stage:"rejected"}),row("later",{eventAt:validUntil}),
+    row("no-official",{officialEvidence:[]}),row("same-url",{demandEvidence:officialEvidence}),row("no-demand",{demandEvidence:[]}),
+    row("future-source",{demandEvidence:[{...demandEvidence[0],observedAt:validUntil}]}),
+    row("missing-clock",{validUntil:"invalid"}),row("old-stage",{stage:"expired"}),
+    row("x",{topicId:"one"}),row("y",{topicId:"one",validUntil:"2026-12-19T14:00:00Z"}),row("z",{topicId:"one",stage:"rejected"}),
+    ...Array.from({length:11},(_,idx)=>row("trend-"+idx)),
+  ];
+  const saved=[{id:"one",text:"One",sites:[{siteDomain:"flatkey.ai"}]}];
+  const page=(index,onlyActive=false,topic=null)=>growthHotspotTopicPage({generatedAt,items:mixed},saved,index,topic,onlyActive);
+  const result=page(1);
+  assert.equal(result.totalTopics,21);
+  assert.equal(result.activeTopics,12);
+  assert.equal(result.topics[0].activeCount,2);
+  assert.equal(result.topics[0].keywordCount,3);
+  assert.equal(result.topics[0].nextExpiry,"2026-12-19T14:00:00Z");
+  assert.ok(result.topics.every(row=>row.activeCount));
+  const last=page(2,true);
+  assert.equal(last.topics.length,2);
+  assert.equal(last.pagination.total,12);
+  assert.equal(last.pagination.pageCount,2);
+  assert.ok(last.topics.every(row=>row.activeCount===1));
+  assert.deepEqual(page(1,true,result.topics[0].key).items,mixed.filter(row=>row.topicId));
+  assert.equal(growthHotspotTopicPage({items:mixed},saved,1,null,true).pagination.total,0);
+});
+test("only topic summaries allow the explicit active flag", async()=>{
+  allowed=true; items=[];
+  const get=qs=>route.GET(new Request("https://seo.test/api/seo/growth/hotspots?"+qs));
+  for(const invalid of ["active=1","view=topics&active=true","view=topics&topic=x&active=1","view=topics&active=1&active=1"]) {
+    assert.equal((await get(invalid)).status,400);
+  }
+  const live=await get("view=topics&active=1");
+  assert.equal(live.status,200);
+  assert.equal((await live.json()).activeTopics,0);
+});

@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-18.2",
+  "version": "2026-12-18.4",
   "blogHold": true,
   "weeklyBoundary": "Friday",
   "timeZone": "Asia/Shanghai",
@@ -62,6 +62,15 @@
     "topic-gap": "Check the local search task and existing draft before adding a format. Keep direct competitors separate from the previous generation. Missing evidence is a research item, never a publishing quota.",
     "topic-unchecked": "A new or revised topic needs classification from the complete text and query intent. Verify the localized article before treating it as coverage.",
     "weekly-scope": "Compare projected and displayed rows for every week, including archived languages, undated sources and the original market of each saved ranking receipt.",
-    "view-policy": "Use shared link safety controls and check browser navigation on both viewport sizes after any menu changes."
+    "view-policy": "Use shared link safety controls and check browser navigation on both viewport sizes after any menu changes.",
+    "title-contract": "Match the original query and the reader's task. Quote the exact answer to each title promise from the draft. Reconcile every counted item and review the meaning independently.",
+    "buyer-gap": "Identify the decision most relevant to this audience and intent. Match each question to its verbatim answer and conditions. Never fill a generic FAQ quota.",
+    "no-new-evidence": "Trace the contribution to verified facts and a decision. Separate a worked example or calculation from an actual model run. Cite its limits.",
+    "editor-fields": "Block visible CMS metadata. Verify the affected version and check that intentional code examples, titles and canonical URLs stay intact.",
+    "fragment-duplicate": "Preserve every raw page row. Count distinct page paths without anchors for multi-page diagnostics. Never add by-page rows to property totals.",
+    "hotspot-window": "Verify the event timestamp, distinct official and demand links and the original expiry. Keep unsupported, rejected and expired records out of the active count. Preserve history without automatic admission.",
+    "article-cover": "Test the public image response in a browser on the intended origin. Preserve the approved original on the live site and use the local fallback if unavailable. Never proxy a blocked original or weaken browser protection.",
+    "stage-template": "Verify which template the target host actually serves. Check the current locale on both screens with real published records. Preserve release scope and existing unrelated changes.",
+    "model-reading": "Verify same-language related reading independently from model eligibility. Keep unavailable model actions, prices and access decisions unchanged."
   }
 }
