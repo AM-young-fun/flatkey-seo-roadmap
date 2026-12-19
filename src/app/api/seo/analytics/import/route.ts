@@ -32,6 +32,10 @@ export async function POST(request: Request) {
     }
     const input: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (input && typeof input === "object" && "action" in input) return Response.json(await correctAnalytics(input), { headers });
+    if (input && typeof input === "object" && "kind" in input && input.kind === "flatkey-keywords-v1") {
+      const {importKeywordDay} = await import("@/lib/services/keyword-day-import");
+      return await importKeywordDay(input, headers);
+    }
     const batch = Array.isArray(input);
     const inputs: unknown[] = batch ? input : [input];
     if (inputs.length < 1 || inputs.length > 100) throw new Error("日期无效");

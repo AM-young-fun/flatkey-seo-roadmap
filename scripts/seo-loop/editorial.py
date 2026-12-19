@@ -5,34 +5,9 @@ from urllib.parse import urlsplit
 from datetime import datetime
 from quality import RULES, SHA, canonical, Journal, TZ
 from reader_check import validate_reader_answers
+from library_drafts import index_draft
 
-def route(order):
-    """All statuses are reconciled against original processes before the next writer is eligible."""
-    writers=RULES["writers"]
-    if order.get("factsReady") is not True or order.get("sanitized") is not True: return "missing-data"
-    for writer in writers:
-        runs=[r for r in order.get("runs",[]) if r["writer"]==writer and r.get("sourceHash")==order["sourceHash"]]
-        if len(runs)>1: return "duplicate-attempt"
-        if runs:
-            r=runs[0]
-            if r.get("status")=="blocked": return "editorial-stop"
-            if r.get("active") is not False or r.get("reconciled") is not True or not r.get("receiptHash"):return "missing-receipt"
-            if r.get("status")=="success":
-                if not r.get("outputHash") or not r.get("verified"):return "missing-receipt"
-                if writer==writers[0] and not r.get("offlineCheck"):return "missing-receipt"
-                if writer==writers[1] and (r.get("actualModel")!=writer.split(":")[1] or not r.get("usage")):return "missing-receipt"
-                return "reuse:"+writer
-            if r.get("status") not in ("failed","unavailable","wrong-model","invalid-receipt","truncated"):
-                return "missing-receipt"
-            continue
-        if writer.startswith("flatkey:"):
-            auth=order.get("funding") or {}
-            # A comparison grant is not a production grant. Neither can be inferred from earlier spending.
-            if (auth.get("purpose")!="single-draft" or not auth.get("approvalId")
-                or auth.get("sourceHash")!=order["sourceHash"] or not auth.get("verified")
-                or not (0 < auth.get("boundedCostMicros",0) <= auth.get("availableMicros",0))):continue
-        return writer
-    return "unreviewed"
+from ai_router import route
 
 def proof_url(url):
     try:
@@ -113,6 +88,7 @@ if __name__=='__main__':
     else:
         if not args.draft: p.error("missing --draft")
         result=inspect(doc,args.draft.read_bytes().decode("utf8"))
+        index_draft(doc,result)
         db=Journal()
         try: db.scan("flatkey-5","article-check",result,datetime.now(TZ).date().isoformat())
         finally: db.close()

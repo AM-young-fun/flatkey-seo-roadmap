@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-18.4",
+  "version": "2026-12-19.1",
   "blogHold": true,
   "weeklyBoundary": "Friday",
   "timeZone": "Asia/Shanghai",
@@ -13,9 +13,9 @@
     "refresh": 1
   },
   "writers": [
+    "Codex",
     "claude-opus-5",
-    "flatkey:gemini-4-neon",
-    "Codex"
+    "flatkey:gemini-4-neon"
   ],
   "scoreFloor": 90,
   "observationDays": [
@@ -71,6 +71,11 @@
     "hotspot-window": "Verify the event timestamp, distinct official and demand links and the original expiry. Keep unsupported, rejected and expired records out of the active count. Preserve history without automatic admission.",
     "article-cover": "Test the public image response in a browser on the intended origin. Preserve the approved original on the live site and use the local fallback if unavailable. Never proxy a blocked original or weaken browser protection.",
     "stage-template": "Verify which template the target host actually serves. Check the current locale on both screens with real published records. Preserve release scope and existing unrelated changes.",
-    "model-reading": "Verify same-language related reading independently from model eligibility. Keep unavailable model actions, prices and access decisions unchanged."
+    "model-reading": "Verify same-language related reading independently from model eligibility. Keep unavailable model actions, prices and access decisions unchanged.",
+    "library-source": "Use the existing 11:00 review before its workday check. Read both final GSC views for each date. Preserve prior days and reconcile missing, truncated, changed or duplicate evidence. Never count a missing query as zero.",
+    "empty-workday": "Report a missing or empty date directory as missing evidence. Keep the quality log readable before the first collection without claiming source coverage.",
+    "ai-handoff": "Preserve verified work and reconcile pending usage before any fallback. Run Codex, then local Claude, then Flatkey CLI Neon within prior authorization. Keep the article and reviewer runs separate.",
+    "case-denominator": "Keep each calculation tied to its stated outcome. Distinguish correct routing, successful resolution and accepted responses. Verify every unit, source, sample and cost denominator in the actual draft.",
+    "target-evidence": "Compare same-country original task and publication URLs with actual GSC pages first. Keep related catalog URLs separate and preserve raw fragment evidence."
   }
 }

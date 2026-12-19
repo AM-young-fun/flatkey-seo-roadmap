@@ -1,6 +1,6 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from "react";
-import {Archive,ChevronLeft,ChevronRight,X,ArrowRight,Search} from "lucide-react";
+import {Library,Archive,ChevronLeft,ChevronRight,X,ArrowRight,Search} from "lucide-react";
 import Link from "./AppLink";
 import {HeatMark} from "./HeatMark";
 import { SeoAnchor } from "./SeoAnchor";
@@ -40,7 +40,7 @@ function Stats({value}:{value:Totals}){
  const lines=[["计划合计",value.total],["新增",value.added],["顺延",value.carry],["已完成",value.done],["剩余",value.open]];
  return <dl className={s.stats}>{lines.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 }
-function Detail({row,dismiss}:{row:Row;dismiss:()=>void}){
+function Detail({row,dismiss,week}:{row:Row;dismiss:()=>void;week:string}){
  const panel=useRef<HTMLDialogElement>(null);
  useEffect(()=>{const node=panel.current;if(!node)return;node.showModal();return ()=>node.close();},[]);
  return <dialog ref={panel} aria-label="计划详情" className={s.drawer} onCancel={dismiss} onClick={e=>{if(e.target===panel.current)dismiss()}}>
@@ -49,6 +49,7 @@ function Detail({row,dismiss}:{row:Row;dismiss:()=>void}){
    {row.carried&&<p>自 {row.original} 顺延，沿用原任务。</p>}
    {row.url&&<p><SeoAnchor href={row.url} target="_blank" rel="noreferrer">{row.url}</SeoAnchor></p>}
    <dl>{row.detail.map((x,i)=><div key={i}><dt>{x.label}</dt><dd>{x.url?<SeoAnchor href={x.url} target="_blank" rel="noreferrer">{x.value}</SeoAnchor>:x.value}</dd></div>)}</dl>
+   {row.kind==="keyword"&&row.keyword&&<Link className={s.more} href={"/opportunities?"+new URLSearchParams({view:"library",scope:"all",exact:"1",q:row.keyword,...(/^[A-Z]{2}$/.test(row.country)?{country:row.country}:{}),planWeek:week}).toString()}>查看原词表现 <ArrowRight size={14}/></Link>}
    {row.href&&<Link className={s.more} href={row.href}>打开原记录 <ArrowRight size={14}/></Link>}
   </section>
  </dialog>
@@ -78,7 +79,10 @@ function Overview({data,open}:{data:Data;open:(r:Row)=>void}){
  const week=data.window.start;
  const publish=data.published;
  return <>
- <div className={s.board}><div className={s.flex}><h2>每周计划</h2><span>北京时间</span></div>
+ <div className={s.board}><div className={s.flex}><h2>每周计划</h2><div className={s.controls}>
+    <Link className={s.more} href={"/opportunities?view=library&filter=heat&planWeek="+week}><HeatMark size={16}/>热门原词</Link>
+    <Link className={s.more} href={"/opportunities?view=library&planWeek="+week}><Library size={15}/>总词库</Link>
+    <span>北京时间</span></div></div>
   {(["keywords","backlinks"] as const).map(v=><Link className={s.group} key={v} href={paths[v]+"?planWeek="+week}>
     <b>{views[v]}</b>{data[v==="backlinks"?"links":"keywords"]?<Stats value={data[v==="backlinks"?"links":"keywords"]!}/>:<span>记录未读到</span>}<ChevronRight size={16}/>
   </Link>)}
@@ -147,8 +151,9 @@ export function WeeklyBoard({view,initialWeek,initialSection="",initialHot=false
    <div className={s.sub}>{full(week)}</div>
    {view==="keywords"&&<div className={s.controls} aria-label="关键词视图">
     {[["","周计划"],["assets","上线页面"],["inventory","资产历史"],["issues","异常"]].map(([key,val])=><button key={key} aria-pressed={section===key} onClick={()=>select(week,key)}>{val}</button>)}
+    <Link className={s.more} href={"/opportunities?view=library&planWeek="+week}><Library size={16}/>总词库</Link>
     <Link className={[s.more,s.hotLink].join(" ")} href={"/opportunities?tab=hotspots&planWeek="+week}><HeatMark size={16}/>热点与选题</Link>
-    <Link className={s.more} href={"/opportunities?view=targets&planWeek="+week}>全部原词</Link>
+    <Link className={s.more} href={"/opportunities?view=targets&planWeek="+week}>已确认目标</Link>
    </div>}
    {error?<p role="alert">{error}<button onClick={retry}>重试</button></p>:view==="overview"?(data?<Overview data={data} open={setDetail}/>:<p role="status">正在读取周计划…</p>):<>
    {links&&<div className={s.controls}><button aria-pressed={!section} onClick={()=>select(week,"")}>周计划</button><button aria-pressed={section==="unplanned"} onClick={()=>select(week,"unplanned")}>待排期 {format(data?.unplanned)}</button></div>}
@@ -185,5 +190,5 @@ export function WeeklyBoard({view,initialWeek,initialSection="",initialHot=false
       {data.index} / {Math.ceil(data.total/data.size)}<button disabled={data.index*data.size>=data.total} onClick={()=>setPage(data.index+1)} aria-label="下一页"><ChevronRight size={15}/></button></div>}
    </div></>}
   </section>
- </div>{detail&&<Detail row={detail} dismiss={()=>setDetail(null)}/>}</main>
+ </div>{detail&&<Detail row={detail} week={week} dismiss={()=>setDetail(null)}/>}</main>
 }

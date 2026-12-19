@@ -1,0 +1,137 @@
+import "server-only";
+import { readFile, readdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { join,isAbsolute } from "node:path";
+import { KIND, shift, validateDay, validDay, type KeywordDay } from "../../../scripts/lib/keyword-day.cjs";
+import { prisma } from "../prisma";
+import { buildLibrary, type Source, type Library } from "../keyword-library";
+import { catalogWorkspace } from "../growth-keyword-catalog";
+import { approvedCaptureRankedWords } from "../approved-weekly-keyword-capture";
+import { loadNovemberSecondKeywordCapture } from "./approved-weekly-keyword-capture";
+import { loadGrowthDashboardWorkspace } from "./growth-workspace";
+import { loadGrowthHotspotView } from "./growth-hotspots";
+import { loadWorkflowSnapshot } from "./seo-workflow";
+
+function previewDir() {
+  const dir=process.env.SEO_KEYWORD_LIBRARY_DIR || join(process.cwd(),".local","seo-rank-loop","keyword-library");
+  if (!isAbsolute(dir)) throw Error("invalid_preview");
+  return dir;
+}
+type Draft = NonNullable<Source["drafts"]>[number] & {releaseAllowed:boolean; evidenceHash:string; observedAt:string; reviewDigest?:string};
+async function readDrafts(dir:string,warnings:string[]) {
+  const records:Draft[]=[];
+  const names=await readdir(dir).catch((e:NodeJS.ErrnoException)=>{
+    if(e.code!=="ENOENT") warnings.push("本地样稿索引未读到");
+    return [] as string[];
+  });
+  for (const file of names.filter(n=>/^[0-9a-f]{64}\.json$/.test(n))) {
+    try {
+      const data=JSON.parse(await readFile(join(dir,file),"utf8")) as Draft;
+      const {observedAt,...body}=data;
+      const hash=createHash("sha256").update(JSON.stringify(body,Object.keys(body).sort())).digest("hex");
+      if (file!==hash+".json" || !Number.isFinite(Date.parse(observedAt)) || data.releaseAllowed!==false ||
+        !/^[0-9a-f]{64}$/.test(data.evidenceHash) || !/^sha256:[0-9a-f]{64}$/.test(data.version) ||
+        !["en-US","es-ES","pt-BR"].includes(data.language) || data.language.slice(-2)!==data.country ||
+        !data.taskId || !data.query || !["pending","held","revise"].includes(data.state||"")) throw Error();
+      records.push(data);
+    } catch { warnings.push("部分样稿关联待核"); }
+  }
+  return records.sort((a,b)=>Date.parse(b.observedAt)-Date.parse(a.observedAt));
+}
+async function savedCatalog(dir:string,warnings:string[]) {
+  const given=await readFile(join(dir,"catalog.json"),"utf8").catch((e:NodeJS.ErrnoException)=>{
+    if(e.code!=="ENOENT")throw e;
+    return null;
+  });
+  if(given) {
+    const data=JSON.parse(given) as Source;
+    if(!Array.isArray(data.targets))throw Error("invalid_catalog");
+    return data;
+  }
+  if(process.env.SEO_KEYWORD_LIBRARY_DIR) throw Error("missing_catalog");
+  const base=join(dir,"..","data");
+  const dates=(await readdir(base)).filter(validDay).sort().reverse();
+  const source:Source={targets:[],asOf:null};
+  for(const d of dates) {
+    if(!source.asOf) {
+      const saved=await readFile(join(base,d,"catalog.json"),"utf8").then(raw=>JSON.parse(raw)).catch(()=>null);
+      if(saved?.readAt&&Array.isArray(saved.targets)) {
+        source.asOf=saved.readAt;
+        source.targets=saved.targets;
+      }
+    }
+    if(!source.signals) {
+      const signals=await readFile(join(base,d,"blog-search-evidence.json"),"utf8").then(raw=>JSON.parse(raw)).catch(()=>null);
+      if(Array.isArray(signals?.signals)) source.signals=signals.signals;
+    }
+    if(source.asOf&&source.signals)break;
+  }
+  if(!source.asOf) warnings.push("目标词库未读到");
+  return source;
+}
+async function readCatalog(local:boolean, warnings:string[]): Promise<Source> {
+  if (local) {
+    const dir=previewDir();
+    const [catalog,drafts]=await Promise.all([savedCatalog(dir,warnings),readDrafts(join(dir,"drafts"),warnings)]);
+    return {...catalog,drafts:[...drafts,...(catalog.drafts||[])]};
+  }
+  const [base,hotspots,capture]=await Promise.all([
+    loadGrowthDashboardWorkspace(false,new Date(),"flatkey.ai"),
+    loadGrowthHotspotView(false).catch(()=>null), loadNovemberSecondKeywordCapture().catch(()=>null),
+  ]);
+  if (!hotspots) warnings.push("热点记录未读到");
+  if (!capture?.complete) warnings.push("历史排名记录未读齐");
+  const workspace=catalogWorkspace(base,hotspots?.items||[],capture?.complete?approvedCaptureRankedWords(capture):[]);
+  const all=new Map(base.targets.map(t=>[t.id,t]));
+  for(const t of workspace.targets)all.set(t.id,t);
+  return { targets:[...all.values()], topics:workspace.topics, asOf:workspace.generatedAt };
+}
+async function readDays(local:boolean, warnings:string[]):Promise<KeywordDay[]> {
+  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"}).format(new Date());
+  let rows: {date:string;payload:unknown}[];
+  if (local) {
+    const dir=join(previewDir(),"days");
+    const dated=(await readdir(dir)).filter(file=>file.endsWith(".json") && validDay(file.slice(0,-5)) && file.slice(0,-5)<today).sort().slice(-28);
+    rows=await Promise.all(dated.map(async file=>({date:file.slice(0,-5),
+      payload:await readFile(join(dir,file),"utf8").then(s=>JSON.parse(s)).catch(()=>null)})));
+  } else {
+    rows=await prisma.seoAnalyticsDay.findMany({ where:{kind:KIND,complete:true,date:{lt:today}},
+      orderBy:{date:"desc"},take:28,select:{date:true,payload:true} });
+  }
+  const usable:KeywordDay[]=[];
+  for (const row of rows) {
+    try {
+      const day=validateDay(row.payload);
+      if (day.date !== row.date) throw Error("date_mismatch");
+      usable.push(day);
+    } catch { warnings.push("有日期未通过 GSC 校验"); }
+  }
+  const end=usable.map(d=>d.date).sort().at(-1);
+  if (!end) warnings.push("还没有 GSC 定稿记录");
+  else if (end<shift(today,-3)) warnings.push("近期 GSC 数据待更新");
+  return usable;
+}
+async function readLibrary(local:boolean) {
+  const warnings:string[]=[];
+  const [catalog,workflow,days]=await Promise.allSettled([
+    readCatalog(local,warnings),loadWorkflowSnapshot({allHistory:true},local),readDays(local,warnings),
+  ]);
+  if (catalog.status==="rejected") warnings.push("目标词库未读到");
+  if (workflow.status==="rejected") warnings.push("任务与交付记录未读到");
+  if (days.status==="rejected") warnings.push("GSC 数据未读到");
+  if (catalog.status==="rejected" && workflow.status==="rejected" && days.status==="rejected") throw Error("unavailable");
+  return buildLibrary(days.status==="fulfilled"?days.value:[],catalog.status==="fulfilled"?catalog.value:{targets:[],asOf:null},
+    workflow.status==="fulfilled"?workflow.value:undefined,[...new Set(warnings)],local);
+}
+// Internal process cache is keyed by the storage context and never bypasses the
+// per-request login check. No user request triggers GSC, SERP or external writes.
+const cache = new Map<string,{ at:number; value:Promise<Library> }>();
+export function loadKeywordLibrary(local:boolean) {
+  const key=local ? previewDir() + "\n" + (process.env.SEO_WORKFLOW_PREVIEW_DIR||"") : "database";
+  const now=Date.now(), saved=cache.get(key);
+  if (saved && now-saved.at<60_000) return saved.value;
+  const value=readLibrary(local);
+  cache.set(key,{at:now,value});
+  void value.catch(()=>{if(cache.get(key)?.value===value)cache.delete(key);});
+  return value;
+}

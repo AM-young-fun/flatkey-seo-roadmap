@@ -142,7 +142,11 @@ def main():
     try:
         if args.action=="sync":
             d=LOOP/"data"/args.day
-            if not d.is_dir(): raise ValueError("no dated evidence directory")
+            if not d.is_dir() or not any(p.is_file() and not p.is_symlink() for p in d.glob("*.json")):
+                db.scan(args.job, "input", {"issues":[{"id":args.day, "code":"empty-workday"}]}, args.day)
+                db.render()
+                print(canonical({**db.readback(), "evidenceDay":args.day, "sourceStatus":"missing"}))
+                return
             from topic_coverage import collect
             try:
                 collect(args.day, LOOP, db, atomic)
