@@ -56,8 +56,8 @@ test('the 1000-word calendar replaces the active cohort only after exact validat
  assert.equal(quarterPlanningStoredSchema.safeParse(frozen).success,false,'public holidays remain invalid');
  assert.throws(()=>mutate(legacy,'save_quarter_plan',{plan:historical}),{code:'quarter_research_language_totals'});
  const mixed = structuredClone(source);
- mixed.targets[0].country = 'BR';
- mixed.targets[0].language = 'pt-BR';
+ mixed.targets[0].country = 'JP';
+ mixed.targets[0].language = 'ja';
  assert.throws(()=>mutate(legacy,'save_quarter_plan',{plan:{...research,sourceVersion:growthWorkspaceIdentity(mixed)}}, mixed),{code:'keyword_language_scope'});
  const researchDraft = mutate(legacy,'save_quarter_plan',{plan:research});
  assert.equal(researchDraft.quarterPlanning.plan.calendar.length,1000);

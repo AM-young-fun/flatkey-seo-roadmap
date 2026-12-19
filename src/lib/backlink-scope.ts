@@ -6,7 +6,7 @@ export type LinkComparison = {
 };
 export type GoogleSnapshot = {
   keyword: string;
-  market: "US" | "ES";
+  market: "US" | "ES" | "BR";
   queryUrl: string;
   checkedAt: string;
   pages: { position: number; url: string }[];
@@ -18,7 +18,7 @@ export type SearchReceipt = {
   pages:{position:number;url:string;comparison?:LinkComparison}[];
 };
 export type TrackedRank = {
-  market:"US"|"ES"; keyword:string; url:string; position:number; period:string; checkedAt:string; evidenceId:string;
+  market:"US"|"ES"|"BR"; keyword:string; url:string; position:number; period:string; checkedAt:string; evidenceId:string;
 };
 export type LandingCheck = { checkedAt:string; status:number; canonical:boolean; indexable:boolean; language:boolean };
 export function landingIssue(t:BacklinkTarget) {
@@ -76,7 +76,7 @@ export function isTopTen(t:BacklinkTarget) {
 }
 export function inCoverage(t:BacklinkTarget) {
   const dest=page(t.url);
-  return t.market!=="BR" && byCountry[t.market]===t.language && dest?.lang===t.language && !dest.home
+  return byCountry[t.market]===t.language && dest?.lang===t.language && !dest.home
     && (t.core || isTopTen(t) || Boolean(t.previousRank));
 }
 
@@ -105,7 +105,7 @@ function trackedKey(t:Pick<BacklinkTarget,"market"|"keyword"|"url">) {
 export function captureRanks(scope:BacklinkScopeData, saved:TrackedRank[] = []) {
   const ranks=new Map(saved.map(t=>[trackedKey(t),t]));
   for (const t of scope.targets) {
-    if (!inCoverage(t) || t.market==="BR" || !isTopTen(t) || !t.position || !t.checkedAt ||
+    if (!inCoverage(t) || !isTopTen(t) || !t.position || !t.checkedAt ||
         !t.evidenceId || !t.period || t.period!==scope.period) continue;
     const key=trackedKey(t);
     if ((ranks.get(key)?.checkedAt??"")>=t.checkedAt) continue;
@@ -219,6 +219,13 @@ export function competitorIssue(item:Entry, target?:BacklinkTarget) {
   return referenceIssue(sample,ranked.url,item.channel==="free");
 }
 
+function localeName(language?: string, override?:string) {
+  if(!language || language==="unknown" || language==="both") return "";
+  const value=language==="other"?override?.trim():language;
+  if(!value||!/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/i.test(value)||/^(und|mul|zxx)(-|$)/i.test(value))return "";
+  try{return Intl.getCanonicalLocales(value)[0]||"";}catch{return "";}
+}
+
 function screeningIssue(item:Entry, t:BacklinkTarget, check?:Screening) {
   if (item.channel!=="free") return "当前仅筛免费自荐，其他渠道保留原流程";
   if (item.priceCents || item.expenses?.some(e=>e.state!=="cancelled")) return "存在报价或费用";
@@ -231,8 +238,10 @@ function screeningIssue(item:Entry, t:BacklinkTarget, check?:Screening) {
     return "账号提交和 PR 需核对登录方式";
   if (!check.industry || ["unknown","other"].includes(check.industry)) return "待确认行业相关性";
   if (check.destination!=="deep") return "未确认可添加指定内页的直接链接";
-  if (check.language!==t.language && check.language!=="both") return "渠道语言与目标不符或尚未核实";
-  if (!item.draft.trim() || check.draftLanguage!==t.language) return "请核对与目标同语种的稿件";
+  const sourceLanguage=localeName(check.language,check.sourceLocale);
+  const draftLanguage=localeName(check.draftLanguage,check.draftLocale);
+  if (check.language!=="both"&&!sourceLanguage) return "待核实来源语种";
+  if (!item.draft.trim() || !draftLanguage || (check.language==="both" ? !["en","es"].includes(draftLanguage) : draftLanguage!==sourceLanguage)) return "请核对与来源站同语种的稿件";
   if (!item.contact.trim() || !item.pitch.trim()) return "缺少联系入口或推荐理由";
   if (check.indexing==="noindex") return "示例页禁止索引";
   if (check.rel==="sponsored" || check.rel==="both") return "示例为赞助链接，需另核免费入口";
@@ -261,12 +270,11 @@ export function classifyBacklink(item:Entry,scope?:BacklinkScopeData) {
   if (!dest) reason="请核对正式网址";
   else if (dest.home) reason="首页曝光单列，不计入内页覆盖";
   else if (item.category==="gpu" || (target && targetCategory(target)==="gpu")) reason="GPU 只准备建联资料";
-  else if (item.market==="BR") reason="巴西葡语仅供参考";
-  else if (item.market==="GLOBAL") reason="全球渠道尚未绑定美国英语或西班牙西语";
+  else if (item.market==="GLOBAL") reason="全球渠道尚未绑定美国英语、西班牙西语或巴西葡语";
   else if (byCountry[item.market]!==dest.lang) reason="页面语种和目标市场不符";
   else if (!scope) reason="选词依据暂不可用";
   else if (!target) reason=related?.length?"请核对原词的目标页":"未找到同市场的确切原词";
-  else if (!inFocus(target)) reason="仅限英语或西语核心词和自然前十词";
+  else if (!inFocus(target)) reason="仅限英西葡核心词和自然前十词";
   else if (landingIssue(target)) reason="先复核目标页 · "+landingIssue(target);
   else if (secondary.length!==(item.relatedKeywords?.length??0)) reason="关联词须去重并与主词同市场、同目标页";
   else reason=competitorIssue(item,target)||screeningIssue(item,target,item.profile?.screening);

@@ -11,9 +11,12 @@ import os
 from pathlib import Path
 import re
 import unicodedata
+import sys
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parents[1]/"scripts/seo-loop"))
+from flatkey_blog import MARKETS as BLOG_MARKETS, base as lang_base, blog_language, blog_task, market_ok
 SITE = "https://flatkey.ai"
 MARKETS = dict(usa="US", esp="ES", bra="BR", jpn="JP", fra="FR", deu="DE", idn="ID",
                vnm="VN", sgp="SG", rus="RU", chn="CN")
@@ -30,6 +33,9 @@ def dump(path,obj):
     tmp.write_text(json.dumps(obj,ensure_ascii=False,sort_keys=True,indent=1)+"\n")
     tmp.chmod(0o600)
     tmp.replace(path)
+    if path.parent.parent==ROOT/"data" and isinstance(obj,dict) and any(key in obj for key in ("actions","issues","errors","violations","failures","blockers")):
+        from quality import register_report
+        register_report(obj,path.stem,path.parent.name)
 def clean(word):
     return " ".join(unicodedata.normalize("NFKC",word).casefold().split())
 def proper(url):
@@ -77,7 +83,8 @@ def allowed(tag):
     return isinstance(tag,str) and bool(re.fullmatch(r"(?:en|es)(?:[-_](?:[A-Z]{2}|[0-9]{3}))?",tag,re.I))
 
 def planned(ts):
-    return [t for t in ts if allowed(t.get("language")) and compatible(t.get("keyword") or "")]
+    return [t for t in ts if (market_ok(t) if blog_task(t) else allowed(t.get("language")))
+            and compatible(t.get("keyword") or "")]
 
 def repeated_window(root,gsc):
     # One report per run day, but a repeated GSC cutoff is not a fresh measurement.
@@ -394,22 +401,23 @@ def bundle(base,day):
     active=[t for t in tasks if t["status"] not in ("verified","rejected","cancelled")]
     groups=collections.defaultdict(list)
     for t in tasks:groups[t["dueDate"]].append(t)
-    deliveries=[t for t in week["flatkeyTasks"] if t.get("pageFollowUp") and not allowed(t.get("language")) and t["status"] not in ("verified","rejected","cancelled")]
-    activeLanguages=collections.Counter(t["language"] for t in active)
-    secs=[section("英西语执行范围",f"下周待跟进 {len(active)} 项，其中英语 {activeLanguages['en']} 项，西语 {activeLanguages['es-ES']} 项。另有 {len(deliveries)} 项多语交付。源页发布后按各站支持语言逐项补齐。"),
-          section("原计划与交付",f"{week['planId'] or '下一周暂缺原排期'} · 版本 {week['version']} · 读回 {week['status']}。全站英西语 {len(planned(week['tasks']))} 项，Flatkey {len(tasks)} 项，已验收 {stages['verified']} 项。原有交付日、发布权限及所有审批保持。")]
+    deliveries=[t for t in week["flatkeyTasks"] if not blog_task(t) and t.get("pageFollowUp") and not allowed(t.get("language")) and t["status"] not in ("verified","rejected","cancelled")]
+    activeLanguages=collections.Counter(lang_base(t["language"]) for t in active)
+    secs=[section("执行范围",f"下周待跟进 {len(active)} 项，其中英语 {activeLanguages['en']} 项，西语 {activeLanguages['es']} 项，葡语博客 {activeLanguages['pt']} 项。另有 {len(deliveries)} 项非博客多语交付。"),
+          section("原计划与交付",f"{week['planId'] or '下一周暂缺原排期'} · 版本 {week['version']} · 读回 {week['status']}。范围内共 {len(planned(week['tasks']))} 项，Flatkey {len(tasks)} 项，已验收 {stages['verified']} 项。原有交付日、发布权限及所有审批保持。")]
     for d,ts in sorted(groups.items(),key=lambda a:a[0] or ''):
         secs.append(section((d or "待核日期")+f" · {len(ts)} 项","、".join(t["keyword"] or t["title"] for t in ts if t["status"]!="verified") or "本日事项已验收。"))
     candidates=[a for a in entry["actions"] if not a["taskId"]]
     secs.append(section("新增建议",f"{len(candidates)} 个方向尚未匹配唯一原单。先查原页、待审和预留意图。研究通过后再分配确认可用的名额，热点走独立通道。"))
     actions=[action("周计划审核","核定下周安排与增量研究",f"原计划待跟进 {len(active)} 项，增量线索 {len(candidates)} 项。","对照正式排期与周四复盘，确认应沿原任务补证的页面、独立加推及需调整的事项。选择跟进不会自动发布或改期。",key=week["start"])]
     for t in active:
-        actions.append(action("原排期",t["title"],f"{t['dueDate']} · {t['country']} · {t['status']} · {t['keyword'] or '待核原词'}",
+        language=f"页面 {t['language']} · 原词语言 {t.get('wordLanguage') or '待核'} · " if blog_task(t) else ""
+        actions.append(action("原排期",t["title"],f"{t['dueDate']} · {t['country']} · {language}{t['status']} · {t['keyword'] or '待核原词'}",
            '沿原任务核搜索意图、模板、内链和转化路径。上线后把确切版本和 7 / 14 / 28 天效果回填原单。',t['pageUrl'] if proper(t['pageUrl']) else None,t['id']))
     for t in deliveries:
         actions.append(action("多语交付",t["title"],f"{t['dueDate']} · {t['language']} · 保留原本地化工作",
             "沿原页核译文与原任务、真实交互、规范网址及双端页面。通过后沿原审批交付，不新增关键词名额。",t["pageUrl"] if proper(t["pageUrl"]) else None,t["id"]))
-    result=report(day,"-weekly","下周排期与增长建议",f"英西语待做 {len(active)} 项 · 多语言交付 {len(deliveries)} 项 · 已验收 {stages['verified']} 项",
+    result=report(day,"-weekly","下周排期与增长建议",f"待做 {len(active)} 项 · 非博客多语言交付 {len(deliveries)} 项 · 已验收 {stages['verified']} 项",
                   f"北京 {week['start']} 至 {week['end']} · 周五至周四",secs,actions)
     # Keep the current week's manually reviewed shortlist when the timetable refreshes.
     review=weekly_review(root,week["start"])
@@ -418,9 +426,9 @@ def bundle(base,day):
         existing={clean(t["keyword"]) for t in tasks if t.get("keyword")}
         addresses={a["url"] for a in entry["actions"] if a.get("url")}
         extras=[item for item in shortlist if proper(item.get("url"))
-                and allowed(locale(item["url"])) and compatible(item["title"])
+                and (blog_language(item["url"]) in BLOG_MARKETS if blog_language(item["url"]) else allowed(locale(item["url"]))) and compatible(item["title"])
                 and clean(item["title"]) not in existing and item["url"] not in addresses]
-        result["sections"].append(section("候选研究与正式排期",f"{reviewed} 复核的清单与当期周计划内原词及巡检跟进网址去重后，另有 {len(extras)} 个英西语原页研究方向。均未占用交付名额，先核同市场前十和已上线版本。"))
+        result["sections"].append(section("候选研究与正式排期",f"{reviewed} 复核的清单与当期周计划内原词及巡检跟进网址去重后，另有 {len(extras)} 个原页研究方向。均未占用交付名额，先核同市场前十和已上线版本。"))
         result["actions"].extend(extras)
     write_weekly(root,result)
     # Model examples and Astra releases require the independent asset_review.py checks.

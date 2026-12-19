@@ -88,7 +88,7 @@ async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = 
         ), '[]'::jsonb)) AS "normalizedJson"
     FROM "SerpMonitorTask" t JOIN "SerpMonitorRun" r ON r.id = t."runId" WHERE t."checkedAt" IS NOT NULL
       ${cutoff ? Prisma.sql`AND t."checkedAt" BETWEEN ${cutoff} AND ${asOf}` : Prisma.empty}
-      ${backlinkPeriod ? Prisma.sql`AND r."periodKey" = ${backlinkPeriod.key} AND t.region IN ('US', 'ES')
+      ${backlinkPeriod ? Prisma.sql`AND r."periodKey" = ${backlinkPeriod.key} AND t.region IN ('US', 'ES', 'BR')
         AND t."checkedAt" >= ${new Date(backlinkPeriod.dueAt)}` : Prisma.empty}
       ${taskIds ? Prisma.sql`AND t.id IN (${Prisma.join(taskIds)})` : Prisma.empty}
     ORDER BY t."checkedAt" DESC, t.id

@@ -3,6 +3,7 @@ import datetime as dt
 import json
 import subprocess
 from analyze import SITE, ROOT, action, section, dump, proper, value, report, locale, digest
+from flatkey_blog import blog_language, expected_languages
 
 labels=dict(en="英语",es="西语",ja="日语",pt="葡语",zh="中文",de="德语",fr="法语",ru="俄语",id="印尼语",vi="越南语")
 
@@ -101,7 +102,7 @@ def previous_pending(folder):
     for url,row in value(prior)["rows"].items():
         if (not proper(url) or url!=row.get("url") or code(row.get("language"))!=locale(url)
                 or not row.get("sourceId") or not row.get("taskId") or not row.get("publishedAt")
-                or set(row["versions"])==set(labels)):continue
+                or expected_languages(row,labels).issubset(row["versions"])):continue
         if not row.get("sourceWeeks"):
             # Before weekStart was saved on each receipt, use the original three
             # buckets for one ID-based reconciliation, never a guessed week.
@@ -203,7 +204,8 @@ def bind_deliveries(rows,pubs,receipts):
             if current.get("weekStart"):weeks.add(current["weekStart"])
             confirmed[lang]=dict(version_info(entry),cmsId=write["sourceId"])
         else:
-            if (set(confirmed)==set(labels) and len({e["cmsId"] for e in confirmed.values()})==len(labels)
+            required=expected_languages(row,labels)
+            if (required and required.issubset(confirmed) and len({e["cmsId"] for e in confirmed.values()})==len(confirmed)
                 and confirmed[locale(row["url"])]["id"]==row["sourceId"]
                 and confirmed[locale(row["url"])]["url"]==row["url"]):
                 row.update(versions=confirmed,deliveryReceipt=path,sourceWeeks=sorted(weeks))
@@ -264,9 +266,12 @@ def audit(today):
     for u,row in rows.items():
         found={lang:v for (k,lang),v in candidates.items() if k==u and live(v,lang,proof[v])}
         present=set(found)|set(row["versions"])
-        missing=[k for k in labels if k not in present]
-        row.update(publicChecks=found,missing=missing,inSitemap=u in pages)
+        required=expected_languages(row,labels)
+        missing=[k for k in labels if k in required and k not in present]
+        row.update(publicChecks=found,missing=missing,inSitemap=u in pages,coverageLanguages=sorted(required))
         row["languages"]=classify(row,proof,pages)
+        # Retain every observation, but never turn an excluded locale into a work order.
+        found={k:v for k,v in found.items() if k in required}
         if not missing and not found:continue
         noProof="、".join(labels[c] for c in missing)
         if not live(u,code(row["language"]),proof.get(u,{})):
@@ -284,7 +289,7 @@ def audit(today):
             note=f"原页有更新，检测到 {linked} 个语言链接。旧版回执不证明新版已同步。"+note
         for status,title in [("url_missing","原地址已返回 404 或 410"),
                              ("prior_version","仅有旧版验收"),("listed_only","仅有语言链接与站点地图")]:
-            names=[labels[k] for k,rec in row["languages"].items() if rec["state"]==status]
+            names=[labels[k] for k,rec in row["languages"].items() if k in required and rec["state"]==status]
             if names:note+=title+"的语种为"+"、".join(names)+"。"
         task=row.get("taskId")
         target=planned.get(row.get("targetTask"))
@@ -296,13 +301,15 @@ def audit(today):
             note+=" 已关联"+labels[locale(row["target"])]+"本地化原任务，其他语种各自核验。"
         label=proof.get(u,{}).get("h1") or u.replace(SITE,"")
         kind="热点 · 多语交付" if row["role"]=="hotspot" else "多语交付"
-        tasks.append(action(kind,label,note,
-            "先核原 CMS 语言组和已发地址，避免重复译稿。沿源页逐语种补译、校验数字与示例、同语内链、规范链接和双端页面。按原权限送审并逐项回写。",u,task,key=u))
+        step=("博客只核英、西、葡语的原词、当地搜索需求及原版本。保留其他语言，缺回执不自动补写或发布。"
+              if blog_language(u) else "先核原 CMS 语言组和已发地址，避免重复译稿。沿源页逐语种补译、校验数字与示例、同语内链、规范链接和双端页面。按原权限送审并逐项回写。")
+        tasks.append(action(kind,label,note,step,u,task,key=u))
     dump(folder/"locale-evidence.json",dict(checkedAt=dt.datetime.now(dt.timezone.utc).isoformat(),rows=rows,proof=proof,withdrawn=withdrawn))
-    done=sum(set(r["versions"])==expected for r in rows.values())
+    scoped=[r for r in rows.values() if r["coverageLanguages"]]
+    done=sum(set(r["coverageLanguages"]).issubset(r["versions"]) for r in scoped)
     archived=sum(len(r["versions"]) for r in rows.values())
-    updates=sum(r.get("kind")=="optimization" and set(r["versions"])!=expected for r in rows.values())
-    summary=f"{len(rows)} 个源页及更新页 · {done} 个有全语种验收回执 · {len(tasks)} 个待核对"
+    updates=sum(r.get("kind")=="optimization" and not set(r["coverageLanguages"]).issubset(r["versions"]) for r in scoped)
+    summary=f"{len(scoped)} 个范围内源页及更新页 · {done} 个回执齐全 · {len(tasks)} 个待核对"
     parts=[]
     for i in range(0,max(1,len(tasks)),60):
         part="locales"+("-"+str(1+i//60) if i else "")
@@ -311,7 +318,7 @@ def audit(today):
         from followup_evidence import with_review
         dump(folder/(part+".json"),with_review(folder,report(today,"-"+part,title,summary,
             "Flatkey · 当前工作周、跨周待核发布记录和专项复查地址",[
-            section("交付范围","、".join(labels.values())+"。选词以英语和西语为准，翻译沿原任务追踪，不另建外语选题。"),
+            section("交付范围","博客仅核英语、西语和葡语。其他页面继续核"+"、".join(labels.values())+"。历史页面与全部语言的监测记录保留。"),
             section("跨周复核",f"原发布周暂不可读 {sum(bool(r.get('unavailableWeeks')) for r in rows.values())} 项。另有 {len(withdrawn)} 项原发布已不在返回记录中，保留原编号待对账，不计为交付。"),
             section("待核范围",f"{updates} 个原页更新待对账，另有 {len(tasks)-updates} 个源页或专项页面待核。已有语言链接不等于译文与新版内容一致。未查到回执时先核原任务与 CMS，避免重复翻译。"),
             section("证据",f"已核到 {archived} 条原任务与版本回执。按源发布关联译稿，原页改版后单独复核同版同步。落地页仅按已验收的双向语言链接合并。公开地址检查仅核 HTTP、语言、标题、canonical 和索引指令。找不到证据时先复查 CMS，不直接判断译文不存在。")],tasks[i:i+60])))

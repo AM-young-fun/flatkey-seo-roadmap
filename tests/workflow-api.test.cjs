@@ -98,7 +98,7 @@ test("work task list filters matching content records before returning fixed ten
   for (let index = 0; index < 26; index++) {
     const id = `page-task-${String(index).padStart(2, "0")}`;
     const matching = index > 1 && index < 24;
-    const record = { ...task, id, weekStart, dueAt, kind: "landing", pageType: "landing", country: "US", language: "en",
+    const record = { ...task, id, weekStart, dueAt, kind: "landing", pageType: "tool", country: "US", language: "en",
       keyword: `gpu directory ${index}`, title: matching ? `Matching landing ${index}` : `Other task ${index}` };
     assert.equal((await post(mutation({ requestId: `add-${id}`, record }))).status, 200);
   }

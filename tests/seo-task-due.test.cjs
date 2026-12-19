@@ -120,7 +120,7 @@ test("Beijing 10:15 is the earliest production claim, even for overdue work", ()
   assert.equal(dueTasks(input, "blog", new Date("2026-11-23T02:15:00.000Z")).candidates.length, 1);
 });
 
-test("all supported language and main-market pairs can enter content production", () => {
+test("only the three confirmed language and main-market pairs enter blog production", () => {
   const pairs = [
     ["en", "US", "model pricing"], ["es-ES", "ES", "precio del modelo"],
     ["zh-CN", "SG", "模型价格"], ["ja", "JP", "モデル価格"],
@@ -130,7 +130,7 @@ test("all supported language and main-market pairs can enter content production"
   ];
   for (const [language, country, keyword] of pairs) {
     const row = task(`${language}-${country}`, "2026-11-25", { language, country, keyword });
-    assert.equal(dueTasks(snapshot([row]), "blog", instant("2026-11-25")).candidates.length, 1, `${language}/${country}`);
+    assert.equal(dueTasks(snapshot([row]), "blog", instant("2026-11-25")).candidates.length, ["en","es-ES","pt-BR"].includes(language) ? 1 : 0, `${language}/${country}`);
   }
   for (const [language, country] of [["ja", "US"], ["en", "JP"], ["ko", "KR"]]) {
     const row = task(`${language}-${country}`, "2026-11-25", { language, country, keyword: "model pricing" });
@@ -150,16 +150,16 @@ test("keyword claims use supported language/main-market pairs and keep maintenan
     task("conflict", day, { language: "en", keyword: "模型价格" }),
     task("no-language", day, { language: null, keywordId: "test" }),
     task("old-optimization", day, { kind: "optimization", country: "FR", language: "fr", keyword: "coût API" }),
-    task("old-landing", day, { kind: "landing", country: "FR", language: "fr", workflowContract: "growth-v1.5", keyword: "coût API", dueAt: "2026-11-27T00:00:00+08:00" }),
+    task("old-landing", day, { kind: "landing", pageType:"tool", country: "FR", language: "fr", workflowContract: "growth-v1.5", keyword: "coût API", dueAt: "2026-11-27T00:00:00+08:00" }),
     task("technical", day, { kind: "technical", country: "JP", language: "ja", keyword: "料金" }),
     task("no-keyword", day, { kind: "optimization", language: "pt-BR", keyword: null }),
     task("legacy-research", day, { kind: "research", country: "CN", language: "zh-CN", siteDomain: "rackrate.org", pageType: "tool", keyword: "接口费用" }),
   ];
   const input = snapshot(rows), before = structuredClone(input);
   const ids = scope => dueTasks(input, scope, instant("2026-11-27")).candidates.map(row => row.task.id);
-  assert.deepEqual(ids("blog"), ["en", "es", "old-failure", "pt", "hot"]);
-  assert.deepEqual(ids("optimization"), ["no-keyword", "old-optimization", "technical"]);
-  assert.deepEqual(ids("refresh"), ["legacy-refresh"]);
+  assert.deepEqual(ids("blog"), ["en", "es", "pt"]);
+  assert.deepEqual(ids("optimization"), ["technical"]);
+  assert.deepEqual(ids("refresh"), []);
   assert.deepEqual(ids("cluster"), []);
   assert.deepEqual(ids("landing"), ["old-landing"]);
   assert.equal(websiteTaskAllowed({ ...rows[2], status: "published" }), true);
@@ -170,12 +170,12 @@ test("a deferred supported-language task reserves today's production slot", () =
   const day = "2026-11-25";
   const tasks = [
     task("boost", day, { capacityClass: "authorized_weekly_growth_extra", keyword: "API pricing" }),
-    task("old", day, { country: "JP", language: "ja", keyword: "料金", dueAt: day + "T17:00:00+08:00" }),
+    task("old", day, { country: "BR", language: "pt-BR", keyword: "preço", dueAt: day + "T17:00:00+08:00" }),
   ];
   assert.deepEqual(dueTasks(snapshot(tasks), "blog", instant(day)).candidates.map(row => row.task.id), []);
 });
 
-test("content production admits all supported languages after task selection", () => {
+test("archived non-target sources cannot re-enter writing via historical publications", () => {
   const day = "2026-12-16";
   const source = task("source", day, { language: "ja", country: "JP", keyword: "モデルの価格", keywordId: "ja-source",
     pageUrl: "https://flatkey.ai/ja/blog/model-pricing", contentVersion: "v1", status: "drafting" });
@@ -194,11 +194,11 @@ test("content production admits all supported languages after task selection", (
   const ids = (scope, data = input) => dueTasks(data, scope, instant(day)).candidates.map(row => row.task.id);
   assert.deepEqual(ids("optimization"), ["links", "new-intent", "sync"]);
   assert.deepEqual(ids("refresh"), ["refresh"]);
-  assert.deepEqual(ids("blog"), ["new-keyword", "other-task", "source"]);
+  assert.deepEqual(ids("blog"), ["new-keyword"]);
   for (const patch of [{ contentVersion: "v2" }, { language: "en" }, { keyword: "changed" }, { kind: "translation" },
     { status: "failed" }, { pageUrl: "https://flatkey.ai/blog/api" }, { siteDomain: "modelfit.cc" }]) {
     assert.deepEqual(ids("blog", { ...input, publications: [{ ...receipt, ...patch }] }),
-      ["new-keyword", "other-task", "source"]);
+      ["new-keyword"]);
   }
   assert.deepEqual(input, before);
 });

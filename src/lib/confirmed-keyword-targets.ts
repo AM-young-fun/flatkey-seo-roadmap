@@ -31,7 +31,7 @@ export function confirmedKeywordPage(workspace: GrowthWorkspace, scheduled: Quar
   const sites = workspace.sites.filter(site => site.keywordGoals).map(({ name, domain }) => ({ name, domain }));
   const allowed = new Set(sites.map(item => item.domain));
   function add({ site, country, language, keyword }: Identity, origin: ConfirmedSource, url?: string) {
-    if (!allowed.has(site) || !keyword.trim() || !planningKeyword({ language, keyword }, scope.language)) return;
+    if (!allowed.has(site) || !keyword.trim() || !planningKeyword({ site, country, language, keyword }, scope.language)) return;
     const id = growthTargetId(site, keyword, country, language);
     const row: TargetRow = rows.get(id) ?? { id, site, country, language, keyword, sources: [], urls: [], publishedUrls: [],
       tasks: [], topicName: null, workState: "unknown" };

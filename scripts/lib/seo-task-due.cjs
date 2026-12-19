@@ -2,6 +2,7 @@ const { isSeoKeywordLanguage, isSeoKeywordText, isSeoKeywordWork, seoToolLocaliz
 const { isSeoWorkday } = require("./seo-workday.cjs");
 const { compareHotspotPriority } = require("./seo-hotspot-priority.cjs");
 
+const blogMarkets = require("./flatkey-blog-markets.json");
 const dayFormat = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" });
 const open = new Set(["planned", "researching", "ready", "drafting", "review_pending", "approved", "blocked", "failed"]);
 const isExtra = task => ["authorized_hotspot_extra", "authorized_weekly_growth_extra", "authorized_uncensored_extra"].includes(task.capacityClass);
@@ -31,6 +32,13 @@ function websiteTaskAllowed(task) {
       ![task.siteDomain, "www." + task.siteDomain].includes(url.hostname) || /^\/(?:api|console|router|admin|sign-in|sign-up)(?:\/|$)/.test(url.pathname)) return false;
   }
   const blog = task.kind === "blog" || task.pageType === "blog" || /\/(?:blog|blogs)(?:\/|$)/.test(url?.pathname || "");
+  if (blog && task.siteDomain === "flatkey.ai" && !["technical","review"].includes(task.kind)) {
+    const tag = task.language?.trim().toLowerCase().replace("_", "-");
+    const base = tag?.split("-")[0], market = blogMarkets[base];
+    const path = url?.pathname.match(/^\/(?:([a-z]{2})\/)?blogs?(?:\/|$)/i);
+    if (!market || !isSeoKeywordLanguage(tag) || tag.includes("-") && tag.split("-").at(-1)!==market.toLowerCase() ||
+        task.country && market!==task.country.toUpperCase() || path && (path[1]||"en")!==base) return false;
+  }
   return !blog || ["flatkey.ai", "modelfit.cc"].includes(task.siteDomain);
 }
 const scopes = {
@@ -70,11 +78,10 @@ function productionKeywordText(keyword, language) {
   if (typeof keyword !== "string") return false;
   const normalized = keyword.normalize("NFKC").trim();
   if (!normalized || normalized.length > 500 || /[\p{Cc}\p{Cs}]/u.test(normalized)) return false;
-  return !["en", "es"].includes(language) || isSeoKeywordText(normalized);
+  return !["en", "es", "pt"].includes(language) || isSeoKeywordText(normalized);
 }
 
-// Production covers every supported locale. Independent keyword research keeps
-// its separate English/Spanish rule in the shared keyword-scope helper.
+// Blog writing eligibility is separate from all-language technical and historical checks.
 function eligibleForProduction(task, publications) {
   if (!websiteTaskAllowed(task)) return false;
   if (reservedToolLocalizations.has(task.id) && !seoToolLocalizationSource(task)) return false;

@@ -36,7 +36,13 @@ test("versioned client contract exactly matches the selected current server sche
   const maintenanceChunks = maintenanceAst.statements.filter(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(row => maintenanceNames.has(row.name.getText(maintenanceAst)))).map(node => node.getText(maintenanceAst));
   assert.equal(maintenanceChunks.length, maintenanceNames.size);
   const maintenanceBlock = 'const { maintenanceWorkClassSchema, maintenancePlanSchema } = (() => {\n' + maintenanceChunks.join('\n') + '\nreturn { maintenanceWorkClassSchema, maintenancePlanSchema };\n})();';
-  const contract = [...marketChunks, maintenanceBlock, ...chunks].join("\n");
+  const editorial = fs.readFileSync(path.join(__dirname, "../src/lib/flatkey-editorial.ts"), "utf8");
+  const tree = ts.createSourceFile("editorial.ts", editorial, ts.ScriptTarget.Latest, true);
+  const selected = new Set(["BLOG_MARKETS", "sha", "points", "detail", "editorialReview"]);
+  const pieces = tree.statements.filter(n => ts.isVariableStatement(n) && n.declarationList.declarations.some(d => selected.has(d.name.getText(tree)))).map(n => n.getText(tree));
+  assert.equal(pieces.length,selected.size);
+  const editorialBlock='const editorialReview = (() => {\n'+pieces.join('\n')+'\nreturn editorialReview;\n})();';
+  const contract = [...marketChunks, maintenanceBlock, editorialBlock, ...chunks].join("\n");
   assert.equal(crypto.createHash("sha256").update(contract).digest("hex"), client.SOURCE_CONTRACT_SHA256);
   const generated = ts.transpileModule('const { z } = require("zod");\n' + contract.replace(/^export /gm, ""), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },

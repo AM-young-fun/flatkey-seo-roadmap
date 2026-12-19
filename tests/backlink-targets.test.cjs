@@ -34,7 +34,7 @@ const load = () => loadBacklinkTargets(false, now, spanishBacklinkCore);
 beforeEach(() => { tasks = []; queries = []; });
 
 function receipt(keyword, url, rankGroup, region = "US") {
-  const [locationCode, languageCode] = region === "ES" ? [2724, "es"] : [2840, "en"];
+  const [locationCode, languageCode] = region === "ES" ? [2724, "es"] : region === "BR" ? [2076, "pt"] : [2840, "en"];
   return {
     id: "original-task", runId: "original-run", periodKey: "2026-12-01", keyword, checkedAt, providerTaskId: "provider-receipt",
     region, state: "COMPLETE", scope: "SCHEDULED", targetsJson: [{ siteDomain: "flatkey.ai", keywordId: "id", keyword }],
@@ -81,7 +81,7 @@ test("confirmed Spanish core loads offline; duplicate private bindings cannot in
   assert.deepEqual(result.targets.filter(t => t.market === "ES" && t.keyword === injected.keyword), spanishBacklinkCore);
 });
 
-test("rank data comes only from matching saved English/Spanish receipts and stays on the actual page", async () => {
+test("rank data comes only from matching saved English/Spanish/Portuguese receipts and stays on the actual page", async () => {
   const es = spanishBacklinkCore[0];
   tasks = [
     receipt("ＧＥＭＩＮＩ  API pricing", usPricing + "?utm_source=test", 8),
@@ -89,16 +89,18 @@ test("rank data comes only from matching saved English/Spanish receipts and stay
     receipt("gemini api pricing", "https://flatkey.ai/pricing", 3),
     receipt("claude api pricing", "https://flatkey.ai/blog/claude-api-pricing", 16),
     receipt(es.keyword, es.url, 10, "ES"),
+    receipt("api gemini preço", "https://flatkey.ai/pt/blog/gemini-api-pricing", 7, "BR"),
     receipt("mejor precio de prueba", "https://flatkey.ai/es/blog/prueba", 1, "ES"),
     receipt("price of examples", "https://flatkey.ai/blog/test", 11),
   ];
   const { targets, warning } = await load();
   assert.equal(queries.length, 1);
   assert.match(queries[0].sql, /"SerpMonitorTask".*"SerpMonitorRun"/);
-  assert.match(queries[0].sql, /r\."periodKey" = .* t\.region IN \('US', 'ES'\)/);
+  assert.match(queries[0].sql, /r\."periodKey" = .* t\.region IN \('US', 'ES', 'BR'\)/);
   assert.ok(queries[0].values.includes("2026-12-01"));
   assert.ok(queries[0].values.some(v => v instanceof Date && v.toISOString() === "2026-12-03T08:00:00.000Z"));
   assert.doesNotMatch(warning, /未取得|读取失败/);
+  assert.deepEqual(targets.filter(t=>t.market==="BR"&&t.position).map(t=>[t.keyword,t.language,t.position]),[["api gemini preço","pt-BR",7]]);
   assert.deepEqual(targets.filter(t => t.keyword === "gemini api pricing").map(t => [t.core, t.position, t.url]), [
     [true, 5, usPricing], [false, 3, "https://flatkey.ai/pricing"],
   ]);
@@ -140,7 +142,7 @@ test("switches at the original due time and keeps cores when no receipt exists o
   tasks = [receipt("gemini api pricing", usPricing, 4)];
   const due = await loadBacklinkTargets(false, new Date("2026-12-17T08:00:00Z"), spanishBacklinkCore);
   assert.equal(due.period, "2026-12-15");
-  assert.match(due.warning, /美国、西班牙本期未取得/);
+  assert.match(due.warning, /美国、西班牙、巴西本期未取得/);
   assert.ok(due.targets.every(t => t.core && !t.position));
   tasks = null;
   const unavailable = await load();

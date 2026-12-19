@@ -67,7 +67,8 @@ test("delivery events are scoped to the current attempt and separate from approv
   assert.equal(status(note(sent,"mail-0102/bounce-8-draft")).key,"contacted");
   assert.equal(status(advance(follow,"replied")).key,"replied");
   assert.equal(status(advance(follow,"closed")).key,"closed");
-  assert.equal(status(advance(follow,"closed","candidate","pending","approved","contacted")).key,"contacted");
+  assert.throws(()=>advance(follow,"closed","candidate","pending","approved","contacted"),/重复联系/);
+  rejected(()=>apply(follow,{action:"note",note:"Do not retry a bounced address",date:"2026-12-10"}));
   const recorded = note(sent,"Recipient server failure","bounced");
   assert.equal(status(recorded).key,"bounced");
   assert.equal(recorded.items[0].history[0].outcome,"bounced");

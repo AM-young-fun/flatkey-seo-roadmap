@@ -5,7 +5,8 @@ const { releasePrompt, validateInput, LANGUAGES, PROTOCOL } = require("../script
 const { prepareWorkflowMutation, workflowSnapshot } = require("../src/lib/seo-workflow-state.ts");
 const { workflowPublicationSchema } = require("../src/lib/seo-workflow.ts");
 const SEO = "https://flatkey-seo-roadmap.vercel.app", CONSOLE = "https://console.flatkey.ai";
-const time = new Date(), approvedAt = new Date(time.getTime() - 60000).toISOString(), createdAt = Math.floor(time.getTime() / 1000);
+// Preserve regression coverage for the historical create-only protocol.
+const time = new Date("2026-12-16T02:45:00.500Z"), approvedAt = new Date(time.getTime() - 60000).toISOString(), createdAt = Math.floor(time.getTime() / 1000);
 const secret = "fixture-seo-secret-7481", promptSecret = "fixture-prompt-secret-8713";
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers });
 const evidence = [{ label: "Reviewed evidence", url: "https://example.com/proof", observedAt: approvedAt }];
@@ -122,4 +123,12 @@ test("prompt publication schema is narrowly scoped to actual Prompt detail URLs"
   const base = { id: "pub", taskId: "task", approvalId: "a", approvalItemId: "i", weekStart: "2026-11-09", runId: "r", siteDomain: "flatkey.ai", pageUrl: "https://flatkey.ai/prompts/image/cup", country: null, language: "en", keyword: null, contentVersion: "v1", title: "Cup", kind: "prompt", sourcePublicationId: null, publishedAt: approvedAt, verifiedAt: null, status: "published", liveCheck: null, evidence, failureReason: null };
   assert.equal(workflowPublicationSchema.safeParse(base).success, true);
   for (const pageUrl of ["https://flatkey.ai/blog/cup", "https://flatkey.ai/prompts/image/cup?x=1", "https://flatkey.ai.evil/prompts/image/cup", "https://www.flatkey.ai/prompts/image/cup", "https://flatkey.ai/prompts/image/%2e%2e"]) assert.equal(workflowPublicationSchema.safeParse({ ...base, pageUrl }).success, false);
+});
+
+test("post-cutover automatic Prompt production stops before any claim, credential or POST", async t => {
+  const h=await harness(t);
+  const result=await releasePrompt({...h.config, now:()=>new Date("2026-12-19T01:00:00Z"), argv:["--input=input.json","--execute"]});
+  assert.equal(result.code,"official_stage_required");
+  assert.deepEqual(h.counts(),{postCount:0,credentialReads:0,checkCount:0});
+  assert.equal(h.rows.length,1);
 });

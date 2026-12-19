@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One qualified Prompt at a time. Scheduled imports are approval-exempt. Default: read-only preflight. Never approves,
+// One qualified Prompt at a time. Historical create-only receipts remain readable. New production imports require separate staging approval. Default: read-only preflight. Never approves,
 // uploads media, rewrites an existing slug, or retries an ambiguous POST.
 const fs = require("node:fs/promises"), path = require("node:path"), crypto = require("node:crypto");
 const { execFile } = require("node:child_process"), { promisify } = require("node:util");
@@ -114,6 +114,7 @@ async function releasePrompt({ argv = process.argv.slice(2), env = process.env, 
     if (!task || task.kind !== "technical" || task.siteDomain !== "flatkey.ai" || task.contentVersion !== input.contentVersion || task.weekStart !== input.weekStart || task.pageUrl !== null || task.country !== null || task.language !== null || task.keyword !== null) fail("prompt_task_context_mismatch");
     let stored = await publicItem();
     receipt.existingMatched = Boolean(stored);
+    if (args.execute && now().getTime() >= Date.parse("2026-12-18T00:00:00+08:00")) fail("official_stage_required");
     if (!args.execute) { receipt.code = "preflight_passed_no_write"; await save(); return { exitCode: 0, ...receipt, receipt: receiptPath }; }
     stage = "PROMPT_RELEASE_" + sha(input.contentVersion).slice(0, 24).toUpperCase();
     // Identical content always uses one durable run identity, independent of runs or retries.

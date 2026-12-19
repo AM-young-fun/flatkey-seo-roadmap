@@ -1,4 +1,4 @@
-import { isSeoKeywordLanguage, isSeoKeywordText, seoKeywordLanguageMessage } from "./seo-keyword-scope";
+import { planningKeyword, isSeoKeywordText, seoKeywordLanguageMessage } from "./seo-keyword-scope";
 import { workTaskHref } from "./seo-workspace-routes";
 import { workflowTaskSchema, workflowWeek, workflowContentLanguage, WORKFLOW_MARKETS, type WorkflowLanguage, type WorkflowTask } from "./seo-workflow";
 
@@ -9,7 +9,7 @@ export type KeywordGoalInput = {
 
 export function keywordGoalTask(input: KeywordGoalInput, id: string) {
   const language = workflowContentLanguage(input.siteDomain, input.country, input.language);
-  if (!isSeoKeywordLanguage(input.language) || input.language !== language || !isSeoKeywordText(input.keyword)) throw new Error(seoKeywordLanguageMessage);
+  if (!planningKeyword(input) || input.language !== language || !isSeoKeywordText(input.keyword)) throw new Error(seoKeywordLanguageMessage);
   const pageUrl = input.pageUrl.trim() ? new URL(input.pageUrl.trim()).toString() : null;
   const dueAt = `${input.dueDate}T16:00:00+08:00`;
   const kind = pageUrl ? "optimization" : "landing";

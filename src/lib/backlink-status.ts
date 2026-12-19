@@ -1,4 +1,4 @@
-import { followUpOutcomes, stages, visitLabels, type Backlink, type FollowUpOutcome } from "./backlink-types";
+import { legacyOutcome, followUpOutcomes, stages, visitLabels, type Backlink, type FollowUpOutcome } from "./backlink-types";
 
 export const statusLabels = {
   bounced: followUpOutcomes.bounced, uncertain: followUpOutcomes.uncertain,
@@ -19,22 +19,6 @@ export function allowedOutcomes(item: Backlink): FollowUpOutcome[] {
   const last = item.watch?.checks.at(-1);
   if (item.stage !== "contacted" || last?.result === "found" || last?.result === "rejected") return [];
   return ["bounced", "uncertain", "auto", "cleared"];
-}
-
-// The original receipt format optionally prefixes the marker with a timestamp
-// and operator. Do not scan free text for quoted markers or mentions of bounces.
-function legacyOutcome(note: string): FollowUpOutcome | undefined {
-  const body = note.trim().replace(/^\d{4}-\d{2}-\d{2} \d\d:\d\d(?::\d\d)? 北京时间\s*·\s*[^·\n]{1,64}·\s*/, "");
-  if (/^投递失败，暂停原地址。.*找不到地址.*未送达/.test(body)) return "bounced";
-  const tag = /^mail-\d+\/(bounce|question|auto|hold|confirmed|queue)-\d+(?=$|[\s·])/i.exec(body)?.[1].toLowerCase();
-  switch (tag) {
-    case "bounce": return "bounced";
-    case "question": return "uncertain";
-    case "auto": return "auto";
-    case "hold": return /too many submissions|提交.{0,6}上限|当日限额/i.test(note) ? "limited" : "unconfirmed";
-    case "confirmed":
-    case "queue": return "cleared";
-  }
 }
 
 function outcomeReason(key: FollowUpOutcome, note: string) {

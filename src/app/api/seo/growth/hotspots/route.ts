@@ -10,17 +10,18 @@ export async function GET(request: Request) {
     const auth = await authorizeWorkflow(request);
     const params = new URL(request.url).searchParams;
     const rawPage = params.get("page"), page = Number(rawPage ?? 1), viewMode = params.get("view"), topic = params.get("topic");
-    const supported = viewMode === "topics" ? ["view", "page", "topic"] : ["page"];
+    const supported = viewMode === "topics" ? ["view", "page", "topic", "active"] : ["page"];
     if ([...params.keys()].some(key => !supported.includes(key) || params.getAll(key).length !== 1)
       || (rawPage !== null && (!/^[1-9]\d*$/.test(rawPage) || !Number.isSafeInteger(page)))
+      || (params.has("active") && (params.get("active") !== "1" || topic !== null))
       || (topic !== null && (!topic.trim() || topic.length > 260))) {
       return Response.json({ message: "热点查询参数无效" }, { status: 400, headers: workflowHeaders });
     }
-    const view = await loadGrowthHotspotView(auth.localPreview);
+    const view = await loadGrowthHotspotView(auth.localPreview, undefined, viewMode === "topics" ? "topics" : "weekly");
     if (viewMode === "topics") {
       const topicIds = [...new Set(view.items.flatMap(item => item.topicId ? [item.topicId] : []))];
       const saved = await loadSavedHotspotTopics(topicIds, auth.localPreview);
-      return Response.json(growthHotspotTopicPage(view, saved, page, topic), { headers: workflowHeaders });
+      return Response.json(growthHotspotTopicPage(view, saved, page, topic, params.get("active") === "1"), { headers: workflowHeaders });
     }
     if (rawPage === null) return Response.json(view, { headers: workflowHeaders });
     const { rows, ...pagination } = seoTablePage(view.items, page);

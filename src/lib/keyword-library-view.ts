@@ -1,0 +1,152 @@
+import { countryLabel } from "./keyword-topics";
+import { primaryUrls, dimensionKeys, hasHeat, sum, termLabel, trend, type Dimension, type Library, type Term } from "./keyword-library";
+
+const markets = ["US","ES","BR"];
+const size = 25;
+const fixed = (s:string | null, options:string[]) => s && options.includes(s) ? s : options[0];
+function flags(t:Term) {
+  return {
+    ...t.signals, heat:hasHeat(t), multi:t.pages.size>1, mismatch:t.mismatch,
+    missing:!t.stats && !t.weeks.some(Boolean), pending:!t.language, open:t.intent==="意图待核",
+    linked:!!(t.source?.delivered.size || t.source?.planned.size), recorded:t.recorded, discovered:!t.recorded,
+  };
+}
+const statusKeys = ["heat","growth","hot","steady","opportunity","multi","mismatch","missing","pending","open","linked","recorded","discovered"] as const;
+type Filter = typeof statusKeys[number];
+type Path = Partial<Record<Dimension,string>>;
+export function readFilters(params: URLSearchParams) {
+  const path: Path = {};
+  for (const key of dimensionKeys) {
+    const value = params.get(key);
+    if (value) path[key]=value.slice(0,500);
+  }
+  return {
+    path, exact:params.get("exact")==="1", scope:fixed(params.get("scope"),["priority","all","history"]), search:(params.get("q")||"").slice(0,500),
+    status:fixed(params.get("filter"),["all",...statusKeys]) as "all" | Filter, language:params.get("lang")?.slice(0,24)||"",
+    page:Math.max(1, Math.floor(Number(params.get("page"))) || 1),
+    view:fixed(params.get("group"),["terms",...dimensionKeys]) as "terms" | Dimension,
+    sort:fixed(params.get("sort"),["impressions","clicks","position","growth","heat","ctr"]),
+    entry:params.get("entry")||"",
+  };
+}
+function matches(row: Term, text:string) {
+  const has=(x:string) => x.toLocaleLowerCase().includes(text);
+  return [row.text,row.language,row.topic,row.intent,row.category,row.country,countryLabel(row.country)].some(has)
+    || [...row.pages.keys()].some(u=>has(u.split("?",1)[0]))
+    || Boolean(row.source && ([...row.source.planned,...row.source.delivered].some(u=>has(urlInfo(u).url)) || [...row.source.termIds].some(has)));
+}
+export function groupRows(terms: Term[], field: Dimension) {
+  const groups = new Map<string,Term[]>();
+  for (const t of terms) {
+    const k = t[field];
+    const group = groups.get(k) || [];
+    group.push(t); groups.set(k,group);
+  }
+  return Array.from(groups, ([key,rows])=>{
+    const stats = sum(rows.map(r=>r.stats));
+    const compare = rows.filter(r=>r.weeks[2] && r.weeks[3]);
+    const before = sum(compare.map(r=>r.weeks[2])), after = sum(compare.map(r=>r.weeks[3]));
+    const comparable = compare.length * 5 >= rows.length * 4;
+    const changes = trend([null,null,before,after],null);
+    return { key,label:termLabel(rows[0],field),total:rows.length,measured:rows.filter(t=>t.stats).length,
+      hot:rows.filter(hasHeat).length,unknown:rows.filter(r=>!r.language).length,stats,before,after,
+      compared:compare.length,comparable,signals:{hot:comparable&&changes.hot,growth:comparable&&changes.growth} };
+  });
+}
+function visibleSeries(t: Term) {
+  const {id,text,country,category,topic,intent,language,conflict,savedTopic,savedCategory,stats,weeks,signals,recorded,mismatch}=t;
+  return {id,text,country,name:countryLabel(country),category,topic,intent,language,conflict,savedTopic,savedCategory,
+    stats,weeks,signals,recorded,mismatch,shown:t.pages.size,bound:primaryUrls(t.source).size};
+}
+type Group = ReturnType<typeof groupRows>[number];
+function sortValue(r:Term | Group, sort:string) {
+  if (sort==="heat") return "hot" in r?r.hot:Number(hasHeat(r));
+  if (sort==="growth") {
+    const before = "weeks" in r ? r.weeks[2] : r.comparable ? r.before : null;
+    const after = "weeks" in r ? r.weeks[3] : r.after;
+    return before && after ? after.impressions - before.impressions : -Infinity;
+  }
+  if (!r.stats) return -Infinity;
+  if (sort==="position") return -r.stats.position;
+  if (sort==="ctr") return r.stats.clicks / r.stats.impressions;
+  return sort==="clicks"?r.stats.clicks:r.stats.impressions;
+}
+const order = (sort:string) => (a:Term|Group,b:Term|Group) => sortValue(b,sort)-sortValue(a,sort) ||
+  (b.stats?.impressions||0)-(a.stats?.impressions||0) || ("id" in a ? a.id : a.key).localeCompare("id" in b?b.id:b.key);
+function tree(terms:Term[],path:Path) {
+  const levels: { field: Dimension; rows: Pick<Group,"key"|"label"|"total"|"hot">[] }[] = [];
+  let current = terms;
+  for (const field of dimensionKeys) {
+    const list = groupRows(current,field).sort((a,b)=>{
+      const priority = (k:string) => field==="country" && markets.includes(k)?markets.indexOf(k):3;
+      return priority(a.key)-priority(b.key) || b.hot-a.hot || b.total-a.total || a.label.localeCompare(b.label);
+    });
+    levels.push({field,rows:list.map(({key,label,total,hot})=>({key,label,total,hot}))});
+    const expanded=path[field] || (field==="country" && list[0]?.key==="US"?"US":"");
+    if (!expanded) break;
+    current = current.filter(t=>t[field]===expanded);
+  }
+  return levels;
+}
+function urlInfo(url:string) {
+  // Raw URLs stay in the private archive. Keep distinct parameterised pages
+  // distinct but never reflect query strings or text fragments in the browser.
+  const u=new URL(url);
+  const hidden=!!u.search || u.hash.includes(":~:") || /@|%40/i.test(u.hash);
+  u.search="";if(hidden)u.hash="";
+  return {url:u.href, hidden};
+}
+function detail(t: Term) {
+  const source=t.source, bound=primaryUrls(source);
+  const pages = Array.from(t.pages,([url,rows])=>({
+    ...urlInfo(url),target:bound.has(url),stats:rows.get(url) || null,
+    fragments:[...rows].filter(([v])=>v!==url).map(([v,stats])=>({...urlInfo(v),stats})),
+  })).sort((a,b)=>Number(b.target)-Number(a.target)||(b.stats?.impressions||0)-(a.stats?.impressions||0));
+  const ranks = [...source?.ranks||[]].sort((a,b)=>Date.parse(b.checkedAt)-Date.parse(a.checkedAt));
+  const related=new Set([...(source?.planned||[]),...(source?.delivered||[])]);
+  for (const url of bound) related.delete(url);
+  return { ...visibleSeries(t), pages, boundPages:[...bound].map(urlInfo), related:[...related].map(urlInfo),
+    ranks:ranks.map(r=>({...r,url:r.url?urlInfo(r.url).url:""})),
+    languages:[...source?.languages||[]], languagesFrom:[...source?.languagesFrom||[]],
+    configured:[...source?.catalogLanguages||[]], topics:Array.from(source?.topicNames||[],([id,name])=>({id,name})),
+    bindings:Array.from(source?.bindings.values()||[],b=>({...b,url:b.url?urlInfo(b.url).url:""})),
+    taskIds:[...source?.termIds||[]] };
+}
+export function libraryPage(data: Library, params: URLSearchParams) {
+  const f=readFilters(params);
+  const query=f.search.trim().toLocaleLowerCase();
+  const scoped=data.terms.filter(r=>f.scope==="all"||markets.includes(r.country)===(f.scope==="priority"));
+  const langCounts = new Map<string,number>();
+  const terms = scoped.filter(r=>{
+    if (f.exact && f.search ? r.text!==f.search : query && !matches(r,query)) return false;
+    const lang=r.language||"?";
+    langCounts.set(lang,(langCounts.get(lang)||0)+1);
+    return !f.language || f.language===lang;
+  });
+  const selected=terms.filter(t=>dimensionKeys.every(key=>!f.path[key] || f.path[key]===t[key]));
+  const counts = Object.fromEntries(statusKeys.map(k=>[k,0])) as Record<Filter,number>;
+  const filtered=selected.filter(t=>{
+    const fs=flags(t);
+    for (const key of statusKeys) if (fs[key]) counts[key]++;
+    return f.status==="all" || fs[f.status];
+  });
+  const hot = filtered.filter(hasHeat).sort((a,b)=>Number(b.signals.growth)-Number(a.signals.growth)
+    || Number(b.signals.hot)-Number(a.signals.hot) || order("growth")(a,b));
+  const preview=hot.length ? [hot[0], hot.find(t=>t.text!==hot[0].text) || hot[1]].filter(Boolean) : [];
+  const group=f.view==="terms"?null:groupRows(filtered,f.view).sort(order(f.sort));
+  const total=group?group.length:filtered.length, maxPage=Math.max(1,Math.ceil(total/size));
+  const page=Math.min(f.page,maxPage), from=(page-1)*size;
+  const chosen=f.entry?filtered.find(r=>r.id===f.entry):undefined;
+  const {end,start,dates,missing,observed,catalogAt,warnings,local}=data;
+  return {
+    end,start,dates,missing,observed,catalogAt,warnings,local,plan:scoped.filter(t=>t.recorded).length,
+    universe:data.terms.length,scopeTotal:scoped.length,selected:selected.length,matched:filtered.length,counts,
+    languages:[...langCounts.entries()].sort((a,b)=>b[1]-a[1]),
+    tree:tree(terms,f.path),hot:preview.map(visibleSeries),hotCount:hot.length,
+    totals:sum(filtered.map(t=>t.stats)),measured:filtered.filter(t=>t.stats).length,comparable:filtered.filter(t=>t.weeks[2] && t.weeks[3]).length,
+    rows:group ? [] : filtered.sort(order(f.sort)).slice(from,from+size).map(visibleSeries),
+    groups:group?.slice(from,from+size)||[],page,maxPage,total,size,
+    detail:chosen ? detail(chosen) : null,view:f.view,
+  };
+}
+export type LibraryPage = ReturnType<typeof libraryPage>;

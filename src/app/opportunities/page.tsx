@@ -1,3 +1,5 @@
+import {KeywordLibrary} from "@/components/KeywordLibrary";
+import {WeeklyBoard} from "@/components/WeeklyBoard";
 import { ConfirmedKeywordTargets } from "@/components/ConfirmedKeywordTargets";
 import { GrowthCollectionReview } from "@/components/GrowthCollectionReview";
 import { KeywordOpportunities } from "@/components/KeywordOpportunities";
@@ -9,10 +11,15 @@ import { KeywordGoals } from "@/components/KeywordGoals";
 import { GrowthTopicWorkspace } from "@/components/GrowthTopicWorkspace";
 import { parseGrowthKeywordTab } from "@/components/growth-topic-view";
 
-export const metadata = { title: "关键词目标 · Flatkey SEO" };
+export const metadata = { title: "关键词建设 · Flatkey SEO" };
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
+  if (params.view === "library") {
+    const initial = new URLSearchParams();
+    for (const [key,value] of Object.entries(params)) if (typeof value === "string") initial.set(key,value);
+    return <KeywordLibrary initial={initial.toString()} planWeek={initial.get("planWeek")||undefined}/>;
+  }
   if (params.view === "collection") return <main className={workspace.shell}><PageHeader active="opportunities" /><div className={workspace.pageSection}><GrowthCollectionReview supplement={params.supplement === "1"} /></div></main>;
   if (params.view === "priority") return <main className={workspace.shell}>
     <PageHeader active="opportunities" />
@@ -23,6 +30,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   if (params.view === "legacy" || params.keyword || params.status || params.business) return <KeywordDetails initialBusiness={params.business === "FLATKEY_API" || params.business === "CLOUD_GPU" ? params.business : "all"}
     initialSearch={typeof params.keyword === "string" ? params.keyword : ""} initiallyOptimized={params.status === "optimized"} />;
   if (!params.tab && !params.target && !params.pool && !params.topic && !params.publishedView && !params.hotspotTopic) {
+    if(!params.view&&!params.site&&!params.language&&!params.q)return <WeeklyBoard view="keywords" initialHot={params.focus === "hot" && !params.section}
+      initialWeek={typeof params.planWeek==="string"?params.planWeek:undefined}
+      initialSection={params.section==="assets"||params.section==="inventory"||params.section==="issues"||params.section==="archive"?params.section:""}/>;
     const value = (key: string) => typeof params[key] === "string" ? params[key].slice(0, 240) : "";
     const initial = { site: value("site") || "all",
       language: value("language") || "all", search: value("q") };
@@ -33,5 +43,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const hotspotTopic = hotspots && typeof params.hotspotTopic === "string" ? params.hotspotTopic : undefined;
   const hotspotPage = typeof params.hotspotPage === "string" && /^[1-9]\d*$/.test(params.hotspotPage) ? Number(params.hotspotPage) : 1;
   return <GrowthTopicWorkspace initialTab={tab} initialSearch={typeof params.q === "string" ? params.q : ""}
-    hotspotTopic={hotspotTopic} hotspotPage={Number.isSafeInteger(hotspotPage) ? hotspotPage : 1} />;
+    planWeek={typeof params.planWeek === "string" && /^(?:past|\d{4}-\d\d-\d\d)$/.test(params.planWeek) ? params.planWeek : undefined}
+    hotspotTopic={hotspotTopic} hotspotActive={params.hotspotActive === "1"} hotspotPage={Number.isSafeInteger(hotspotPage) ? hotspotPage : 1} />;
 }

@@ -21,9 +21,9 @@ test('collector can submit visible drafts but cannot decide or forge old standin
  assert.throws(()=>mutate(publication(),[legacy],'record_publication','collector'),/缺少已提交/);
  assert.equal(workflowApprovalSchema.safeParse(approval({items:[item({reviewContent:null,previewUrl:null})]})).success,false,'local artifact evidence is not a remotely reviewable draft');
 });
-test('ordinary CMS blogs cannot enter page review but a code-backed blog page can',()=>{
+test('CMS and code-backed blog changes both require review',()=>{
  const cms=mutate({...task,pageType:'blog',status:'drafting'},[],'save_task');
- assert.throws(()=>mutate(approval({items:[item()]}),[cms],'save_approval','collector'),/不需要提交页面审批/);
+ assert.equal(mutate(approval({items:[item()]}),[cms],'save_approval','collector').record.status,'pending');
  const codeSource={repository:'example/website',branch:'seo/blog-layout',commitSha:'a'.repeat(40)};
  const previewUrl='https://staging-website.flatkey.ai/blog/review';
  const code=mutate({...task,pageType:'blog',codeSource,contentVersion:codeSource.commitSha,artifactUrl:previewUrl},[],'save_task');

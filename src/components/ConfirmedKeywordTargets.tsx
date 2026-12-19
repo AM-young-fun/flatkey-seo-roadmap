@@ -107,7 +107,7 @@ export function ConfirmedKeywordTargets({ initial }: { initial: Scope }) {
             <Link href="/results?view=weekly">每周计划</Link>
             <Link href="/opportunities?tab=quarter">季度排期与每周调研</Link>
             <Link href="/opportunities?tab=hotspots">近期热点</Link>
-            <Link href="/opportunities?tab=keywords">英西语关键词与候选</Link>
+            <Link href="/opportunities?tab=keywords">原词与候选</Link>
             <Link href="/opportunities?tab=published">已建页历史原词</Link>
           </nav>
         </details>
@@ -121,7 +121,7 @@ export function ConfirmedKeywordTargets({ initial }: { initial: Scope }) {
         <UiSelect aria-label="目标站点" value={query.site} onChange={site => change({ site })}
           options={[{ value: "all", label: "全部站点" }, ...(data?.sites.map(site => ({ value: site.domain, label: site.name })) ?? [])]} />
         <UiSelect aria-label="关键词语言" value={query.language} onChange={language => change({ language })}
-          options={[{ value: "all", label: "英语和西班牙语" }, ...[...new Set(data?.markets.map(market => market.language).filter(isSeoKeywordLanguage))].map(value => ({
+          options={[{ value: "all", label: "全部选词语言" }, ...[...new Set(data?.markets.map(market => market.language).filter(isSeoKeywordLanguage))].map(value => ({
             value, label: data?.markets.find(market => market.language === value)?.label.split(" · ").slice(1).join(" · ") || value,
           }))]} />
         <UiSelect aria-label="目标来源" value={query.source} onChange={source => change({ source })}

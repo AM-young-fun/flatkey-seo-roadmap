@@ -1,7 +1,7 @@
 import { KeywordType, Prisma, type SearchRegion } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { isSeoKeywordLanguage, isSeoKeywordText, seoKeywordLanguageMessage } from "@/lib/seo-keyword-scope";
+import { planningKeyword, isSeoKeywordText, seoKeywordLanguageMessage } from "@/lib/seo-keyword-scope";
 import { parseCsv, cleanCsvCell } from "@/lib/csv";
 import { isDatabaseConfigured } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
@@ -88,7 +88,7 @@ function headerIndexes(row: string[]): HeaderIndexes | null {
   };
 }
 
-function parseImportEntries(csvText: string, language: string): {
+function parseImportEntries(csvText: string, language: string, siteDomain: string): {
   entries: ImportEntry[];
   errors: ImportError[];
   skipped: number;
@@ -136,7 +136,7 @@ function parseImportEntries(csvText: string, language: string): {
     }
 
     const tag = indexes.language == null || indexes.language < 0 ? language : cleanCsvCell(row[indexes.language]);
-    if (!isSeoKeywordLanguage(tag) || !isSeoKeywordText(keyword)) {
+    if (!planningKeyword({ language: tag, siteDomain }) || !isSeoKeywordText(keyword)) {
       errors.push({ row: rowNumber, keyword, topic, message: seoKeywordLanguageMessage + " CSV 可填写 language 列。" });
       return;
     }
@@ -241,7 +241,7 @@ export async function POST(request: Request) {
   let parsedRows: ReturnType<typeof parseImportEntries>;
 
   try {
-    parsedRows = parseImportEntries(await file.text(), String(formData.get("language") ?? ""));
+    parsedRows = parseImportEntries(await file.text(), String(formData.get("language") ?? ""), siteDomain);
   } catch (error) {
     return NextResponse.json(
       {

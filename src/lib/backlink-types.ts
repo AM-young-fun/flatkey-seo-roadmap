@@ -23,13 +23,13 @@ export const screeningOptions = {
   type: { directory:"目录或产品发布", community:"社区或论坛", owned:"自主发布", editorial:"编辑推荐", unknown:"待核实" },
   industry: { ai:"AI 产品", tech:"开发与技术", general:"综合平台", other:"其他行业", unknown:"待核实" },
   destination: { home:"仅首页", product:"仅产品页", deep:"支持指定内页", none:"不能留链接", unknown:"待核实" },
-  language: { en:"英语", es:"西语", both:"英语和西语", other:"其他语言", unknown:"待核实" },
-  draftLanguage: { en:"英语", es:"西语", other:"其他语言", unknown:"待核实" },
+  language: { en:"英语", es:"西语", "pt-BR":"巴西葡语", both:"英语和西语", zh:"中文", ja:"日语", fr:"法语", de:"德语", ru:"俄语", vi:"越南语", id:"印尼语", it:"意大利语", ro:"罗马尼亚语", uk:"乌克兰语", ko:"韩语", ar:"阿拉伯语", tr:"土耳其语", pl:"波兰语", nl:"荷兰语", other:"其他语言", unknown:"待核实" },
+  draftLanguage: { en:"英语", es:"西语", "pt-BR":"巴西葡语", zh:"中文", ja:"日语", fr:"法语", de:"德语", ru:"俄语", vi:"越南语", id:"印尼语", it:"意大利语", ro:"罗马尼亚语", uk:"乌克兰语", ko:"韩语", ar:"阿拉伯语", tr:"土耳其语", pl:"波兰语", nl:"荷兰语", other:"其他语言", unknown:"待核实" },
   rel: { ...relLabels, unknown:"待核实" },
   indexing: { allowed:"未见禁止索引", noindex:"禁止索引", unknown:"待核实" },
 } as const;
 export type Screening = { [K in keyof typeof screeningOptions]?: keyof (typeof screeningOptions)[K] } & {
-  exampleUrl?: string; fit?: string;
+  exampleUrl?: string; fit?: string; sourceLocale?:string; draftLocale?:string;
 };
 export type SiteProfile = {
   method: keyof typeof submissionMethods; evidenceUrl: string; checkedAt: string;
@@ -128,8 +128,39 @@ export function reviewDate(date: string, today = seoToday()) {
   return followUps.map(n => shiftDay(date, n)).find(day => day > today);
 }
 
+// The original receipt format optionally prefixes the marker with a timestamp
+// and operator. Do not scan free text for quoted markers or mentions of bounces.
+export function legacyOutcome(note: string): FollowUpOutcome | undefined {
+  const body = note.trim().replace(/^\d{4}-\d{2}-\d{2} \d\d:\d\d(?::\d\d)? 北京时间\s*·\s*[^·\n]{1,64}·\s*/, "");
+  if (/^投递失败，暂停原地址。.*找不到地址.*未送达/.test(body)) return "bounced";
+  const tag = /^mail-\d+\/(bounce|question|auto|hold|confirmed|queue)-\d+(?=$|[\s·])/i.exec(body)?.[1].toLowerCase();
+  switch (tag) {
+    case "bounce": return "bounced";
+    case "question": return "uncertain";
+    case "auto": return "auto";
+    case "hold": return /too many submissions|提交.{0,6}上限|当日限额/i.test(note) ? "limited" : "unconfirmed";
+    case "confirmed":
+    case "queue": return "cleared";
+  }
+}
+
+export function stoppedContact(history: Backlink["history"], watch?:BacklinkWatch) {
+  if (watch?.checks.at(-1)?.result==="rejected")return true;
+  for (const event of history) {
+    if (/^(退信|拒绝联系|退订|拒收|地址无效|投递结果未知|发送结果未知)$/.test(event.label))return true;
+    if (event.label!=="跟进")continue;
+    const result=event.outcome??legacyOutcome(event.note);
+    if (result==="cleared")return false;
+    if (result==="bounced"||result==="uncertain")return true;
+  }
+  return false;
+}
+export function priorContact(item: Backlink) {
+  return Boolean(item.watch || item.publication || stoppedContact(item.history,item.watch) ||
+    item.history.some(e=>/已联系|已回复|已发出|已投稿|已提交|发送成功/.test(e.label)));
+}
 export function dueForVisit(item: Backlink, today: string) {
-  if (!item.watch || item.channel !== "free" || !["contacted", "replied"].includes(item.stage)
+  if (!item.watch || stoppedContact(item.history,item.watch) || item.channel !== "free" || !["contacted", "replied"].includes(item.stage)
     || item.category === "gpu" || !item.nextDate || item.nextDate > today || item.watch.submittedAt >= today) return false;
   const last = item.watch.checks.at(-1);
   return (!last || (last.date < today && !["found","rejected"].includes(last.result)))

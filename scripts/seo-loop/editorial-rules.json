@@ -1,0 +1,81 @@
+{
+  "version": "2026-12-19.1",
+  "blogHold": true,
+  "weeklyBoundary": "Friday",
+  "timeZone": "Asia/Shanghai",
+  "markets": {
+    "en": "US",
+    "es": "ES",
+    "pt": "BR"
+  },
+  "slotsPerWorkdayPerLocale": {
+    "new": 1,
+    "refresh": 1
+  },
+  "writers": [
+    "Codex",
+    "claude-opus-5",
+    "flatkey:gemini-4-neon"
+  ],
+  "scoreFloor": 90,
+  "observationDays": [
+    7,
+    14,
+    28
+  ],
+  "types": [
+    "comparison",
+    "alternative",
+    "best-of",
+    "tutorial",
+    "troubleshooting",
+    "review",
+    "pricing",
+    "use-case",
+    "glossary",
+    "template"
+  ],
+  "checks": {
+    "missing-data": "Keep unknown distinct from zero. Verify complete source dates, canonical, indexing, sitemap and alternate URLs before acting.",
+    "low-ctr": "Separate intent, SERP format and rank from title issues. Compare the exact query, market and device; protect successful sections.",
+    "decline": "Check indexing, demand, ranking, CTR and conversions separately against equal final periods. Inspect brand mix, release changes and unaffected controls.",
+    "growth": "Reproduce the query and landing page change. Protect existing winners; test a distinct decision or a useful tool before adding a URL.",
+    "top-ten": "Review result format, unmet task and competing own pages. Prefer improving the existing URL before commissioning a new one.",
+    "technical": "Recheck HTTP status, indexability, self canonical, language links, sitemap and crawlable incoming links on both layouts.",
+    "wrong-market": "Keep the observed spelling and query language unchanged. Confirm locale and country independently. Stop new blog work outside en-US, es-ES and pt-BR.",
+    "overlap": "Check same-locale intent and actual query overlap. Protect clicks, conversions and backlinks. Preserve unique facts and alternatives; never infer a redirect from similarity alone.",
+    "unsafe-retirement": "Retain live page. Require history, external link, internal link, conversion, replacement, rollback and staging checks. Never redirect to a generic page.",
+    "wrong-format": "Reject JSON-escaped Markdown, echoed instructions, invalid code or a missing brief section. Recheck the exact output bytes.",
+    "bad-math": "Recompute units, percentages, percentage points, baseline and totals. Show assumptions and report actual billed usage separately.",
+    "unsupported-claim": "Use direct Flatkey CLI evidence for measured behavior. If unavailable cite dated official, independent or reproducible community evidence and label it as reported.",
+    "unsafe-example": "Redact credentials and private inputs. Keep error codes and request IDs only when safe. Do not recommend storing raw API payloads.",
+    "invalid-image": "Hold the version until the evidence, rights, actual model, alt text, rendering and size are verified; never fabricate product screenshots or benchmark charts.",
+    "writer-unavailable": "Check the original process and receipt. Follow the authorized writer order. Keep the first valid version and its verification.",
+    "duplicate-attempt": "Check request, response, valid draft, prior ledger and immutable IDs before creating an attempt. Never retry an unknown or paid request blindly.",
+    "truncated": "Keep billed partial response in the ledger. Reject it as a draft. Reconcile the cap and fail over without an automatic paid retry.",
+    "unreviewed": "Require a distinct AI run on this exact language, article and evidence hash. Edits invalidate approval. Hold even after passing.",
+    "publication-held": "Keep CMS, translations, links, redirects and production unchanged. Preserve prior evidence and dates.",
+    "missing-receipt": "Check original version, process and stored readback; never assume success or zero spend from a missing acknowledgement.",
+    "source-collision": "Merge exact URL evidence, publisher/contact identity, original targets and history. Never contact twice, retry a bounce or treat submission as acceptance.",
+    "delivery-failed": "Stop new contact, verify the official free entry and permission. Track bounced, uncertain, received and verified states separately.",
+    "unknown": "Store a fingerprint and keep the affected step on hold. Reproduce with sanitized evidence, specify the correction and add a regression before adoption.",
+    "topic-gap": "Check the local search task and existing draft before adding a format. Keep direct competitors separate from the previous generation. Missing evidence is a research item, never a publishing quota.",
+    "topic-unchecked": "A new or revised topic needs classification from the complete text and query intent. Verify the localized article before treating it as coverage.",
+    "weekly-scope": "Compare projected and displayed rows for every week, including archived languages, undated sources and the original market of each saved ranking receipt.",
+    "view-policy": "Use shared link safety controls and check browser navigation on both viewport sizes after any menu changes.",
+    "title-contract": "Match the original query and the reader's task. Quote the exact answer to each title promise from the draft. Reconcile every counted item and review the meaning independently.",
+    "buyer-gap": "Identify the decision most relevant to this audience and intent. Match each question to its verbatim answer and conditions. Never fill a generic FAQ quota.",
+    "no-new-evidence": "Trace the contribution to verified facts and a decision. Separate a worked example or calculation from an actual model run. Cite its limits.",
+    "editor-fields": "Block visible CMS metadata. Verify the affected version and check that intentional code examples, titles and canonical URLs stay intact.",
+    "fragment-duplicate": "Preserve every raw page row. Count distinct page paths without anchors for multi-page diagnostics. Never add by-page rows to property totals.",
+    "hotspot-window": "Verify the event timestamp, distinct official and demand links and the original expiry. Keep unsupported, rejected and expired records out of the active count. Preserve history without automatic admission.",
+    "article-cover": "Test the public image response in a browser on the intended origin. Preserve the approved original on the live site and use the local fallback if unavailable. Never proxy a blocked original or weaken browser protection.",
+    "stage-template": "Verify which template the target host actually serves. Check the current locale on both screens with real published records. Preserve release scope and existing unrelated changes.",
+    "model-reading": "Verify same-language related reading independently from model eligibility. Keep unavailable model actions, prices and access decisions unchanged.",
+    "library-source": "Use the existing 11:00 review before its workday check. Read both final GSC views for each date. Preserve prior days and reconcile missing, truncated, changed or duplicate evidence. Never count a missing query as zero.",
+    "empty-workday": "Report a missing or empty date directory as missing evidence. Keep the quality log readable before the first collection without claiming source coverage.",
+    "ai-handoff": "Preserve verified work and reconcile pending usage before any fallback. Run Codex, then local Claude, then Flatkey CLI Neon within prior authorization. Keep the article and reviewer runs separate.",
+    "case-denominator": "Keep each calculation tied to its stated outcome. Distinguish correct routing, successful resolution and accepted responses. Verify every unit, source, sample and cost denominator in the actual draft.",
+    "target-evidence": "Compare same-country original task and publication URLs with actual GSC pages first. Keep related catalog URLs separate and preserve raw fragment evidence."
+  }
+}

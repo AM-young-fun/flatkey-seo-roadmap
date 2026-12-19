@@ -10,7 +10,7 @@ test('one target saves one existing workflow task; URL chooses optimization with
  assert.match(keywordGoalTaskHref(optimization),/taskType=optimization/);assert.match(keywordGoalTaskHref(landing),/taskType=landing/);
 });
 test('country is explicit, local keywords and owned HTTPS URLs are required',()=>{
- assert.throws(()=>keywordGoalTask({...input,country:'BR',language:'pt-BR',keyword:'aluguel gpu'},'goal-br'),/西班牙语/);
+ assert.equal(keywordGoalTask({...input,country:'BR',language:'pt-BR',keyword:'aluguel gpu'},'goal-br').country,'BR');
  assert.throws(()=>keywordGoalTask({...input,country:'JP',language:'ja',keyword:'GPU レンタル'},'goal-jp'),/西班牙语/);
  assert.throws(()=>keywordGoalTask({...input,language:undefined},'goal-unknown'),/西班牙语/);
  for(const pageUrl of ['https://evil.example/gpu','https://flatkey.ai:444/gpu','https://u:p@flatkey.ai/gpu','https://flatkey.ai/gpu#hash','http://flatkey.ai/gpu'])assert.throws(()=>keywordGoalTask({...input,pageUrl},'goal-bad'));
@@ -24,9 +24,9 @@ test('reuses in-progress goal across weeks and preserves independent countries a
 });
 test('navigation includes backlink management and legacy analysis deep links remain',()=>{
  const source=fs.readFileSync(require.resolve('../src/components/PageHeader.tsx'),'utf8');const nav=source.slice(source.indexOf('const workspaceLinks'),source.indexOf('] as const;'));
- for(const label of ['总览','工作任务','关键词目标','优化效果','外链建设','定时任务'])assert.ok(nav.includes(label));
+ for(const label of ['总览','关键词建设','外链建设'])assert.ok(nav.includes(label));
  assert.doesNotMatch(nav,/日周效果|href="\/reports/);
- for(const label of ['页面优化','页面审批','问题处理'])assert.ok(!nav.includes(label));
+ for(const label of ['工作任务','优化效果','定时任务','页面优化','页面审批','问题处理'])assert.ok(!nav.includes(label));
  const route=fs.readFileSync(require.resolve('../src/app/opportunities/page.tsx'),'utf8');assert.match(route,/params\.details/);assert.match(route,/params\.view === "new".*KeywordGoals/);assert.match(route,/return <KeywordDetails/);
 });
 

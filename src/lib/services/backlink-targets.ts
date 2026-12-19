@@ -79,7 +79,7 @@ function appendRanks(core: ReturnType<typeof coreTargets>, rows: BacklinkRankEvi
   const receipts = rows.filter(row => {
     if (row.site !== "flatkey.ai" || row.source !== "serp" || !row.exact || !row.evidenceId || row.period?.periodKey !== period.key
       || !row.checkedAt || !(Date.parse(row.checkedAt) >= start && Date.parse(row.checkedAt) <= now.getTime())
-      || (row.country !== "US" && row.country !== "ES") || row.language !== GROWTH_MARKET_LANGUAGES[row.country]
+      || (row.country !== "US" && row.country !== "ES" && row.country !== "BR") || row.language !== GROWTH_MARKET_LANGUAGES[row.country]
       || isOwnedBrandKeyword(row.keyword)) return false;
     const key = wordKey(row.country, row.keyword);
     if (row.checkedAt > (latest.get(key) ?? "")) latest.set(key, row.checkedAt);
@@ -88,7 +88,7 @@ function appendRanks(core: ReturnType<typeof coreTargets>, rows: BacklinkRankEvi
   for (const row of receipts) {
     const market = row.country;
     const key = wordKey(market, row.keyword);
-    if ((market !== "US" && market !== "ES") || !row.checkedAt || !row.evidenceId || latest.get(key) !== row.checkedAt) continue;
+    if ((market !== "US" && market !== "ES" && market !== "BR") || !row.checkedAt || !row.evidenceId || latest.get(key) !== row.checkedAt) continue;
     // A frozen word-to-page assignment is explicit language evidence even for
     // technical terms that cannot be classified by vocabulary alone. Always
     // use the actual ranking URL below, even when it differs from that page.
@@ -143,7 +143,7 @@ export async function loadBacklinkTargets(localPreview = false, now = new Date()
     try {
       const ranked = appendRanks(core, await backlinkSerpEvidence(period, now), period, now);
       hits = ranked.hits;
-      const missing = ["US", "ES"].filter(m => !ranked.covered.has(m)).map(m => m === "US" ? "美国" : "西班牙");
+      const missing = ["US", "ES", "BR"].filter(m => !ranked.covered.has(m)).map(m => m === "US" ? "美国" : m === "ES" ? "西班牙" : "巴西");
       if (missing.length) notes.push(missing.join("、") + "本期未取得匹配目标词的正式排名回执。免费补查可用于反查来源，本站名次以正式回执为准。");
     } catch {
       rankingReadFailed = true;

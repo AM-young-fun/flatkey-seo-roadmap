@@ -1,4 +1,4 @@
-import { isSeoKeywordLanguage, isSeoKeywordText, seoKeywordLanguageMessage } from "@/lib/seo-keyword-scope";
+import { planningKeyword, isSeoKeywordLanguage, isSeoKeywordText, seoKeywordLanguageMessage } from "@/lib/seo-keyword-scope";
 import { researchReadAccess } from "@/lib/services/seo-research-read";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -10,12 +10,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const createKeywordSchema = z.object({
+  country: z.string().optional(),
+  siteDomain: z.string().optional(),
   language: z.string().trim().refine(isSeoKeywordLanguage, seoKeywordLanguageMessage),
   text: z.string().trim().min(1).max(160).refine(isSeoKeywordText, seoKeywordLanguageMessage),
   type: z.enum(["MAIN", "LONG_TAIL"]).default("MAIN"),
   topicId: z.string().trim().min(1),
   parentId: z.string().trim().min(1).nullable().optional()
-});
+}).refine(row => planningKeyword({ ...row, keyword: row.text }), seoKeywordLanguageMessage);
 
 export async function GET(request: Request) {
   const research = await researchReadAccess(request);

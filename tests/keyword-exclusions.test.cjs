@@ -272,7 +272,7 @@ test("manual keyword creation needs an explicit English or Spanish term, regardl
 
 test("CSV validates language before creating keywords, including per-row overrides and regional tags", async () => {
   const csv = "keyword,topic,us_volume\nGPU rental,LLM API Routing,120\n";
-  for (const language of [null, "US", "pt-BR", "ja"]) {
+  for (const language of [null, "US", "pt-PT", "ja"]) {
     const response = await requestCsv(csv,language);
     assert.equal(response.status,400);
     assert.match((await response.json()).errors[0].message,/language/);
@@ -281,10 +281,10 @@ test("CSV validates language before creating keywords, including per-row overrid
   const response = await requestCsv("keyword,topic,language,us_volume\nGPU rental,LLM API Routing,en-US,120\nalquiler de GPU,LLM API Routing,es-ES,10\naluguel de GPU,LLM API Routing,pt-BR,75\nmodelo de GPU,LLM API Routing,,20\nモデルの料金,LLM API Routing,en,15\n","en");
   assert.equal(response.status,200);
   const result = await response.json();
-  assert.equal(result.created,2);
-  assert.equal(result.skipped,3);
-  assert.deepEqual(result.errors.map(row=>row.row),[4,5,6]);
-  assert.deepEqual(state.keywords.slice(2).map(row=>row.text),["GPU rental","alquiler de GPU"]);
+  assert.equal(result.created,3);
+  assert.equal(result.skipped,2);
+  assert.deepEqual(result.errors.map(row=>row.row),[5,6]);
+  assert.deepEqual(state.keywords.slice(2).map(row=>row.text),["GPU rental","alquiler de GPU","aluguel de GPU"]);
   assert.equal((await requestCsv("keyword,topic,br_volume\nprecio de API,LLM API Routing,20\n","es-419")).status,200);
   assert.equal(state.volumes.at(-1).region,"BR");
 });
