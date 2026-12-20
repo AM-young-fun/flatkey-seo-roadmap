@@ -79,6 +79,26 @@ def allowed(tag):
 def planned(ts):
     return [t for t in ts if allowed(t.get("language")) and compatible(t.get("keyword") or "")]
 
+def execution_tasks(week):
+    """Use original membership only for pre-cutover reports and evidence."""
+    if week.get("start","") < "2026-12-18":
+        return planned(week.get("flatkeyTasks", []))
+    plan = week.get("flatkeyPlan") or {}
+    if week.get("status") != "completed" or plan.get("policy") != "locale-workdays-v1" or plan.get("releaseAllowed") is not False:
+        return []
+    assigned = {(i["taskId"],i.get("date"),i["kind"]) for i in plan.get("items", [])
+                if i.get("date") in plan.get("dates", []) and not i.get("reason")}
+    rows = [t for t in week.get("scheduledFlatkeyTasks", []) if t.get("releaseAllowed") is False and
+            (t["id"],t.get("executionDate"),t.get("executionKind")) in assigned]
+    if len(rows) != len(assigned) or len({t["id"] for t in rows}) != len(rows):
+        return []
+    return sorted(rows, key=lambda t:(t["executionDate"],t["id"]))
+
+def execution_label(week):
+    if week.get("start","") >= "2026-12-18" and (not week.get("flatkeyPlan") or week.get("status") != "completed"):
+        return "排期待核"
+    return str(len(execution_tasks(week)))+" 项"
+
 def repeated_window(root,gsc):
     # One report per run day, but a repeated GSC cutoff is not a fresh measurement.
     for file in sorted(root.parent.glob("20??-??-??/gsc.json"), reverse=True):
@@ -227,7 +247,7 @@ def generate(base,day):
     week,nxt=plans["weeks"]
     tasks=collections.defaultdict(list)
     for period in [week,nxt]:
-        for t in planned(period["flatkeyTasks"]):
+        for t in execution_tasks(period):
             tasks[t["pageUrl"]].append(t)
     def link(url):
         pool={t["id"] for t in tasks[url] if t["status"] not in ("verified","cancelled","rejected")}
@@ -338,7 +358,7 @@ def generate(base,day):
         section("英语和西语排名",f"美国和西班牙共 {count(lambda r:r['market'] in ('US','ES'))} 个实查排名词。全部市场前十 {count(lambda r:r['rank']<=10)} 个，第 11–20 名 {count(lambda r:11<=r['rank']<=20)} 个。{len(hold)} 个历史词本期缺回执，保留追踪，缺行不作跌出。"),
         section("按词与页面核对",f"网站地图 {len(pages)} 个网址。GSC 有 {len(metrics)} 组主市场、查询和页面记录，其中 {sum(r['source']=='SERP + GSC' for r in live)} 组与自然排名的词、市场、实际页面一致。{len(fresh)} 组仅有 GSC 且有点击或至少 10 次展示，先查意图。"),
         section("观察范围",f"当前列表展示 {len(visible)} / {len(table)} 组，先列自然名次，再按点击和展示列 GSC 观察。已保留完整本地明细。URL 含参数、未核实网页及跨语种非目标记录不作为新增任务。GSC 未返回的查询不计零，页面总量另查。"),
-        section("工作周",f"本周 {week['start']} 至 {week['end']}，Flatkey 英西语共 {len(planned(week['flatkeyTasks']))} 项，下周 {len(planned(nxt['flatkeyTasks']))} 项。同一网址先查在途任务，系统不会修改已确认排期。")
+        section("工作周",f"本周 {week['start']} 至 {week['end']}，Flatkey 可执行 {execution_label(week)}，下周 {execution_label(nxt)}。同一网址先查在途任务，系统不会修改已确认排期。")
     ],issues)
     link_verified_pages(issues,plans,gsc["end"])
     entry["rankings"]=visible
@@ -389,38 +409,40 @@ def bundle(base,day):
     entry=value(root/"daily.json")
     plan=value(root/"plans.json")
     week=plan["weeks"][1]
-    tasks=planned(week["flatkeyTasks"])
-    stages=collections.Counter(t["status"] for t in tasks)
+    tasks=execution_tasks(week)
     active=[t for t in tasks if t["status"] not in ("verified","rejected","cancelled")]
     groups=collections.defaultdict(list)
-    for t in tasks:groups[t["dueDate"]].append(t)
-    deliveries=[t for t in week["flatkeyTasks"] if t.get("pageFollowUp") and not allowed(t.get("language")) and t["status"] not in ("verified","rejected","cancelled")]
-    activeLanguages=collections.Counter(t["language"] for t in active)
-    secs=[section("英西语执行范围",f"下周待跟进 {len(active)} 项，其中英语 {activeLanguages['en']} 项，西语 {activeLanguages['es-ES']} 项。另有 {len(deliveries)} 项多语交付。源页发布后按各站支持语言逐项补齐。"),
-          section("原计划与交付",f"{week['planId'] or '下一周暂缺原排期'} · 版本 {week['version']} · 读回 {week['status']}。全站英西语 {len(planned(week['tasks']))} 项，Flatkey {len(tasks)} 项，已验收 {stages['verified']} 项。原有交付日、发布权限及所有审批保持。")]
+    for t in tasks:groups[t.get("executionDate") or t["dueDate"]].append(t)
+    deliveries=[t for t in week["flatkeyTasks"] if t.get("kind")!="blog" and t.get("pageType")!="blog" and "/blog/" not in (t.get("pageUrl") or "") and t.get("pageFollowUp") and not allowed(t.get("language")) and t["status"] not in ("verified","rejected","cancelled")]
+    activeLanguages=collections.Counter((t["language"] or "").split("-")[0] for t in active if t.get("executionKind")!="tool")
+    tools=sum(t.get("executionKind")=="tool" for t in active)
+    secs=[section("执行范围",f"下周待跟进 {len(active)} 项。英语稿 {activeLanguages['en']} 篇，西语稿 {activeLanguages['es']} 篇，葡语稿 {activeLanguages['pt']} 篇，新工具 {tools} 个。另有非博客多语交付 {len(deliveries)} 项。"),
+          section("原计划与交付",f"{week['planId'] or '下一周暂缺原排期'} · 版本 {week['version']} · 读回 {week['status']}。Flatkey 可执行 {execution_label(week)}。保留原定日期，博客只制作和审核。")]
+    if week.get("start","")>="2026-12-18" and (not week.get("flatkeyPlan") or week.get("status")!="completed"):
+        secs[0]=section("执行范围","执行表待核。保留原计划，暂不分配名额。")
     for d,ts in sorted(groups.items(),key=lambda a:a[0] or ''):
         secs.append(section((d or "待核日期")+f" · {len(ts)} 项","、".join(t["keyword"] or t["title"] for t in ts if t["status"]!="verified") or "本日事项已验收。"))
     candidates=[a for a in entry["actions"] if not a["taskId"]]
-    secs.append(section("新增建议",f"{len(candidates)} 个方向尚未匹配唯一原单。先查原页、待审和预留意图。研究通过后再分配确认可用的名额，热点走独立通道。"))
-    actions=[action("周计划审核","核定下周安排与增量研究",f"原计划待跟进 {len(active)} 项，增量线索 {len(candidates)} 项。","对照正式排期与周四复盘，确认应沿原任务补证的页面、独立加推及需调整的事项。选择跟进不会自动发布或改期。",key=week["start"])]
+    secs.append(section("新增建议",f"{len(candidates)} 个方向尚未匹配唯一原单。先查原页、待审和预留意图。研究通过后再分配确认可用的名额，热点与加推共用每日名额。"))
+    actions=[action("周计划审核","核定下周安排与增量研究",f"原计划待跟进 {len(active)} 项，增量线索 {len(candidates)} 项。","对照正式排期与周四复盘，确认应沿原任务补证的页面、热点及需调整的事项。选择跟进不会自动发布或改期。",key=week["start"])]
     for t in active:
-        actions.append(action("原排期",t["title"],f"{t['dueDate']} · {t['country']} · {t['status']} · {t['keyword'] or '待核原词'}",
+        actions.append(action("原排期",t["title"],f"{t.get('executionDate') or t['dueDate']} · 原定 {t['dueDate']} · {t['country']} · 页面 {t['language']} · 原词语言 {t.get('wordLanguage') or '待核'} · {t['status']} · {t['keyword'] or '待核原词'}",
            '沿原任务核搜索意图、模板、内链和转化路径。上线后把确切版本和 7 / 14 / 28 天效果回填原单。',t['pageUrl'] if proper(t['pageUrl']) else None,t['id']))
     for t in deliveries:
         actions.append(action("多语交付",t["title"],f"{t['dueDate']} · {t['language']} · 保留原本地化工作",
             "沿原页核译文与原任务、真实交互、规范网址及双端页面。通过后沿原审批交付，不新增关键词名额。",t["pageUrl"] if proper(t["pageUrl"]) else None,t["id"]))
-    result=report(day,"-weekly","下周排期与增长建议",f"英西语待做 {len(active)} 项 · 多语言交付 {len(deliveries)} 项 · 已验收 {stages['verified']} 项",
+    result=report(day,"-weekly","下周排期与增长建议",f"Flatkey {execution_label(week)} · 非博客多语交付 {len(deliveries)} 项",
                   f"北京 {week['start']} 至 {week['end']} · 周五至周四",secs,actions)
     # Keep the current week's manually reviewed shortlist when the timetable refreshes.
     review=weekly_review(root,week["start"])
     if review is not None:
         reviewed,shortlist=review
-        existing={clean(t["keyword"]) for t in tasks if t.get("keyword")}
+        existing={clean(t["keyword"]) for t in [*tasks,*week.get("flatkeyTasks",[])] if t.get("keyword")}
         addresses={a["url"] for a in entry["actions"] if a.get("url")}
         extras=[item for item in shortlist if proper(item.get("url"))
                 and allowed(locale(item["url"])) and compatible(item["title"])
                 and clean(item["title"]) not in existing and item["url"] not in addresses]
-        result["sections"].append(section("候选研究与正式排期",f"{reviewed} 复核的清单与当期周计划内原词及巡检跟进网址去重后，另有 {len(extras)} 个英西语原页研究方向。均未占用交付名额，先核同市场前十和已上线版本。"))
+        result["sections"].append(section("候选研究与正式排期",f"{reviewed} 复核的清单与当期周计划内原词及巡检跟进网址去重后，另有 {len(extras)} 个原页研究方向。均未占用交付名额，先核同市场前十和已上线版本。"))
         result["actions"].extend(extras)
     write_weekly(root,result)
     # Model examples and Astra releases require the independent asset_review.py checks.

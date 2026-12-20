@@ -1,0 +1,198 @@
+"use strict";
+const { isSeoWorkday }=require("./seo-workday.cjs");
+const START="2026-12-18";
+const POLICY="locale-workdays-v1";
+const locales={US:"en-US",ES:"es-ES",BR:"pt-BR"};
+const stamp=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"});
+const day=t=>Number.isFinite(Date.parse(t))?stamp.format(new Date(t)):"";
+const shift=(d,i)=>new Date(Date.parse(d)+86400000*i).toISOString().slice(0,10);
+const friday=d=>shift(d,-((new Date(d).getUTCDay()+2)%7));
+const released=new Set(["published","verified","observing"]);
+const started=new Set(["drafting","review_pending","approved"]);
+const claimed=t=>started.has(t.status)||Boolean(day(t.draftStartedAt));
+const reservedId="seo-20261221-flatkey-us-uncensored-llm-api-pricing-comparison";
+const approvedTool="https://flatkey.ai/compute/gpu-training-cost-calculator";
+function category(t) {
+  if(t?.siteDomain!=="flatkey.ai" || t.channel==="product" || t.channel==="github" || t.loopWork ||
+      t.workClass==="internal_linking")return;
+  if(t.kind==="blog")return "new";
+  if(t.kind==="optimization" && (t.pageType==="blog" || /\/blogs?\//i.test(t.pageUrl||"")))return "refresh";
+  if(t.kind==="landing" || t.kind==="cluster")return "tool";
+}
+function managed(t) {
+  return !!category(t) && day(t.dueAt)>=START;
+}
+function canonical(raw) {
+  try {
+    const u=new URL(raw);
+    if(u.origin==="https://flatkey.ai"&&raw===u.origin+u.pathname&&!u.pathname.includes("//")&&u.pathname!=="/")return u.pathname;
+  }catch{return "";}
+  return "";
+}
+function localeFor(t) {
+  const locale=locales[t.country], prefix=locale?.slice(0,2);
+  const match=x=>typeof x==="string" && [prefix,locale?.toLowerCase()].includes(x.replace("_","-").toLowerCase());
+  return locale&&match(t.language)&&(!t.wordLanguage||match(t.wordLanguage))?locale:"";
+}
+function qualification(t,existing=new Set()) {
+  const kind=category(t),path=canonical(t.pageUrl);
+  if(!kind || !path || !t.keyword?.trim() || !t.id || !day(t.dueAt) || !isSeoWorkday(new Date(t.dueAt)))return "unconfirmed";
+  if(kind==="tool"){
+    if(existing.has(t.pageUrl)||t.pageFollowUp||/locali[sz]ation|translation/i.test(t.id)||
+       /^\/[a-z]{2}(?:-[a-z]{2})?\//i.test(path))return "existing";
+    // A path containing 'tools' can also be a marketing article. Require an
+    // explicit tool record, or the pinned, already researched calculator.
+    if(t.kind!=="landing" || (t.pageType!=="tool" && !(t.id==="seo-20261225-flatkey-us-gpu-training-cost-calculator"&&
+       t.pageUrl===approvedTool&&t.country==="US"&&t.language==="en")) || /^\/(?:blog|models|prompts)(?:\/|$)/.test(path))return "not_tool";
+    return "";
+  }
+  const locale=localeFor(t);
+  if(!locale)return "market";
+  const base=locale==="en-US"?"":"/"+locale.slice(0,2);
+  if(!path.startsWith(base+"/blog/")||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(path.slice(base.length+6)))return "unconfirmed";
+  if(kind==="new"&&existing.has(t.pageUrl))return "existing";
+  return "";
+}
+function weekTemplate(start) {
+  const dates=Array.from({length:7},(_,i)=>shift(start,i)).filter(d=>isSeoWorkday(new Date(d+"T12:00:00+08:00")));
+  const slots=dates.flatMap(date=>Object.entries(locales).flatMap(([country,language])=>
+    ["new","refresh"].map(kind=>({date,kind,country,language,taskId:null}))));
+  return {start,end:shift(start,6),dates,slots,toolCap:dates.length?2:0};
+}
+function priority(t) {
+  if(claimed(t))return 0;
+  // Keep the explicitly dated pilot. Its price check is still required and
+  // the reserved slot gives it no extra capacity or publication permission.
+  if(t.id===reservedId&&t.dueAt==="2026-12-22T14:15:00+08:00"&&t.capacityClass==="authorized_uncensored_extra")return 1;
+  if(t.capacityClass==="authorized_hotspot_extra")return 2;
+  return 3;
+}
+const compare=(a,b)=>priority(a)-priority(b)||Date.parse(a.dueAt)-Date.parse(b.dueAt)||a.id.localeCompare(b.id);
+function latestPlans(plans) {
+  const latest=new Map();
+  for(const p of plans) {
+    const prior=latest.get(p.weekStart);
+    if(!prior||(p.updatedAt||"")>(prior.updatedAt||"")||p.updatedAt===prior.updatedAt&&p.version>prior.version)latest.set(p.weekStart,p);
+  }
+  const scheduled=new Map();
+  for(const p of latest.values()) {
+    const r=p.targets?.executionRange;
+    if(!r||!day(r.start)||r.start<START||friday(r.start)!==r.start||shift(r.start,6)!==r.end||
+       ![shift(r.start,-4),shift(r.start,3)].includes(p.weekStart)||!["scheduled","reviewed"].includes(p.status)||
+       !Array.isArray(p.taskIds)||p.targets.cadence!=="growth")continue;
+    // Two stores cannot each award a full set of slots.
+    if(!scheduled.has(r.start))scheduled.set(r.start,[]);
+    scheduled.get(r.start).push(p);
+  }
+  return scheduled;
+}
+function buildWeeks({plans=[],tasks=[],publications=[],now=new Date()}={}) {
+  const today=stamp.format(now);
+  const scheduled=latestPlans(plans),weeks=[],existing=new Set(),byTask=new Map();
+  for(const p of publications) {
+    if(p.siteDomain!=="flatkey.ai"||!["published","verified"].includes(p.status)||!p.pageUrl||
+       !day(p.publishedAt)||Date.parse(p.publishedAt)>now.getTime())continue;
+    existing.add(p.pageUrl);
+    if(!["translation","backfill_translation"].includes(p.kind))byTask.set(JSON.stringify([p.taskId,p.pageUrl,p.contentVersion]),p);
+  }
+  const entries=new Map();
+  for(const t of tasks) {
+    if(!managed(t)||t.deletedAt||!t.id)continue;
+    const old=entries.get(t.id);
+    if(!old||(old.version||0)<(t.version||0))entries.set(t.id,t);
+  }
+  const backlog=[];
+  for(const [start,group] of [...scheduled].sort(([a],[b])=>a.localeCompare(b))){
+    const week={policy:POLICY,...weekTemplate(start),releaseAllowed:false,planIds:group.map(p=>p.id),items:[]};
+    weeks.push(week);
+    const ids=new Set(group.flatMap(p=>p.taskIds));
+    const jobs=[];
+    for(const t of [...entries.values()].sort((a,b)=>a.id.localeCompare(b.id))){
+      const original=day(t.dueAt);
+      if(original<start||original>week.end)continue;
+      const human=t.source==="human"&&(!t.capacityClass||t.capacityClass==="routine")&&category(t)!=="tool"&&!t.id.startsWith("seo-hotspot:");
+      if(!ids.has(t.id)&&!human)continue;
+      const kind=category(t), language=kind==="tool"?t.language:localeFor(t);
+      const publication=byTask.get(JSON.stringify([t.id,t.pageUrl,t.contentVersion]));
+      const delivered=!!publication||released.has(t.status);
+      const completed=day(publication?.publishedAt)||day(t.updatedAt);
+      const issue=qualification(t,existing);
+      const entry={taskId:t.id,kind,country:t.country||"",language:language||"",original,week:start,date:null,reason:"",started:claimed(t)};
+      week.items.push(entry);
+      if(delivered) {
+        entry.completed=completed;
+        entry.reason="complete";
+        // Only an exact, in-window delivery occupies a slot. In particular,
+        // verified updates from Dec 11 never consume a future refresh.
+        if(publication && completed>=start&&week.dates.includes(completed)&&!qualification(t)){
+          const slot=week.slots.find(s=>s.date===completed&&s.country===entry.country&&s.kind===kind&&!s.taskId);
+          if(slot||kind==="tool"){
+            entry.date=completed;
+            if(slot)slot.taskId=t.id;
+          }
+        }
+      }else if(issue)entry.reason=issue;
+      else if(!entry.started&&t.status!=="ready")entry.reason="not_ready";
+      else if(kind==="tool" && !group.some(p=>p.targets.landing>0&&p.taskIds.includes(t.id)))entry.reason="not_tool";
+      else if(entry.started&&day(t.draftStartedAt)>week.end){
+        entry.reason="carried";backlog.push({t,entry});
+      }else jobs.push({t,entry});
+    }
+    // Unstarted overflow rolls forward without moving dueAt or creating a
+    // second task. Never consume a future slot twice for the same original.
+    const carriedOver=backlog.filter(({entry})=>entry.week!==start);
+    backlog.splice(0,backlog.length,...backlog.filter(({entry})=>entry.week===start));
+    jobs.push(...carriedOver);
+    jobs.sort((a,b)=>compare(a.t,b.t));
+    const urls=new Set(),queries=new Set();
+    const used=week.items.filter(row=>row.date);
+    let tools=used.filter(row=>row.kind==="tool").length;
+    const query=t=>JSON.stringify([t.country,t.keyword]);
+    for(const item of used) {
+      const task=entries.get(item.taskId);
+      urls.add(task.pageUrl);queries.add(query(task));
+    }
+    for(const {t,entry:originalEntry} of jobs){
+      const carried=originalEntry.week!==start;
+      const entry=carried?{...originalEntry,week:start,reason:""}:originalEntry;
+      if(urls.has(t.pageUrl)||queries.has(query(t))) {if(!carried)entry.reason="duplicate";continue;}
+      const earliest=entry.started?day(t.draftStartedAt)||entry.original:entry.original;
+      const available=date=>date>=entry.original && (entry.started?date===earliest:date>=today);
+      const slot=week.slots.find(s=>s.country===entry.country&&s.kind===entry.kind&&!s.taskId&&available(s.date));
+      const date=entry.kind==="tool"&&tools<week.toolCap?week.dates.find(available):slot?.date;
+      if(!date) {
+        const expires=["authorized_hotspot_extra","authorized_weekly_growth_extra"].includes(t.capacityClass);
+        entry.reason=entry.started?"in_progress":expires?"expired":"reserve";
+        if(entry.started?earliest>week.end:!expires)backlog.push({t,entry:originalEntry});
+        continue;
+      }
+      if(carried)week.items.push(entry);
+      entry.date=date;
+      if(slot)slot.taskId=t.id;
+      if(entry.kind==="tool")tools++;
+      urls.add(t.pageUrl);queries.add(query(t));
+    }
+    const count=kind=>week.items.filter(i=>i.kind===kind&&i.date).length;
+    week.summary={new:count("new"),refresh:count("refresh"),tool:count("tool"),perKind:week.dates.length*3,
+      reserve:week.items.filter(i=>i.reason==="reserve").length,started:week.items.filter(i=>i.started).length,
+      earlier:week.items.filter(i=>i.reason==="complete"&&i.completed&&i.completed<start).length};
+  }
+  return weeks;
+}
+function executionMap(weeks) {
+  const result=new Map();
+  for(const w of weeks)for(const row of w.items)if(!result.has(row.taskId)||row.date)result.set(row.taskId,row);
+  return result;
+}
+function allowedToday(t,weeks,now=new Date()) {
+  if(!managed(t))return true;
+  const source=(weeks||[]).filter(w=>w.policy===POLICY&&w.releaseAllowed===false&&
+    w.start===friday(stamp.format(now))&&w.end===shift(w.start,6));
+  if(source.length!==1||!Array.isArray(source[0].items))return false;
+  const row=executionMap(source).get(t.id);
+  return !!row&&!row.reason&&row.date===stamp.format(now)&&Date.parse(t.dueAt)<=now.getTime()&&
+    row.kind===category(t)&&row.country===t.country&&row.original===day(t.dueAt)&&!qualification(t)&&
+    row.language===(row.kind==="tool"?t.language:localeFor(t))&&isSeoWorkday(now)&&
+    now.getTime()>=Date.parse(row.date+"T10:15:00+08:00");
+}
+module.exports={START,POLICY,category,managed,localeFor,qualification,weekTemplate,buildWeeks,executionMap,allowedToday};

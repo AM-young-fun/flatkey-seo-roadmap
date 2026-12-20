@@ -48,6 +48,11 @@ test("versioned client contract exactly matches the selected current server sche
   assert.deepEqual(Object.keys(client.workflowIssueSchema.shape), Object.keys(server.workflowIssueSchema.shape));
 });
 
+test("verbatim query language and server draft timestamp survive a client round-trip",()=>{
+  assert.equal(parity("workflowTaskSchema",{...task(),wordLanguage:"pt-BR",draftStartedAt:"2026-12-22T14:15:00+08:00"}),true);
+  assert.equal(parity("workflowTaskSchema",{...task(),wordLanguage:"arbitrary sentence"}),false);
+});
+
 test("maintenance fields round-trip without reclassifying legacy records", () => {
   const legacy = { ...task(), kind: "optimization", pageType: "blog", country: "US", language: "en", keyword: "model pricing", pageUrl: "https://flatkey.ai/blog/model-pricing" };
   assert.equal(parity("workflowTaskSchema", legacy), true);

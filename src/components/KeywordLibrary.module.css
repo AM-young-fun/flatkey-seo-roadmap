@@ -243,7 +243,13 @@
 .muted{color:var(--muted);font-size:12px}
 .linkProgress{display:inline-flex;flex-direction:column;gap:3px;font-weight:570;font-size:12px}
 .linkProgress span{display:inline-flex;align-items:center;gap:3px}
-.linkProgress:hover{text-decoration:underline}
+.linkProgress a{display:flex;flex-direction:column;gap:3px}
+.linkProgress a:last-child:not(:first-child){display:inline-flex;flex-direction:row;align-items:center;color:var(--muted)}
+.linkProgress a:hover{text-decoration:underline}
+.targetBlock{margin:8px 0 12px;border:1px solid var(--edge);border-radius:10px;padding:12px;display:grid;gap:6px;min-width:0;font-size:13px;overflow-wrap:anywhere}
+.targetBlock>div:first-child{display:flex;flex-wrap:wrap;gap:3px 12px;justify-content:space-between}
+.targetBlock>code,.binding>code{font-size:12px;white-space:normal;overflow-wrap:anywhere}
+.targetBlock>.placement:last-child{padding-bottom:0;border:0}
 .placement{border-bottom:1px solid var(--edge);padding-block:9px;display:grid;align-items:baseline;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;font-size:13px}
 .placement small{margin:0;grid-column:1/-1;font-size:12px}
 .extras{padding-inline:20px}

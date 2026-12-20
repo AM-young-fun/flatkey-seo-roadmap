@@ -1,0 +1,21 @@
+export const START:string;
+export const POLICY:"locale-workdays-v1";
+export type Lane="new"|"refresh"|"tool";
+type Task={siteDomain:string;kind:string;dueAt:string;id:string;country?:string|null;language?:string|null};
+type Plan={weekStart:string;status:string;taskIds:string[];id:string;targets?:unknown};
+type Publication={siteDomain:string;pageUrl:string;status:string};
+type Slot={kind:Lane;date:string;language:string;country:string;taskId:string|null};
+export type Item={taskId:string;kind:Lane;country:string;language:string;date:string|null;original:string;
+ week:string;reason:string;started:boolean;completed?:string};
+export type FlatkeyWeek=ReturnType<typeof weekTemplate>&{
+ policy:typeof POLICY;planIds:string[];items:Item[];releaseAllowed:false;
+ summary:{new:number;refresh:number;tool:number;perKind:number;reserve:number;started:number;earlier:number};
+};
+export function weekTemplate(start:string):{start:string;end:string;dates:string[];slots:Slot[];toolCap:number};
+export function category(t:Task):Lane|undefined;
+export function managed(t:Task):boolean;
+export function qualification(t:Task,existing?:Set<string>):string;
+export function localeFor(t:Pick<Task,"language"|"country">):string;
+export function buildWeeks(data:{plans:Plan[];tasks:Task[];publications?:Publication[];now?:Date}):FlatkeyWeek[];
+export function executionMap(weeks:FlatkeyWeek[]):Map<string,Item>;
+export function allowedToday(t:Task,weeks:FlatkeyWeek[]|undefined,now?:Date):boolean;

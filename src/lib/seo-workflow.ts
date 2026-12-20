@@ -73,6 +73,8 @@ export const loopWorkSchema = z.strictObject({
 export type LoopWork = z.infer<typeof loopWorkSchema>;
 export const workflowTaskSchema = z.object({
   loopWork: loopWorkSchema.optional(),
+  draftStartedAt: stamp.optional(),
+  wordLanguage: z.string().regex(/^[a-z]{2,3}(?:[-_][a-z0-9]{2,8}){0,2}$/i).nullable().optional(),
   id, weekStart: workflowWeekSchema, title: z.string().trim().min(1).max(500), siteDomain: site, deletedAt: stamp.optional(),
   channel: z.enum(["website", "github", "product"]).optional(),
   kind: z.enum(["blog", "landing", "optimization", "cluster", "technical", "research", "promotion", "review"]),
@@ -523,7 +525,7 @@ export type WorkflowWorkBoardPlan = {
     catchUpDeliveries?: Pick<NonNullable<WorkflowPlan["catchUpDeliveries"]>[number], "taskId" | "originalDate">[];
   } | null;
 };
-export type WorkflowSnapshot = { weekStart: string; weekEnd: string; plan: WorkflowPlan | null; approvals: WorkflowApproval[]; tasks: WorkflowTask[]; runs: WorkflowRun[]; publications: WorkflowPublication[]; historicalImports: WorkflowHistoricalImport[]; optimizations: WorkflowOptimization[]; issues: WorkflowIssue[]; generatedAt: string; storage: "database" | "local_preview"; workWeek?: WorkflowWorkWeek; workBoardPlan?: WorkflowWorkBoardPlan; summary: { tasks: number; blocked: number; reviewPending: number; pendingApprovalItems: number; pendingApprovals: number; verifiedSourceBlogs: number; verifiedTranslations: number; verifiedLandingPages: number; optimizedPages: number; refreshedPages?: number; openIssues: number; lastRunAt: string | null }; };
+export type WorkflowSnapshot = { flatkeyWeeks?: import("../../scripts/lib/flatkey-weekly.cjs").FlatkeyWeek[]; weekStart: string; weekEnd: string; plan: WorkflowPlan | null; approvals: WorkflowApproval[]; tasks: WorkflowTask[]; runs: WorkflowRun[]; publications: WorkflowPublication[]; historicalImports: WorkflowHistoricalImport[]; optimizations: WorkflowOptimization[]; issues: WorkflowIssue[]; generatedAt: string; storage: "database" | "local_preview"; workWeek?: WorkflowWorkWeek; workBoardPlan?: WorkflowWorkBoardPlan; summary: { tasks: number; blocked: number; reviewPending: number; pendingApprovalItems: number; pendingApprovals: number; verifiedSourceBlogs: number; verifiedTranslations: number; verifiedLandingPages: number; optimizedPages: number; refreshedPages?: number; openIssues: number; lastRunAt: string | null }; };
 export type WorkflowTaskDetail = Pick<WorkflowSnapshot, "approvals" | "publications" | "optimizations" | "storage"> & {
   task: WorkflowTask;
   dependencies: WorkflowTask[];
@@ -533,6 +535,8 @@ export function workflowReleaseCandidates(snapshot: Pick<WorkflowSnapshot, "task
   const tasks = new Map(snapshot.tasks.map(task => [task.id, task]));
   return snapshot.approvals.flatMap(approval => approval.items.flatMap(item => {
     const task = tasks.get(item.taskId);
+    if (task?.siteDomain==="flatkey.ai" && (task.kind==="blog" || task.pageType==="blog" || /\/blog\//.test(item.pageUrl))
+      && Date.parse(task.dueAt)>=Date.parse("2026-12-18T00:00:00+08:00"))return [];
     if (!task?.codeSource || snapshot.generatedAt && Date.parse(task.dueAt) > Date.parse(snapshot.generatedAt) ||
         !item.codeSource || approval.siteDomain !== "flatkey.ai" || item.postPublicationId || task.siteDomain !== approval.siteDomain || ["blocked", "failed"].includes(task.status) ||
         !["blog", "landing", "optimization", "cluster", "technical"].includes(task.kind) || task.channel === "github" || !approvalItemNeedsHuman(item, [task]) ||

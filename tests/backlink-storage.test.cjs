@@ -35,9 +35,12 @@ const table = {
   },
 };
 
+let available=true;
+const fresh=()=>({status:200,canonical:true,indexable:true,language:true,checkedAt:new Date().toISOString()});
 const originalLoad = Module._load;
 Module._load = function (name, ...args) {
   if (name === "server-only") return {};
+  if (name.endsWith("/backlink-destination.cjs")) return {...originalLoad.call(this,name,...args),checkDestination:async()=>({ok:available})};
   if (name === "next/headers") return { cookies: async () => ({ get: () => undefined }) };
   if (name === "./auth") return { isAuthEnabled: () => true, isValidAuthToken: async () => loggedIn };
   if (name === "@/lib/prisma") return { prisma: { seoWorkflowRecord: table, async $queryRaw() { return []; } } };
@@ -54,6 +57,7 @@ Module._load = originalLoad;
 const keys = ["NODE_ENV", "SEO_PREVIEW_UPSTREAM_TOKEN", "SEO_BACKLINKS_PREVIEW_DIR", "DATABASE_URL", "VERCEL_ENV", "RANKING_IMPORT_SECRET"];
 const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
 beforeEach(async () => {
+  available=true;
   loggedIn = taskFailure = false;
   row = null;
   directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), "seo-backlinks-"));
@@ -106,7 +110,13 @@ test("collection accepts only proposals and due visits, hides internal data, req
     {action:"offer",id:item.id}, {...proposal,budget:{referenceCents:1,ceilingCents:1}},
     {...proposal,items:[{...item,priceCents:1}]}, {...proposal,review:false}])
     assert.equal((await send(change)).status,400);
-  const created=await send(proposal);
+  assert.equal((await send(proposal)).status,400); // missing robots receipt
+  row={key:"backlink_book:flatkey.ai",version:1,payload:{items:[],landingChecks:{[item.targetUrl]:fresh()}}};
+  available=false;
+  assert.equal((await send(proposal,1)).status,400); // live page now redirects
+  assert.equal(row.payload.items.length,0);
+  available=true;
+  const created=await send(proposal,1);
   assert.equal(created.status,200);
   const safe=await created.json();
   assert.deepEqual(Object.keys(safe).sort(),["due","publishers","today","version"]);
@@ -115,25 +125,27 @@ test("collection accepts only proposals and due visits, hides internal data, req
   assert.deepEqual(await (await read()).json(),safe);
   assert.equal(row.payload.items[0].stage,"pending");
   assert.equal((await send(proposal)).status,409);
-  assert.equal((await send({action:"visit",id:item.id,result:"waiting",note:"No listing"},1)).status,400);
-  assert.equal(row.version,1);
-  const saved=await post({version:1,change:core},site);
+  assert.equal((await send({action:"visit",id:item.id,result:"waiting",note:"No listing"},2)).status,400);
+  assert.equal(row.version,2);
+  const saved=await post({version:2,change:core},site);
   assert.equal(saved.status,200);
   const workspace=await saved.json();
   assert.equal(workspace.scope.targets.find(t=>t.keyword===target.keyword).sample,target.sample);
-  assert.equal((await post({version:2,change:core},site)).status,400);
+  assert.equal((await post({version:3,change:core},site)).status,400);
   const scopeUrl=endpoint+"?view=scope";
   assert.equal((await collection.GET(new Request(scopeUrl))).status,403);
   const scope=await (await collection.GET(new Request(scopeUrl,{headers}))).json();
   assert.ok(scope.targets.some(t=>t.keyword===target.keyword && t.market==="ES"));
-  assert.ok(scope.targets.every(t=>t.market!=="BR" && !t.sample && !t.basis && !t.evidenceId));
+  assert.ok(scope.targets.some(t=>t.market==="BR" && t.language==="pt-BR" && t.paidPriority===null));
+  assert.ok(!scope.targets.some(t=>t.keyword==="uncensored llm api"&&t.url.includes("/models/")));
+  assert.ok(scope.targets.every(t=>!t.sample && !t.basis && !t.evidenceId));
   assert.doesNotMatch(JSON.stringify(scope),/private|example.org/);
   const approval={action:"advance",id:item.id,next:"approved",note:"test"};
   row.payload.items[0].market="GLOBAL";
-  assert.equal((await post({version:2,change:approval},site)).status,400);
-  assert.equal(row.version,2);
+  assert.equal((await post({version:3,change:approval},site)).status,400);
+  assert.equal(row.version,3);
   row.payload.items[0].market="US";
-  assert.equal((await post({version:2,change:approval},site)).status,200);
+  assert.equal((await post({version:3,change:approval},site)).status,200);
   assert.equal(row.payload.items[0].stage,"approved");
   assert.match(row.payload.items[0].history[0].note,/gemini api pricing/);
   assert.equal(row.payload.items[0].watch,undefined);
@@ -247,6 +259,7 @@ test("two publishers cannot concurrently reserve more than the monthly limit", a
   const budget = { referenceCents: 1800, ceilingCents: 2500 };
   const imported = await post({ version: 0, change: { action: "import", items, budget } }, site);
   assert.equal(imported.status, 200);
+  row.payload.landingChecks={[items[0].targetUrl]:fresh()};
   for (const item of row.payload.items) item.stage = "replied";
   const quote = { editorial: { email: "editor@publisher.example", noSelfSubmission: true, placement: "single_in_body" },
     month: "2026-11", amountCents: 1200, extraCents: 51, visits: 100, rateBps: 500, cacCents: 400, evidence: "测试" };
@@ -297,6 +310,8 @@ test("only server receipts can be retained and exact landing failures suspend ne
   assert.equal((await reserve()).status,400);
   assert.equal((await sync({...save,checks:[{...check,checkedAt:"2026-01-02T00:00:00.000Z",canonical:true,status:200}]})).status,200);
   assert.equal((await sync(save)).status,200);
+  assert.equal((await reserve()).status,400); // the previous audit is too old
+  assert.equal((await sync({...save,checks:[{url,...fresh()}]})).status,200);
   assert.equal((await reserve()).status,200);
   assert.equal(row.payload.items[0].expenses[0].state,"reserved");
 });
@@ -359,6 +374,7 @@ test("only the collector can fill a missing ten, compare the exact page and send
   assert.equal((await send(review)).status,400);
   assert.equal((await send(compare)).status,200);
   assert.equal((await target()).serp.pages[0].comparedAt,checkedAt);
+  row.payload.landingChecks={[original.url]:fresh()};
   const reference=Object.values(row.payload.comparisons)[0].sources[0];
   for (const kind of ["official","ad"]) {
     reference.kind=kind;

@@ -1,4 +1,5 @@
 import "server-only";
+import { checkDestination } from "../../../scripts/lib/backlink-destination.cjs";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rmdir, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
@@ -98,7 +99,7 @@ async function applyChange(previous: Snapshot, input: z.infer<typeof mutation>,
     const allowed=new Set(retainRanks(scope,trackedRanks).targets.filter(inCoverage).map(t=>t.url));
     const landingChecks={...book.landingChecks};
     for (const {url,...check} of sync.data.checks??[]) {
-      if (!allowed.has(url) || Date.parse(check.checkedAt)>Date.now()) throw new BacklinkError("验收记录须对应当前英西语目标和真实检查时间。");
+      if (!allowed.has(url) || Date.parse(check.checkedAt)>Date.now()) throw new BacklinkError("验收记录须对应当前目标市场的落点和真实检查时间。");
       if (!landingChecks[url] || landingChecks[url].checkedAt<check.checkedAt) landingChecks[url]=check;
     }
     if (JSON.stringify(trackedRanks)===JSON.stringify(book.trackedRanks??[]) &&
@@ -121,11 +122,25 @@ async function applyChange(previous: Snapshot, input: z.infer<typeof mutation>,
   const offers=book.items.filter(i=>i.expenses.length>(old.get(i.id)?.expenses.length??0));
   if (review.length || vet.length || offers.length || bindings.length || previous.book.comparisons!==book.comparisons) {
     const scope=attachBook(await loadBacklinkTargets(localPreview,new Date(),book.spanishCore),book);
+    // Require both the current robots audit and a live check of the exact
+    // destination. Recording a past submission, reply or visit is independent.
+    const checked=new Set<string>();
+    for(const item of [...review,...vet]) {
+      const target=classifyBacklink(item,scope).target;
+      if(!target || !inFocus(target) || target.market!==item.market || item.targetUrl!==target.url || item.keyword!==target.keyword)
+        throw new BacklinkError("请核对国家、原词和目标页网址。");
+      const issue=landingIssue(target);
+      if(issue)throw new BacklinkError(issue);
+      if(checked.has(target.url))continue;
+      if(localPreview || !(await checkDestination(target.url,target.market)).ok)
+        throw new BacklinkError("目标页未通过在线核验，暂停送审和新增外联。");
+      checked.add(target.url);
+    }
     for (const item of [...offers,...vet]) {
       const reason=competitorIssue(item,classifyBacklink(item,scope).target);
       if(reason) throw new BacklinkError(reason);
       if(!offers.includes(item) && !sourcePriority(item,scope))
-        throw new BacklinkError("请先核实英西语主词和正式落点。GPU、历史待核排名及异常页面仅可备料。");
+        throw new BacklinkError("请先核实原词、市场和正式落点。GPU、历史待核排名及异常页面仅可备料。");
     }
     if (previous.book.comparisons!==book.comparisons) {
       const permitted=new Set(scope.targets.filter(inCoverage).flatMap(t=>t.serp?.pages.map(p=>p.comparison)??[]));

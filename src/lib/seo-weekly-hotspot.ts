@@ -43,7 +43,7 @@ export function linkedWeeklyHotspot(task: WorkflowTask, tasks: readonly Workflow
 }
 
 export function weeklyHotspotAdmissionProblem(task: WorkflowTask, tasks: readonly WorkflowTask[], now: Date) {
-  if (!planningKeyword({ language: task.language, keyword: task.keyword ?? undefined })) return seoKeywordLanguageMessage;
+  if (!planningKeyword(task)) return seoKeywordLanguageMessage;
   const priority = linkedWeeklyHotspot(task, tasks, now);
   if (!priority || task.status !== "ready") return "自动热点任务须来自本周热点抓取的新话题，且原词研究完成并关联原研究任务";
   const due = new Date(task.dueAt), day = seoToday(due), period = workWeekDateRange(seoToday(now));

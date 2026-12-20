@@ -11,7 +11,8 @@ const url="https://flatkey.ai/es/blog/example";
 const keyword="precio de prueba";
 const example={keyword,url,basis:"source",sample:"Guía para estimar el coste."};
 const add=(items,book={items:[]})=>changeBacklinkBook(book,{action:"addSpanishCore",items});
-const targets=add([example]).spanishCore;
+const audited={status:200,canonical:true,indexable:true,language:true,checkedAt:new Date().toISOString()};
+const targets=add([example]).spanishCore.map(t=>({...t,landing:audited}));
 const screening={origin:"skill",availability:"free",access:"direct",type:"directory",industry:"ai",
   destination:"deep",language:"both",draftLanguage:"es",exampleUrl:"https://publisher.example/sample",fit:"Test"};
 const item={id:"free-example",name:"Sample",keyword:"PRECIO   DE prueba",targetUrl:url+"?utm_source=one",market:"ES",channel:"free",
@@ -54,7 +55,7 @@ test("top-ten qualifier is independent from core, requires a receipt and exclude
   for(const bad of [{position:0},{position:11},{checkedAt:""},{evidenceId:""},{period:undefined}])
     assert.equal(isTopTen({...ranked,...bad}),false);
   assert.equal(inFocus({...ranked,keyword:"precio gpu"}),false);
-  assert.equal(inFocus({...targets[0],market:"BR",language:"pt-BR",url:"https://flatkey.ai/pt/blog/example"}),false);
+  assert.equal(inFocus({...targets[0],market:"BR",language:"pt-BR",url:"https://flatkey.ai/pt/blog/example"}),true);
 });
 
 test("one outreach task may cover several exact same-page terms but only one source and one cost",()=>{
@@ -255,4 +256,22 @@ test("comparison detail batches retain legacy evidence, merge exact URLs and per
   assert.equal(current(again)[1].observedAt,second);
   assert.equal(current(again).length,97);
   assert.throws(()=>write(again,sources,first));
+});
+
+test("no stale, absent, malformed or future landing check can authorize a new placement",()=>{
+  for(const landing of [undefined,{}, {...audited,checkedAt:new Date(Date.now()-86401000).toISOString()},
+    {...audited,checkedAt:new Date(Date.now()+100000).toISOString()},{...audited,canonical:"false"}]){
+    const target={...targets[0],landing};
+    assert.ok(landingIssue(target));
+    assert.equal(classifyBacklink(item,{targets:[target]}).eligible,false);
+    assert.equal(sourcePriority(item,{targets:[target]}),null);
+  }
+});
+test("an old model-page placement stays historical for the planned blog keyword only",()=>{
+  const url="https://flatkey.ai/models/deepseek-v4.1-1214-uncensored",market="US",keyword="uncensored llm api";
+  const target={...targets[0],language:"en",market,url,keyword};
+  assert.equal(inFocus(target),false);
+  assert.equal(inFocus({...target,keyword:"deepseek v4.1 flash uncensored api"}),true);
+  assert.equal(classifyBacklink({...item,market,targetUrl:url,keyword},{targets:[target]}).eligible,false);
+  assert.equal(inFocus({...target,url:"https://flatkey.ai/blog/uncensored-llm-api"}),true);
 });

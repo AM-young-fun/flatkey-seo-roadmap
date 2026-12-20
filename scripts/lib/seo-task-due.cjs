@@ -1,3 +1,4 @@
+const {allowedToday, localeFor,managed} = require("./flatkey-weekly.cjs");
 const { isSeoKeywordLanguage, isSeoKeywordText, isSeoKeywordWork, seoToolLocalizationSource } = require("./seo-keyword-scope.cjs");
 const { isSeoWorkday } = require("./seo-workday.cjs");
 const { compareHotspotPriority } = require("./seo-hotspot-priority.cjs");
@@ -80,7 +81,8 @@ function eligibleForProduction(task, publications) {
   if (reservedToolLocalizations.has(task.id) && !seoToolLocalizationSource(task)) return false;
   if (!isSeoKeywordWork(task, publications)) return true;
   const keyword = task.keyword || task.researchReview?.keyword;
-  if (task.kind === "research") return isSeoKeywordLanguage(task.language) && (!keyword || isSeoKeywordText(keyword));
+  if (task.kind === "research") return (isSeoKeywordLanguage(task.language) ||
+    task.siteDomain==="flatkey.ai" && localeFor(task)==="pt-BR") && (!keyword || isSeoKeywordText(keyword));
   const language = productionLanguage(task);
   return Boolean(language && (!keyword || productionKeywordText(keyword, language)));
 }
@@ -99,6 +101,7 @@ function dueTasks(snapshot, scope, now = new Date()) {
     && Date.parse(task.dueAt) > now.getTime());
   const candidates = snapshot.tasks.flatMap(task => {
     if (!eligibleForProduction(task, snapshot.publications) || !open.has(task.status) || !inScope(task)) return [];
+    if (managed(task) && ["ready","drafting"].includes(task.status) && !allowedToday(task,snapshot.flatkeyWeeks,now))return [];
     const dueDay = dayFormat.format(new Date(task.dueAt));
     if (task.capacityClass === "authorized_weekly_growth_extra" && (timeReservedToday || asOf > businessWeekEnd(dueDay))) return [];
     if (Date.parse(task.dueAt) > now.getTime()) return [];

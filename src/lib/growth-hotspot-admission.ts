@@ -93,7 +93,7 @@ export function prepareHotspotAdmission(context: HotspotAdmissionContext, comman
   const direction = context.strategy.directions.find(direction => direction.id === command.directionId);
   if (!direction || direction.revision !== command.revision || direction.decision?.revision !== command.revision || direction.decision.actor !== "human" || direction.decision.decision !== "approve") return pending("必须保留当前确切版本的人审方向批准；未用旧版本或方案批准代替");
   if (!task || task.deletedAt || task.kind !== "blog" || !["flatkey.ai", "modelfit.cc"].includes(task.siteDomain) || task.channel && task.channel !== "website") return pending("缺少范围内的真实原博客任务，不转换研究类型或新建替代任务");
-  if (!planningKeyword({ language: task.language, keyword: task.keyword ?? undefined })) return pending(seoKeywordLanguageMessage);
+  if (!planningKeyword(task)) return pending(seoKeywordLanguageMessage);
   if (task.directionId !== direction.id || task.experimentId !== direction.experimentId) return pending("原任务尚未绑定该确切方向与实验，先沿原ID补齐真实关联");
   try { assertGrowthDirectionScope(context.strategy, task, now); } catch { return pending("原任务站点、话题、国家语种、类型或有效期不在当前人审方向范围"); }
   const view = buildGrowthHotspotView(context.strategy, context.workflow, context.plans, now);
@@ -129,7 +129,7 @@ export function rawWorkflowRecord<T extends WorkflowTask | WorkflowPlan>(record:
 export function prepareHotspotKeywordConfirmation(context: HotspotAdmissionContext, command: GrowthHotspotAdmissionCommand, now: Date) {
   const task = context.workflow.tasks.find(row => row.id === command.taskIds[0]);
   const direction = context.strategy.directions.find(row => row.id === command.directionId);
-  if (task && !planningKeyword({ language: task.language, keyword: task.keyword ?? undefined })) return { task: null, reason: seoKeywordLanguageMessage };
+  if (task && !planningKeyword(task)) return { task: null, reason: seoKeywordLanguageMessage };
   if (!command.confirmOriginalKeyword || !task || !task.id.startsWith("seo-hotspot:") || task.source !== "human"
     || !task.keywordId || !task.keyword || !task.topicId || !task.country || GROWTH_MARKET_LANGUAGES[task.country] !== task.language
     || !["planned", "ready"].includes(task.status)

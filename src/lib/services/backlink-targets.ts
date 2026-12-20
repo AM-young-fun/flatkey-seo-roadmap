@@ -16,7 +16,6 @@ const pageKey = (word: string, path: string) => JSON.stringify([word, path]);
 const approvedBacklinkCore = [
   ["US", "deepseek v4.1 flash uncensored api", "/models/deepseek-v4.1-1214-uncensored"],
   ["ES", "deepseek sin censura", "/es/models/deepseek-v4.1-1214-uncensored"],
-  ["US", "uncensored llm api", "/models/deepseek-v4.1-1214-uncensored"],
   ["US", "minimax h3 uncensored", "/models/minimax-h3-uncensored"],
   ["US", "minimax h3 uncensored api", "/models/minimax-h3-uncensored"],
   ["ES", "minimax h3 sin censura", "/es/models/minimax-h3-uncensored"],

@@ -139,6 +139,18 @@ class LoopTest(unittest.TestCase):
             })().catch(err=>{console.error(err);process.exitCode=1})
         """],check=True,cwd=analyze.ROOT)
 
+    def test_effective_schedule_never_uses_unsigned_membership(self):
+        task={"id":"orig","language":"pt-BR","executionDate":"2026-12-28","dueDate":"2026-12-24",
+              "releaseAllowed":False,"executionKind":"new"}
+        period={"start":"2026-12-25","status":"completed","flatkeyTasks":[{"language":"en"}],
+                "scheduledFlatkeyTasks":[task],"flatkeyPlan":{"policy":"locale-workdays-v1","releaseAllowed":False,
+                "dates":["2026-12-28"],"items":[{"taskId":"orig","date":"2026-12-28","kind":"new"}]}}
+        self.assertEqual(analyze.execution_tasks(period),[task])
+        for diff in ({"status":"partial"},{"flatkeyPlan":None},{"scheduledFlatkeyTasks":[task,task]},
+                     {"scheduledFlatkeyTasks":[dict(task,releaseAllowed=True)]}):
+            self.assertEqual(analyze.execution_tasks(dict(period,**diff)),[])
+        self.assertEqual(analyze.execution_tasks(dict(period,start="2026-12-11")),period["flatkeyTasks"])
+
     def test_planning_requires_english_or_spanish(self):
         items=[{"language":lang,"keyword":word} for lang,word in [
             ("en","LLM pricing"),("es-ES","precio de GPU"),("es-MX","costo de GPU"),

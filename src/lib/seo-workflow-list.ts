@@ -1,4 +1,4 @@
-import { isSeoKeywordLanguage, isSeoKeywordWork, isSeoKeywordText } from "./seo-keyword-scope";
+import { planningKeyword, isSeoKeywordWork } from "./seo-keyword-scope";
 import { groupApprovalPages, pendingTaskApproval } from "./seo-approval-display";
 import { dateInListRange, listDateRange, seoToday, validRange, type ListDatePreset } from "./seo-date-range";
 import { GROWTH_COUNTRIES, GROWTH_LANGUAGES } from "./seo-growth-markets";
@@ -152,7 +152,7 @@ export function workflowWorkPage(snapshot: WorkflowSnapshot, filter: NonNullable
   const overdue = new Set(list.workWeek?.overdueTaskIds);
   const pendingRollback = new Set(list.workWeek?.pendingRollbackTaskIds);
   const outOfScope = new Set(snapshot.tasks.filter(t => isSeoKeywordWork(t, snapshot.publications)
-    && (!isSeoKeywordLanguage(t.language) || t.keyword && !isSeoKeywordText(t.keyword))).map(t => t.id));
+    && !planningKeyword(t)).map(t => t.id));
   const signalMatches = new Set(snapshot.tasks.filter(task => task.loopWork?.signals.some(s =>
     [s.title,s.kind,s.reason,s.next,s.taskId].some(v => v?.toLowerCase().includes(filter.query.toLowerCase())))).map(t=>t.id));
   const scoped = list.tasks.filter(task => (task.loopGroup || isContentWorkBoardTask(task))

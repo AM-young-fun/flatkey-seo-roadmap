@@ -1,3 +1,4 @@
+import {executionMap,managed} from "../../scripts/lib/flatkey-weekly.cjs";
 import {createHash} from "node:crypto";
 import type { KeywordDay } from "../../scripts/lib/keyword-day.cjs";
 import { shift, validDay } from "../../scripts/lib/keyword-day.cjs";
@@ -135,10 +136,10 @@ function schedule(plans:KeywordPlan[]) {
   }
   return {tasks,weeks};
 }
-function assignment(t:WorkflowSnapshot["tasks"][number], plans:KeywordPlan[]):ContentEvidence|undefined {
+function assignment(t:WorkflowSnapshot["tasks"][number], plans:KeywordPlan[], scheduledRefresh=false):ContentEvidence|undefined {
   const url=contentUrl(t.pageUrl);
   if(!t.id || !t.country || !t.language || !url || !Number.isFinite(Date.parse(t.dueAt)) ||
-     !["blog","landing","cluster"].includes(t.kind) || t.pageType==="technical" ||
+     (!scheduledRefresh&&!["blog","landing","cluster"].includes(t.kind)) || t.pageType==="technical" ||
      !["ready","drafting","review_pending","approved","planned","blocked","failed"].includes(t.status))return;
   if(blogPage(t) && !["US:en","US:en-US","ES:es","ES:es-ES","BR:pt","BR:pt-BR"].includes(t.country+":"+t.language))return;
   const date=seoToday(new Date(t.dueAt)),week=workWeekDateRange(date).start;
@@ -181,13 +182,20 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
       entry.ranks.push({ rank:t.rank, checkedAt:t.checkedAt, url:owned(t.rankUrl) });
     }
   }
+  const effective=workflow?.flatkeyWeeks&&executionMap(workflow.flatkeyWeeks);
   const knownTasks = new Set<string>();
   for (const t of workflow?.tasks || []) {
     if (t.siteDomain !== "flatkey.ai" || !t.keyword?.trim() || t.deletedAt || t.loopWork?.withdrawn || t.channel === "github" || t.channel === "product") continue;
     const entry = identity(get(t.country,t.keyword));
     knownTasks.add(t.id);
     const review = editorialState(t);
-    const scheduled=assignment(t,plans.tasks.get(t.id)||[]);
+    const slot=effective?.get(t.id);
+    let scheduled=assignment(t,plans.tasks.get(t.id)||[],slot?.kind==="refresh"&&!!slot.date&&!slot.reason);
+    if (effective && managed(t)) {
+      if (slot?.date&&!slot.reason&&scheduled) {
+        scheduled={...scheduled,date:slot.date,week:slot.week};
+      } else if(!slot?.started||review!=="held")scheduled=undefined;
+    }
     if(scheduled) {
       entry.evidence.push(scheduled);
       plans.weeks.add(scheduled.week!);

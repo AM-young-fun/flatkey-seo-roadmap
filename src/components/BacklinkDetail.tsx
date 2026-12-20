@@ -4,7 +4,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Checkbox, Input, Tabs } from "antd";
 import { Copy, ExternalLink, Pencil } from "lucide-react";
 import { seoToday } from "@/lib/seo-date-range";
-import { backlinkPage, classifyBacklink, referenceIssue, samePageTargets, type BacklinkScopeData } from "@/lib/backlink-scope";
+import { backlinkPage, classifyBacklink, inFocus, landingIssue, referenceIssue, samePageTargets, type BacklinkScopeData } from "@/lib/backlink-scope";
 import { screeningOptions, type Screening } from "@/lib/backlink-types";
 import { allowedOutcomes, currentStatus, statusLabels } from "@/lib/backlink-status";
 import { categories, channels, markets, followUpOutcomes, relLabels, submissionMethods, visitLabels, dueForVisit,
@@ -252,6 +252,9 @@ function Overview({item,data,save,saving}:Props) {
   const pub=item.publication;
   const metrics=item.metrics;
   const match=classifyBacklink(item,data.scope);
+  const target=match.target;
+  const verified=!!target&&inFocus(target)&&!landingIssue(target)&&item.targetUrl===target.url&&
+    item.market===target.market&&item.keyword===target.keyword;
   if(editing) return <BacklinkEditor {...{item,save,saving}} scope={data.scope} cancel={()=>setEditing(false)}/>;
   return <>
     <div className={s.row}><span>{item.keyword} · {item.owner||"未分配负责人"}</span>
@@ -262,9 +265,9 @@ function Overview({item,data,save,saving}:Props) {
       {!!item.relatedKeywords?.length&&<><dt>同页关联词</dt><dd>{item.relatedKeywords.join(" · ")}</dd></>}
       <dt>发现方式</dt><dd>{item.competitor?"竞品反查 · "+item.competitor.period+" 期 · 自然第 "+item.competitor.position+" 位":"日常发现"}</dd>
       {item.rivalUrl&&<><dt>竞品引用</dt><dd><Out href={item.rivalUrl}/></dd></>}
-      <dt>推荐落点</dt><dd><Out href={item.targetUrl}/></dd>
+      <dt>记录的目标页</dt><dd><Out href={item.targetUrl}/></dd>
       <dt>外链范围</dt><dd>{match.label} · {match.language}{match.target?.checkedAt?" · "+match.target.checkedAt.slice(0,10):""}
-        <div>{match.reason||"材料与目标匹配，实际投稿和上线须另行登记"}</div></dd>
+        <div>{!verified?(target&&landingIssue(target)||"请核实原词、市场和目标页，暂停新增外联"):match.reason||"材料与目标匹配，实际投稿和上线须另行登记"}</div></dd>
       <dt>联系入口</dt><dd><Out href={item.contact}/> {item.contact&&!web.test(item.contact)&&<CopyText label="复制" value={item.contact}/>}</dd>
       {item.taskId&&<><dt>关联原任务</dt><dd><Link href={"/work/"+encodeURIComponent(item.taskId)}>{task?.title||item.taskId}</Link> · {task?taskStates[task.status]||task.status:"状态待核"}</dd></>}
       {item.nextDate&&<><dt>下次跟进</dt><dd>{item.nextDate}</dd></>}
@@ -276,10 +279,10 @@ function Overview({item,data,save,saving}:Props) {
     {item.watch&&<Visits watch={item.watch} archived={!!pub||item.stage==="closed"}/>}
     {item.channel==="editorial" && item.stage!=="closed" && !item.publication &&
       <p className={s.hint}>联系前核实编辑邮箱和自助投稿入口。未收到编辑书面回价时，保留待核材料，费用留空。</p>}
-    {item.channel!=="free"&&<Progress {...{item,save,saving}}/>}
+    {item.channel!=="free"&&<Progress {...{item,save,saving}} eligible={verified}/>}
     {item.draft&&<div className={s.section}><div className={s.row}><strong>{item.channel==="free"?"投稿草稿":"联系稿"}</strong><CopyText value={item.draft} label="复制文案"/></div><TextLinks text={item.draft}/></div>}
     {item.materials&&<div className={s.section}><strong>核验材料</strong><TextLinks text={item.materials}/></div>}
-    {item.channel==="free"&&<Progress {...{item,save,saving}} eligible={match.eligible}/>}
+    {item.channel==="free"&&<Progress {...{item,save,saving}} eligible={verified&&match.eligible}/>}
   </>;
 }
 

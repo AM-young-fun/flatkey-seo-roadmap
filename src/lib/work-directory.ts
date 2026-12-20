@@ -1,3 +1,5 @@
+import {retiredBinding} from "../../scripts/lib/backlink-destination.cjs";
+import {executionMap,managed,type FlatkeyWeek} from "../../scripts/lib/flatkey-weekly.cjs";
 import type { ReviewSnapshot } from "./flatkey-editorial";
 import { channels, followUpOutcomes, isArticleQuote, legacyOutcome, stages, stoppedContact, visitLabels,
   type Backlink } from "./backlink-types";
@@ -12,8 +14,9 @@ type Association = { business: string; country: string; keyword: string };
 export type DirectoryRow = Association & {
   id: string; name: string; keywords: string[]; topic: string; intent: string;
   action: string; status: string; done: boolean; date: string; original: string;
-  carried: boolean; href: string; source?: string; url?: string; locale?: string;
-  queryLanguage?: string; archived?: boolean; publishedUrl?: string; associations?: Association[];
+  carried: boolean; href: string; source?: string; url?: string; targetHidden?: boolean; locale?: string;
+  historicalTarget?: boolean; plannedTarget?: boolean; executionWeek?: string;
+  queryLanguage?: string; archived?: boolean; verification?: boolean; publishedUrl?: string; associations?: Association[];
   statusCode?: Status; statusGroup?: BacklinkGroup; statusReason?: string;
   reply?: BacklinkReply; replyDate?: string; replySummary?: string;
   contactDate?: string; followUpDate?: string; nextDate?: string; checkDate?: string;
@@ -22,6 +25,7 @@ export type DirectoryRow = Association & {
 export type DirectoryData = {
   view: "work" | "backlinks"; rows: DirectoryRow[]; total: number; menu: string[];
   current: string; planWeek: string; warnings: string[];
+  schedule?:Pick<FlatkeyWeek,"start"|"end"|"dates"|"toolCap"|"summary"|"slots">;
 };
 
 function publicUrl(raw?: string) {
@@ -74,6 +78,8 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
   const eligible = snapshot.tasks.filter(t => t.siteDomain === "flatkey.ai" && !t.deletedAt &&
     !t.loopWork?.withdrawn && t.channel !== "product" && t.channel !== "github" && t.kind !== "promotion");
   const tasks = new Map(eligible.map(t => [t.id, t]));
+  const effective=snapshot.flatkeyWeeks&&executionMap(snapshot.flatkeyWeeks);
+  const selected=snapshot.flatkeyWeeks?.find(w=>w.start===(planWeek==="all"?window.current:planWeek));
   // Match the library's country + verbatim query identity. Conflicting labels
   // stay unresolved instead of depending on whichever task was read last.
   const terms = new Map<string, { topics: Map<string, string>; businesses: Set<string> }>();
@@ -91,13 +97,36 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
     for (const days of [7, 14, 28]) effects.set(o.id + "-" + days, o.taskId);
   }
   const rows: DirectoryRow[] = [];
-  const dates = eligible.map(t => day(t.dueAt));
+  const dates = eligible.flatMap(t => [day(t.dueAt),effective?.get(t.id)?.completed||""].filter(Boolean));
   // A withdrawn or deleted original cannot produce a new follow-up task.
   const optimizations = snapshot.optimizations.filter(o => tasks.has(o.taskId));
   for (const r of searchRows({ ...snapshot, tasks: eligible, optimizations }, window).keywords) {
-    if (archiveWeek(planWeek) && r.original < planWeek) continue;
+    if (archiveWeek(planWeek) && r.date < planWeek) continue;
     const taskId = r.kind === "effect" ? effects.get(r.id) : r.id;
     const task = taskId ? tasks.get(taskId) : undefined;
+    const assigned=r.kind==="keyword" && task && managed(task) ? effective?.get(task.id) : undefined;
+    if(r.kind==="keyword" && task && effective && managed(task)){
+      const item=assigned;
+      // Keep the original in all-time history even when it was completed
+      // ahead of schedule or held back by the new language and tool rules.
+      if(item?.reason==="complete"&&item.completed){
+        if(planWeek!=="all" && (item.completed>window.end || planWeek!=="past"&&item.completed<planWeek))continue;
+        r.date=item.completed;
+        if(r.level==="done")r.carried=false;
+      }else if(!item?.date){
+        if(planWeek!=="all")continue;
+        if(r.level!=="done"){
+          r.level="archived";
+          r.status=item?.started?"在制稿 · 暂缓":item?.reason==="market"?"仅保留历史":
+            item?.reason==="existing"?"既有页面":item?.reason==="not_tool"?"非工具页":item?.reason==="expired"?"本周未排 · 需复核时效":"候补";
+        }
+      }else{
+        if(planWeek!=="all"&&item.week!==planWeek)continue;
+        r.date=item.date;
+        r.carried=r.original!==item.date;
+        if(item.kind==="tool")r.action="新工具";
+      }
+    }
     const keyword = (r.kind === "effect" ? r.name : r.keyword) || "";
     const country = r.country && r.country !== "待核" ? countryCode(r.country) : "?";
     const term = terms.get(termKey(country, keyword));
@@ -112,13 +141,17 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
     rows.push({
       id: r.id, name: task?.title || r.name, keyword, keywords: keyword.trim() ? [keyword] : [],
       country, business: labels.category, topic: labels.topic, intent: labels.intent, action,
+      ...(r.kind==="effect"||task?.kind==="review"||task?.loopWork?.group==="delivery"?{verification:true}:{}),
+      ...(assigned?.date&&!assigned.reason ? {executionWeek:assigned.week, plannedTarget:assigned.kind!=="refresh"} : {}),
       status: r.status, done: r.level === "done", archived: r.level === "archived",
       date: r.date, original: r.original, carried: r.carried, queryLanguage: r.queryLanguage,
       locale: r.locale, url: publicUrl(r.url),
       href: taskId ? "/work/" + encodeURIComponent(taskId) + "?planWeek=" + planWeek : "",
     });
   }
-  return { view: "work", rows, total: rows.length, menu: menu(window.current, dates, planWeek),
+  const schedule=selected&&{start:selected.start,end:selected.end,dates:selected.dates,slots:selected.slots,
+    toolCap:selected.toolCap,summary:selected.summary};
+  return { view: "work", ...(schedule?{schedule}:{}), rows, total: rows.length, menu: menu(window.current, dates, planWeek),
     current: window.current, planWeek, warnings: [] };
 }
 
@@ -233,6 +266,9 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
       archived: ["closed", "rejected", "bounced"].includes(evidence.statusCode),
       date: (done && evidence.publishedDate) || original, original, carried: false,
       source: publicUrl(t.sourceUrl), url: publicUrl(t.targetUrl),
+      ...(retiredBinding(primary.country,primary.keyword,t.targetUrl)?{historicalTarget:true}:{}),
+      // A redacted query may represent a different page. Keep it out of exact matches.
+      ...(t.targetUrl?.includes("?") ? {targetHidden:true} : {}),
       href: "/backlinks?view=all&taskId=" + encodeURIComponent(t.id),
     });
   }

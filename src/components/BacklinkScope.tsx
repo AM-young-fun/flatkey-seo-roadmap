@@ -50,7 +50,7 @@ export const scopeOptions = [
 ];
 
 function referenceReason(t:BacklinkTarget) {
-  if (t.market==="BR") return "葡语仅供参考";
+  if (landingIssue(t)) return landingIssue(t);
   if (targetCategory(t)==="gpu") return "GPU 只备材料";
   if (!t.url) return "目标页待核";
   if (!t.core&&!isTopTen(t)) return "缺前十凭证";
@@ -144,6 +144,7 @@ function Keyword({target}:{target:BacklinkTarget}) {
       {target.core&&<span data-type={target.token?"token":"core"}>{target.token?"Token 核心词":"其他核心词"}</span>}
       {isTopTen(target)&&<span data-type="rank">本站前十词</span>}
     </div>
+    {!target.landing&&<small className={styles.gap}>目标页尚未核验，暂停送审</small>}
     {target.landing&&<small className={landingIssue(target)?styles.gap:styles.basis}>
       {seoToday(new Date(target.landing.checkedAt))} · {landingIssue(target)?landingIssue(target)+"，暂停送审":"原页检查通过"}
     </small>}
@@ -302,7 +303,7 @@ function SpanishCoreImport({save,saving,reset}:Pick<ScopeProps,"save"|"saving">&
     void save({action:"addSpanishCore",items});
   }
   if (!open) return <div className={styles.addRow}>
-    <p className={styles.note}>仅建设美国英语和西班牙西语。免费覆盖全部核心词和本站前十词。无自助投稿入口时，仅向编辑询问单条正文链接费用，优先 Token 核心词与本站前十词。排除广告。GPU 只备料。排名换期保留原记录，历史名次不参与本期优先级。</p>
+    <p className={styles.note}>目标市场为美国、西班牙和巴西。免费渠道先核实原词和目标页。无自助投稿入口时，仅向编辑询问单条正文链接费用，优先 Token 核心词与本站前十词。排除广告。GPU 只备料。排名换期保留原记录，历史名次不参与本期优先级。</p>
     <Button className="ui-button" disabled={saving} onClick={()=>{reset();setOpen(true);}}><Plus size={15}/>添加西语核心词</Button>
   </div>;
   return <form className={styles.importer} onSubmit={submit}>
