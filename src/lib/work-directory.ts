@@ -1,16 +1,23 @@
 import type { ReviewSnapshot } from "./flatkey-editorial";
-import { channels, type Backlink } from "./backlink-types";
-import { currentStatus, statusLabels } from "./backlink-status";
+import { channels, followUpOutcomes, isArticleQuote, legacyOutcome, stages, stoppedContact, visitLabels,
+  type Backlink } from "./backlink-types";
+import { currentStatus, statusLabels, type Status } from "./backlink-status";
 import { classify, countryCode } from "./keyword-topics";
 import { editorialTaskType, workTaskTypes } from "./seo-workflow-list";
 import { day, firstWeek, menuWeeks, period, safeHref, searchRows, shift } from "./weekly-board";
 
+export type BacklinkGroup = "pending" | "waiting" | "replied" | "verify" | "live" | "exception" | "rejected" | "closed";
+export type BacklinkReply = "human" | "auto" | "none";
 type Association = { business: string; country: string; keyword: string };
 export type DirectoryRow = Association & {
   id: string; name: string; keywords: string[]; topic: string; intent: string;
   action: string; status: string; done: boolean; date: string; original: string;
   carried: boolean; href: string; source?: string; url?: string; locale?: string;
   queryLanguage?: string; archived?: boolean; publishedUrl?: string; associations?: Association[];
+  statusCode?: Status; statusGroup?: BacklinkGroup; statusReason?: string;
+  reply?: BacklinkReply; replyDate?: string; replySummary?: string;
+  contactDate?: string; followUpDate?: string; nextDate?: string; checkDate?: string;
+  checkResult?: string; publishedDate?: string; history?: { date: string; label: string }[];
 };
 export type DirectoryData = {
   view: "work" | "backlinks"; rows: DirectoryRow[]; total: number; menu: string[];
@@ -123,6 +130,84 @@ function linkAssociation(t: Backlink, keyword: string): Association {
   return { country: t.market || "?", business, keyword };
 }
 
+const backlinkGroups: Record<Status, BacklinkGroup> = {
+  materials: "pending", candidate: "pending", pending: "pending", approved: "pending",
+  contacted: "waiting", auto: "waiting", submitted: "waiting", replied: "replied",
+  found: "verify", live: "live", rejected: "rejected", closed: "closed",
+  bounced: "exception", uncertain: "exception", limited: "exception", unconfirmed: "exception",
+};
+type LinkEvent = Backlink["history"][number];
+const contacts = new Set([stages.contacted, "已发出", "已投稿", "已提交", "发送成功"]);
+const cycleStarts = new Set([stages.candidate, stages.pending, stages.approved, "免费候选待审核"]);
+const checkLabels = new Set(Object.values(visitLabels).map(label => "回访 · " + label));
+const historyLabels = new Set([
+  ...Object.values(stages), ...Object.values(followUpOutcomes), ...contacts, ...cycleStarts, ...checkLabels,
+  "新增来源", "导入候选", "更新资料", "报价待审", "人工验收上线", "复查", "跟进",
+  "退订", "拒收", "地址无效", "拒绝联系", "投递结果未知", "发送结果未知",
+]);
+const outcomeOf = (e: LinkEvent) => e.label === "跟进" ? e.outcome ?? legacyOutcome(e.note || "") : undefined;
+
+function contactDay(event: LinkEvent) {
+  // The advance operation records the actual send day ahead of the private note.
+  const logged = day(event.at);
+  const stamp = /^(\d{4}-\d\d-\d\d) · /.exec(event.note || "")?.[1];
+  return stamp && day(stamp) && stamp <= logged ? stamp : logged;
+}
+
+function linkEvidence(t: Backlink) {
+  const { key: statusCode, reason } = currentStatus(t);
+  const statusGroup = backlinkGroups[statusCode];
+  const lastCheck = t.watch?.checks.at(-1);
+  const history: { date: string; label: string }[] = [];
+  // Only known ledger labels may leave the server. In particular, a label can
+  // itself be untrusted in historical imports, even when its note is omitted.
+  for (const event of t.history) {
+    const outcome = outcomeOf(event);
+    const label = outcome && Object.hasOwn(followUpOutcomes, outcome) ? followUpOutcomes[outcome] : event.label;
+    const date = day(event.at);
+    if (date && historyLabels.has(label)) history.push({ date, label });
+    if (history.length === 8) break;
+  }
+  // Newest first, including ties. A reopened record starts a new cycle. Older
+  // replies remain historical and cannot be attributed to a new contact.
+  let reply: BacklinkReply = "none", replyDate = "", replySummary: string | undefined;
+  let contactDate = "", followUpDate = "", reset = false;
+  for (const event of t.history) {
+    if (cycleStarts.has(event.label)) { reset = true; break; }
+    if (contacts.has(event.label)) { contactDate = contactDay(event); break; }
+    if (!followUpDate && (event.label === "跟进" || event.label === "复查" || checkLabels.has(event.label)))
+      followUpDate = day(event.at);
+    if (reply !== "none") continue;
+    if (event.label === stages.replied) {
+      reply = "human";
+      replyDate = day(event.at);
+      if (/^mail-\d+\/reply-\d+\s*·\s*编辑报价$/.test((event.note || "").trim())) replySummary = "编辑报价";
+    } else if (event.label === followUpOutcomes.auto || outcomeOf(event) === "auto") {
+      reply = "auto";
+      replyDate = day(event.at);
+    }
+  }
+  // A manually recorded response can coexist with a subsequent visit result.
+  if (t.stage === "replied" && reply === "none") reply = "human";
+  if (reply === "human" && t.expenses?.some(quote => isArticleQuote(t, quote))) replySummary = "编辑报价";
+  if (!reset) contactDate = day(t.watch?.submittedAt) || contactDate;
+  const checkDate = !reset && lastCheck ? day(lastCheck.date) : "";
+  const checkResult = checkDate && lastCheck ? visitLabels[lastCheck.result] : undefined;
+  if (checkDate > followUpDate) followUpDate = checkDate;
+  // Old nextDate values can remain after a bounce or an unconfirmed attempt.
+  const stopped = ["closed", "exception", "rejected", "verify"].includes(statusGroup) ||
+    stoppedContact(t.history, t.watch);
+  const publishedDate = ["live", "closed"].includes(statusCode) ? day(t.publication?.date) : "";
+  return {
+    statusCode, statusGroup, status: statusLabels[statusCode],
+    statusReason: statusCode === "found" || statusCode === "rejected" ? undefined : reason,
+    reply, replyDate: replyDate || undefined, replySummary, contactDate: contactDate || undefined,
+    followUpDate: followUpDate || undefined, nextDate: stopped ? undefined : day(t.nextDate) || undefined,
+    checkDate: checkDate || undefined, checkResult, publishedDate: publishedDate || undefined,
+    publishedUrl: publishedDate ? publicUrl(t.publication?.url) : undefined, history,
+  };
+}
+
 export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new Date()): DirectoryData {
   const window = scope(planWeek, now);
   const dates: string[] = [], rows: DirectoryRow[] = [];
@@ -132,23 +217,22 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
     // distinct placements just because they cite the same publisher.
     if (seen.has(t.id)) continue;
     seen.add(t.id);
+    const evidence = linkEvidence(t);
     const events = t.history.map(e => day(e.at));
-    const live = day(t.publication?.date);
-    const original = [...events, day(t.watch?.submittedAt), live].filter(Boolean).sort()[0] || day(t.nextDate);
+    const original = [...events, evidence.contactDate, evidence.publishedDate].filter(Boolean).sort()[0] || day(t.nextDate);
     dates.push(original);
     if (planWeek !== "all" && (!original || original > window.end || (planWeek !== "past" && original < planWeek))) continue;
     const keywords = [...new Set([t.keyword, ...(t.relatedKeywords || [])].filter(k => k?.trim()))];
     const associations = (keywords.length ? keywords : [""]).map(k => linkAssociation(t, k));
     const primary = associations[0];
     const labels = classify(primary.keyword, undefined, primary.business);
-    const status = currentStatus(t).key;
-    const done = status === "live";
+    const done = evidence.statusCode === "live";
     rows.push({
       id: t.id, name: t.name, ...primary, keywords, associations, topic: labels.topic,
-      intent: labels.intent, action: channels[t.channel], status: statusLabels[status], done,
-      archived: ["closed", "rejected", "bounced"].includes(status),
-      date: (done && live) || original, original, carried: false, source: publicUrl(t.sourceUrl),
-      url: publicUrl(t.targetUrl), publishedUrl: done ? publicUrl(t.publication?.url) : undefined,
+      intent: labels.intent, action: channels[t.channel], ...evidence, done,
+      archived: ["closed", "rejected", "bounced"].includes(evidence.statusCode),
+      date: (done && evidence.publishedDate) || original, original, carried: false,
+      source: publicUrl(t.sourceUrl), url: publicUrl(t.targetUrl),
       href: "/backlinks?view=all&taskId=" + encodeURIComponent(t.id),
     });
   }

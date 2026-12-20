@@ -2,9 +2,10 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { shiftDay, type DateRange } from "@/lib/seo-date-range";
 import type { Metric, OverviewPeriod, OverviewReport } from "@/lib/library-overview";
+import { DirectorySelect } from "./DirectorySelect";
 import { PageHeader } from "./PageHeader";
 import Link from "./AppLink";
 import s from "./LibraryOverview.module.css";
@@ -27,15 +28,12 @@ function Weeks({ period }: { period: OverviewPeriod }) {
     <button type="button" disabled={pending || period.start < "2000-01-08"} onClick={() => go(shiftDay(period.start, -7))} aria-label="上一周">
       <ChevronLeft size={17} aria-hidden="true" />
     </button>
-    <label>
-      <CalendarDays size={16} aria-hidden="true" />
-      <select value={period.start} disabled={pending} onChange={event => go(event.target.value)} aria-label="选择周次">
-        {options.sort().reverse().map(week => <option value={week} key={week}>
-          {week === period.current ? "当前周 · " : ""}{week.slice(0, 4)}.{rangeText({start: week, end: shiftDay(week, 6)})}
-        </option>)}
-      </select>
-      <ChevronDown size={15} aria-hidden="true" />
-    </label>
+    <DirectorySelect label="选择周次" value={period.start} disabled={pending} onChange={go}
+      className={s.weekPicker} icon={<CalendarDays size={16} aria-hidden="true" />}
+      options={options.sort().reverse().map(week => ({
+        value: week,
+        label: (week === period.current ? "当前周 · " : "") + week.slice(0, 4) + "." + rangeText({start: week, end: shiftDay(week, 6)}),
+      }))} />
     <button type="button" disabled={pending || period.start >= period.current} onClick={() => go(shiftDay(period.start, 7))} aria-label="下一周">
       <ChevronRight size={17} aria-hidden="true" />
     </button>
@@ -134,13 +132,13 @@ function Traffic({ data }: { data: OverviewReport }) {
 }
 
 function Queries({ data }: { data: OverviewReport }) {
-  const { keywords, window: {start} } = data;
+  const { keywords } = data;
   const [view, setView] = useState<"popular" | "rising" | "falling">("popular");
   const rows = keywords?.[view];
   return <section className={s.panel}>
     <div className={s.heading}>
       <h2>关键词变化</h2>
-      <Link href={"/library?scope=all&planWeek=" + start} className={s.more}>总词库 <ArrowRight size={14} aria-hidden="true" /></Link>
+      <Link href="/library" className={s.more}>总词库 <ArrowRight size={14} aria-hidden="true" /></Link>
     </div>
     {!keywords ? <p className={s.blank}>GSC Web · 本期暂无定稿数据</p> : <>
       <p className={s.range}>{rangeText(keywords.range)}{" · "}对比 {rangeText(keywords.previous)} · GSC Web</p>
@@ -156,7 +154,7 @@ function Queries({ data }: { data: OverviewReport }) {
         <table className={s.table}>
           <thead><tr>{["搜索原词", "点击", "变化", "展示", "平均位置"].map(k => <th key={k} scope="col">{k}</th>)}</tr></thead>
           <tbody>{rows.map(row => {
-            const params = new URLSearchParams({scope:"all", country:row.country, q:row.query, exact:"1", planWeek:start});
+            const params = new URLSearchParams({mode:"research", scope:"all", q:row.query, exact:"1", country:row.country});
             return <tr key={JSON.stringify([row.country, row.query])}>
               <th scope="row">
                 <Link href={"/library?" + params.toString()} prefetch={false} title={row.query}><bdi>{row.query}</bdi></Link>

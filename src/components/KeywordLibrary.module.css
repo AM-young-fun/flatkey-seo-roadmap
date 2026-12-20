@@ -27,8 +27,7 @@
 .treeHead{padding:4px 8px 16px;font-size:15px}
 .treeHead button,.textLink,.quick .textLink{color:var(--violet);font-size:13px;font-weight:540}
 .treeHead button:hover,.textLink:hover,.more a:hover{text-decoration:underline}
-.tree select,.filters select,.filters label{border:1px solid #dbddeb;border-radius:8px;background:#fff;min-height:38px;padding:0 10px;font-size:13px;min-width:0}
-.tree select{width:100%;margin-bottom:10px}
+.filters label{border:1px solid #dbddeb;border-radius:8px;background:#fff;min-height:38px;padding:0 10px;font-size:13px;min-width:0}
 .tree ul{padding:0;list-style:none}
 .branch{border-radius:8px;margin:2px 0;padding-right:8px;gap:4px;min-height:38px}
 .branch:hover{background:#f7f6fc}
@@ -50,7 +49,6 @@
 .filters input{width:100%;min-width:0;min-height:36px;border:none;background:none;color:var(--ink);padding:0;font-size:13px}
 .filters label:focus-within{outline:2px solid var(--violet);outline-offset:1px}
 .filters input:focus-visible{outline:none}
-.filters select{max-width:165px}
 .quick{margin:12px 0;gap:8px}
 .quick button{border-radius:7px;background:#f7f7fb;color:#57566c;font-size:12px;padding:5px 9px}
 .quick button:where(:hover,[aria-pressed=true]){color:var(--violet);background:var(--purpleBg)}
@@ -143,7 +141,6 @@
  .list .orange,.list .gold,.list .green,.list .violet{font-size:10px;padding:1px 4px}
  .filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
  .filters label{grid-column:1/-1;min-width:0}
- .filters select{width:100%;max-width:none;padding:0 6px;font-size:12px}
  .filters input{font-size:16px}
  .filters input::placeholder{font-size:13px}
  .quick{gap:4px 6px}
@@ -165,7 +162,6 @@
 @media(max-width:365px){
  .actions{gap:4px}
  .actions button,.actions a{font-size:11px;padding:6px}
- .filters select{padding:0 3px;font-size:11px}
  .list tbody tr{padding:11px}
  .list td{font-size:12px}
  .list td:first-child button{font-size:14px}
@@ -189,8 +185,7 @@
 .toolsRow{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px 15px;padding:14px 20px}
 .toolsRow .filters{padding:0;display:flex;flex:1;justify-content:flex-end;gap:8px}
 .toolsRow .filters label{min-width:170px;max-width:330px}
-.control,.group,.period{display:inline-flex;align-items:center;gap:5px;font-size:13px;min-height:38px;border:1px solid var(--edge);border-radius:8px;padding:6px 12px;color:#504e65;background:#fff}
-.period{max-width:100%}
+.control{display:inline-flex;align-items:center;gap:5px;font-size:13px;min-height:38px;border:1px solid var(--edge);border-radius:8px;padding:6px 12px;color:#504e65;background:#fff}
 .control:hover,.control[aria-expanded=true],.control[data-on=true]{color:var(--violet);background:#f7f5ff}
 .control[aria-pressed=true]{background:#fff6ec;border-color:#ffd1af;color:#ac3810}
 .crumbs b{font-weight:590;font-size:14px}
@@ -229,4 +224,53 @@
  .list tbody tr td:nth-child(7){grid-column:1/-1}
  .list tbody tr td:nth-child(8){grid-column:1/-1;text-align:left}
  .toolsRow .filters input::placeholder{font-size:12px}
+}
+.market{display:block;width:100%;max-width:100%;margin-bottom:10px}
+.weekPicker{width:302px;max-width:100%}
+.headingTools{display:flex;max-width:100%;flex-wrap:wrap;gap:10px;align-items:center}
+.headingTools>a{font-size:13px}
+.linkSelect{width:148px;max-width:100%}
+.stages{flex-wrap:wrap;column-gap:clamp(14px,1.75vw,26px)}
+.stages button{flex-shrink:0;white-space:nowrap}
+.stages:has(button:nth-child(6)) button{padding:13px 0;font-size:13px}
+.stages:has(button:nth-child(6)){column-gap:18px}
+.words :is(th,td):first-child{width:25%}
+.words :is(th,td):nth-child(2){width:12%}
+.words :is(th,td):nth-child(5){width:10%}
+.words :is(th,td):nth-child(6){width:11%}
+.words :is(th,td):nth-child(7){width:14%;text-align:left;padding-left:clamp(10px,1.5vw,24px)}
+.words :is(th,td):last-child{width:12%}
+.muted{color:var(--muted);font-size:12px}
+.linkProgress{display:inline-flex;flex-direction:column;gap:3px;font-weight:570;font-size:12px}
+.linkProgress span{display:inline-flex;align-items:center;gap:3px}
+.linkProgress:hover{text-decoration:underline}
+.placement{border-bottom:1px solid var(--edge);padding-block:9px;display:grid;align-items:baseline;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;font-size:13px}
+.placement small{margin:0;grid-column:1/-1;font-size:12px}
+.extras{padding-inline:20px}
+.extras .filters,.extras .quick{padding-inline:0}
+.footer{padding-inline:20px}
+@media(max-width:1190px){
+ .extras,.footer{padding-inline:14px}
+ .linkSelect{width:135px}
+ .linkProgress,.muted{font-size:11px}
+}
+@media(max-width:800px){
+ .toolsRow .filters:has(.linkSelect){display:grid;grid-template-columns:minmax(0,1fr) auto auto;flex-wrap:wrap}
+ .extras .filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .extras .filters>span,.linkSelect{width:100%;min-width:0;max-width:100%}
+ .words tbody tr td:nth-child(7){grid-column:1/-1;display:flex;gap:8px;align-items:baseline}
+ .words tbody tr td:nth-child(8){grid-column:1/-1;text-align:left}
+ .words td:nth-child(8):before{content:"页面关联";margin-right:13px;font-size:11px;color:var(--muted)}
+ .linkProgress{flex-direction:row;flex-wrap:wrap;gap:5px 12px;font-size:12px}
+ .stages:has(button:nth-child(4)){justify-content:start;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+ .stages:has(button:nth-child(4)) button{flex:none;font-size:12px}
+ .stages button[aria-pressed=true]:after{bottom:0}
+ .headingTools{width:100%}
+ .weekPicker{flex:1 1 200px;min-width:0;max-width:310px}
+}
+@media(max-width:545px){
+ .extras,.footer{padding-inline:12px}
+ .sub span{display:block;margin-top:3px}
+ .headingTools{gap:7px}
+ .headingTools .actions button{min-height:38px}
 }

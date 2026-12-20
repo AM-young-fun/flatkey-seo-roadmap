@@ -8,7 +8,7 @@
   font-variant-numeric: tabular-nums;
 }
 .root h1, .root h2, .root h3, .root p, .root dl, .root dd { margin: 0; }
-.root button, .root select {
+.root :where(.panel, [role=alert]) button, .week > button {
   font: inherit;
   font-variant-numeric: tabular-nums;
   background: none;
@@ -17,8 +17,8 @@
   padding: 0;
   cursor: pointer;
 }
-.root button:disabled { cursor: default; opacity: .4; }
-.title, .heading, .more, .week, .week label, .week button, .legend, .legend span, .totals button, .footer dl div {
+.week > button:disabled { cursor: default; opacity: .4; }
+.title, .heading, .more, .week, .week > button, .legend, .legend span, .totals button, .footer dl div {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -26,20 +26,17 @@
 .title, .heading { justify-content: space-between; flex-wrap: wrap; }
 .title { padding: 28px 0 21px; gap: 14px; }
 .week { gap: 6px; flex-wrap: wrap; }
-.week button, .week label {
-  height: 37px;
+.week > button {
+  height: 38px;
+  min-width: 38px;
   background: #fff;
   border: 1px solid var(--line);
   color: var(--ink);
   border-radius: 7px;
   justify-content: center;
 }
-.week button { min-width: 37px; }
-.week button:hover:not(:disabled), .week label:hover { color: var(--accent); border-color: #c8bcf4; }
-.week label { position: relative; }
-.week label svg { position: absolute; left: 11px; color: var(--muted); pointer-events: none; }
-.week label svg:last-child { left: auto; right: 11px; }
-.week select { appearance: none; padding: 0 32px 0 36px; height: 100%; font-weight: 600; }
+.week > button:hover:not(:disabled) { color: var(--accent); border-color: #c8bcf4; }
+.weekPicker { width: 254px; max-width: 100%; min-width: 0; }
 .week .back { color: var(--accent); padding-inline: 12px; }
 .layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; }
 .panel, .footer {
@@ -149,8 +146,7 @@
   .root { --inset: 14px; }
   .title { padding-block: 18px 14px; }
   .week { width: 100%; gap: 5px; }
-  .week label { flex: 1; }
-  .week select { width: 100%; min-width: 0; }
+  .weekPicker { flex: 1 1 200px; }
   .week .back { padding-inline: 0; border-color: transparent; background: none; }
   .cards, .footer dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cards { margin: 14px 0 18px; }
@@ -169,7 +165,6 @@
   .footer dl div:nth-child(even) { padding-right: 0; border: none; }
 }
 @media (max-width: 400px) {
-  .week label { min-width: 202px; }
   .legend, .day span, .gridline span { font-size: 10px; }
   .cards strong, .tabs strong { font-size: 21px; }
   .table th, .table td { font-size: 10px; }

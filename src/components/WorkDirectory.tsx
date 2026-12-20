@@ -2,12 +2,13 @@
 
 import {useEffect, useMemo, useState} from "react";
 import {useSearchParams} from "next/navigation";
-import {ArrowUpRight, ChevronLeft, ChevronRight, Filter, Search, X} from "lucide-react";
+import {ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Filter, Search, X} from "lucide-react";
 import type {DirectoryData, DirectoryRow} from "@/lib/work-directory";
-import {directoryView, market, stageOf} from "@/lib/directory-view";
+import {directoryView, market, stageLabels, stageOf} from "@/lib/directory-view";
 import {firstWeek} from "@/lib/weekly-board";
 import {shiftDay} from "@/lib/seo-date-range";
 import {PageHeader} from "./PageHeader";
+import {DirectorySelect} from "./DirectorySelect";
 import {FolderRow, fmt, Modal, StageTabs} from "./LibraryControls";
 import Link from "./AppLink";
 import {SeoAnchor} from "./SeoAnchor";
@@ -16,7 +17,7 @@ import d from "./WorkDirectory.module.css";
 
 type View=DirectoryData["view"];
 const pageSize=25;
-const clearFrom=(depth:number)=>Object.fromEntries(Array.from({length:5-depth},(_,i)=>["dir"+(i+depth),""]));
+const clearFrom=(depth:number)=>({term:"",...Object.fromEntries(Array.from({length:5-depth},(_,i)=>["dir"+(i+depth),""]))});
 const reset={...clearFrom(0),stage:"",search:""};
 function update(delta:Record<string,string>,replace=false) {
   const url=new URL(location.href);
@@ -28,20 +29,60 @@ function update(delta:Record<string,string>,replace=false) {
   if(url.href!==location.href)history[replace?"replaceState":"pushState"](null,"",url);
 }
 
+function selectTerm(country:string,term:string){
+  update({...reset,dir0:country,term,record:"",index:""});
+}
+
+function keywordHref(country:string,keyword:string) {
+  const p=new URLSearchParams({mode:"research",exact:"1",q:keyword});
+  if(!["?","GLOBAL"].includes(country))p.set("country",country);
+  return "/library?"+p;
+}
+
+function replyLabel(r:DirectoryRow) {
+  if(r.reply==="human")return "人工回复";
+  if(r.reply==="auto")return "自动回复";
+  if(!r.contactDate&&r.statusGroup==="pending")return "暂无联系记录";
+  if(r.statusCode==="contacted")return "待回复";
+  if(r.statusCode==="bounced")return "邮件退回";
+  return "无回复记录";
+}
+
+function LinkProgress({r}:{r:DirectoryRow}){
+  const dates=[
+    ["首次记录",r.original], ["联系或投稿",r.contactDate], ["最近跟进",r.followUpDate],
+    ["最近回访",r.checkDate], ["验收上线",r.publishedDate], ["下次跟进",r.nextDate],
+  ].filter(([,date])=>date);
+  return <>
+    <dl className={d.progress}>
+      <div><dt>外链状态</dt><dd><span className={s.status+" "+d.badge} data-group={r.statusGroup}>{r.status}</span>
+        {r.statusReason&&<small>{r.statusReason}</small>}</dd></div>
+      <div><dt>回复情况</dt><dd><strong data-reply={r.reply}>{replyLabel(r)}</strong>
+        {r.replyDate&&<small>{r.replyDate}</small>}
+        {r.replySummary&&<small>{r.replySummary}</small>}</dd></div>
+      {dates.map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}
+        {key==="最近回访"&&r.checkResult&&<small>{r.checkResult}</small>}</dd></div>)}
+    </dl>
+    {r.history?.length?<><h3>最近记录</h3><ol className={d.timeline}>
+      {r.history.map((event,index)=><li key={index}><time dateTime={event.date}>{event.date}</time>{event.label}</li>)}
+    </ol></>:null}
+  </>;
+}
+
 function Detail({r,work}:{r:DirectoryRow;work:boolean}){
-  const links=[["来源页面",r.source],["实际链接",r.publishedUrl],["目标页面",r.url]] as const;
+  const links=[["来源页面",r.source],[r.statusCode==="closed"?"历史链接":"已验收链接",r.publishedUrl],["目标页面",r.url]] as const;
   return <div className={s.more}>
     <h2 dir="auto">{r.name}</h2>
-    <div className={s.byline}>{r.action} · {market(r.country)} · {r.status}</div>
-    <div className={s.info}>{work?[r.business,r.topic,r.intent].join(" › "):r.business}</div>
+    <div className={s.byline}>{market(r.country)} · {r.business} · {r.action}</div>
+    {work?<><div className={s.info}>{r.status} · {r.topic} › {r.intent}</div>
+      <p>原词语言 {r.queryLanguage||"待核"} · 页面语言 {r.locale||"待核"}</p>
+      {r.original&&<p>原定日期 {r.original}{r.carried?" · 顺延至 "+r.date:""}</p>}</>:<LinkProgress r={r}/>}
     <h3>关联原词</h3>
-    {r.keywords.length?r.keywords.map(k=><p key={k} dir="auto">
-      <Link href={"/library?"+new URLSearchParams({q:k,exact:"1",...(!["?","GLOBAL"].includes(r.country)?{country:r.country}:{})})} prefetch={false}>
-        {k} <ArrowUpRight size={13}/>
-      </Link>
-    </p>):<p>未绑定原词</p>}
-    {work&&<p>原词语言 {r.queryLanguage||"待核"} · 页面语言 {r.locale||"待核"}</p>}
-    {r.original&&<p>{work?"原定日期":"首次记录"} {r.original}{r.carried?" · 顺延至 "+r.date:""}</p>}
+    {r.keywords.length?r.keywords.map(k=><div key={k} className={d.related}>
+      {work?<Link href={keywordHref(r.country,k)} dir="auto" prefetch={false}>{k} <ArrowUpRight size={13}/></Link>:
+        <><button dir="auto" title="查看这个原词的全部外链" onClick={()=>selectTerm(r.country,k)}>{k}</button>
+          <Link href={keywordHref(r.country,k)} prefetch={false}>查词库 <ArrowUpRight size={13}/></Link></>}
+    </div>):<p>未绑定原词</p>}
     {links.map(([title,url])=>url&&<div className={s.binding} key={title}>
       <small>{title}</small>
       <SeoAnchor href={url} target="_blank" rel="noreferrer">{url} <ArrowUpRight size={13}/></SeoAnchor>
@@ -50,22 +91,45 @@ function Detail({r,work}:{r:DirectoryRow;work:boolean}){
   </div>;
 }
 
+function Target({url}:{url?:string}) {
+  if(!url)return <>—</>;
+  const target=new URL(url);
+  return <SeoAnchor href={url} target="_blank" rel="noreferrer" title={url} onClick={e=>e.stopPropagation()}>
+    {target.pathname==="/"?target.hostname:target.pathname} <ArrowUpRight size={12}/>
+  </SeoAnchor>;
+}
+
 function Rows({work,rows}:{work:boolean;rows:DirectoryRow[]}) {
   const open=(r:DirectoryRow)=>update({record:r.id});
-  return <table className={d.rows}>
-    <thead><tr>{[work?"工作内容":"来源网站","关键词","业务与国家",work?"计划日期":"目标页面","状态"].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
+  const headers=work?["工作内容","关键词","国家与业务","计划日期","状态"]:
+    ["来源网站","关键词","外链状态","回复情况","目标页面"];
+  return <table className={d.rows} data-view={work?"work":"backlinks"}>
+    <thead><tr>{headers.map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
     <tbody>{rows.map(r=>{
-      const target=r.url?new URL(r.url):null, src=r.publishedUrl||r.source;
+      const src=r.publishedUrl||r.source;
+      const status=<button className={s.status+" "+d.badge} data-stage={work?stageOf(r):undefined}
+        data-group={r.statusGroup} aria-label={r.name+" · "+r.status+"，查看详情"}
+        onClick={e=>{e.stopPropagation();open(r)}}>{r.status}<ChevronRight aria-hidden="true" size={13}/></button>;
       return <tr key={r.id} onClick={()=>open(r)}>
-        <td><button dir="auto" onClick={event=>{event.stopPropagation();open(r)}}>{r.name}</button>
-          <small>{work?r.action:src?new URL(src).hostname:r.action}</small></td>
-        <td><span dir="auto">{r.keyword||"未绑定原词"}</span>
+        <td><button className={d.name} dir="auto" onClick={event=>{event.stopPropagation();open(r)}}>{r.name}</button>
+          <small>{work?r.action:market(r.country)+" · "+r.business}</small>
+          {!work&&src&&r.name!==new URL(src).hostname&&<small className={d.domain}>{new URL(src).hostname}</small>}</td>
+        <td data-name="关键词">{work||!r.keyword?<span dir="auto">{r.keyword||"未绑定原词"}</span>:
+          <button dir="auto" className={d.term} title="查看这个原词的全部外链"
+            onClick={e=>{e.stopPropagation();selectTerm(r.country,r.keyword)}}>{r.keyword}</button>}
           {work?<small>{r.queryLanguage||"语种待核"} · {r.intent}</small>:r.keywords.length>1&&<small>另有 {r.keywords.length-1} 个原词</small>}</td>
-        <td>{r.business}<small>{market(r.country)}</small></td>
-        <td>{work?<>{r.date||"未排期"}{r.carried&&<small>从 {r.original} 顺延</small>}</>:
-            target?<SeoAnchor href={target.href} target="_blank" rel="noreferrer" title={target.href} onClick={e=>e.stopPropagation()}>
-              {target.pathname==="/"?target.hostname:target.pathname} <ArrowUpRight size={12}/></SeoAnchor>:"—"}</td>
-        <td><span className={s.status} data-stage={stageOf(r)}>{r.status}</span></td>
+        {work?<><td>{market(r.country)}<small>{r.business}</small></td>
+          <td>{r.date||"未排期"}{r.carried&&<small>从 {r.original} 顺延</small>}</td>
+          <td>{status}</td></>:<>
+          <td>{status}
+            {r.contactDate?<small>{r.statusCode==="submitted"?"投稿":"联系"} {r.contactDate}</small>:r.original&&<small>记录 {r.original}</small>}
+            {r.nextDate&&<small>下次跟进 {r.nextDate}</small>}</td>
+          <td data-name="回复情况"><button className={d.reply} data-reply={r.reply}
+            onClick={e=>{e.stopPropagation();open(r)}}>{replyLabel(r)}</button>
+            {r.replyDate&&<small>{r.replyDate}</small>}
+            {r.replySummary&&<small>{r.replySummary}</small>}</td>
+          <td data-name="目标页面"><Target url={r.url}/></td>
+        </>}
       </tr>;
     })}</tbody>
   </table>;
@@ -81,7 +145,9 @@ function Content({data,query}:{data:DirectoryData;query:string}) {
   const selected=rows.find(r=>r.id===p.get("record"));
   const root=work?"全部工作":"全部外链";
   const label=work?"工作目录":"外链目录";
-  const stages={all:"全部",pending:work?"待处理":"未上线",made:work?"已完成":"已上线",archived:"已归档"};
+  const term=!work&&p.get("term");
+  const stages=Object.fromEntries(Object.entries(stageLabels(work)).filter(([key])=>
+    work||counts[key]>0||["all","waiting","replied","live",active].includes(key)));
   function folders(depth:number):React.ReactNode {
     const last=depth===tree.length-1;
     return <ul>{tree[depth].map(folder=>{
@@ -97,7 +163,7 @@ function Content({data,query}:{data:DirectoryData;query:string}) {
     })}</ul>;
   }
   const directory=<div className={s.tree}>
-    <div className={s.treeHead}><b>{work?"选择工作":"业务与国家"}</b><button onClick={()=>update(reset)}>重置</button></div>
+    <div className={s.treeHead}><b>{work?"国家与工作":"国家与业务"}</b><button onClick={()=>update(reset)}>重置</button></div>
     <button className={s.rootButton} aria-pressed={!path.length} onClick={()=>update(clearFrom(0))}>
       <span>{root}</span><small>{fmt(total)}</small>
     </button>
@@ -114,6 +180,7 @@ function Content({data,query}:{data:DirectoryData;query:string}) {
         <div className={s.crumbs}>
           <button className={s.mobile} onClick={()=>show(true)}><Filter size={15}/>目录</button>
           {path.length?path.map((part,i)=><button key={i} onClick={()=>update(clearFrom(i))}>{part.title}<X size={12}/></button>):<b>{root}</b>}
+          {term&&<button title="清除原词筛选" className={d.chip} onClick={()=>update({term:""})}><bdi>{term}</bdi><X size={12}/></button>}
         </div>
         <div className={s.filters}>
           <label><Search size={16}/><input aria-label={placeholder} type="search" placeholder={placeholder} maxLength={500}
@@ -159,12 +226,12 @@ export function WorkDirectory({view,planWeek}:{view:View;planWeek?:string}){
     <div className={s.canvas}>
       <header className={s.heading}>
         <div><h1>{work?"工作任务":"外链库"}</h1>
-          <div className={s.sub}>{work?"选择工作，再按国家、分类、话题和意图查看任务。":"按业务、国家和关键词查看来源与目标页面。"}</div>
+          <div className={s.sub}>{work?"选择国家，再按工作类型、业务、话题和意图查看任务。":"按国家和业务查找来源。点击关键词，查看该词在当地的全部外链。"}</div>
         </div>
-        {work&&data&&<select aria-label="选择周次" className={s.period} value={week} onChange={e=>update({...reset,planWeek:e.target.value})}>
-          <option value="all">全部周次</option>
-          {data.menu.map(value=><option key={value} value={value}>{value==="past"?firstWeek+" 以前":(value===data.current?"当前周 · ":"")+value+" ~ "+shiftDay(value,6)}</option>)}
-        </select>}
+        {work&&data&&<DirectorySelect label="选择周次" value={week} icon={<CalendarDays size={16}/>} className={d.week}
+          onChange={value=>update({...reset,planWeek:value})}
+          options={[{value:"all",label:"全部周次"},...data.menu.map(value=>({value,label:
+            value==="past"?firstWeek+" 以前":(value===data.current?"当前周 · ":"")+value+" ~ "+shiftDay(value,6)}))]}/>}
       </header>
       {error===url?<div className={s.warning} role="alert">读取失败，请重试。<button onClick={()=>{setError("");refresh(x=>x+1)}}>重试</button></div>:
         !ready?<div className={s.loader} role="status">正在读取…</div>:<>
