@@ -376,3 +376,26 @@ test("a backlink status belongs to one stage and the exact term in the selected 
   assert.equal(choose("closed").rows.length,0);
   assert.equal(choose("all").rows.length,3);
 });
+
+test("country, verbatim query, target path and status can be combined without leaking redacted parameters",()=>{
+  const {directoryView}=require("../src/lib/directory-view.ts");
+  const model="https://flatkey.ai/models/example",url="https://flatkey.ai/blog/example";
+  const r={country:"US",keyword:"EXAMPLE",business:"API",name:"Test",date:"2026-12-18",statusCode:"submitted"};
+  const data={view:"backlinks",rows:[{...r,id:"a",url:model},{...r,id:"b",url},{...r,id:"c",url:model,targetHidden:true},
+    {...r,id:"d",url:model,country:"ES"},{...r,id:"e",url:model,keyword:"example"}]};
+  const select=(params)=>directoryView(data,new URLSearchParams({dir0:"US",term:r.keyword,...params}));
+  assert.deepEqual(select({target:model}).rows.map(r=>r.id),["a"]);
+  assert.equal(select({target:model,stage:"live"}).rows.length,0);
+  assert.equal(select({target:model,stage:"live"}).counts.submitted,1);
+  assert.equal(select({dir1:"API",dir2:r.keyword}).tree[3].length,3);
+  assert.deepEqual(select({dir1:"API",dir2:r.keyword,dir3:url}).rows.map(r=>r.id),["b"]);
+});
+
+test("retired model destinations remain searchable with original contact status",()=>{
+  const original={...link,market:"US",keyword:"uncensored llm api",relatedKeywords:[],stage:"contacted",
+    targetUrl:"https://flatkey.ai/models/deepseek-v4.1-1214-uncensored"};
+  const data=backlinkDirectory([original,{...original,id:"exact",keyword:"deepseek v4.1 flash uncensored api"}],"all",now);
+  assert.equal(data.rows[0].historicalTarget,true);
+  assert.equal(data.rows[0].statusCode,"contacted");
+  assert.equal(data.rows[1].historicalTarget,undefined);
+});

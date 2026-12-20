@@ -4,7 +4,7 @@ import {useEffect, useMemo, useState} from "react";
 import {useSearchParams} from "next/navigation";
 import {ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Filter, Search, X} from "lucide-react";
 import type {DirectoryData, DirectoryRow} from "@/lib/work-directory";
-import {directoryView, market, stageLabels, stageOf} from "@/lib/directory-view";
+import {directoryView, market, stageLabels, stageOf, targetLabel} from "@/lib/directory-view";
 import {firstWeek} from "@/lib/weekly-board";
 import {shiftDay} from "@/lib/seo-date-range";
 import {PageHeader} from "./PageHeader";
@@ -17,7 +17,7 @@ import d from "./WorkDirectory.module.css";
 
 type View=DirectoryData["view"];
 const pageSize=25;
-const clearFrom=(depth:number)=>({term:"",...Object.fromEntries(Array.from({length:5-depth},(_,i)=>["dir"+(i+depth),""]))});
+const clearFrom=(depth:number)=>({term:"",target:"",...Object.fromEntries(Array.from({length:5-depth},(_,i)=>["dir"+(i+depth),""]))});
 const reset={...clearFrom(0),stage:"",search:""};
 function update(delta:Record<string,string>,replace=false) {
   const url=new URL(location.href);
@@ -33,8 +33,10 @@ function selectTerm(country:string,term:string){
   update({...reset,dir0:country,term,record:"",index:""});
 }
 
-function keywordHref(country:string,keyword:string) {
-  const p=new URLSearchParams({mode:"research",exact:"1",q:keyword});
+function keywordHref(country:string,keyword:string,week?:string) {
+  const p=new URLSearchParams({exact:"1",q:keyword});
+  if(week)p.set("planWeek",week);
+  else p.set("mode","research");
   if(!["?","GLOBAL"].includes(country))p.set("country",country);
   return "/library?"+p;
 }
@@ -75,17 +77,19 @@ function Detail({r,work}:{r:DirectoryRow;work:boolean}){
     <h2 dir="auto">{r.name}</h2>
     <div className={s.byline}>{market(r.country)} · {r.business} · {r.action}</div>
     {work?<><div className={s.info}>{r.status} · {r.topic} › {r.intent}</div>
+      {r.verification&&<p>复核任务单独统计，不占新稿或重写名额。</p>}
       <p>原词语言 {r.queryLanguage||"待核"} · 页面语言 {r.locale||"待核"}</p>
       {r.original&&<p>原定日期 {r.original}{r.carried?" · 顺延至 "+r.date:""}</p>}</>:<LinkProgress r={r}/>}
     <h3>关联原词</h3>
     {r.keywords.length?r.keywords.map(k=><div key={k} className={d.related}>
-      {work?<Link href={keywordHref(r.country,k)} dir="auto" prefetch={false}>{k} <ArrowUpRight size={13}/></Link>:
+      {work?<Link href={keywordHref(r.country,k,r.executionWeek)} dir="auto" prefetch={false}>{k} <ArrowUpRight size={13}/></Link>:
         <><button dir="auto" title="查看这个原词的全部外链" onClick={()=>selectTerm(r.country,k)}>{k}</button>
           <Link href={keywordHref(r.country,k)} prefetch={false}>查词库 <ArrowUpRight size={13}/></Link></>}
     </div>):<p>未绑定原词</p>}
     {links.map(([title,url])=>url&&<div className={s.binding} key={title}>
-      <small>{title}</small>
-      <SeoAnchor href={url} target="_blank" rel="noreferrer">{url} <ArrowUpRight size={13}/></SeoAnchor>
+      <small>{title!=="目标页面"?title:r.historicalTarget?"历史目标页 · 暂停新增":r.plannedTarget?"计划页 · 尚未验收":title}</small>
+      {title==="目标页面"&&r.plannedTarget?<code>{url}</code>:
+        <SeoAnchor href={url} target="_blank" rel="noreferrer">{url} <ArrowUpRight size={13}/></SeoAnchor>}
     </div>)}
     {r.href&&<div className={s.actions}><Link href={r.href} prefetch={false}>打开原记录 <ArrowUpRight size={15}/></Link></div>}
   </div>;
@@ -128,11 +132,43 @@ function Rows({work,rows}:{work:boolean;rows:DirectoryRow[]}) {
             onClick={e=>{e.stopPropagation();open(r)}}>{replyLabel(r)}</button>
             {r.replyDate&&<small>{r.replyDate}</small>}
             {r.replySummary&&<small>{r.replySummary}</small>}</td>
-          <td data-name="目标页面"><Target url={r.url}/></td>
+          <td data-name="目标页面"><Target url={r.url}/>{r.historicalTarget&&<small>历史目标页 · 暂停新增</small>}{r.targetHidden&&<small>参数已隐藏 · 目标页待核</small>}</td>
         </>}
       </tr>;
     })}</tbody>
   </table>;
+}
+
+function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;current:string}) {
+  const {summary,dates,slots,start,end,toolCap}=plan;
+  const targets=[["US","英语"],["ES","西语"],["BR","葡语"]];
+  const label=(date:string)=>["周日","周一","周二","周三","周四","周五","周六"][new Date(date).getUTCDay()];
+  const dayLabel=(date:string)=>date.slice(5).replace("-",".")+" "+label(date);
+  return <details className={d.schedule}>
+    <summary>
+      <b>{start===current?"当前周":"所选周"}排期</b>
+      <span>新稿 <strong>{summary.new}</strong> / {summary.perKind}</span>
+      <span>重写 <strong>{summary.refresh}</strong> / {summary.perKind}</span>
+      <span>新工具 <strong>{summary.tool}</strong> / {toolCap}</span>
+      <span className={d.draft}>仅制稿</span>
+      <span className={d.expand}>每日安排 <ChevronRight size={15}/></span>
+    </summary>
+    <div>
+      <p>{start} 至 {end} · 北京时间。每个工作日每种语言各 1 篇新稿、最多 1 篇重写，热点和加推共用名额。新工具全站每周最多 2 个。</p>
+      <table aria-label="三语每日制稿排期"><thead><tr><th>工作日</th>{targets.map(([code,name])=><th key={code}>{name}</th>)}</tr></thead>
+        <tbody>{dates.map(date=><tr key={date}><th scope="row">{dayLabel(date)}</th>
+          {targets.map(([country])=><td key={country}>{slots.filter(i=>i.country===country&&i.date===date).map(i=>{
+            const kind=i.kind==="new"?"新稿":"重写";
+            return i.taskId?<Link key={kind} prefetch={false} href={"/work/"+encodeURIComponent(i.taskId)+"?planWeek="+start}>
+              {kind} <ArrowUpRight size={12}/></Link>:<span key={kind}>{kind}待补</span>;
+          })}</td>)}
+        </tr>)}</tbody>
+      </table>
+      <p>空缺 {summary.perKind-summary.new} 篇新稿、{summary.perKind-summary.refresh} 篇重写。复核任务单列。
+        {summary.earlier>0&&<>已提前完成的 {summary.earlier} 项不占本周名额。</>}
+        {summary.reserve>0&&<>{summary.reserve} 项候补按原单顺延。</>}</p>
+    </div>
+  </details>;
 }
 
 function Content({data,query}:{data:DirectoryData;query:string}) {
@@ -146,8 +182,9 @@ function Content({data,query}:{data:DirectoryData;query:string}) {
   const root=work?"全部工作":"全部外链";
   const label=work?"工作目录":"外链目录";
   const term=!work&&p.get("term");
+  const target=!work&&p.get("target");
   const stages=Object.fromEntries(Object.entries(stageLabels(work)).filter(([key])=>
-    work||counts[key]>0||["all","waiting","replied","live",active].includes(key)));
+    (work?["all","pending","made",active]:["all","waiting","replied","live",active]).includes(key)||counts[key]>0));
   function folders(depth:number):React.ReactNode {
     const last=depth===tree.length-1;
     return <ul>{tree[depth].map(folder=>{
@@ -175,11 +212,12 @@ function Content({data,query}:{data:DirectoryData;query:string}) {
     <aside className={s.side} aria-label={label}>{directory}</aside>
     <section className={s.panel}>
       <StageTabs label={work?"任务状态":"外链状态"} choices={stages} active={active} counts={counts}
-        change={stage=>update({stage:stage==="all"?"":stage})}/>
+        change={stage=>update({stage:work?stage:stage==="all"?"":stage})}/>
       <div className={s.toolsRow}>
         <div className={s.crumbs}>
           <button className={s.mobile} onClick={()=>show(true)}><Filter size={15}/>目录</button>
           {path.length?path.map((part,i)=><button key={i} onClick={()=>update(clearFrom(i))}>{part.title}<X size={12}/></button>):<b>{root}</b>}
+          {target&&<button title="清除目标页筛选" className={d.chip} onClick={()=>update({target:""})}><bdi>{targetLabel(target)}</bdi><X size={12}/></button>}
           {term&&<button title="清除原词筛选" className={d.chip} onClick={()=>update({term:""})}><bdi>{term}</bdi><X size={12}/></button>}
         </div>
         <div className={s.filters}>
@@ -226,7 +264,7 @@ export function WorkDirectory({view,planWeek}:{view:View;planWeek?:string}){
     <div className={s.canvas}>
       <header className={s.heading}>
         <div><h1>{work?"工作任务":"外链库"}</h1>
-          <div className={s.sub}>{work?"选择国家，再按工作类型、业务、话题和意图查看任务。":"按国家和业务查找来源。点击关键词，查看该词在当地的全部外链。"}</div>
+          <div className={s.sub}>{work?"选择国家，再按工作类型、业务、话题和意图查看任务。":"按国家、业务、关键词和目标页查看外链。投稿和联系记录单独统计。"}</div>
         </div>
         {work&&data&&<DirectorySelect label="选择周次" value={week} icon={<CalendarDays size={16}/>} className={d.week}
           onChange={value=>update({...reset,planWeek:value})}
@@ -236,6 +274,7 @@ export function WorkDirectory({view,planWeek}:{view:View;planWeek?:string}){
       {error===url?<div className={s.warning} role="alert">读取失败，请重试。<button onClick={()=>{setError("");refresh(x=>x+1)}}>重试</button></div>:
         !ready?<div className={s.loader} role="status">正在读取…</div>:<>
           {data.warnings.length>0&&<p className={s.warning}>{data.warnings.join(" · ")}</p>}
+          {work&&data.schedule&&<Schedule plan={data.schedule} current={data.current}/>}
           <Content data={data} query={search.toString()}/>
         </>}
     </div>

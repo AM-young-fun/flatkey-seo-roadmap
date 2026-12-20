@@ -26,17 +26,17 @@ function catchUpCategory(task: WorkflowTask) {
   if (flatkeyBlog(task) && task.business === "API") return "apiBlogs";
 }
 
-export function quarterContentDailyMix(quarterStart: string, dates: readonly string[]) {
+export function quarterContentDailyMix(quarterStart: string, dates: readonly string[], modern=false) {
   const first = dates[0];
   let number = 0;
   for (let day = quarterStart; first && day < first; day = shiftDay(day, 1)) if (workday(day)) number++;
   return new Map(dates.map(day => {
-    const api = number++ % 2 === 0 ? 2 : 3;
-    return [day, { api, gpu: 5 - api }];
+    const api = (modern?1:2)+number++%2;
+    return [day, { api, gpu: (modern?3:5) - api }];
   }));
 }
 
-export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: WorkflowPlan | undefined, all: WorkflowStoredRow[], dates: string[], now: Date) {
+export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: WorkflowPlan | undefined, all: WorkflowStoredRow[], dates: string[], now: Date, modern=false) {
   const policy = plan.quarterlyContent, targets = plan.targets;
   if (!policy || !("cadence" in targets) || targets.cadence !== "growth") return;
   function fail(code: string, message: string): never { throw new WorkflowError(code, message); }
@@ -54,10 +54,11 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
     || !previous?.strategyAllocation && plan.strategyAllocation) {
     fail("quarter_content_legacy_allocation", "旧投入回执沿原计划保存，新的源文及重写使用独立配额");
   }
-  const mix = quarterContentDailyMix(policy.quarterStart, dates);
+  const daily=modern?3:5;
+  const mix = quarterContentDailyMix(policy.quarterStart, dates,modern);
   const api = [...mix.values()].reduce((total, row) => total + row.api, 0);
-  if (targets.apiBlogs !== api || targets.gpuBlogs !== dates.length * 5 - api || targets.optimizedPages !== 0
-    || targets.contentRefreshPages !== dates.length * 5) fail("quarter_content_targets", "源文API/GPU交替排产，Flatkey重写每天五篇，独立常规优化额度为零");
+  if (targets.apiBlogs !== api || targets.gpuBlogs !== dates.length * daily - api || targets.optimizedPages !== 0
+    || targets.contentRefreshPages !== dates.length * daily) fail("quarter_content_targets", "请按工作日核对 API 和 GPU 新稿分配、旧文重写名额和优化额度。");
   if (!isExecutableWorkflowPlan(plan.status)) return;
   if (plan.gaps.some(gap => ["apiBlogs", "gpuBlogs", "modelFitBlogs", "contentRefreshPages"].includes(gap.category)
     && (!gap.date || !mix.has(gap.date) || gap.siteDomain !== (gap.category === "modelFitBlogs" ? "modelfit.cc" : "flatkey.ai")))) {
@@ -70,7 +71,7 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
   const store = new Map(all.filter(row => row.kind === "task").map(row => [row.record.id, row.record as WorkflowTask]));
   const existingIds = new Set(plans.flatMap(committed));
   const own = plan.taskIds.flatMap(id => store.get(id) ?? []);
-  const routine = own.filter(task => !isSeoExtraCapacity(task.capacityClass));
+  const routine = own.filter(task => !isSeoExtraCapacity(task.capacityClass) || modern && flatkeyBlog(task));
   const additions = routine.filter(task => !existingIds.has(task.id));
   const publications = keywordScopePublications(all);
   const catchUps = new Map((plan.catchUpDeliveries ?? []).map(row => [row.taskId, row]));
@@ -117,7 +118,7 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
       fail("quarter_content_refresh_history", "季度重写须关联历史截点前的实际首发和原始版本");
     }
   }
-  if (policy.marketPolicy === CLOSEOUT_MARKET_POLICY) {
+  if (!modern && policy.marketPolicy === CLOSEOUT_MARKET_POLICY) {
     const isFlatkeyNew = (task: WorkflowTask) => !task.deletedAt && !isSeoExtraCapacity(task.capacityClass)
       && inQuarter(dueDay(task), policy) && (flatkeyBlog(task) || flatkeyLanding(task));
     const current = [...new Set([...existingIds, ...plan.taskIds])].flatMap(id => store.get(id) ?? []).filter(isFlatkeyNew);
@@ -128,7 +129,7 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
     }
   } else {
     const research = routineLanguageProblems({ tasks: content.filter(task => flatkeyBlog(task) && isRoutineKeywordTask(task)),
-      committedIds: existingIds, publications, capacity: dates.length * 5, dailySlots: new Map(dates.map(date => [date, 5])) });
+      committedIds: existingIds, publications, capacity: dates.length * daily, dailySlots: new Map(dates.map(date => [date, daily])) });
     if (research.length) fail(research[0].code, research[0].message);
   }
   const pageKey = (task: WorkflowTask) => task.pageUrl?.replace(/^https:\/\/www\./iu, "https://").replace(/\/$/u, "");
@@ -145,15 +146,15 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
     const gpuBlogs = blogs.filter(task => task.business === "GPU").length;
     const originalApi = blogs.filter(task => existingIds.has(task.id) && task.business === "API").length;
     const originalGpu = blogs.filter(task => existingIds.has(task.id) && task.business === "GPU").length;
-    if (blogs.length > Math.max(5, originalApi + originalGpu) || apiBlogs > Math.max(allowed.api, originalApi) || gpuBlogs > Math.max(allowed.gpu, originalGpu)) {
+    if (blogs.length > Math.max(daily, originalApi + originalGpu) || apiBlogs > Math.max(allowed.api, originalApi) || gpuBlogs > Math.max(allowed.gpu, originalGpu)) {
       fail("quarter_content_daily_blog_mix", `${date} Flatkey博客超出日额度或API/GPU分配，原承诺照原排期`);
     }
     const gaps = (category: WorkflowPlan["gaps"][number]["category"], site: string) => plan.gaps
       .filter(gap => gap.category === category && gap.date === date && gap.siteDomain === site).reduce((n, gap) => n + gap.count, 0);
-    const open = Math.max(0, 5 - blogs.length);
+    const open = Math.max(0, daily - blogs.length);
     const apiGap = Math.min(open, Math.max(0, allowed.api - apiBlogs));
     const modelFitExpected = Math.max(5, today.filter(task => existingIds.has(task.id) && modelFitBlog(task)).length);
-    const refreshExpected = Math.max(5, today.filter(task => existingIds.has(task.id) && flatkeyRefresh(task)).length);
+    const refreshExpected = Math.max(daily, today.filter(task => existingIds.has(task.id) && flatkeyRefresh(task)).length);
     if (gaps("apiBlogs", "flatkey.ai") !== apiGap || gaps("gpuBlogs", "flatkey.ai") !== open - apiGap
       || today.filter(modelFitBlog).length + gaps("modelFitBlogs", "modelfit.cc") !== modelFitExpected
       || today.filter(flatkeyRefresh).length + gaps("contentRefreshPages", "flatkey.ai") !== refreshExpected) {

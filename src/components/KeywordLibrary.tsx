@@ -4,7 +4,7 @@ import {ArrowUpRight, CalendarDays, SlidersHorizontal, ChevronLeft, ChevronRight
 import type {LibraryPage} from "@/lib/keyword-library-view";
 import type {Dimension, Measure} from "@/lib/keyword-library";
 import {shift} from "@/lib/weekly-board";
-import {backlinkStages} from "@/lib/directory-view";
+import {backlinkStages, targetLabel} from "@/lib/directory-view";
 import {DirectorySelect} from "./DirectorySelect";
 import {PageHeader} from "./PageHeader";
 import {FolderRow, Modal, StageTabs, fmt} from "./LibraryControls";
@@ -26,7 +26,7 @@ const ctr=(m:Measure|null)=>m?(m.clicks/m.impressions*100).toFixed(2)+"%":"—";
 const date=(d:string)=>d.slice(5).replace("-",".");
 const shortDate=(from:string, to:string)=>date(from)+" – "+date(to);
 const percent=(a:number,b:number)=>a?(b>a?"+":"")+Math.round((b-a)*100/a)+"%":"—";
-const linkOptions={all:"全部外链状态",any:"有外链",none:"暂无外链",...Object.fromEntries(Object.entries(backlinkStages).filter(([key])=>key!=="all"))};
+const linkOptions={all:"全部外链状态",any:"本页有记录",none:"本页无记录",other:"同词其他页面",...Object.fromEntries(Object.entries(backlinkStages).filter(([key])=>key!=="all"))};
 const scopeTitle=(v:string)=>v==="all"?"全部市场":v==="history"?"其他市场与待核":"美国、西班牙、巴西";
 const queryKeys=["mode","planWeek","links","scope","stage","q","exact","page","lang","filter","sort","group","entry",...keys];
 const reset=Object.fromEntries(queryKeys.filter(k=>k!=="planWeek").map(k=>[k,""]));
@@ -80,28 +80,42 @@ function Movement({row}:{row:Raw}){
   return <><span className={Math.abs(diff)<0.005?undefined:diff>0?s.up:s.down}>
     {Math.abs(diff)<0.005?"持平":(diff>0?"↑ ":"↓ ")+pos(Math.abs(diff))}</span><small>{pos(a.position)} → {pos(b.position)}</small></>;
 }
-const linkUrl=(r:Raw,id="")=>"/backlinks?"+new URLSearchParams({dir0:r.country,term:r.text,...(id?{record:id}:{})});
+const linkUrl=(r:Raw,id="",target="")=>"/backlinks?"+new URLSearchParams({dir0:r.country,term:r.text,
+  ...(target?{target}:{}),...(id?{record:id}:{})});
 function Progress({r}:{r:Raw}){
   if(!r.links)return <span className={s.muted}>未读取</span>;
-  if(!r.links.length)return <span className={s.muted}>暂无外链</span>;
+  if(!r.links.length&&!r.otherLinks)return <span className={s.muted}>暂无记录</span>;
   const parts=r.links.map(({label,count})=>label+" "+fmt(count));
-  return <Link href={linkUrl(r)} prefetch={false} onClick={e=>e.stopPropagation()}
-    className={s.linkProgress} title={parts.join(" · ")} aria-label={r.text+" · "+parts.join(" · ")}>
-    {parts.slice(0,3).map((part,i)=><span key={part}>{part}{!i&&<ArrowUpRight size={12}/>}</span>)}
-    {parts.length>3&&<span>另有 {parts.length-3} 种状态</span>}
-  </Link>;
+  const own=r.linkPages.filter(g=>g.bound&&g.total);
+  const other=r.linkPages.filter(g=>!g.bound);
+  return <div className={s.linkProgress}>
+    {parts.length?<Link href={linkUrl(r,"",own.length===1?own[0].url:"")} prefetch={false}
+      onClick={e=>e.stopPropagation()} title={parts.join(" · ")} aria-label={r.text+" · "+parts.join(" · ")}>
+      {parts.slice(0,3).map((part,i)=><span key={part}>{part}{!i&&<ArrowUpRight size={12}/>}</span>)}
+      {parts.length>3&&<span>另有 {parts.length-3} 种状态</span>}
+    </Link>:<span className={s.muted}>本页 0 条</span>}
+    {!!r.otherLinks&&<Link href={linkUrl(r,"",other.length===1?other[0].url||"unknown":"")} prefetch={false}
+      onClick={e=>e.stopPropagation()}>同词其他页 {r.otherLinks} <ArrowUpRight size={12}/></Link>}
+  </div>;
 }
 function Placements({r}:{r:Detail}){
   return <>
-    <h3>关联外链 {r.links&&fmt(r.placements.length)}</h3>
-    {!r.links?<p>外链状态暂时无法读取</p>:!r.placements.length?<p>这个国家的原词暂无关联外链。</p>:<>
-      <Link href={linkUrl(r)} prefetch={false}>{r.links.map(({label,count})=>label+" "+count).join(" · ")} · 查看全部 <ArrowUpRight size={13}/></Link>
-      {r.placements.slice(0,4).map(item=><div className={s.placement} key={item.id}>
-        <Link prefetch={false} href={linkUrl(r,item.id)}>{item.name} <ArrowUpRight size={13}/></Link>
-        <span>{item.status}</span>
-        <small>{item.reply==="human"?item.replySummary||"对方已回复":item.reply==="auto"?"自动回复":"暂无回信记录"} {item.replyDate}</small>
-      </div>)}
-    </>}
+    <h3>外链记录</h3>
+    {!r.links?<p>外链状态暂时无法读取</p>:!r.placements.length?<p>这个国家的原词暂无关联外链。</p>:
+      r.linkPages.map(g=><section className={s.targetBlock} key={g.url}>
+        <div><b>{!g.url?"目标页待核":g.bound?g.planned?"计划页":"绑定页":"同词其他页"}</b>
+          <span>{g.total} 条记录 · 已上线 {g.live}</span></div>
+        {g.url&&(g.planned&&g.bound?<code>{targetLabel(g.url)}</code>:<PageLink item={g}/>)}
+        {!!g.total&&<>
+          <Link href={linkUrl(r,"",g.url||"unknown")} prefetch={false}>
+            {g.statuses.map(({label,count})=>label+" "+count).join(" · ")} <ArrowUpRight size={13}/></Link>
+          {r.placements.filter(item=>item.url===g.url).slice(0,5).map(item=><div className={s.placement} key={item.id}>
+            <Link prefetch={false} href={linkUrl(r,item.id,g.url||"unknown")}>{item.name} <ArrowUpRight size={13}/></Link>
+            <span>{item.status}</span>
+            <small>{item.reply==="human"?item.replySummary||"对方已回复":item.reply==="auto"?"自动回复":"暂无回信记录"} {item.replyDate}</small>
+          </div>)}
+        </>}
+      </section>)}
   </>;
 }
 function Delivery({r}:{r:Raw}){

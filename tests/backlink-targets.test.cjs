@@ -52,7 +52,7 @@ test("current overview bindings and Spanish backlink words are available offline
   assert.match(warning, /2026-12-17 16:00/);
   assert.ok(targets.every(t => t.core && !t.position && t.url.startsWith("https://flatkey.ai/")));
   const us = targets.filter(t => t.market === "US");
-  assert.equal(us.length, 17);
+  assert.equal(us.length, 16);
   assert.equal(us.find(t => t.keyword === "ai gateway").url, "https://flatkey.ai/gateway");
   assert.equal(us.find(t => t.keyword === "ai api gateway").url, "https://flatkey.ai/blog/ai-api-gateway");
   assert.deepEqual(us.filter(t => t.keyword === "h100 rental").map(t => t.url), ["https://flatkey.ai/compute/gpus/h100"]);
@@ -66,7 +66,8 @@ test("current overview bindings and Spanish backlink words are available offline
     ["minimax h3 sin censura", "https://flatkey.ai/es/models/minimax-h3-uncensored"],
     ["plataforma de infraestructura de ia", "https://flatkey.ai/es/ai-infrastructure-platform"],
   ]);
-  assert.equal(us.find(t => t.keyword === "uncensored llm api").url, "https://flatkey.ai/models/deepseek-v4.1-1214-uncensored");
+  assert.ok(!us.some(t => t.keyword === "uncensored llm api"));
+  assert.equal(us.find(t => t.keyword === "deepseek v4.1 flash uncensored api").url, "https://flatkey.ai/models/deepseek-v4.1-1214-uncensored");
   assert.equal(us.find(t => t.keyword === "minimax h3 uncensored api").url, "https://flatkey.ai/models/minimax-h3-uncensored");
   assert.equal(us.find(t => t.keyword === "ai infrastructure platform").url, "https://flatkey.ai/ai-infrastructure-platform");
   assert.doesNotMatch(warning, /西语暂未/);

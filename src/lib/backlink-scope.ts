@@ -1,3 +1,4 @@
+import { retiredBinding } from "../../scripts/lib/backlink-destination.cjs";
 import { publisher, type Backlink, type BacklinkSeed, type Screening } from "./backlink-types";
 
 export type LinkComparison = {
@@ -21,11 +22,14 @@ export type TrackedRank = {
   market:"US"|"ES"; keyword:string; url:string; position:number; period:string; checkedAt:string; evidenceId:string;
 };
 export type LandingCheck = { checkedAt:string; status:number; canonical:boolean; indexable:boolean; language:boolean };
-export function landingIssue(t:BacklinkTarget) {
+export function landingIssue(t:BacklinkTarget,now=Date.now()) {
+  if (retiredBinding(t.market,t.keyword,t.url))return "历史模型页仅保留记录，待博客上线后核验";
   const c=t.landing;
-  if (!c) return "";
-  return c.status!==200 ? "原页 HTTP "+c.status : !c.canonical ? "规范地址不符" :
-    !c.indexable ? "抓取或索引指令异常" : !c.language ? "页面语言不符" : "";
+  if (!c) return "目标页尚未核验";
+  const age=now-Date.parse(c.checkedAt);
+  return c.status!==200 ? "原页 HTTP "+c.status : c.canonical!==true ? "规范地址不符" :
+    c.indexable!==true ? "抓取或索引指令异常" : c.language!==true ? "页面语言不符" :
+    !Number.isFinite(age)||age<0||age>24*60*60*1000?"请重新核验目标页":"";
 }
 
 export type BacklinkTarget = {
@@ -76,7 +80,7 @@ export function isTopTen(t:BacklinkTarget) {
 }
 export function inCoverage(t:BacklinkTarget) {
   const dest=page(t.url);
-  return t.market!=="BR" && byCountry[t.market]===t.language && dest?.lang===t.language && !dest.home
+  return !retiredBinding(t.market,t.keyword,t.url) && byCountry[t.market]===t.language && dest?.lang===t.language && !dest.home
     && (t.core || isTopTen(t) || Boolean(t.previousRank));
 }
 
@@ -85,7 +89,7 @@ export function inFocus(t:BacklinkTarget) {
 }
 
 export function paidPriority(t:BacklinkTarget) {
-  if (!inCoverage(t) || t.previousRank) return null;
+  if (t.market==="BR" || !inCoverage(t) || t.previousRank) return null;
   return (t.core && t.token) || isTopTen(t) ? "P0" : "P1";
 }
 
@@ -231,7 +235,7 @@ function screeningIssue(item:Entry, t:BacklinkTarget, check?:Screening) {
     return "账号提交和 PR 需核对登录方式";
   if (!check.industry || ["unknown","other"].includes(check.industry)) return "待确认行业相关性";
   if (check.destination!=="deep") return "未确认可添加指定内页的直接链接";
-  if (check.language!==t.language && check.language!=="both") return "渠道语言与目标不符或尚未核实";
+  if (check.language!==t.language && (check.language!=="both" || t.language==="pt-BR")) return "渠道语言与目标不符或尚未核实";
   if (!item.draft.trim() || check.draftLanguage!==t.language) return "请核对与目标同语种的稿件";
   if (!item.contact.trim() || !item.pitch.trim()) return "缺少联系入口或推荐理由";
   if (check.indexing==="noindex") return "示例页禁止索引";
@@ -261,12 +265,12 @@ export function classifyBacklink(item:Entry,scope?:BacklinkScopeData) {
   if (!dest) reason="请核对正式网址";
   else if (dest.home) reason="首页曝光单列，不计入内页覆盖";
   else if (item.category==="gpu" || (target && targetCategory(target)==="gpu")) reason="GPU 只准备建联资料";
-  else if (item.market==="BR") reason="巴西葡语仅供参考";
-  else if (item.market==="GLOBAL") reason="全球渠道尚未绑定美国英语或西班牙西语";
+  else if (retiredBinding(item.market,item.keyword,item.targetUrl)) reason="此词的模型页只保留历史记录，博客上线并核验前暂停新增外联";
+  else if (item.market==="GLOBAL") reason="请先绑定美国、西班牙或巴西市场";
   else if (byCountry[item.market]!==dest.lang) reason="页面语种和目标市场不符";
   else if (!scope) reason="选词依据暂不可用";
   else if (!target) reason=related?.length?"请核对原词的目标页":"未找到同市场的确切原词";
-  else if (!inFocus(target)) reason="仅限英语或西语核心词和自然前十词";
+  else if (!inFocus(target)) reason="仅限目标市场的核心词和自然前十词";
   else if (landingIssue(target)) reason="先复核目标页 · "+landingIssue(target);
   else if (secondary.length!==(item.relatedKeywords?.length??0)) reason="关联词须去重并与主词同市场、同目标页";
   else reason=competitorIssue(item,target)||screeningIssue(item,target,item.profile?.screening);

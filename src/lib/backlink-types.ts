@@ -23,8 +23,8 @@ export const screeningOptions = {
   type: { directory:"目录或产品发布", community:"社区或论坛", owned:"自主发布", editorial:"编辑推荐", unknown:"待核实" },
   industry: { ai:"AI 产品", tech:"开发与技术", general:"综合平台", other:"其他行业", unknown:"待核实" },
   destination: { home:"仅首页", product:"仅产品页", deep:"支持指定内页", none:"不能留链接", unknown:"待核实" },
-  language: { en:"英语", es:"西语", both:"英语和西语", other:"其他语言", unknown:"待核实" },
-  draftLanguage: { en:"英语", es:"西语", other:"其他语言", unknown:"待核实" },
+  language: { en:"英语", es:"西语", "pt-BR":"巴西葡语", both:"英语和西语", other:"其他语言", unknown:"待核实" },
+  draftLanguage: { en:"英语", es:"西语", "pt-BR":"巴西葡语", other:"其他语言", unknown:"待核实" },
   rel: { ...relLabels, unknown:"待核实" },
   indexing: { allowed:"未见禁止索引", noindex:"禁止索引", unknown:"待核实" },
 } as const;

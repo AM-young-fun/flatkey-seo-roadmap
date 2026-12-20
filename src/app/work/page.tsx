@@ -1,3 +1,4 @@
+import { seoToday, workWeekDateRange } from "@/lib/seo-date-range";
 import { WorkDirectory } from "@/components/WorkDirectory";
 import { SeoWorkWorkspace } from "@/components/SeoWorkWorkspace";
 import { WorkspaceFrame } from "@/components/WorkspaceFrame";
@@ -34,6 +35,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Wor
   if (destination) redirect(workspaceRedirectHref(destination, params));
 
   const legacy = panel || ["view", "tab", "new", "week", "country", "site", "business", "language", "taskType", "status", "q", "range", "rangeStart", "rangeEnd", "page"].some(key => params[key]);
-  if (!legacy) return <WorkDirectory view="work" planWeek={typeof params.planWeek === "string" ? params.planWeek : undefined} />;
+  if (!legacy) return <WorkDirectory view="work" planWeek={typeof params.planWeek === "string" ? params.planWeek : workWeekDateRange(seoToday()).start} />;
   return <WorkspaceFrame active="work" title="工作任务"><SeoWorkWorkspace framed /></WorkspaceFrame>;
 }

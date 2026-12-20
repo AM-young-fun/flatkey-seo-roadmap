@@ -24,6 +24,7 @@ try {
 } finally { Module._load = original; }
 
 const open = (page, params = {}) => page({searchParams:Promise.resolve(params)});
+const {workWeekDateRange,seoToday}=require("../src/lib/seo-date-range.ts");
 const planWeek = "2026-12-11";
 test("overview and directories are default routes, including an archived Friday", async () => {
   for (const params of [{}, {planWeek}]) {
@@ -37,7 +38,7 @@ test("overview and directories are default routes, including an archived Friday"
       const board = await open(page, params);
       assert.equal(board.type, "WorkDirectory");
       assert.equal(board.props.view, view);
-      assert.equal(board.props.planWeek, params.planWeek);
+      assert.equal(board.props.planWeek, params.planWeek??(view==='work'?workWeekDateRange(seoToday()).start:undefined));
     }
   }
 });

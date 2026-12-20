@@ -14,7 +14,8 @@ function run(t, command, input, status=0) {
     const assert = require("node:assert/strict");
     const {items,period} = require("./input.json");
     const queue = {publishers:["prior.example"],due:[],version:0};
-    const targets = items.map(({market, keyword}) => ({market,keyword}));
+    const targets = items[0].targetUrl ? [{market:"US",keyword:"test",language:"en",url:"https://flatkey.ai/blog/example",
+      landingIssue:"",auditAt:new Date().toISOString()}] : items.map(({market, keyword}) => ({market,keyword}));
     targets[0].serp = {source:"google-free", pages:items[0].pages};
     const receipts=new Map();
     if (items[0].sources) targets[0].serp.pages=items.map(({url,checkedAt,exact,sources})=>{
@@ -22,7 +23,13 @@ function run(t, command, input, status=0) {
       return {url,comparedAt:checkedAt,storedSources:receipts.get(url).size,exactSources:exact};
     });
     global.fetch = async (url,options) => {
-      if (url.endsWith("?view=scope")) return Response.json({period,targets});
+      if (url.endsWith("?view=scope")) return Response.json({period:period||"2026-12-17",targets});
+      if(url==="https://flatkey.ai/blog/example") {
+        assert(!options.headers.Authorization);
+        assert.equal(options.redirect,"manual");
+        return Object.defineProperty(new Response('<html lang="en"><link rel="canonical" href="'+url+'"><h1>Sample</h1></html>',
+          {headers:{"content-type":"text/html"}}),"url",{value:url});
+      }
       if (options.body) {
         const {version,change} = JSON.parse(options.body);
         assert.equal(version,queue.version);
@@ -75,13 +82,15 @@ test("collect all missing word receipts across batches, skipping an existing sna
 });
 test("resume by publisher, retain validation failures and stop on conflicts",t=>{
   const items=["prior","first","first","check","last"].map(name=>({
-    sourceUrl:"https://"+name+".example/",channel:"free",profile:{}}));
+    sourceUrl:"https://"+name+".example/",channel:"free",profile:{},market:"US",keyword:"test",targetUrl:"https://flatkey.ai/blog/example"}));
+  items.push({...items[1],sourceUrl:"https://absent.example/",targetUrl:"https://flatkey.ai/blog/missing"});
   const batch={review:true,items};
   const result=run(t,"propose",batch,400);
   assert.equal(result.status,1);
   const summary=JSON.parse(result.stdout);
   assert.deepEqual(summary.recorded,["first.example","last.example"]);
   assert.equal(summary.rejected[0].publisher,"check.example");
+  assert.equal(summary.rejected[1].reason,"unmatched_target");
   assert.equal(summary.version,2);
   const conflict=run(t,"propose",batch,409);
   assert.equal(conflict.status,1);

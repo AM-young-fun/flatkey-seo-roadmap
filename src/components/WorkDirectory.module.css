@@ -73,3 +73,30 @@
  .week{width:100%}
  .progress{gap:12px;padding:13px}
 }
+
+.schedule{margin-bottom:16px;border:1px solid var(--edge);border-radius:14px;background:white;overflow:hidden;font-size:13px}
+.schedule summary{display:flex;flex-wrap:wrap;align-items:center;gap:12px 26px;padding:15px 20px;list-style:none;cursor:pointer;color:var(--muted)}
+.schedule summary::-webkit-details-marker{display:none}
+.schedule :is(b,strong,th){color:var(--ink)}
+.schedule b{font-size:15px}
+.schedule strong{font-size:16px;font-variant-numeric:tabular-nums;margin-left:3px}
+.schedule .draft{color:#70400c;background:#fff5df;border-radius:6px;padding:3px 8px;font-size:12px}
+.expand{display:flex;align-items:center;gap:3px;margin-left:auto;color:var(--violet)}
+.schedule[open] .expand svg{transform:rotate(90deg)}
+.schedule>div{padding:0 20px 15px}
+.schedule p{font-size:12px;line-height:1.8;color:var(--muted)}
+.schedule table{width:100%;text-align:left;border-spacing:0;margin:10px 0;font-size:13px}
+.schedule table :is(th,td){border-bottom:1px solid #eeeef5;padding:9px 6px;font-weight:500}
+.schedule table thead{background:#f8f8fc}
+.schedule td :is(a,span){display:inline-block;width:76px}
+.schedule td span{color:var(--muted)}
+.schedule a:hover{text-decoration:underline}
+@media (max-width:760px){
+ .schedule summary{padding:12px;gap:9px 15px;font-size:12px}
+ .schedule summary b{flex-basis:100%}
+ .schedule strong{font-size:14px}
+ .schedule>div{padding:0 12px 12px}
+ .schedule table{table-layout:fixed;font-size:12px}
+ .schedule table :is(th,td){padding:6px 2px;overflow-wrap:anywhere}
+ .schedule td :is(a,span){display:block;width:auto;line-height:1.9}
+}

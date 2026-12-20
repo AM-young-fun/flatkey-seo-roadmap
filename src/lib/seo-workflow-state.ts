@@ -1,4 +1,5 @@
-import { isSeoKeywordLanguage, isSeoKeywordWork, keywordScopePublications, planningKeyword, seoKeywordLanguageMessage } from "./seo-keyword-scope";
+import { allowedToday, buildWeeks, executionMap, managed, START, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
+import { flatkeyPlanningLanguage, isSeoKeywordLanguage, isSeoKeywordWork, keywordScopePublications, planningKeyword, seoKeywordLanguageMessage } from "./seo-keyword-scope";
 import { weeklyHotspotAdmissionProblem } from "./seo-weekly-hotspot";
 import { isSeoExtraCapacity, UNCENSORED_EXTRA, UNCENSORED_TOPIC_ID, WEEKLY_GROWTH_EXTRA } from "./seo-extra-capacity";
 import { FLATKEY_LANDING_START, GROWTH_EXECUTION_SITES, GROWTH_BLOG_SITES } from "./seo-growth-markets";
@@ -83,11 +84,33 @@ function maintenanceHistory(all: WorkflowStoredRow[]): Parameters<typeof mainten
 }
 
 // Keep existing records available for verification, closeout and observation.
+function flatkeySchedule(all: WorkflowStoredRow[], now:Date) {
+  const plans=all.filter(row=>row.kind==="plan").map(row=>row.record as WorkflowPlan);
+  const tasks=all.filter(row=>row.kind==="task").map(row=>row.record as WorkflowTask);
+  const publications=keywordScopePublications(all);
+  return buildWeeks({plans,tasks,publications,now});
+}
+
 function assertTask(task: WorkflowTask, previous: WorkflowTask | undefined, all: WorkflowStoredRow[], actor: WorkflowActor, now: Date, articleLeaseTaskId?: string) {
   const changingExecution = !previous || task.status !== previous.status;
+  if(!task.deletedAt && seoToday(now)>=START && (managed(task) || previous && managed(previous))) {
+    const starting=changingExecution && task.status==="drafting";
+    const locked=previous && (starting || previous.draftStartedAt || previous.status==="drafting");
+    // A progress-only edit may be saved after the slot ends. Rebinding a
+    // claimed task would free that slot and assign the same capacity twice.
+    const changed=locked && (previous.pageUrl!==task.pageUrl || previous.keyword!==task.keyword
+      || previous.dueAt!==task.dueAt || previous.weekStart!==task.weekStart || previous.language!==task.language
+      || previous.country!==task.country || previous.kind!==task.kind || managed(previous)!==managed(task)
+      || previous.wordLanguage && previous.wordLanguage!==task.wordLanguage
+      || !previous.wordLanguage && task.wordLanguage && qualification(task));
+    if(changed || starting && (!previous || !managed(previous) || qualification(task) ||
+        !allowedToday(previous,flatkeySchedule(all,now),now))) {
+      reject("flatkey_daily_slot","请按当天已排定的原词、语言和页面领稿。");
+    }
+  }
   const planning = ["planned", "researching", "ready", "drafting", "review_pending", "approved"].includes(task.status);
   const published = keywordScopePublications(all);
-  const changedWord = previous && (previous.keyword !== task.keyword || previous.keywordId !== task.keywordId
+  const changedWord = previous && (previous.keyword !== task.keyword || previous.keywordId !== task.keywordId || previous.wordLanguage!==task.wordLanguage
     || previous.language !== task.language || previous.country !== task.country);
   const rebinding = previous && (changedWord || previous.topicId !== task.topicId
     || previous.capacityClass !== task.capacityClass || previous.directionId !== task.directionId
@@ -111,9 +134,11 @@ function assertTask(task: WorkflowTask, previous: WorkflowTask | undefined, all:
       && executablePlanIncludesTask(row.record as WorkflowPlan, previous)));
   if (!task.deletedAt && !retainedDelivery && selecting && (!previous || planning && changingExecution || rebinding)
     && (!planningKeyword(task) || previous && previous.keyword === task.keyword && previous.language
-      && !isSeoKeywordLanguage(previous.language) && (planning || previous.language !== task.language))) {
+      && !isSeoKeywordLanguage(previous.language) && !flatkeyPlanningLanguage(previous) && (planning || previous.language !== task.language))) {
     reject("keyword_language_scope", seoKeywordLanguageMessage);
   }
+  if(selecting && planning && !task.deletedAt && (!previous || changedWord) && managed(task) && task.kind==="blog"&&!flatkeyPlanningLanguage(task))
+    reject("keyword_language_scope",seoKeywordLanguageMessage);
   if (changingExecution && (task.channel === "product" || task.channel !== "github" && !GROWTH_EXECUTION_SITES.some(site => site === task.siteDomain))) reject("task_scope_excluded", "该站点或产品渠道仅保留历史，不进入SEO执行队列");
   if (changingExecution && task.kind === "blog" && !GROWTH_BLOG_SITES.some(site => site === task.siteDomain)) reject("blog_scope_excluded", "博客制作仅限 Flatkey 和 ModelFit");
   if (isSeoExtraCapacity(task.capacityClass) && previous?.capacityClass !== task.capacityClass && actor !== "human") {
@@ -501,6 +526,8 @@ function assertPublication(value: WorkflowPublication, previous: WorkflowPublica
   const maintenanceProblems = originalVerifiedQa ? [] : [...maintenancePublicationProblems(task, value), ...maintenanceHistoryProblems(task, maintenanceHistory(all), value)];
   if (maintenanceProblems.length) reject("maintenance_qa_incomplete", maintenanceProblems.join("；"));
   const automatic = value.publicationPolicy;
+  if(!previous && automatic==="auto_blog" && managed(task) && value.siteDomain==="flatkey.ai")
+    reject("flatkey_publication_held","博客暂停自动发布。请保留原稿和审核记录。");
   // A first-delivery CMS correction belongs to the original blog task. Keep
   // its initial source receipt immutable and record the correction as an
   // optimization, without creating another source or changing task identity.
@@ -678,6 +705,13 @@ export function prepareWorkflowMutation(input: unknown, all: WorkflowStoredRow[]
       task.progress = [...progress.values()]
         .sort((a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt) || a.id.localeCompare(b.id)).slice(-100);
     }
+    // Only the server clock can bind a carried task to the day it started.
+    // A retry or an unrelated edit cannot create another daily slot.
+    if(oldTask?.wordLanguage && task.wordLanguage===undefined && oldTask.keyword===task.keyword && oldTask.country===task.country)
+      task.wordLanguage=oldTask.wordLanguage;
+    delete task.draftStartedAt;
+    if(oldTask?.draftStartedAt)task.draftStartedAt=oldTask.draftStartedAt;
+    else if(managed(task) && task.status==="drafting" && oldTask?.status!=="drafting")task.draftStartedAt=stamp;
     assertTask(task, oldTask, all, actor, now, articleLeaseTaskId);
   }
   if (kind === "plan") {
@@ -790,7 +824,12 @@ export function workflowSnapshot(all: WorkflowStoredRow[], options: WorkflowSnap
     if (original?.kind === "source_blog") verifiedSources.add(deliveryKey(original));
     else if (original) verifiedTranslations.add(deliveryKey(original));
   }
-  const snapshot = { weekStart, weekEnd: shiftWorkflowDay(weekStart, 6), plan: plans[0] ?? null, approvals, tasks, publications, historicalImports, optimizations, issues, runs, storage, generatedAt: now.toISOString(), summary: {
+  // Read all Monday buckets once. Expose only the effective slot IDs and dates,
+  // never a modified copy of the signed plan or a second set of task records.
+  const schedule=options.pageUrl?[]:flatkeySchedule(all,now);
+  const flatkeyWeeks=options.allHistory||options.operational?schedule:schedule.filter(w=>
+    w.start<=shiftWorkflowDay(weekStart,6)&&w.end>=weekStart);
+  const snapshot = { flatkeyWeeks, weekStart, weekEnd: shiftWorkflowDay(weekStart, 6), plan: plans[0] ?? null, approvals, tasks, publications, historicalImports, optimizations, issues, runs, storage, generatedAt: now.toISOString(), summary: {
     tasks: tasks.length, blocked: tasks.filter(task => ["blocked", "failed"].includes(task.status)).length, reviewPending: tasks.filter(task => task.status === "review_pending" && approvalItemNeedsHuman({taskId:task.id, pageUrl:task.pageUrl ?? ""}, [task])).length,
     pendingApprovalItems: approvals.reduce((sum, row) => sum + row.items.filter(item => workflowApprovalEffectiveItemStatus(row, item.id, allApprovals) === "pending" && approvalItemNeedsHuman(item, approvalTasks) && approvalReviewReadiness(item).ready).length, 0),
     pendingApprovals: approvals.filter(row => row.items.some(item => workflowApprovalEffectiveItemStatus(row, item.id, allApprovals) === "pending" && approvalItemNeedsHuman(item, approvalTasks) && approvalReviewReadiness(item).ready)).length,
@@ -837,7 +876,12 @@ function operationalWorkflowSnapshot(snapshot: WorkflowSnapshot, all: WorkflowSt
         && publication.taskId === item.taskId && publication.contentVersion === item.contentVersion
         && publication.pageUrl === item.pageUrl && publication.language === item.language))
     .map(item => JSON.stringify([item.taskId, item.contentVersion, approval.siteDomain, item.pageUrl, item.language]))));
+  const execution=executionMap(snapshot.flatkeyWeeks||[]);
   const scheduledTasks = tasks.filter(task => {
+    if(seoToday(now)>=START && managed(task) && ["ready","drafting"].includes(task.status)){
+      const item=execution.get(task.id);
+      if(!item?.date || item.reason || (!workList && item.date!==today))return false;
+    }
     if (!workList && dueDay(task) > range.end) return false;
     if (task.weekStart < FIRST_OPERATIONAL_WEEK) return ["rackrate.org", "modelfit.cc"].includes(task.siteDomain)
       && !!task.pageUrl && pageBelongsToSite(task.pageUrl, task.siteDomain)

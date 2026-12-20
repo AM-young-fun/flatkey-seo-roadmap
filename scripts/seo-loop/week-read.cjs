@@ -27,7 +27,7 @@ function keep(row, keys) {
   return Object.fromEntries(keys.map(k=>[k,row[k]??null]));
 }
 function taskFields(t, publications=[]) {
-  return {...keep(t,['id','version','siteDomain','keyword','keywordId','topicId','pageUrl','language','country',
+  return {...keep(t,['id','version','contentVersion','siteDomain','keyword','keywordId','wordLanguage','topicId','pageUrl','pageType','language','country',
     'status','dueAt','kind','workClass','capacityClass','weekStart','updatedAt','dependencies','business','title']),
     pageFollowUp:isSeoPageFollowUp(t,publications),dueDate:day(t.dueAt)};
 }
@@ -75,7 +75,7 @@ async function readWeeks(client, asOf) {
       if (snap?.storage!=='database' || snap.weekStart!==key || !Array.isArray(snap.tasks)) {
         return {key,error:'invalid_production_snapshot'};
       }
-      return {key,generatedAt:snap.generatedAt??null,plan:snap.plan??null,tasks:snap.tasks,
+      return {key,generatedAt:snap.generatedAt??null,plan:snap.plan??null,tasks:snap.tasks,flatkeyWeeks:snap.flatkeyWeeks,
         publications:Array.isArray(snap.publications)?publications(snap,key):[],
         missingPublications:!Array.isArray(snap.publications)};
     } catch (e) { return {key,error:failure(e)}; }
@@ -115,17 +115,41 @@ async function readWeeks(client, asOf) {
     if(outside.length) issues.push({code:'task_outside_execution_range',taskIds:outside.map(t=>t.id)});
     const flatkeyTasks=tasks.filter(t=>t.siteDomain==='flatkey.ai');
     const gaps=Array.isArray(p?.gaps)?p.gaps:[];
+    const projections=entries.map(b=>b.flatkeyWeeks?.find(w=>w.start===range.start&&w.end===range.end&&
+      w.policy==="locale-workdays-v1"&&w.releaseAllowed===false&&w.planIds?.includes(p?.id)));
+    const projection=projections[0];
+    const consistent=projection&&projections.every(w=>JSON.stringify(w)===JSON.stringify(projection));
+    if(projections.some(Boolean)&&!consistent)issues.push({code:"flatkey_schedule_changed"});
+    if(range.start>="2026-12-18"&&p?.targets?.maintenanceVersion&&!projections.some(Boolean))issues.push({code:"flatkey_schedule_unavailable"});
+    const execution=consistent&&!issues.length?projection:null;
+    // Carried originals can belong to the preceding Monday bucket. A missing
+    // projection or task is not permission to fall back to the legacy totals.
+    const scheduledFlatkeyTasks=[];
+    for(const i of execution?.items||[])if(i.date&&!i.reason){
+      let task=allTasks.get(i.taskId);
+      if(!task&&i.original<range.start&&typeof client.api==="function"){
+        try{
+          const detail=await client.api(client.workflow+'?taskId='+encodeURIComponent(i.taskId));
+          if(detail?.storage==='database'&&detail.task?.id===i.taskId&&!detail.task.deletedAt)task=taskFields(detail.task);
+        }catch{ /* The missing original is recorded below. */ }
+      }
+      if(!task||task.dueDate!==i.original||task.siteDomain!=="flatkey.ai"){
+        issues.push({code:"flatkey_original_unavailable",taskId:i.taskId});continue;
+      }
+      scheduledFlatkeyTasks.push({...task,executionDate:i.date,executionKind:i.kind,releaseAllowed:false});
+    }
     // Quota gaps are facts about a plan, separate from whether the read succeeded.
     weeks.push({...range,planId:p?.id??null,version:p?.version??null,planStatus:p?.status??null,
       weekStart:p?.weekStart??null,updatedAt:p?.updatedAt??null,targets:p?.targets??null,quarterlyContent:p?.quarterlyContent??null,
       gaps,counts:{...counts(tasks),flatkey:counts(flatkeyTasks),declared:ids.length,missing:missingTaskIds.length},
+      flatkeyPlan:execution,scheduledFlatkeyTasks:issues.length?[]:scheduledFlatkeyTasks,
       taskIds,tasks,flatkeyTasks,missingTaskIds,issues,status:issues.length?'partial':'completed'});
   }
   const issues=weeks.flatMap(w=>w.issues.map(i=>({role:w.role,...i})));
   const crossed=weeks[0].taskIds.filter(id=>weeks[1].taskIds.includes(id));
   if(crossed.length) issues.push({code:'duplicate_across_business_weeks',taskIds:crossed});
-  const publications=[...new Map(buckets.flatMap(b=>b.publications??[]).map(p=>[p.id,p])).values()];
-  return {schemaVersion:2,publications,status:issues.length?'partial':'completed',asOf,timeZone:'Asia/Shanghai',
+  const sourcePublications=[...new Map(buckets.flatMap(b=>b.publications??[]).map(p=>[p.id,p])).values()];
+  return {schemaVersion:2,publications:sourcePublications,status:issues.length?'partial':'completed',asOf,timeZone:'Asia/Shanghai',
     source:'GET /api/seo/workflow?week=YYYY-MM-DD',buckets:buckets.map(b=>({weekStart:b.key,generatedAt:b.generatedAt??null,
       planId:b.plan?.id??null,version:b.plan?.version??null,range:b.plan?.targets?.executionRange??null,
       count:b.tasks?.length??null,missingPublications:!!b.missingPublications,error:b.error??null})),weeks,issues};
@@ -173,7 +197,7 @@ async function main() {
   const file=save(record);
   console.log(JSON.stringify({file,status:record.status,observedAt:record.observedAt,asOf,
     weeks:record.weeks.map(w=>({role:w.role,start:w.start,end:w.end,id:w.planId,version:w.version,
-      planStatus:w.planStatus,count:w.counts.total,flatkey:w.counts.flatkey.total,gaps:w.gaps.length})),issues:record.issues}));
+      planStatus:w.planStatus,count:w.counts.total,flatkeyOriginals:w.counts.flatkey.total,flatkey:w.flatkeyPlan?.summary??null,gaps:w.gaps.length})),issues:record.issues}));
   if(record.status!=='completed') process.exitCode=2;
 }
 module.exports={selectWeeks,readWeeks,localeWeeks};

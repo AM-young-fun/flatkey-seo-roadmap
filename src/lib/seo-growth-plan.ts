@@ -1,3 +1,4 @@
+import {START, category, qualification} from "../../scripts/lib/flatkey-weekly.cjs";
 import { isSeoExtraCapacity } from "./seo-extra-capacity";
 import { FLATKEY_LANDING_START, FLATKEY_LANDING_WEEKLY_CAP, GROWTH_EXECUTION_SITES, GROWTH_LANGUAGES } from "./seo-growth-markets";
 import { workWeekDateRange, shiftDay } from "./seo-date-range";
@@ -24,21 +25,32 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
   if (range.start !== expected.start || range.end !== expected.end || ![workflowWeek(new Date(range.start + "T12:00:00+08:00")), workflowWeek(new Date(range.end + "T12:00:00+08:00"))].includes(plan.weekStart)) fail("growth_plan_window", "新计划须覆盖完整北京时间周五至周四，Monday存储桶保持原值");
   const dates = Array.from({ length: 7 }, (_, index) => shiftDay(range.start, index)).filter(date => isSeoWorkday(new Date(date + "T00:00:00+08:00")));
   const workingDays = dates.length;
+  // Never rewrite an accepted legacy budget. Its execution projection still
+  // uses the three locale lanes. New weeks must use the new budget on write.
+  const modern=range.start>=START && !(previous && "executionRange" in previous.targets
+    && previous.targets.apiBlogs+previous.targets.gpuBlogs===5*workingDays
+    && targets.apiBlogs+targets.gpuBlogs===5*workingDays);
+  const daily=modern?3:5;
+  if(modern && GROWTH_LANGUAGES.some(lang=>targets.blogLanguages[lang]!==(
+    ["en","es-ES","pt-BR"].includes(lang)?workingDays:0)))
+    fail("flatkey_locale_targets","美国英语、西班牙西语、巴西葡语每个工作日各排一篇新稿。");
+  if(modern&&targets.contentRefreshPages!==3*workingDays)
+    fail("flatkey_refresh_targets","三个市场每个工作日各留一个旧文重写名额。");
   const flatkeyLandingCap = range.start >= FLATKEY_LANDING_START && workingDays ? FLATKEY_LANDING_WEEKLY_CAP : 0;
   if (targets.landing !== flatkeyLandingCap && (!flatkeyLandingCap || !previous || targets.landing !== previous.targets.landing)) {
     fail("flatkey_landing_capacity", "Flatkey新落地页从11月27日业务周起每周安排2页或记录真实缺口");
   }
   const previousTargets = previous?.targets;
-  if (range.start >= ROUTINE_LANGUAGE_START && GROWTH_LANGUAGES.some(language => !isSeoKeywordLanguage(language)
+  if (!modern && range.start >= ROUTINE_LANGUAGE_START && GROWTH_LANGUAGES.some(language => !isSeoKeywordLanguage(language)
     && targets.blogLanguages[language] > (previousTargets && "cadence" in previousTargets && previousTargets.cadence === "growth"
       ? previousTargets.blogLanguages[language] : 0))) {
     fail("growth_plan_language_targets", "周计划只可增加英语和西班牙语源文名额，按本周研究证据安排。");
   }
   const quarterly = Boolean(plan.quarterlyContent);
   const maintenance = targets.maintenanceVersion === "seo-maintenance-v1" || quarterly;
-  if (!quarterly && (maintenance !== (targets.contentRefreshPages !== undefined) || maintenance && targets.contentRefreshPages !== 2 * workingDays)) fail("growth_refresh_capacity", "新维护契约须独立按工作日安排每天2篇翻新，不扣原优化及新增额度");
+  if (!modern && !quarterly && (maintenance !== (targets.contentRefreshPages !== undefined) || maintenance && targets.contentRefreshPages !== 2 * workingDays)) fail("growth_refresh_capacity", "新维护契约须独立按工作日安排每天2篇翻新，不扣原优化及新增额度");
   if (previous && "maintenanceVersion" in previous.targets && previous.targets.maintenanceVersion && !maintenance) fail("growth_refresh_contract_immutable", "保留已启用的维护容量契约");
-  if (targets.apiBlogs + targets.gpuBlogs !== 5 * workingDays || !quarterly && targets.optimizedPages !== 2 * workingDays || targets.clusterLanding !== workingDays + Math.min(2, workingDays) || GROWTH_LANGUAGES.reduce((sum, language) => sum + targets.blogLanguages[language], 0) !== workingDays * 5) fail("growth_plan_capacity", "业务周源文、优化与两站落地页容量须按真实工作日一次核算，不能按两个Monday桶翻倍");
+  if (targets.apiBlogs + targets.gpuBlogs !== daily * workingDays || !quarterly && targets.optimizedPages !== 2 * workingDays || targets.clusterLanding !== workingDays + Math.min(2, workingDays) || GROWTH_LANGUAGES.reduce((sum, language) => sum + targets.blogLanguages[language], 0) !== workingDays * daily) fail("growth_plan_capacity", "业务周源文、优化与两站落地页容量须按真实工作日一次核算，不能按两个Monday桶翻倍");
   const lookup = new Map(all.filter(row => row.kind === "task").map(row => [row.record.id, row.record as WorkflowTask]));
   const tasks = plan.taskIds.map(id => lookup.get(id));
   for (const task of tasks) {
@@ -55,7 +67,39 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
     const original = lookup.get(id);
     if (original && !original.deletedAt && !plan.taskIds.includes(id)) fail("growth_plan_preserve_tasks", "原已排任务不能因降级草稿而丢失，保留原ID与排期");
   }
-  if (quarterly) return assertQuarterContentCapacity(plan, previous, all, dates, now);
+  if (range.start>=START) {
+    const original=new Set(previous&&isExecutableWorkflowPlan(previous.status)?previous.taskIds:previous?.committedTaskIds);
+    const existing=new Set(keywordScopePublications(all).filter(p=>p.siteDomain==="flatkey.ai").map(p=>p.pageUrl));
+    const reserved=new Map<string,number>();
+    const pages=new Set<string>(),queries=new Set<string>();
+    const selected=new Set(plan.taskIds);
+    for (const row of all)if(row.kind==="plan"&&row.record.id!==plan.id){
+      const other=row.record as WorkflowPlan;
+      for(const id of isExecutableWorkflowPlan(other.status)?other.taskIds:other.committedTaskIds||[]){
+        original.add(id);selected.add(id);
+      }
+    }
+    // Existing signed commitments take precedence. Unused space cannot be
+    // filled by another language, a translation or a second "extra" quota.
+    for(const id of [...selected].sort((a,b)=>Number(original.has(b))-Number(original.has(a)))){
+      const t=lookup.get(id);
+      if(!t||t.deletedAt||!dates.includes(day(t)))continue;
+      const lane=category(t);
+      if(!lane)continue;
+      const issue=qualification(t,existing);
+      const added=!original.has(id);
+      if(issue&&added)fail("flatkey_task_scope","请核实原词、市场和规范页。新页面只接收独立工具。");
+      if(issue||["verified","observing","published"].includes(t.status)&&new Date(t.updatedAt).toLocaleDateString("en-CA",{timeZone:"Asia/Shanghai"})<range.start)continue;
+      const slot=lane==="tool"?"tools":day(t)+":"+t.country+":"+lane;
+      const count=(reserved.get(slot)||0)+1;
+      reserved.set(slot,count);
+      const query=JSON.stringify([t.country,t.keyword]);
+      if(added&&(count>(lane==="tool"?2:1)||pages.has(t.pageUrl!)||queries.has(query)))
+        fail("flatkey_locale_capacity","当天该语言的名额、原词或目标页已占用。热点和加推共用名额。");
+      pages.add(t.pageUrl!);queries.add(query);
+    }
+  }
+  if (quarterly) return assertQuarterContentCapacity(plan, previous, all, dates, now, modern);
   if (!isExecutableWorkflowPlan(plan.status)) return;
   const addsRoutineWork = plan.taskIds.some(id => !previous?.taskIds.includes(id) && !isSeoExtraCapacity(lookup.get(id)?.capacityClass));
   if (range.start >= "2026-11-27" && !plan.strategyAllocation && !(previous && isExecutableWorkflowPlan(previous.status) && !addsRoutineWork)) fail("quarter_allocation_required", "新增常规工作须落实已审业务投入及本地研究预算；已授权热点沿原计划额外追加，不挤占原名额");
@@ -115,7 +159,7 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
       ...ownDelivery.filter(satelliteProductionTask).map(task => task.id),
       ...allocation.preservedTaskIds.filter(id => { const task = lookup.get(id); return task && satelliteProductionTask(task); }),
     ]).size;
-    const dailyDeliveryCapacity = (maintenance ? 10 : 8) - Number(separateSatellite);
+    const dailyDeliveryCapacity = (modern?9:maintenance ? 10 : 8) - Number(separateSatellite);
     const landingCapacity = separateSatellite ? legacySatellite : Math.max(0, targets.clusterLanding - usedLandings);
     const totalCapacity = remainingDays ? dailyDeliveryCapacity * remainingDays + landingCapacity : 0;
     if (allocation.futureBudget.total !== Math.max(0, totalCapacity - allocation.preservedTaskIds.length)) fail("allocation_future_capacity", "未来工作包须扣除剩余业务窗口的真实原任务预留及已完成交付，不补跑过去时段");
@@ -148,15 +192,15 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
   if (flatkeyLandings.length > flatkeyLandingCap || tasks.filter(task => task && flatkeyLanding(task)).length > targets.landing) fail("flatkey_landing_capacity", "Flatkey新落地页合计每业务周最多2页，跨存储桶只核一次");
   if (new Set(flatkeyLandings.map(task => task.pageUrl)).size !== flatkeyLandings.length) fail("flatkey_landing_duplicate_page", "同一Flatkey目标页只能占用一个新增落地页名额");
   const optimizations = routine.filter(task => task.siteDomain === "flatkey.ai" && task.kind === "optimization" && task.workClass !== "content_refresh");
-  const refreshes = routine.filter(task => task.workClass === "content_refresh");
-  if (refreshes.length > 2 * workingDays) fail("growth_refresh_shared_capacity", "Flatkey与ModelFit合计翻新每天2篇，不能跨站或跨桶重复排额");
+  const refreshes = routine.filter(task => task.workClass === "content_refresh" && (!modern || task.siteDomain==="flatkey.ai"));
+  if (refreshes.length > (modern?3:2) * workingDays) fail("growth_refresh_shared_capacity", "旧文重写不能跨站或跨存储周重复排额");
   if (new Set(refreshes.map(task => task.pageUrl)).size !== refreshes.length || refreshes.some(task => routine.some(other => other.id !== task.id && other.pageUrl === task.pageUrl && other.kind === "optimization"))) fail("growth_refresh_duplicate_page", "同一页面本期翻新与普通优化须复用一次交付，不重复建单计数");
-  if (flatkeyBlogs.length > 5 * workingDays || modelFitBlogs.length > workingDays || landings.length > targets.clusterLanding || optimizations.length > 2 * workingDays) fail("growth_plan_shared_capacity", "跨计划业务周总量超出原额度，不能在另一个存储桶重复排产");
+  if (flatkeyBlogs.length > daily * workingDays || modelFitBlogs.length > workingDays || landings.length > targets.clusterLanding || optimizations.length > 2 * workingDays) fail("growth_plan_shared_capacity", "跨计划业务周总量超出原额度，不能在另一个存储桶重复排产");
   if (currentLanguagePolicy) {
-    const flatkeyCapacity = 5 * workingDays;
+    const flatkeyCapacity = daily * workingDays;
     if (addedKeywordWork) {
       const problems = routineLanguageProblems({ publications, tasks: flatkeyBlogs, committedIds, capacity: flatkeyCapacity,
-        dailySlots: new Map(dates.map(date => [date, 5])) });
+        dailySlots: new Map(dates.map(date => [date, daily])) });
       if (problems.length) fail(problems[0].code, problems[0].message);
     }
   } else {
@@ -164,15 +208,15 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
     const other = flatkeyBlogs.filter(task => !["en", "ja", "pt-BR", "zh-CN"].includes(task.language ?? ""));
     if (other.length > 2) fail("growth_plan_secondary_markets", "低优先市场合计每周最多2篇源文，翻译另记");
   }
-  for (const [site, rows, quota] of [["flatkey.ai", flatkeyBlogs, 5], ["modelfit.cc", modelFitBlogs, 1], ["flatkey.ai", optimizations, 2]] as const) {
+  for (const [site, rows, quota] of [["flatkey.ai", flatkeyBlogs, daily], ["modelfit.cc", modelFitBlogs, 1], ["flatkey.ai", optimizations, 2]] as const) {
     const counts = new Map<string, number>();
     for (const task of rows) counts.set(day(task), (counts.get(day(task)) ?? 0) + 1);
     if ([...counts.values()].some(count => count > quota)) fail("growth_plan_daily_capacity", `${site}单日排期超出既有容量`);
   }
   for (const date of Array.from({ length: 7 }, (_, index) => shiftDay(range.start, index)).filter(date => isSeoWorkday(new Date(date + "T00:00:00+08:00")))) {
     const refreshCount = refreshes.filter(task => day(task) === date).length;
-    if (refreshCount > 2) fail("growth_refresh_daily_capacity", "两站单日翻新总量不可超过2篇源文");
-    if (maintenance && refreshCount + plan.gaps.filter(gap => gap.category === "contentRefreshPages" && gap.date === date).reduce((sum, gap) => sum + gap.count, 0) < 2) fail("growth_refresh_daily_gap", `翻新${date}须有原任务或逐日真实缺口，不能强行凑数`);
+    if (refreshCount > (modern?3:2)) fail("growth_refresh_daily_capacity", "当日旧文重写名额已满");
+    if ((modern || maintenance) && refreshCount + plan.gaps.filter(gap => gap.category === "contentRefreshPages" && gap.date === date).reduce((sum, gap) => sum + gap.count, 0) < (modern?3:2)) fail("growth_refresh_daily_gap", `翻新${date}须有原任务或逐日真实缺口，不能强行凑数`);
     const count = modelFitBlogs.filter(task => day(task) === date && task.country === "US" && task.language === "en").length;
     const gap = plan.gaps.filter(gap => gap.category === "modelFitBlogs" && gap.date === date && gap.siteDomain === "modelfit.cc").reduce((sum, gap) => sum + gap.count, 0);
     if (count + gap < 1) fail("growth_plan_modelfit_gap", `ModelFit ${date} US/en源文须有原任务或逐日真实缺口`);

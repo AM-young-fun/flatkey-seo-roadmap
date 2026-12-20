@@ -97,10 +97,12 @@ test("a weekday does not bypass future due times, dependencies, approval or paus
     task("dependency", day, { dependencies: ["unverified"] }),
     task("review", day, { status: "review_pending" }),
     task("missing-research", day, { status: "researching" }),
-    task("allowed", day),
+    task("allowed", day,{keyword:"allowed",pageUrl:"https://flatkey.ai/blog/allowed"}),
     task("paused-flatkey-landing", day, { kind: "landing", pageType: "landing" }),
     task("product", day, { channel: "product" }),
   ], { reviewOrReleaseTaskIds: ["review"], dependencyStatuses: { unverified: "researching" } });
+  assert.deepEqual(dueTasks(input, "blog", instant(day)).candidates,[]);
+  input.flatkeyWeeks=[{policy:"locale-workdays-v1",releaseAllowed:false,start:day,end:"2027-02-04",items:[{taskId:"allowed",date:day,original:day,kind:"new",language:"en-US",country:"US"}]}];
   assert.deepEqual(dueTasks(input, "blog", instant(day)).candidates.map(row => row.task.id), ["allowed"]);
   assert.deepEqual(dueTasks(input, "landing", instant(day)).candidates, []);
 });
@@ -220,7 +222,7 @@ test("translation and backfill receipts require a real same-task source even whe
   assert.ok(isSeoKeywordWork({ kind: "research", language: "ja", keywordId: "k", pageUrl: source.pageUrl }, [source]));
 });
 
-test("the two pre-existing localized tool records use their verified English sources only", () => {
+test("localized tools keep verified source records without consuming new tool slots", () => {
   const { seoToolLocalizationSource } = require("../scripts/lib/seo-keyword-scope.cjs");
   const day = "2026-12-18";
   const pair = [
@@ -236,10 +238,10 @@ test("the two pre-existing localized tool records use their verified English sou
   for (const [row, sourceUrl] of pair) {
     const allowed = (record, workWeek) => dueTasks(snapshot([record], workWeek), "landing", instant(day)).candidates.length;
     assert.equal(seoToolLocalizationSource(row).url, sourceUrl);
-    assert.equal(allowed(row), 1);
+    assert.equal(allowed(row), 0);
     assert.equal(allowed(row, { reviewOrReleaseTaskIds: [row.id] }), 0);
     assert.equal(seoToolLocalizationSource({ ...row, id: "other" }), null);
-    assert.equal(allowed({ ...row, id: "other" }), 1);
+    assert.equal(allowed({ ...row, id: "other" }), 0);
     for (const patch of [{ keywordId: "different" }, { keyword: "new query" }, { country: "US" },
       { pageUrl: "https://flatkey.ai/ja/tools/different" }, { kind: "research" }, { siteDomain: "modelfit.cc" }]) {
       assert.equal(seoToolLocalizationSource({ ...row, ...patch }), null);

@@ -1,3 +1,4 @@
+import { executionMap } from "../../scripts/lib/flatkey-weekly.cjs";
 import type { ReviewSnapshot as WorkflowSnapshot } from "./flatkey-editorial";
 import { blogPage, editorialState, validBlogMarket } from "./flatkey-editorial";
 import { currentStatus, statusLabels } from "./backlink-status";
@@ -113,6 +114,7 @@ export function linkRows(items:Backlink[],p:Period,unscheduled=false){
 }
 
 export function searchRows(snapshot:WorkflowSnapshot,p:Period){
+  const effective=executionMap(snapshot.flatkeyWeeks||[]);
   const rows:Row[]=[], assets:Row[]=[],issues:Row[]=[];
   const inventory=new Map<string,Row>();
   const queryUrls=new Map<string,Set<string>>();
@@ -205,9 +207,13 @@ export function searchRows(snapshot:WorkflowSnapshot,p:Period){
     const blog=blogPage(t)&&!["technical","review"].includes(t.kind);
     const old=Boolean(blog&&t.language&&!["en","es","pt"].includes(t.language.split(/[-_]/)[0]));
     const missing=blog&&!old&&!validBlogMarket(t);
-    const closed=["verified","observing"].includes(t.status)?done.get(t.id)||day(t.updatedAt):"";
-    const slot=placement(day(t.dueAt),closed,p,old);
+    const item=effective.get(t.id);
+    const closed=item?.completed||(["verified","observing"].includes(t.status)?done.get(t.id)||day(t.updatedAt):"");
+    const original=day(t.dueAt);
+    const slot=placement(item?.completed||item?.date||original,closed,p,old);
     if(!slot)continue;
+    slot.original=original;
+    if(item?.date&&!item.completed)slot.carried=item.date!==original;
     const review=editorialState(t);
     const r=review==="invalid"||review==="stale"?undefined:t.editorialReview;
     const rawLanguage=r?.queryLanguage||(t as {wordLanguage?:string}).wordLanguage||undefined;

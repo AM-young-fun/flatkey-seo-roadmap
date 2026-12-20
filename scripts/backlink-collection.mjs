@@ -4,12 +4,13 @@ import { readFile } from "node:fs/promises";
 import { Buffer } from "node:buffer";
 import { parseEnv } from "node:util";
 import { URL } from "node:url";
+import { preflight } from "./lib/backlink-destination.cjs";
 
 const endpoint = "https://flatkey-seo-roadmap.vercel.app/api/seo/backlinks/collection";
 const [command, file] = process.argv.slice(2);
 const readOnly=["queue","scope","impact"].includes(command);
-if ((!readOnly && !["retain","supplement","compare","propose", "observe"].includes(command)) || (readOnly ? !!file : !file))
-  throw new Error("Usage: node scripts/backlink-collection.mjs queue | scope | impact | retain audit.json | supplement results.json | compare samples.json | propose candidates.json | observe checks.json");
+if ((!readOnly && !["preflight","retain","supplement","compare","propose", "observe"].includes(command)) || (readOnly ? !!file : !file))
+  throw new Error("Usage: node scripts/backlink-collection.mjs queue | scope | impact | preflight target.json | retain audit.json | supplement results.json | compare samples.json | propose candidates.json | observe checks.json");
 const token = process.env.SEO_IMPORT_TOKEN ||
   parseEnv(await readFile(".local/seo-analytics-sync.env", "utf8")).SEO_PREVIEW_UPSTREAM_TOKEN;
 if (!token) throw new Error("Missing local collector credential.");
@@ -65,8 +66,13 @@ function* comparisonChunks(row) {
   yield {...page,sources:part};
 }
 
-let state = await request();
-if (readOnly) {
+let state = await request(undefined,command==="scope"||command==="preflight");
+if (command==="preflight") {
+  const item=JSON.parse(await readFile(file,"utf8"));
+  const check=await preflight(state,item);
+  console.log(JSON.stringify(check));
+  if(!check.ok)process.exitCode=1;
+} else if (readOnly) {
   console.log(JSON.stringify(state, null, 2));
 } else {
   const input = JSON.parse(await readFile(file,"utf8"));
@@ -80,7 +86,7 @@ if (readOnly) {
     const checks=input.rows.filter(r=>targets.has(r.url) && Number.isInteger(r.status) && r.observedAt &&
       (r.status!==200 || (typeof r.robotsAllowed==="boolean" && typeof r.noindex==="boolean" &&
         Array.isArray(r.canonical) && r.htmlLang))).map(r=>{
-      const lang=active.targets.find(t=>t.url===r.url).language;
+      const lang=active.targets.find(t=>t.url===r.url).language.split("-")[0];
       return {url:r.url,status:r.status,checkedAt:new Date(r.observedAt).toISOString(),
         canonical:r.finalUrl===r.url && r.canonical?.length===1 && r.canonical[0]===r.url,
         language:r.htmlLang?.toLowerCase().split("-")[0]===lang,indexable:r.robotsAllowed===true && r.noindex===false};
@@ -174,6 +180,7 @@ if (readOnly) {
   } else if (command === "propose") {
     if (!input.review || !Array.isArray(input.items) || Object.keys(input).some(k=>!["review","items"].includes(k)))
       throw new Error("Expected a review-only import.");
+    const scope=await request(undefined,true);
     const known = new Set(state.publishers);
     const items = input.items.filter(item => {
       if (item.channel !== "free" || !item.profile || item.category === "gpu")
@@ -186,6 +193,11 @@ if (readOnly) {
     // A single source per version keeps partial runs resumable by publisher key.
     for (const item of items) {
       const key = publisher(item.sourceUrl);
+      const check=await preflight(scope,item);
+      if(!check.ok) {
+        rejected.push({publisher:key,reason:check.reason});
+        continue;
+      }
       try {
         state = await request({version:state.version,change:{action:"import",review:true,items:[item]}});
       } catch (error) {

@@ -6,12 +6,21 @@ export const backlinkStages = {
   verify:"待验收",live:"已上线",bounced:"退信",exception:"其他异常",rejected:"已拒绝",closed:"已关闭",
 };
 export const stageLabels=(work:boolean):Record<string,string>=>work?
-  {all:"全部",pending:"待处理",made:"已完成",archived:"已归档"}:backlinkStages;
+  {all:"全部",pending:"待处理",check:"待复核",made:"已完成",archived:"候补与历史"}:backlinkStages;
 export function linkStage(r:DirectoryRow) {
   if(r.statusCode==="bounced"||r.statusCode==="submitted"||r.statusCode==="auto")return r.statusCode;
   return r.statusGroup || "pending";
 }
 export const linkKey=(country:string,keyword:string)=>JSON.stringify([country,keyword]);
+export function exactTarget(row: Pick<DirectoryRow,"url"|"targetHidden">) {
+  if (!row.url || row.targetHidden) return "";
+  try {
+    const u=new URL(row.url);
+    return u.origin==="https://flatkey.ai" && !u.username && !u.password && !u.search &&
+      u.pathname!=="/" ? u.origin+u.pathname : "";
+  } catch {return "";}
+}
+export const targetLabel=(url:string)=>url.startsWith("https://flatkey.ai/")?url.slice("https://flatkey.ai".length):"目标页待核";
 export function backlinkIndex(rows:DirectoryRow[]) {
   const index=new Map<string, DirectoryRow[]>();
   for (const row of rows) {
@@ -35,7 +44,7 @@ export function linkSummary(rows:DirectoryRow[]){
   }
   return Array.from(counts,([label,count])=>({label,count})).sort((a,b)=>b.count-a.count);
 }
-export const stageOf=(r:DirectoryRow)=>r.done?"made":r.archived?"archived":"pending";
+export const stageOf=(r:DirectoryRow)=>r.done?"made":r.archived?"archived":r.verification?"check":"pending";
 export const market=(code:string)=>code==="GLOBAL"?"全球":countryLabel(code);
 type Level = {key:string; title:string; total:number};
 export type FolderPath = {key:string; title:string}[];
@@ -46,19 +55,23 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   const query=(params.get("search")||"").trim().toLowerCase();
   const status=params.get("stage");
   const labels=stageLabels(work);
-  const active=status&&Object.hasOwn(labels,status)?status:"all";
+  const active=status&&Object.hasOwn(labels,status)?status:work&&data.schedule&&data.planWeek!=="all"?"pending":"all";
   const term=work?null:params.get("term");
-  const depth=work?5:3, path:FolderPath=[];
+  const target=work?null:params.get("target");
+  const title=(i:number,key:string)=>i===0?market(key):!work&&i===3?targetLabel(key):key;
+  const depth=work?5:4, path:FolderPath=[];
   for(let i=0;i<depth;i++){
     const key=params.get("dir"+i);
     if(!key)break;
-    path.push({key,title: i===0?market(key):key});
+    path.push({key,title:title(i,key)});
   }
   const levels=new Map<number,Map<string, Level>>();
   const counts=Object.fromEntries(Object.keys(labels).map(key=>[key,0]));
   const rows:DirectoryRow[]=[];
   let total=0;
   for(const row of data.rows) {
+    const destination=work?"":exactTarget(row)||"unknown";
+    if(target && destination!==target)continue;
     const stage=work?stageOf(row):linkStage(row);
     const included=active==="all"||active===stage;
     const match=!query||[row.name,row.action,row.id,row.url,row.publishedUrl,row.source,row.status,row.replySummary,row.statusReason,labels[stage],
@@ -71,7 +84,7 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
       if(term && a.keyword!==term)continue;
       if (!match && ![a.country,market(a.country),a.business,a.keyword].some(v=>v.toLowerCase().includes(query))) continue;
       if(included&&!counted){total++;counted=true;}
-      const keys=work?[a.country,row.action,a.business,row.topic,row.intent]:[a.country,a.business,named(a.keyword)];
+      const keys=work?[a.country,row.action,a.business,row.topic,row.intent]:[a.country,a.business,named(a.keyword),destination];
       let fits=true;
       for(let i=0;i<keys.length;i++) {
         const key=keys[i], id=i+"\n"+key;
@@ -79,7 +92,7 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
           seen.add(id);
           const group=levels.get(i)??new Map<string,Level>();
           if(!levels.has(i))levels.set(i,group);
-          const item=group.get(key)??{key,title:i===0?market(key):key,total:0};
+          const item=group.get(key)??{key,title:title(i,key),total:0};
           item.total++;
           group.set(key,item);
         }

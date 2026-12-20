@@ -410,3 +410,23 @@ test("status filters run before pagination, count terms once and never infer mis
  assert.equal(view(data,"links=none").rows[0].links,null);
  assert.equal(view(data,"links=none").linksAvailable,false);
 });
+
+test("a planned blog never inherits same-word outreach to an existing model",()=>{
+ const text="uncensored llm api",blog="https://flatkey.ai/blog/uncensored-llm-api",model="https://flatkey.ai/models/example";
+ const task=job("assigned",{keyword:text,pageUrl:blog});
+ const data=buildLibrary(days(),{...source,targets:[],plans:[schedule("2026-12-18",[task.id])]}, {tasks:[task]});
+ const rows=[{id:"one",country:"US",keyword:text,name:"example",url:model,statusCode:"submitted",status:"已投稿"},
+   {id:"two",country:"US",keyword:text,name:"verified elsewhere",url:model,statusGroup:"live",status:"已上线"}];
+ const read=(params,links=rows)=>libraryPage(data,new URLSearchParams({mode:"active",planWeek:"2026-12-18",...params}),new Date(),links);
+ const row=read({}).rows[0];
+ assert.deepEqual(row.links,[]);assert.equal(row.otherLinks,2);
+ const research=read({mode:"research",q:text,exact:"1"}).rows[0];
+ assert.deepEqual(research.links,[]);assert.equal(research.otherLinks,2);
+ assert.equal(read({links:"other"}).total,1);assert.equal(read({links:"none"}).total,1);
+ assert.equal(read({links:"live"}).total,0);assert.equal(read({links:"any"}).total,0);
+ const detail=read({entry:row.id}).detail;
+ assert.deepEqual(detail.linkPages.map(g=>[g.url,g.bound,g.total,g.live]),[[blog,true,0,0],[model,false,2,1]]);
+ const extra=read({links:"submitted"},[...rows,{...rows[0],id:"three",url:blog}]);
+ assert.deepEqual(extra.rows[0].links,[{label:"已投稿",count:1}]);
+ assert.equal(extra.rows[0].otherLinks,2);
+});
