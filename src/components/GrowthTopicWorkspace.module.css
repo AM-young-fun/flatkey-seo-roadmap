@@ -112,3 +112,12 @@
 
 .rankFilter { margin-bottom: 10px; max-width: 220px; }
 .rankFilter label { display: grid; gap: 6px; color: #536680; font-size: 13px; }
+.content[data-heat] .keywordTabs button { border-radius: 10px; border-color: #e4e2ed; color: #403b55; }
+.content[data-heat] .keywordTabs button[aria-pressed=true] { background: #f3efff; border-color: #d6c7fc; color: #6133c4; }
+.content[data-heat] .keywordTabs button:hover { border-color: #ac91f6; }
+@media (max-width: 620px) {
+  .content[data-heat] { gap: 12px; padding-top: 13px; }
+  .content[data-heat] .keywordTabs { gap: 6px; }
+  .content[data-heat] .keywordTabs button { padding: 11px 8px; justify-items: center; font-size: 13px; }
+  .content[data-heat] .keywordTabs span { display: none; }
+}

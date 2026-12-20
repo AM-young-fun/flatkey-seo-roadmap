@@ -272,3 +272,8 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
     })),
   };
 }
+
+// Authenticated read-only weekly projection. Never expose contact details or outreach drafts.
+export async function weeklyBacklinks(localPreview:boolean) {
+  return (await readSnapshot(localPreview ? previewDirectory() : null)).book;
+}

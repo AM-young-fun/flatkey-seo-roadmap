@@ -24,9 +24,9 @@ test('reuses in-progress goal across weeks and preserves independent countries a
 });
 test('navigation includes backlink management and legacy analysis deep links remain',()=>{
  const source=fs.readFileSync(require.resolve('../src/components/PageHeader.tsx'),'utf8');const nav=source.slice(source.indexOf('const workspaceLinks'),source.indexOf('] as const;'));
- for(const label of ['总览','工作任务','关键词目标','优化效果','外链建设','定时任务'])assert.ok(nav.includes(label));
+ for(const label of ['总览','关键词建设','外链建设'])assert.ok(nav.includes(label));
  assert.doesNotMatch(nav,/日周效果|href="\/reports/);
- for(const label of ['页面优化','页面审批','问题处理'])assert.ok(!nav.includes(label));
+ for(const label of ['工作任务','优化效果','定时任务','页面优化','页面审批','问题处理'])assert.ok(!nav.includes(label));
  const route=fs.readFileSync(require.resolve('../src/app/opportunities/page.tsx'),'utf8');assert.match(route,/params\.details/);assert.match(route,/params\.view === "new".*KeywordGoals/);assert.match(route,/return <KeywordDetails/);
 });
 

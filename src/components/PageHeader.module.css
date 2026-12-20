@@ -134,3 +134,8 @@
 }
 @media (max-width: 366px) { .wordmark { display: none; } }
 @media (prefers-reduced-motion: reduce) { .nav > .navLink::after { transition: none; } }
+
+@media(max-width:850px){
+  .utilities .tools { margin:0; padding:0; border:0; }
+  .utilities .tools .navLink > span:first-of-type { position:absolute; width:1px; height:1px; clip-path:inset(50%); }
+}

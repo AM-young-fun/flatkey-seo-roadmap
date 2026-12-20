@@ -225,7 +225,7 @@ test("existing-content inventory preserves exact pages and prioritizes verified 
   readData = workspace;
   try {
     const html = renderToStaticMarkup(React.createElement(GrowthTopicWorkspace, { initialTab: "published" }));
-    assert.match(html, /英西语关键词[\s\S]*季度关键词[\s\S]*近期热点词[\s\S]*已有内容与排名/);
+    assert.match(html, /全部原词[\s\S]*季度关键词[\s\S]*近期热点词[\s\S]*已有内容与排名/);
     assert.match(html, /<select aria-label="排名"[\s\S]*已有有效排名[\s\S]*已核实未进前100[\s\S]*排名待核/);
     assert.match(html, /先核验原词与已上线页面的搜索意图/);
     assert.match(html, /https:\/\/flatkey.ai\/gpu/);
