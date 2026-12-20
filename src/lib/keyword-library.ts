@@ -1,9 +1,10 @@
 import {createHash} from "node:crypto";
 import type { KeywordDay } from "../../scripts/lib/keyword-day.cjs";
-import { shift } from "../../scripts/lib/keyword-day.cjs";
+import { shift, validDay } from "../../scripts/lib/keyword-day.cjs";
 import type { GrowthTarget } from "./growth-types";
 import type { ReviewSnapshot as WorkflowSnapshot } from "./flatkey-editorial";
-import { editorialState } from "./flatkey-editorial";
+import { blogPage, editorialState } from "./flatkey-editorial";
+import { seoToday, workWeekDateRange } from "./seo-date-range";
 import { classify, countryCode, countryLabel } from "./keyword-topics";
 
 export type Measure = { impressions: number; clicks: number; position: number; days: number };
@@ -15,9 +16,18 @@ export type TermSignal = { hot: boolean; growth: boolean; steady: boolean; oppor
 type Binding = { taskId: string; url: string; version: string; language: string; state: string; date: string; need: string; taskLink?: boolean; previous?: boolean };
 type Target = Pick<GrowthTarget,"keyword"|"country"|"site"|"wordLanguage"|"language"|"languageStatus"|"topicId"|"topicName"|
   "publishedUrls"|"plannedUrls"|"taskIds"|"rank"|"rankSource"|"rankUrl"|"checkedAt"|"membership"> &
-  Partial<Pick<GrowthTarget,"pageState">>;
+  Partial<Pick<GrowthTarget,"pageState"|"keywordId"|"maintenancePublishedUrls"|"sourceActive">>;
+export type KeywordPlan = {
+  id: string; weekStart: string; status: string; taskIds: string[]; version?: number; updatedAt?: string;
+  targets?: {cadence?:string; executionRange?:{start:string; end:string}; landing?:number};
+};
+type ContentEvidence = {
+  basis:"plan"|"assignment"|"publication"|"history"|"inventory"|"review";
+  taskId:string; url:string; date:string; planId?:string; week?:string;
+};
 export type Source = {
   targets: Target[]; topics?: { topicId: string; name: string; site: string }[]; asOf: string | null;
+  plans?: KeywordPlan[];
   signals?: { country: string; query: string; queryLanguage: string | null }[];
   drafts?: { country: string; query: string; queryLanguage: string; language: string; taskId: string; version: string; url: string; need: string; state?: string; observedAt?: string; reviewDigest?: string | null }[];
 };
@@ -26,17 +36,20 @@ type Identity = {
   languages: Set<string>; catalogLanguages: Set<string>; languagesFrom: Set<string>; topicNames: Map<string,string>;
   businesses: Set<string>; termIds: Set<string>; planned: Set<string>; delivered: Set<string>; bindings: Map<string,Binding>;
   ranks: QueryRank[]; catalog: boolean; mismatch: boolean;
-  drafts: Map<string,{at:number; reviewed:boolean}>;
+  drafts: Map<string,{at:number; reviewed:boolean; url:string}>;
+  evidence: ContentEvidence[];
 };
 export type Term = {
   id: string; text: string; country: string; category: string; topic: string; intent: string;
   language: string; conflict: boolean; savedTopic: boolean; savedCategory: boolean;
   stats: Measure | null; weeks: Series; signals: TermSignal; pages: Map<string,Map<string,Measure>>;
   recorded: boolean; mismatch: boolean; source: Identity | null; stage: Stage; delivery: Delivery;
+  plannedWeek?: string; plannedDate?: string;
 };
 type Initial = Pick<Term,"text"|"country"|"weeks"|"pages"|"source">;
 export type Library = {
   terms: Term[]; end: string | null; start: string | null; dates: string[]; missing: string[];
+  planWeeks:string[];
   observed: string | null; catalogAt: string | null; warnings: string[]; local: boolean;
 };
 const key = (c:string, q:string) => JSON.stringify([c,q]);
@@ -72,7 +85,7 @@ export function hasHeat(row: Pick<Term,"signals">) {
 function identity(row: Initial): Identity {
   return row.source ??= {
     languages: new Set(), catalogLanguages: new Set(), languagesFrom: new Set(), topicNames: new Map(), businesses: new Set(),
-    termIds: new Set(), planned: new Set(), delivered: new Set(), bindings: new Map(), ranks: [], catalog: false, mismatch: false, drafts:new Map(),
+    termIds: new Set(), planned: new Set(), delivered: new Set(), bindings: new Map(), ranks: [], catalog: false, mismatch: false, drafts:new Map(), evidence:[],
   };
 }
 function setLanguage(entry: Identity, lang: string | null | undefined, source: string) {
@@ -90,8 +103,57 @@ function deliveryOf(src:Identity | null):Delivery {
   if (!src?.drafts.size) return "none";
   return [...src.drafts.values()].some(d=>d.reviewed) ? "reviewed" : "draft";
 }
+function contentUrl(value?:string|null) {
+  const safe=owned(value);
+  if(!safe)return "";
+  const url=new URL(safe);
+  return url.origin==="https://flatkey.ai" && url.pathname!=="/" && !url.search && !url.hash ? safe : "";
+}
+// A Monday storage key often holds the Friday from the previous calendar
+// week. Use the execution range and the task's Beijing due date, never its ID.
+function schedule(plans:KeywordPlan[]) {
+  const latest=new Map<string,KeywordPlan>();
+  for(const plan of plans) {
+    if(!plan?.id || !validDay(plan.weekStart))continue;
+    const prior=latest.get(plan.weekStart);
+    if(!prior || (plan.updatedAt||"")>(prior.updatedAt||"") ||
+        plan.updatedAt===prior.updatedAt && (plan.version||0)>(prior.version||0))latest.set(plan.weekStart,plan);
+  }
+  const weeks=new Set<string>(), tasks=new Map<string,KeywordPlan[]>();
+  for(const plan of latest.values()) {
+    if(!["scheduled","reviewed"].includes(plan.status) || !Array.isArray(plan.taskIds))continue;
+    const range=plan.targets?.executionRange;
+    if(range || plan.targets?.cadence==="growth") {
+      if(!range || !validDay(range.start) || workWeekDateRange(range.start).start!==range.start ||
+         shift(range.start,6)!==range.end || ![shift(range.start,-4),shift(range.start,3)].includes(plan.weekStart))continue;
+      weeks.add(range.start);
+    }
+    for(const id of plan.taskIds) {
+      const bucket=tasks.get(id)||[];
+      bucket.push(plan);tasks.set(id,bucket);
+    }
+  }
+  return {tasks,weeks};
+}
+function assignment(t:WorkflowSnapshot["tasks"][number], plans:KeywordPlan[]):ContentEvidence|undefined {
+  const url=contentUrl(t.pageUrl);
+  if(!t.id || !t.country || !t.language || !url || !Number.isFinite(Date.parse(t.dueAt)) ||
+     !["blog","landing","cluster"].includes(t.kind) || t.pageType==="technical" ||
+     !["ready","drafting","review_pending","approved","planned","blocked","failed"].includes(t.status))return;
+  if(blogPage(t) && !["US:en","US:en-US","ES:es","ES:es-ES","BR:pt","BR:pt-BR"].includes(t.country+":"+t.language))return;
+  const date=seoToday(new Date(t.dueAt)),week=workWeekDateRange(date).start;
+  const plan=plans.find(p=>p.targets?.executionRange
+    ? p.targets.executionRange.start===week && !(t.kind==="landing" && p.targets.landing===0)
+    : p.weekStart===t.weekStart && date>=p.weekStart && date<=shift(p.weekStart,6));
+  if(plan)return {basis:"plan",taskId:t.id,url,date,week,planId:plan.id};
+  if(t.source==="human" && (!t.capacityClass || t.capacityClass==="routine") && !t.id.startsWith("seo-hotspot:") &&
+     ["ready","drafting","review_pending","approved"].includes(t.status))
+    return {basis:"assignment",taskId:t.id,url,date,week};
+}
 function collectIdentity(get: (country:string | null, q:string)=>Initial, source: Source, workflow?: WorkflowSnapshot) {
   const topics = new Map(source.topics?.filter(t=>t.site==="flatkey.ai").map(t=>[t.topicId,t.name]));
+  const plans=schedule(source.plans ?? (workflow?.plan?[workflow.plan]:[]));
+  const excluded=new Set((workflow?.tasks||[]).filter(t=>t.deletedAt||t.loopWork?.withdrawn).map(t=>t.id));
   for (const t of source.targets) {
     if (t.site !== "flatkey.ai" || !t.keyword?.trim()) continue;
     const entry = identity(get(t.country,t.keyword));
@@ -104,6 +166,13 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
     }
     if (!t.pageState || t.pageState==="published") {
       for (const item of t.publishedUrls) if (owned(item)) entry.delivered.add(item);
+    }
+    // The base workspace intersects explicit member URLs with live inventory.
+    // A catalog label or an observed SERP URL does not establish this edge.
+    if(t.membership==="formal" && t.keywordId && t.country && t.language && t.languageStatus==="match" &&
+       t.pageState==="published" && t.sourceActive!==false && (!t.taskIds.length || t.taskIds.some(id=>!excluded.has(id)))) {
+      for(const url of t.maintenancePublishedUrls||[])if(contentUrl(url) && t.publishedUrls.includes(url) && t.plannedUrls.includes(url))
+        entry.evidence.push({basis:"inventory",taskId:"",date:source.asOf||"",url});
     }
     for (const item of t.plannedUrls) if (owned(item)) entry.planned.add(item);
     for (const id of t.taskIds) entry.termIds.add(id);
@@ -118,6 +187,11 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
     const entry = identity(get(t.country,t.keyword));
     knownTasks.add(t.id);
     const review = editorialState(t);
+    const scheduled=assignment(t,plans.tasks.get(t.id)||[]);
+    if(scheduled) {
+      entry.evidence.push(scheduled);
+      plans.weeks.add(scheduled.week!);
+    }
     if (review !== "invalid" && review !== "stale") setLanguage(entry,t.editorialReview?.queryLanguage,"原单审核");
     setLanguage(entry,(t as { wordLanguage?: string }).wordLanguage,"原单");
     if (t.topicId && topics.has(t.topicId)) entry.topicNames.set(t.topicId,topics.get(t.topicId)!);
@@ -125,7 +199,7 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
     const url = owned(t.pageUrl);
     if (url) entry.planned.add(url);
     if (t.contentVersion) {
-      entry.drafts.set(draftKey(t.id,t.language), {at:Date.parse(t.updatedAt)||0, reviewed:review==="held"});
+      entry.drafts.set(draftKey(t.id,t.language), {at:Date.parse(t.updatedAt)||0, reviewed:review==="held",url});
     }
     const state = review === "held" ? "AI 已通过 · 待确认" : review === "revise" ? "退回修改" :
       review === "stale" || review === "invalid" ? "需复审" : t.contentVersion && !["verified","observing","published"].includes(t.status)
@@ -136,6 +210,10 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
     if (p.siteDomain !== "flatkey.ai" || !p.keyword?.trim() || !["verified","published"].includes(p.status)) continue;
     const entry = identity(get(p.country,p.keyword)), url = owned(p.pageUrl);
     if (url && Date.parse(p.publishedAt)<=Date.now()) entry.delivered.add(url);
+    if(p.status==="verified" && p.country && p.language && p.taskId && p.contentVersion && contentUrl(url) &&
+       Date.parse(p.publishedAt)<=Date.now() && (!p.verifiedAt || Date.parse(p.verifiedAt)<=Date.now()) &&
+       ["source_blog","landing","optimization","cluster","translation","backfill_translation","prompt"].includes(p.kind))
+      entry.evidence.push({basis:"publication",taskId:p.taskId,url,date:p.publishedAt});
     bind(entry,{taskId:p.taskId,taskLink:knownTasks.has(p.taskId),url,language:p.language||"",version:p.contentVersion,state:p.status==="verified"?"已验收":"已上线",date:p.publishedAt,need:""});
   }
   for (const archive of workflow?.historicalImports || []) {
@@ -144,7 +222,11 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
       if (p.verificationState === "published_unverified" || !p.keyword?.trim()) continue;
       const entry = identity(get(p.country,p.keyword)), url = owned(p.pageUrl);
       if (url && (p.verificationState==="live_verified" || p.verificationState==="artifact_verified") &&
-          Date.parse(p.publishedAt)<=Date.now()) entry.delivered.add(url);
+          Date.parse(p.publishedAt)<=Date.now()) {
+        entry.delivered.add(url);
+        if(contentUrl(url) && p.country && p.language && p.sourceTaskId && p.contentVersion)
+          entry.evidence.push({basis:"history",taskId:p.sourceTaskId,url,date:p.publishedAt});
+      }
       bind(entry,{taskId:p.sourceTaskId,url,language:p.language,version:p.contentVersion,state:"历史交付",date:p.publishedAt,need:""});
     }
   }
@@ -162,16 +244,45 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
     if (!previous) {
       entry.planned.add(d.url);
       const reviewed=d.state==="held" && /^[a-f0-9]{64}$/.test(d.reviewDigest||"") && at>0 && at<=Date.now();
-      entry.drafts.set(key,{at,reviewed});
+      entry.drafts.set(key,{at,reviewed,url:d.url});
     }
     setLanguage(entry,d.queryLanguage,"本地样稿");
     const state=d.state==="held"?"本地样稿 · AI 已通过 · 待确认":d.state==="revise"?"本地样稿 · 退回修改":"本地样稿 · 待独立审核";
     bind(entry,{taskId:d.taskId,previous,url:d.url,language:d.language,version:d.version,state,date:d.observedAt||"",need:d.need});
   }
+  return [...plans.weeks].sort();
 }
 export function primaryUrls(entry: Identity | null) {
   const bindings=Array.from(entry?.bindings.values() || [], b=>b.previous?"":b.url).filter(Boolean);
   return new Set((bindings.length ? bindings : [...(entry?.planned||[]),...(entry?.delivered||[])]).map(baseUrl));
+}
+// This is a read-only projection. Keep the much larger evidence archive
+// untouched so that exact overview lookups still work for unassigned queries.
+export function activeTerm(t:Term, week:string):Term|null {
+  const src=t.source;
+  if(!src?.evidence.length)return null;
+  const delivered=src.evidence.filter(p=>!p.week);
+  const assignments=src.evidence.filter(p=>p.week).sort((a,b)=>a.date.localeCompare(b.date));
+  const planned=assignments.filter(p=>p.week===week);
+  const drafts=assignments.flatMap(p=>{
+    const task=[...src.bindings.values()].find(b=>b.taskLink && b.taskId===p.taskId && b.url===p.url);
+    const draft=task && src.drafts.get(draftKey(task.taskId,task.language));
+    return draft?.url===p.url?[{draft,assignment:p}]:[];
+  });
+  const approved=drafts.filter(d=>d.draft.reviewed);
+  const made=delivered.length>0 || approved.length>0;
+  if(!made && !planned.length)return null;
+  const evidence=made ? [...delivered,...approved.map(({assignment})=>({...assignment,basis:"review" as const}))] : planned;
+  const termIds=new Set(evidence.map(p=>p.taskId).filter(Boolean));
+  const urls=new Set(evidence.map(p=>p.url));
+  const bindings=new Map([...src.bindings].filter(([,b])=>termIds.has(b.taskId) && urls.has(b.url)));
+  const source={...src,evidence,termIds,bindings,planned:new Set(planned.map(p=>p.url)),delivered:new Set(delivered.map(p=>p.url))};
+  const delivery=delivered.length?"published":approved.length?"reviewed":
+    drafts.some(d=>d.assignment.week===week)?"draft":"none";
+  const bound=primaryUrls(source);
+  return {...t,source,stage:made?"made":"pending",delivery,recorded:true,
+    mismatch:!!(t.stats && bound.size && t.pages.size && ![...bound].some(url=>t.pages.has(url))),
+    plannedWeek:made?undefined:week,plannedDate:made?undefined:planned[0].date};
 }
 export function buildLibrary(days: KeywordDay[], source: Source, workflow?: WorkflowSnapshot, warnings: string[] = [], local = false): Library {
   const map = new Map<string,Initial>();
@@ -181,7 +292,7 @@ export function buildLibrary(days: KeywordDay[], source: Source, workflow?: Work
     if (!row) { row={text,country:c,weeks:[null,null,null,null],pages:new Map(),source:null};map.set(id,row); }
     return row;
   }
-  collectIdentity(get,source,workflow);
+  const planWeeks=collectIdentity(get,source,workflow);
   const byDay = new Map(days.map(day=>[day.date,day]));
   if (byDay.size !== days.length) throw Error("duplicate_day");
   const end = [...byDay.keys()].sort().at(-1) || null;
@@ -228,7 +339,7 @@ export function buildLibrary(days: KeywordDay[], source: Source, workflow?: Work
     return { id,text,country,...labels,language,conflict,savedTopic,savedCategory,stats,weeks,stage,delivery,
       signals:trend(weeks,stats), pages, recorded, mismatch,source:src };
   });
-  return { terms, end,start,dates,missing,observed,catalogAt:source.asOf,warnings,local };
+  return { terms, planWeeks,end,start,dates,missing,observed,catalogAt:source.asOf,warnings,local };
 }
 export const dimensionKeys = ["country","category","topic","intent"] as const;
 export type Dimension = typeof dimensionKeys[number];

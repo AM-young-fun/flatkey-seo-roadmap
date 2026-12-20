@@ -1,7 +1,40 @@
 import type {DirectoryData, DirectoryRow} from "./work-directory";
 import {countryLabel} from "./keyword-topics";
 
-export type Status = "all"|"pending"|"made"|"archived";
+export const backlinkStages = {
+  all:"全部",pending:"待处理",waiting:"待回复",auto:"自动回复",replied:"已回复",submitted:"已投稿",
+  verify:"待验收",live:"已上线",bounced:"退信",exception:"其他异常",rejected:"已拒绝",closed:"已关闭",
+};
+export const stageLabels=(work:boolean):Record<string,string>=>work?
+  {all:"全部",pending:"待处理",made:"已完成",archived:"已归档"}:backlinkStages;
+export function linkStage(r:DirectoryRow) {
+  if(r.statusCode==="bounced"||r.statusCode==="submitted"||r.statusCode==="auto")return r.statusCode;
+  return r.statusGroup || "pending";
+}
+export const linkKey=(country:string,keyword:string)=>JSON.stringify([country,keyword]);
+export function backlinkIndex(rows:DirectoryRow[]) {
+  const index=new Map<string, DirectoryRow[]>();
+  for (const row of rows) {
+    const seen=new Set<string>();
+    for(const {country,keyword} of row.associations?.length?row.associations:[row]){
+      const key=linkKey(country,keyword);
+      if(!keyword||seen.has(key))continue;
+      seen.add(key);
+      const group=index.get(key)??[];
+      group.push(row);
+      index.set(key,group);
+    }
+  }
+  return index;
+}
+export function linkSummary(rows:DirectoryRow[]){
+  const counts=new Map<string,number>();
+  for(const row of rows) {
+    const label=row.statusCode==="contacted"?"待回复":row.status;
+    counts.set(label,(counts.get(label)||0)+1);
+  }
+  return Array.from(counts,([label,count])=>({label,count})).sort((a,b)=>b.count-a.count);
+}
 export const stageOf=(r:DirectoryRow)=>r.done?"made":r.archived?"archived":"pending";
 export const market=(code:string)=>code==="GLOBAL"?"全球":countryLabel(code);
 type Level = {key:string; title:string; total:number};
@@ -12,30 +45,33 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   const work=data.view==="work";
   const query=(params.get("search")||"").trim().toLowerCase();
   const status=params.get("stage");
-  const active: Status=status==="pending"||status==="made"||status==="archived"?status:"all";
+  const labels=stageLabels(work);
+  const active=status&&Object.hasOwn(labels,status)?status:"all";
+  const term=work?null:params.get("term");
   const depth=work?5:3, path:FolderPath=[];
   for(let i=0;i<depth;i++){
     const key=params.get("dir"+i);
     if(!key)break;
-    path.push({key,title: i===1?market(key):key});
+    path.push({key,title: i===0?market(key):key});
   }
   const levels=new Map<number,Map<string, Level>>();
-  const counts={all:0,pending:0,made:0,archived:0};
+  const counts=Object.fromEntries(Object.keys(labels).map(key=>[key,0]));
   const rows:DirectoryRow[]=[];
   let total=0;
   for(const row of data.rows) {
-    const stage=stageOf(row);
+    const stage=work?stageOf(row):linkStage(row);
     const included=active==="all"||active===stage;
-    const match=!query||[row.name,row.action,row.id,row.url,row.publishedUrl,row.source,row.status,
+    const match=!query||[row.name,row.action,row.id,row.url,row.publishedUrl,row.source,row.status,row.replySummary,row.statusReason,labels[stage],
       ...(work?[row.topic,row.intent]:[])].some(v=>v?.toLowerCase().includes(query));
     const seen=new Set<string>();
     let selected=false, counted=false;
     const associations=row.associations?.length?row.associations:[row];
     let matched:Pick<DirectoryRow,"business"|"country"|"keyword">|undefined;
     for(const a of associations) {
+      if(term && a.keyword!==term)continue;
       if (!match && ![a.country,market(a.country),a.business,a.keyword].some(v=>v.toLowerCase().includes(query))) continue;
       if(included&&!counted){total++;counted=true;}
-      const keys=work?[row.action,a.country,a.business,row.topic,row.intent]:[a.business,a.country,named(a.keyword)];
+      const keys=work?[a.country,row.action,a.business,row.topic,row.intent]:[a.country,a.business,named(a.keyword)];
       let fits=true;
       for(let i=0;i<keys.length;i++) {
         const key=keys[i], id=i+"\n"+key;
@@ -43,7 +79,7 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
           seen.add(id);
           const group=levels.get(i)??new Map<string,Level>();
           if(!levels.has(i))levels.set(i,group);
-          const item=group.get(key)??{key,title:i===1?market(key):key,total:0};
+          const item=group.get(key)??{key,title:i===0?market(key):key,total:0};
           item.total++;
           group.set(key,item);
         }

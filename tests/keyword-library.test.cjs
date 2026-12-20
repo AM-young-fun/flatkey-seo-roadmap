@@ -138,6 +138,8 @@ test("protected read model rejects collector tokens, invalid sessions, malformed
     workflowHeaders:{"Cache-Control":"private, no-store"}},
   "@/lib/seo-workflow-state":{WorkflowError},
   "@/lib/services/keyword-library":{loadKeywordLibrary:async()=>{reads++;return buildLibrary(days(),source);}},
+  "@/lib/services/backlinks":{weeklyBacklinks:async()=>({items:[]})},
+  "@/lib/work-directory":{backlinkDirectory:()=>({rows:[]})},
   "@/lib/keyword-library-view":{libraryPage}
  });
  const url="https://example.org/api/seo/keyword-library";
@@ -303,4 +305,108 @@ test("production catalog excludes ranking-only aliases from published counts and
  assert.equal(page.rows[0].text,"production");assert.equal(page.rows[0].bound,1);
  const other=view(data,"q=rank+only&stage=pending");
  assert.equal(other.rows[0].bound,0);assert.equal(view(data,"entry="+other.rows[0].id).detail.ranks[0].url,rankUrl);
+});
+
+const active=(data,query="",now="2026-12-20T03:00:00Z")=>
+ libraryPage(data,new URLSearchParams("scope=all&mode=active&"+query),new Date(now));
+const job=(id,extra={})=>({id,siteDomain:"flatkey.ai",keyword:id,kind:"blog",pageType:"blog",source:"automation",
+ country:"US",language:"en",status:"ready",weekStart:"2026-12-14",dueAt:"2026-12-17T16:00:00Z",
+ pageUrl:"https://flatkey.ai/blog/"+id,...extra});
+const schedule=(start,taskIds,extra={})=>({id:"plan-"+start,weekStart:shift(start,3),status:"scheduled",taskIds,
+ targets:{cadence:"growth",executionRange:{start,end:shift(start,6)}},...extra});
+const published=(id,extra={})=>({id:"pub-"+id,taskId:id,keyword:id,kind:"source_blog",siteDomain:"flatkey.ai",
+ country:"US",language:"en",pageUrl:"https://flatkey.ai/blog/"+id,contentVersion:"v1",
+ status:"verified",publishedAt:"2024-06-01T00:00:00Z",verifiedAt:"2024-06-01T00:01:00Z",...extra});
+test("active library uses admitted assignments, never status, candidate plans, generic work or discovery signals",()=>{
+ const jobs=[job("scheduled"),job("human",{source:"human"}),job("withdrawn",{loopWork:{withdrawn:true}}),
+   job("deleted",{deletedAt:date}),job("missing",{keyword:" "}),job("unmapped",{pageUrl:null}),
+   job("no-plan"),job("technical",{kind:"technical"}),job("optimization",{kind:"optimization"}),
+   job("cross-site",{siteDomain:"other.ai"}),job("other-channel",{channel:"github"}),
+   job("fr-blog",{country:"FR",language:"fr"}),job("jp-page",{country:"JP",language:"ja",kind:"landing",pageType:"landing",pageUrl:"https://flatkey.ai/ja/tools/test"}),
+   job("pt-blog",{country:"BR",language:"pt-BR",pageUrl:"https://flatkey.ai/pt/blog/custo"}),
+   job("draft-plan",{dueAt:"2026-12-25T01:00:00Z"}),job("unadmitted-extra",{source:"human",capacityClass:"authorized_hotspot_extra"})];
+ const list=jobs.map(t=>t.id).filter(id=>!["no-plan","human","draft-plan","unadmitted-extra"].includes(id));
+ const plans=[schedule("2026-12-18",list),schedule("2026-12-25",["draft-plan"],{status:"draft"})];
+ const d=days(),rankUrl="https://flatkey.ai/pt/blog/custo";
+ d[14].byProperty.rows.push(["usa","only search",3,50,4]);d[23].byProperty.rows.push(["usa","only search",9,140,4]);
+ const data=buildLibrary(d,{...source,targets:[{...target,rankUrl,pageState:"published",publishedUrls:[rankUrl],
+   taskIds:["scheduled"],plannedUrls:[rankUrl]}, {...target,keyword:"no evidence"}],plans},{tasks:jobs});
+ const page=active(data);
+ assert.deepEqual(page.rows.map(t=>t.text).sort(),["human","jp-page","pt-blog","scheduled"]);
+ assert.deepEqual(page.stageCounts,{all:4,pending:4,made:0,discovered:0});
+ assert.equal(page.hotCount,0);assert.equal(page.universe,4);assert.equal(page.scopeTotal,4);
+ assert.equal(page.tree[0].rows.reduce((n,g)=>n+g.total,0),4);
+ assert.equal(active(data,"planWeek=2026-12-25").matched,0);
+ assert.equal(active(data,"q=only+search&exact=1").matched,0);
+ assert.equal(view(data,"mode=research&q=only+search&exact=1").rows[0].stats.clicks,12);
+ const row=page.rows.find(t=>t.text==="scheduled");
+ assert.equal(row.plannedDate,"2026-12-18");assert.equal(row.plannedWeek,"2026-12-18");
+ const detail=active(data,"entry="+row.id).detail;
+ assert.equal(detail.evidence[0].planId,"plan-2026-12-18");
+ assert.equal(detail.evidence[0].url,jobs[0].pageUrl);
+ assert.equal(active(data,"planWeek=2026-12-25&entry="+row.id).detail,null);
+});
+
+test("active weeks use Beijing Friday boundaries and explicit plan ranges, no automatic carry or double counts",()=>{
+ const tasks=[job("old",{dueAt:"2026-12-17T15:59:59Z"}),job("new"),job("done"),job("duplicate",{keyword:"new"}),
+   job("thursday",{dueAt:"2026-12-24T15:59:59Z"}),job("next",{dueAt:"2026-12-24T16:00:00Z"}),job("next-draft",{dueAt:"2026-12-24T16:00:00Z"})];
+ const plans=[schedule("2026-12-11",["old"]),schedule("2026-12-18",["new","duplicate","thursday","done","next-draft"]),
+   schedule("2026-12-25",["next"]),schedule("2026-12-25",["next-draft"],{version:1,updatedAt:"2025-01-01T00:00:00Z"})];
+ plans[2].updatedAt="2025-01-02T00:00:00Z";
+ const data=buildLibrary([],{...source,plans},{tasks,publications:[published("done")]});
+ const p=active(data);
+ assert.equal(p.currentWeek,"2026-12-18");assert.equal(p.planWeek,p.currentWeek);
+ assert.deepEqual(p.weeks.map(w=>[w.start,w.pending]),[["2026-12-11",1],["2026-12-18",2],["2026-12-25",1]]);
+ assert.deepEqual(p.stageCounts,{all:3,pending:2,made:1,discovered:0});
+ assert.deepEqual(active(data,"stage=pending").rows.map(t=>t.text).sort(),["new","thursday"]);
+ assert.deepEqual(active(data,"stage=pending&planWeek=2026-12-25").rows.map(t=>t.text),["next"]);
+ assert.equal(active(data,"stage=pending","2026-12-17T15:59:59Z").rows[0].text,"old");
+ assert.equal(active(data,"stage=pending","2026-12-17T16:00:00Z").matched,2);
+ assert.equal(active(data,"planWeek=2026-12-19").planWeek,"2026-12-18");
+ assert.equal(active(data,"stage=made&planWeek=2026-12-11").rows[0].text,"done");
+ assert.equal(active(data,"stage=made&planWeek=2026-12-25").rows[0].text,"done");
+ assert.equal(active(data,"stage=pending&planWeek=2027-01-01").matched,0);
+});
+
+test("active completion needs a content receipt or explicit same-market page verified against inventory",()=>{
+ const url="https://flatkey.ai/pt/blog/gpu";
+ const mapped={...target,membership:"formal",keywordId:"known",pageState:"published",
+   publishedUrls:[url],plannedUrls:[url],maintenancePublishedUrls:[url]};
+ const targets=[mapped,{...mapped,keyword:"alias",maintenancePublishedUrls:[]},
+   {...mapped,keyword:"unmapped",plannedUrls:[],rankUrl:url},{...mapped,keyword:"wrong",languageStatus:"mismatch"},
+   {...mapped,keyword:"withdrawn",taskIds:["withdrawn"]}];
+ const historicalImports=[{siteDomain:"flatkey.ai",publications:[{...published("archive"),sourceTaskId:"old",verificationState:"live_verified"}]}];
+ const publications=[published("ready"),published("unverified",{status:"published"}),published("wrong-site",{pageUrl:"https://other.ai/path"}),
+    published("future",{publishedAt:"2999-01-01T00:00:00Z"}),published("candidate",{keyword:null})];
+ const data=buildLibrary([],{...source,targets},{tasks:[job("withdrawn",{loopWork:{withdrawn:true}})],publications,historicalImports});
+ const page=active(data);
+ assert.deepEqual(page.rows.map(t=>t.text).sort(),[name,"archive","ready"].sort());
+ assert.equal(page.stageCounts.made,3);
+ const item=page.rows.find(t=>t.text===name);
+ assert.equal(active(data,"entry="+item.id).detail.evidence[0].basis,"inventory");
+ assert.equal(active(data,"stage=made&country=BR&q="+encodeURIComponent(name)+"&exact=1").matched,1);
+ assert.equal(active(data,"stage=pending").total,0);
+});
+
+test("status filters run before pagination, count terms once and never infer missing backlink data",()=>{
+ const data=buildLibrary(days(),{...source,targets:Array.from({length:35},(_,i)=>({...target,keyword:name+i}))});
+ const query=name+31;
+ const placed={id:"a",name:"Example",country:"BR",keyword:query,status:"已回复",statusCode:"replied",statusGroup:"replied",reply:"human",contact:"PRIVATE"};
+ const rows=[placed,{...placed,id:"b"},{...placed,id:"c",status:"退信",statusCode:"bounced",statusGroup:"exception"},
+  {...placed,id:"d",country:"US"},{...placed,id:"e",keyword:query.toUpperCase()}];
+ const read=(filters)=>libraryPage(data,new URLSearchParams(filters),new Date(),rows);
+ const result=read({links:"replied"});
+ assert.equal(result.total,1);
+ assert.equal(result.linkCounts.replied,1);
+ assert.equal(result.linkCounts.bounced,1);
+ assert.equal(result.linkCounts.none,34);
+ assert.equal(result.rows[0].text,query);
+ assert.deepEqual(result.rows[0].links,[{label:"已回复",count:2},{label:"退信",count:1}]);
+ assert.equal(read({links:"none"}).total,34);
+ assert.equal(read({links:"any",group:"country"}).groups[0].total,1);
+ const detail=read({entry:result.rows[0].id}).detail;
+ assert.equal(detail.placements.length,3);
+ assert(!JSON.stringify(detail).includes('PRIVATE'));
+ assert.equal(view(data,"links=none").rows[0].links,null);
+ assert.equal(view(data,"links=none").linksAvailable,false);
 });

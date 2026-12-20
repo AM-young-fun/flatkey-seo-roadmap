@@ -199,7 +199,11 @@ test("human-only endpoint isolates reads, tolerates unavailable topic metadata a
   assert.deepEqual(reads, []);
   const links = await get("view=backlinks");
   assert.equal(links.headers.get("cache-control"), "private, no-store");
-  assert.equal((await links.json()).total, 1);
+  const body = await links.json();
+  assert.equal(body.total, 1);
+  assert.equal(body.rows[0].statusCode, "candidate");
+  assert.equal(body.rows[0].reply, "none");
+  assert.doesNotMatch(JSON.stringify(body), /PRIVATE/);
   assert.deepEqual(reads, ["backlinks"]);
   assert.equal((await (await get("view=work")).json()).rows[0].topic, "Gemini API");
   assert.deepEqual(reads, ["backlinks", "work"]);
@@ -219,20 +223,21 @@ test("directory selections retain the exact keyword association and never duplic
   const root=choose({});
   assert.equal(root.total,1);
   assert.equal(root.counts.all,1);
-  assert.deepEqual(root.tree[0].map(r=>r.total),[1,1]);
-  const gpu=choose({dir0:"GPU",dir1:"BR",dir2:"H100"});
+  assert.deepEqual(root.tree[0].map(r=>[r.key,r.total]),[["BR",1]]);
+  assert.deepEqual(choose({dir0:"BR"}).tree[1].map(r=>[r.key,r.total]).sort(),[["API",1],["GPU",1]]);
+  const gpu=choose({dir0:"BR",dir1:"GPU",dir2:"H100"});
   assert.equal(gpu.rows[0].keyword,"H100");
   assert.equal(gpu.rows[0].business,"GPU");
   assert.equal(gpu.rows[0].country,"BR");
   assert.equal(gpu.tree[1][0].total,1);
-  assert.equal(choose({dir0:"GPU",dir1:"BR",dir2:link.keyword}).rows.length,0);
-  assert.equal(choose({dir0:"API",dir1:"BR",search:"H100"}).rows.length,0);
+  assert.equal(choose({dir0:"BR",dir1:"GPU",dir2:link.keyword}).rows.length,0);
+  assert.equal(choose({dir0:"BR",dir1:"API",search:"H100"}).rows.length,0);
   assert.equal(choose({search:"h100"}).rows[0].business,"GPU");
   assert.equal(data.rows[0].keyword,link.keyword);
 });
-test("work type opens country, category, topic and intent with independent status counts", () => {
-  const data=read([task,{...task,id:"complete",status:"verified"}, {...task,id:"US",country:"US"}]);
-  const params=new URLSearchParams({dir0:"新博客",dir1:"BR",dir2:"API",dir3:"Gemini 4",dir4:"价格与额度",stage:"made"});
+test("country opens work type, category, topic and intent with independent status counts", () => {
+  const data=read([task,{...task,id:"complete",country:"US",status:"verified"}, {...task,id:"US",country:"US"}]);
+  const params=new URLSearchParams({dir0:"US",dir1:"新博客",dir2:"API",dir3:"Gemini 4",dir4:"价格与额度",stage:"made"});
   const result=directoryView(data,params);
   assert.equal(result.path.length,5);
   assert.equal(result.counts.pending,1);
@@ -245,4 +250,129 @@ test("work type opens country, category, topic and intent with independent statu
   const empty=directoryView(data,params);
   assert.equal(empty.rows.length,0);
   assert.equal(empty.tree[4][0].total,0);
+});
+
+const contacted = {at:"2026-12-15T16:00:00Z",label:"已联系",note:"2026-12-12 · PRIVATE"};
+const autoReply = {at:"2026-12-16T16:00:00Z",label:"跟进",note:"mail-1217/auto-1 · PRIVATE"};
+const replied = {at:"2026-12-17T16:00:00Z",label:"已回复",note:"mail-1218/reply-1 · 编辑报价"};
+const readLink = values => backlinkDirectory([{...link,stage:"contacted",history:[contacted],...values}],"all",now).rows[0];
+
+test("all ledger codes have distinct labels and stable groups, including refusals, bounces and unconfirmed sends", () => {
+  const {statusLabels, statusKeys} = require("../src/lib/backlink-status.ts");
+  const watch = result => ({submittedAt:"2026-12-12", checks:[{date:"2026-12-18", result, note:"PRIVATE"}]});
+  const note = outcome => ({history:[{...autoReply,outcome},contacted]});
+  const scenarios = [
+    ["candidate","pending",{stage:"candidate",history:[]}],
+    ["materials","pending",{stage:"candidate",category:"gpu",history:[]}],
+    ["pending","pending",{stage:"pending",history:[]}],
+    ["approved","pending",{stage:"approved",history:[]}],
+    ["limited","exception",{...note("limited"),stage:"approved"}],
+    ["unconfirmed","exception",{...note("unconfirmed"),stage:"approved"}],
+    ["contacted","waiting",{}],
+    ["submitted","waiting",{watch:watch("waiting")}],
+    ["replied","replied",{stage:"replied",history:[replied,contacted]}],
+    ["auto","waiting",{history:[autoReply,contacted]}],
+    ["found","verify",{watch:watch("found")}],
+    ["rejected","rejected",{watch:watch("rejected")}],
+    ["bounced","exception",note("bounced")],
+    ["uncertain","exception",note("uncertain")],
+    ["closed","closed",{stage:"closed"}],
+    ["live","live",{stage:"live",publication:{date:"2026-12-18",url:"https://example.org/docs"}}],
+  ];
+  assert.deepEqual(scenarios.map(([key])=>key).sort(), [...statusKeys].sort());
+  for (const [code,group,values] of scenarios) {
+    const result = readLink(values);
+    assert.equal(result.statusCode,code);
+    assert.equal(result.status,statusLabels[code]);
+    assert.equal(result.statusGroup,group);
+    assert.equal(result.done,code==="live");
+    assert.equal(result.reply,code==="replied"?"human":code==="auto"?"auto":"none");
+    assert.doesNotMatch(JSON.stringify(result), /PRIVATE|mail-1217/);
+  }
+});
+
+test("response metadata uses authoritative receipts and contact dates without revealing email bodies or free text", () => {
+  const current = readLink({stage:"replied", history:[
+    {at:"2026-12-19",label:"PRIVATE",note:"PRIVATE"},replied,autoReply,contacted
+  ]});
+  assert.equal(current.reply,"human");
+  assert.equal(current.replyDate,"2026-12-18");
+  assert.equal(current.replySummary,"编辑报价");
+  assert.equal(current.contactDate,"2026-12-12");
+  assert.equal(current.followUpDate,"2026-12-17");
+  assert.deepEqual(current.history,[
+    {date:"2026-12-18",label:"已回复"},{date:"2026-12-17",label:"自动回复"},{date:"2026-12-16",label:"已联系"}
+  ]);
+  assert.doesNotMatch(JSON.stringify(current),/PRIVATE|mail-1218|mail-1217/);
+  const unstructured = readLink({stage:"replied",history:[{...replied,note:"未收到报价。PRIVATE mail-1218/reply-1 · 编辑报价"},contacted]});
+  assert.equal(unstructured.reply,"human");
+  assert.equal(unstructured.replySummary,undefined);
+  const mention = readLink({history:[{...autoReply,note:"未见回复。PRIVATE mail-1217/auto-1"},contacted]});
+  assert.equal(mention.reply,"none");
+  assert.equal(mention.replyDate,undefined);
+  assert.equal(mention.statusCode,"contacted");
+  const legacy = readLink({stage:"replied",history:[]});
+  assert.equal(legacy.reply,"human");
+  assert.equal(legacy.replyDate,undefined);
+  assert.equal(legacy.contactDate,undefined);
+  assert.equal(legacy.replySummary,undefined);
+});
+
+test("visits, delivery errors and publication are separate from the last recorded reply", () => {
+  const watch = {submittedAt:"2026-12-11",checks:[
+    {date:"2026-12-14",result:"waiting",note:"PRIVATE"},
+    {date:"2026-12-19",result:"found",url:"https://example.org/path?token=PRIVATE",note:"PRIVATE"}
+  ]};
+  const found = readLink({stage:"replied",history:[replied,contacted],watch,nextDate:"2026-12-21"});
+  assert.equal(found.statusCode,"found");
+  assert.equal(found.reply,"human");
+  assert.equal(found.contactDate,"2026-12-11");
+  assert.equal(found.checkDate,"2026-12-19");
+  assert.equal(found.followUpDate,"2026-12-19");
+  assert.equal(found.checkResult,"发现链接，待验收");
+  assert.equal(found.publishedUrl,undefined);
+  assert.equal(found.nextDate,undefined);
+  assert.doesNotMatch(JSON.stringify(found), /PRIVATE/);
+  const bounced = readLink({history:[{...autoReply,note:"mail-1217/bounce-1 · 找不到地址 PRIVATE"},contacted], nextDate:"2026-12-22"});
+  assert.equal(bounced.reply,"none");
+  assert.equal(bounced.nextDate,undefined);
+  assert.equal(bounced.statusReason,"收件地址不可用");
+  const auto = readLink({history:[autoReply,contacted],nextDate:"2026-12-22"});
+  assert.equal(auto.reply,"auto");
+  assert.equal(auto.replyDate,"2026-12-17");
+  assert.equal(auto.nextDate,"2026-12-22");
+  const closed = readLink({stage:"closed",history:[{at:"2026-12-20",label:"已关闭",note:"PRIVATE"},replied,contacted],
+    publication:{url:"https://example.org/story?token=PRIVATE#PRIVATE", date:"2026-12-19"}});
+  assert.equal(closed.reply,"human");
+  assert.equal(closed.statusGroup,"closed");
+  assert.equal(closed.done,false);
+  assert.equal(closed.publishedUrl,"https://example.org/story");
+  assert.equal(closed.publishedDate,"2026-12-19");
+  const reopened = readLink({stage:"candidate",history:[{at:"2026-12-20",label:"待准备",note:"PRIVATE"},replied,contacted],watch});
+  assert.equal(reopened.reply,"none");
+  assert.equal(reopened.checkDate,undefined);
+  assert.equal(reopened.contactDate,undefined);
+  assert.ok(reopened.history.some(e=>e.label==="已回复"));
+  const repeat = readLink({history:[contacted,replied]});
+  assert.equal(repeat.reply,"none");
+});
+
+test("a backlink status belongs to one stage and the exact term in the selected country",()=>{
+  const {backlinkIndex,linkKey,linkSummary}=require("../src/lib/directory-view.ts");
+  const data=backlinkDirectory([link,{...link,id:"second",stage:"replied",history:[replied,contacted]},
+    {...link,id:"third",stage:"contacted",history:[{...autoReply,outcome:"bounced"},contacted]},
+    {...link,id:"other",market:"US"},{...link,id:"lower",keyword:"h100",relatedKeywords:[]}],"all",now);
+  const rows=backlinkIndex(data.rows).get(linkKey("BR","H100"));
+  assert.equal(rows.length,3);
+  assert.deepEqual(linkSummary(rows).map(r=>r.label),["待准备","已回复","退信"]);
+  const choose=stage=>directoryView(data,new URLSearchParams({dir0:"BR",term:"H100",stage}));
+  const result=choose("replied");
+  assert.deepEqual(result.rows.map(r=>[r.id,r.keyword,r.country]),[["second","H100","BR"]]);
+  assert.equal(result.counts.all,3);
+  assert.equal(result.counts.replied,1);
+  assert.equal(result.counts.bounced,1);
+  assert.equal(result.counts.pending,1);
+  assert.equal(result.counts.archived,undefined);
+  assert.equal(choose("closed").rows.length,0);
+  assert.equal(choose("all").rows.length,3);
 });
