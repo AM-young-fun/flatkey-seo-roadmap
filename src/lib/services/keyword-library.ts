@@ -95,8 +95,12 @@ async function readDays(local:boolean, warnings:string[]):Promise<KeywordDay[]> 
     rows=await Promise.all(dated.map(async file=>({date:file.slice(0,-5),
       payload:await readFile(join(dir,file),"utf8").then(s=>JSON.parse(s)).catch(()=>null)})));
   } else {
-    rows=await prisma.seoAnalyticsDay.findMany({ where:{kind:KIND,complete:true,date:{lt:today}},
-      orderBy:{date:"desc"},take:28,select:{date:true,payload:true} });
+    const saved=await prisma.$queryRaw<{date:string;payload:string}[]>`
+      SELECT date, payload::text AS payload FROM "SeoAnalyticsDay"
+      WHERE kind = ${KIND} AND complete AND date < ${today}
+      ORDER BY date DESC LIMIT 28
+    `;
+    rows=saved.map(row=>({date:row.date,payload:JSON.parse(row.payload) as unknown}));
   }
   const usable:KeywordDay[]=[];
   for (const row of rows) {
