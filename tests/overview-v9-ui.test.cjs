@@ -62,14 +62,15 @@ const { PreviewModeProvider } = require("../src/components/PreviewMode.tsx");
 test("backlinks is a standalone active item in the shared workspace menu",()=>{
   const html=render(React.createElement(PageHeader,{active:"backlinks"}));
   const nav=html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
-  assert.match(nav,/优化效果[\s\S]*?href="\/backlinks"[^>]*aria-current="page"[^>]*>[\s\S]*?外链建设[\s\S]*?定时任务/);
+  assert.match(nav,/总览[\s\S]*?关键词建设[\s\S]*?href="\/backlinks"[^>]*aria-current="page"[^>]*>[\s\S]*?外链建设/);
+  assert.doesNotMatch(nav,/优化效果|工作任务|定时任务|关键词目标/);
   assert.equal(nav.match(/aria-current="page"/g)?.length,1);
 });
 
-test("result notifications are separate from the six main links and the credentials utility",()=>{
+test("result notifications are separate from the three main links and the credentials utility",()=>{
   const html = render(React.createElement(PageHeader, { active: "results" }));
   const nav = html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
-  assert.equal(nav.split('aria-label="工具与设置"')[0].match(/<a /g)?.length, 6);
+  assert.equal(nav.split('aria-label="工具与设置"')[0].match(/<a /g)?.length, 3);
   assert.doesNotMatch(nav, /href="\/results"|aria-current/);
   assert.match(html, /href="\/results"[^>]*aria-current="page"[^>]*aria-label="消息中心"/);
   assert.match(html, /src="\/flatkey-mark.svg"/);
@@ -77,10 +78,11 @@ test("result notifications are separate from the six main links and the credenti
   assert.match(html, /aria-controls="workspace-navigation" aria-expanded="false"/);
 });
 
-test("credentials follow schedule in the main menu and logout is an independent action",()=>{
+test("credentials are available outside of the main menu and logout is an independent action",()=>{
   const html=render(React.createElement(PageHeader,{active:"credentials"}));
   const nav=html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
-  assert.match(nav,/定时任务[\s\S]*?aria-label="工具与设置"[\s\S]*?href="\/credentials"[\s\S]*?接入凭证/);
+  assert.doesNotMatch(nav,/定时任务|接入凭证/);
+  assert.match(html,/aria-label="工具与设置"[\s\S]*?href="\/credentials"[\s\S]*?接入凭证/);
   assert.doesNotMatch(nav,/退出登录/);
   assert.match(html,/<form[^>]+action="\/api\/auth\/logout"[^>]*>[\s\S]*?退出登录/);
   assert.doesNotMatch(html,/GA4 全渠道实时报告|数据基础|<details/);

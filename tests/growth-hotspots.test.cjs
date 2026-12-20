@@ -109,3 +109,26 @@ test("the active hotspot list excludes other languages while retaining their pub
   assert.equal(published[0].admission.status, "blocked");
   assert.deepEqual([research, article], before);
 });
+
+test("topic browser can read midweek sources and old events without treating them as automatic batches", () => {
+  const original = workflow([task("midweek", { directionId: undefined })]);
+  const strategy = { ...state(), directions: [] };
+  const plan = [];
+  const history = buildGrowthHotspotView(strategy, original, plan, now, "topics");
+  const partial = workflow([task("no-evidence", {evidence: undefined})]);
+  assert.deepEqual(buildGrowthHotspotView(strategy, partial, plan, now, "topics").items, []);
+  assert.equal(history.items.length, 1);
+  assert.equal(history.items[0].weeklyBatch, undefined);
+  assert.equal(history.items[0].stage, "needs_decision");
+  assert.equal(buildGrowthHotspotView(strategy, original, plan, now, true).items.length, 0);
+  const later = new Date("2026-12-08T07:00:00Z");
+  const old = buildGrowthHotspotView(strategy, original, plan, later, "topics");
+  assert.equal(old.items[0].stage, "expired");
+  assert.equal(old.items[0].admission.status, "blocked");
+  assert.equal(buildGrowthHotspotView(strategy, original, plan, later, true).items.length, 0);
+  const marker = {label:"seo-weekly-hotspot-v1;outcome=new-topic;batch=2026-11-23", observedAt:evidence("official").observedAt};
+  const weekly = workflow([task("seo-hotspot:first",{evidence:[marker,evidence("official"),evidence("demand")]})]);
+  const current = buildGrowthHotspotView(strategy,weekly,plan,now,true);
+  assert.equal(current.items[0].weeklyBatch,true);
+  assert.deepEqual(buildGrowthHotspotView(strategy,weekly,plan,now,"topics").items,current.items);
+});

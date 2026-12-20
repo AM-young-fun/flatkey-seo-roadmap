@@ -19,7 +19,7 @@ export type GrowthHotspotItem = {
 };
 export type GrowthHotspotView = { version: "growth-hotspots-v9"; generatedAt: string; businessWeek: { start: string; end: string }; items: GrowthHotspotItem[] };
 const word = (value: string | null) => value?.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ") ?? "";
-const taskEvidence = (task: WorkflowTask) => [...task.evidence, ...(task.brief?.evidence ?? []), ...(task.research?.evidence ?? [])];
+const taskEvidence = (task: WorkflowTask) => [...(task.evidence ?? []), ...(task.brief?.evidence ?? []), ...(task.research?.evidence ?? [])];
 /** Expired items retain the last valid source pair, rather than silently being
  * converted to newly verified events. The shared rule validates the pair. */
 function savedHotspot(task: WorkflowTask, now: Date, weeklyOnly: boolean): HotspotPriority | null {
@@ -60,7 +60,7 @@ export function publishedGrowthHotspotTaskIds(strategy: GrowthStrategy, workflow
 }
 /** Read-only facts from saved research/directions and original task/plan IDs.
  * No candidate pool, task creation, target admission, or provider calls. */
-export function buildGrowthHotspotView(strategy: GrowthStrategy, workflow: Pick<WorkflowSnapshot, "tasks" | "publications">, plans: HotspotPlan[], now = new Date(), weeklyOnly = false): GrowthHotspotView {
+export function buildGrowthHotspotView(strategy: GrowthStrategy, workflow: Pick<WorkflowSnapshot, "tasks" | "publications">, plans: HotspotPlan[], now = new Date(), weeklyOnly: boolean | "topics" = false): GrowthHotspotView {
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
   const period = digestExecutionPeriod(digestExecutionWeek(day));
   const tasks = workflow.tasks.filter(task => !task.deletedAt && task.channel !== "product" && task.channel !== "github" && ["flatkey.ai", "modelfit.cc"].includes(task.siteDomain) && task.language !== "ru");
@@ -69,7 +69,7 @@ export function buildGrowthHotspotView(strategy: GrowthStrategy, workflow: Pick<
     // Older tasks can have a saved keyword identity and verified sources before
     // the topic is linked. They remain visible while admission stays gated.
     if (!task.keyword || (!task.topicId && !task.keywordId)) continue;
-    const priority = savedHotspot(task, now, weeklyOnly); if (!priority) continue;
+    const priority = savedHotspot(task, now, weeklyOnly === true); if (!priority) continue;
     const key = [priority.eventKey, task.siteDomain, task.country, task.language, word(task.keyword)].join("|");
     const group = groups.get(key) ?? { priority, tasks: [] }; group.tasks.push(task); groups.set(key, group);
   }
@@ -85,7 +85,13 @@ export function buildGrowthHotspotView(strategy: GrowthStrategy, workflow: Pick<
     const direction = strategy.directions.filter(direction => linked.some(task => task.directionId === direction.id || direction.taskIds.includes(task.id))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
     const content = linked.filter(task => task.kind === "blog");
     const quarter = strategy.baseline?.targets.find(target => target.site === seed.siteDomain && target.topicId === seed.topicId && target.country === seed.country && target.language === seed.language && word(target.keyword) === word(seed.keyword));
-    const approved = weeklyOnly || directionApproved(direction, content[0] ?? seed, now);
+    // Only the topic browser includes midweek and historical records. It must
+    // not confer the automatic weekly admission status on other research.
+    const weeklyBatch = weeklyOnly === true || (weeklyOnly === "topics" && group.tasks.some(task => {
+      const source = weeklyDerivedHotspot(task, now);
+      return source?.eventKey === group.priority.eventKey && source.at === group.priority.at;
+    }));
+    const approved = weeklyBatch || directionApproved(direction, content[0] ?? seed, now);
     const researchComplete = linked.some(task => fullResearch(task) && Date.parse(task.researchReview!.reviewedAt) >= Date.parse(group.priority.at) && Date.parse(task.researchReview!.reviewedAt) <= now.getTime());
     const expired = Date.parse(group.priority.expiresAt) <= now.getTime();
     const publication = workflow.publications.filter(row => content.some(task => task.id === row.taskId) && ["published", "verified"].includes(row.status));
@@ -108,7 +114,7 @@ export function buildGrowthHotspotView(strategy: GrowthStrategy, workflow: Pick<
     else admission = { status: "scheduled", reason: "已关联当周原计划与原任务，热点额外工作不挤占常规名额，不修改原交付日" };
     const stage: GrowthHotspotItem["stage"] = reviewed ? "reviewed" : published ? "published" : direction?.decision?.decision === "reject" ? "rejected" : expired ? "expired" : inProgress ? "in_progress" : admission.status === "scheduled" ? "scheduled" : approved ? "approved" : "needs_decision";
     return { id: `hotspot:${key}`, title: direction?.title ?? seed.title, keyword: seed.keyword!, site: seed.siteDomain, country: seed.country, language: seed.language, topicId: seed.topicId ?? null,
-      quarterTargetId: quarter?.id ?? null, inQuarter: Boolean(quarter), stage, weeklyBatch: weeklyOnly || undefined, eventAt: group.priority.at, validUntil: group.priority.expiresAt, officialEvidence: [group.priority.official], demandEvidence: [group.priority.demand],
+      quarterTargetId: quarter?.id ?? null, inQuarter: Boolean(quarter), stage, weeklyBatch: weeklyBatch || undefined, eventAt: group.priority.at, validUntil: group.priority.expiresAt, officialEvidence: [group.priority.official], demandEvidence: [group.priority.demand],
       directionId: direction?.id ?? null, directionRevision: direction?.revision ?? null, taskIds: linked.map(task => task.id), tasks: linked.map(task => ({ id: task.id, title: task.title, status: task.status, dueAt: task.dueAt, kind: task.kind, source: task.source, capacityClass: task.capacityClass ?? null, inCurrentPlan: currentContent.some(row => row.id === task.id) && scheduled.has(task.id), pageUrl: publication.find(row => row.taskId === task.id)?.pageUrl ?? null })), approvedAt: direction?.decision?.actor === "human" && direction.decision.decision === "approve" ? direction.decision.decidedAt : null, researchComplete, admission };
   }).filter(item => planningKeyword(item) || ["published", "reviewed", "expired", "rejected"].includes(item.stage))
     .sort((a, b) => b.eventAt.localeCompare(a.eventAt) || a.id.localeCompare(b.id));
