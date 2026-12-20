@@ -132,13 +132,25 @@ export function buildOverview(window: OverviewPeriod, source: Evidence) {
   const available = days(window).filter(d => d <= window.closed);
   let priorTraffic = null;
   // Never substitute one archive week for another. In an empty current
-  // week only, offer the previous week's complete GA4 as a separate series.
+  // week only, show a separately dated comparison from the previous week.
   if (window.start === window.current && Object.values(selected.metrics).every(metric => !metric.range)) {
     const range = previous(window);
     const prior = traffic({ ...window, ...range }, source);
     const sessions = prior.metrics.organicSessions;
-    if (sessions.current !== null && sessions.range?.start === range.start && sessions.range.end === range.end)
-      priorTraffic = { ...prior, range };
+    if (sessions.current !== null && sessions.range?.start === range.start) {
+      if (sessions.range.end === range.end) {
+        priorTraffic = { ...prior, range };
+      } else if (sessions.previous !== null) {
+        // An incomplete archive is usable only with contiguous, matched days.
+        // Recompute every card against the same cutoff. Preserve the seven
+        // weekday labels but leave both lines empty beyond the compared range.
+        const cutoff = sessions.range.end;
+        const matched = traffic({ ...window, ...range, closed: cutoff }, source);
+        const daily = matched.daily.map(day => day.date <= cutoff ? day :
+          { ...day, current: emptyDay(), previous: emptyDay() });
+        priorTraffic = { ...matched, daily, range: sessions.range };
+      }
+    }
   }
   return { window, ...selected, priorTraffic, keywords: queryChanges(source, available) };
 }

@@ -155,3 +155,33 @@ test("private GET enforces human access, dates, complete site data and exact dom
   assert.equal(report.priorTraffic, null);
   assert(report.daily.slice(1).every(d => d.current.organicSessions === null && d.current.clicks === null));
 });
+
+test("an empty current week can show the preceding matched days when Thursday is missing", () => {
+  const evidence = source(), period = overviewPeriod(undefined, now);
+  for (let i=0; i<13; i++) {
+    evidence.daily.set(shiftDay("2026-12-04",i), {
+      ...emptyDay(), organicSessions:i<7?10:8, clicks:5, organicRegistrations:2,
+    });
+  }
+  evidence.daily.set("2026-12-17", {...emptyDay(), clicks:22});
+  evidence.keywords.set("2026-12-18", [["bra","preço",1,5,4]]);
+  const report = buildOverview(period,evidence), prior=report.priorTraffic;
+  assert.equal(report.metrics.organicSessions.current,null);
+  assert.deepEqual(report.keywords.range,{start:"2026-12-18",end:"2026-12-18"});
+  assert.deepEqual(prior.range,{start:"2026-12-11",end:"2026-12-16"});
+  assert.deepEqual(prior.metrics.organicSessions,{current:48,previous:60,range:prior.range});
+  assert.deepEqual(prior.metrics.clicks,{current:30,previous:30,range:prior.range});
+  assert.equal(prior.metrics.organicRegistrations.current,null);
+  assert.equal(prior.daily.length,7);
+  assert.deepEqual(prior.daily[6].current,emptyDay());
+  assert.deepEqual(prior.daily[6].previous,emptyDay());
+  evidence.daily.set("2026-12-18", {...emptyDay(),organicSessions:0});
+  assert.equal(buildOverview(period,evidence).priorTraffic,null);
+  evidence.daily.delete("2026-12-18");
+  for (const missing of ["2026-12-04","2026-12-08","2026-12-11","2026-12-14"]) {
+    const copy=source();
+    copy.daily=new Map(evidence.daily);
+    copy.daily.delete(missing);
+    assert.equal(buildOverview(period,copy).priorTraffic,null,missing);
+  }
+});
