@@ -51,6 +51,7 @@ export function workPlanTaskFilters(weekStart: string) {
 
 export function workTaskListHref(filters: WorkspaceSearchParams) {
   const query = new URLSearchParams();
+  if (typeof filters.planWeek === "string" && /^(?:past|\d{4}-\d{2}-\d{2})$/.test(filters.planWeek)) query.set("planWeek", filters.planWeek);
   for (const key of taskFilterKeys) {
     const value = filters[key];
     if (typeof value === "string" && value) query.set(key, value);

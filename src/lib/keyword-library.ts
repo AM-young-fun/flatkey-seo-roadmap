@@ -9,26 +9,30 @@ import { classify, countryCode, countryLabel } from "./keyword-topics";
 export type Measure = { impressions: number; clicks: number; position: number; days: number };
 export type Series = (Measure | null)[];
 export type Signal = "growth" | "hot" | "steady" | "opportunity";
+export type Stage = "pending" | "made" | "discovered";
+export type Delivery = "none" | "draft" | "reviewed" | "published";
 export type TermSignal = { hot: boolean; growth: boolean; steady: boolean; opportunity: boolean };
 type Binding = { taskId: string; url: string; version: string; language: string; state: string; date: string; need: string; taskLink?: boolean; previous?: boolean };
 type Target = Pick<GrowthTarget,"keyword"|"country"|"site"|"wordLanguage"|"language"|"languageStatus"|"topicId"|"topicName"|
-  "publishedUrls"|"plannedUrls"|"taskIds"|"rank"|"rankSource"|"rankUrl"|"checkedAt"|"membership">;
+  "publishedUrls"|"plannedUrls"|"taskIds"|"rank"|"rankSource"|"rankUrl"|"checkedAt"|"membership"> &
+  Partial<Pick<GrowthTarget,"pageState">>;
 export type Source = {
   targets: Target[]; topics?: { topicId: string; name: string; site: string }[]; asOf: string | null;
   signals?: { country: string; query: string; queryLanguage: string | null }[];
-  drafts?: { country: string; query: string; queryLanguage: string; language: string; taskId: string; version: string; url: string; need: string; state?: string; observedAt?: string }[];
+  drafts?: { country: string; query: string; queryLanguage: string; language: string; taskId: string; version: string; url: string; need: string; state?: string; observedAt?: string; reviewDigest?: string | null }[];
 };
 type QueryRank = { rank: number; checkedAt: string; url: string };
 type Identity = {
   languages: Set<string>; catalogLanguages: Set<string>; languagesFrom: Set<string>; topicNames: Map<string,string>;
   businesses: Set<string>; termIds: Set<string>; planned: Set<string>; delivered: Set<string>; bindings: Map<string,Binding>;
   ranks: QueryRank[]; catalog: boolean; mismatch: boolean;
+  drafts: Map<string,{at:number; reviewed:boolean}>;
 };
 export type Term = {
   id: string; text: string; country: string; category: string; topic: string; intent: string;
   language: string; conflict: boolean; savedTopic: boolean; savedCategory: boolean;
   stats: Measure | null; weeks: Series; signals: TermSignal; pages: Map<string,Map<string,Measure>>;
-  recorded: boolean; mismatch: boolean; source: Identity | null;
+  recorded: boolean; mismatch: boolean; source: Identity | null; stage: Stage; delivery: Delivery;
 };
 type Initial = Pick<Term,"text"|"country"|"weeks"|"pages"|"source">;
 export type Library = {
@@ -68,7 +72,7 @@ export function hasHeat(row: Pick<Term,"signals">) {
 function identity(row: Initial): Identity {
   return row.source ??= {
     languages: new Set(), catalogLanguages: new Set(), languagesFrom: new Set(), topicNames: new Map(), businesses: new Set(),
-    termIds: new Set(), planned: new Set(), delivered: new Set(), bindings: new Map(), ranks: [], catalog: false, mismatch: false,
+    termIds: new Set(), planned: new Set(), delivered: new Set(), bindings: new Map(), ranks: [], catalog: false, mismatch: false, drafts:new Map(),
   };
 }
 function setLanguage(entry: Identity, lang: string | null | undefined, source: string) {
@@ -79,6 +83,12 @@ function bind(entry: Identity, binding: Binding) {
   const k = JSON.stringify([binding.taskId, binding.url, binding.version, binding.state]);
   entry.bindings.set(k,binding);
   if (binding.taskId) entry.termIds.add(binding.taskId);
+}
+const draftKey = (id:string, language?:string | null) => JSON.stringify([id,language==="en"?"en-US":language]);
+function deliveryOf(src:Identity | null):Delivery {
+  if (src?.delivered.size) return "published";
+  if (!src?.drafts.size) return "none";
+  return [...src.drafts.values()].some(d=>d.reviewed) ? "reviewed" : "draft";
 }
 function collectIdentity(get: (country:string | null, q:string)=>Initial, source: Source, workflow?: WorkflowSnapshot) {
   const topics = new Map(source.topics?.filter(t=>t.site==="flatkey.ai").map(t=>[t.topicId,t.name]));
@@ -92,7 +102,9 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
     if (t.topicName && t.topicId) {
       entry.topicNames.set(t.topicId,t.topicName);topics.set(t.topicId,t.topicName);
     }
-    for (const item of t.publishedUrls) if (owned(item)) entry.delivered.add(item);
+    if (!t.pageState || t.pageState==="published") {
+      for (const item of t.publishedUrls) if (owned(item)) entry.delivered.add(item);
+    }
     for (const item of t.plannedUrls) if (owned(item)) entry.planned.add(item);
     for (const id of t.taskIds) entry.termIds.add(id);
     if (t.country && t.rankSource === "serp" && t.rank && t.rank > 0 && t.checkedAt &&
@@ -102,16 +114,19 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
   }
   const knownTasks = new Set<string>();
   for (const t of workflow?.tasks || []) {
-    if (t.siteDomain !== "flatkey.ai" || !t.keyword?.trim() || t.deletedAt || t.channel === "github" || t.channel === "product") continue;
+    if (t.siteDomain !== "flatkey.ai" || !t.keyword?.trim() || t.deletedAt || t.loopWork?.withdrawn || t.channel === "github" || t.channel === "product") continue;
     const entry = identity(get(t.country,t.keyword));
     knownTasks.add(t.id);
     const review = editorialState(t);
     if (review !== "invalid" && review !== "stale") setLanguage(entry,t.editorialReview?.queryLanguage,"原单审核");
     setLanguage(entry,(t as { wordLanguage?: string }).wordLanguage,"原单");
     if (t.topicId && topics.has(t.topicId)) entry.topicNames.set(t.topicId,topics.get(t.topicId)!);
-    if (t.business) entry.businesses.add(t.business);
+    if (t.business) entry.businesses.add(String(t.business)==="FLATKEY_API"?"API":String(t.business)==="CLOUD_GPU"?"GPU":t.business);
     const url = owned(t.pageUrl);
     if (url) entry.planned.add(url);
+    if (t.contentVersion) {
+      entry.drafts.set(draftKey(t.id,t.language), {at:Date.parse(t.updatedAt)||0, reviewed:review==="held"});
+    }
     const state = review === "held" ? "AI 已通过 · 待确认" : review === "revise" ? "退回修改" :
       review === "stale" || review === "invalid" ? "需复审" : t.contentVersion && !["verified","observing","published"].includes(t.status)
         ? "已有稿件 · 待核" : "原任务";
@@ -120,7 +135,7 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
   for (const p of workflow?.publications || []) {
     if (p.siteDomain !== "flatkey.ai" || !p.keyword?.trim() || !["verified","published"].includes(p.status)) continue;
     const entry = identity(get(p.country,p.keyword)), url = owned(p.pageUrl);
-    if (url) entry.delivered.add(url);
+    if (url && Date.parse(p.publishedAt)<=Date.now()) entry.delivered.add(url);
     bind(entry,{taskId:p.taskId,taskLink:knownTasks.has(p.taskId),url,language:p.language||"",version:p.contentVersion,state:p.status==="verified"?"已验收":"已上线",date:p.publishedAt,need:""});
   }
   for (const archive of workflow?.historicalImports || []) {
@@ -128,7 +143,8 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
     for (const p of archive.publications) {
       if (p.verificationState === "published_unverified" || !p.keyword?.trim()) continue;
       const entry = identity(get(p.country,p.keyword)), url = owned(p.pageUrl);
-      if (url) entry.delivered.add(url);
+      if (url && (p.verificationState==="live_verified" || p.verificationState==="artifact_verified") &&
+          Date.parse(p.publishedAt)<=Date.now()) entry.delivered.add(url);
       bind(entry,{taskId:p.sourceTaskId,url,language:p.language,version:p.contentVersion,state:"历史交付",date:p.publishedAt,need:""});
     }
   }
@@ -140,9 +156,14 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
     seen.add(hash);
     const entry = identity(get(d.country,d.query));
     const id=JSON.stringify([d.taskId,d.language,d.country,d.query]);
-    const previous=latest.has(id);
+    const key=draftKey(d.taskId,d.language), current=entry.drafts.get(key), at=Date.parse(d.observedAt||"")||0;
+    const previous=latest.has(id) || !!current && current.at>=at;
     latest.add(id);
-    if (!previous) entry.planned.add(d.url);
+    if (!previous) {
+      entry.planned.add(d.url);
+      const reviewed=d.state==="held" && /^[a-f0-9]{64}$/.test(d.reviewDigest||"") && at>0 && at<=Date.now();
+      entry.drafts.set(key,{at,reviewed});
+    }
     setLanguage(entry,d.queryLanguage,"本地样稿");
     const state=d.state==="held"?"本地样稿 · AI 已通过 · 待确认":d.state==="revise"?"本地样稿 · 退回修改":"本地样稿 · 待独立审核";
     bind(entry,{taskId:d.taskId,previous,url:d.url,language:d.language,version:d.version,state,date:d.observedAt||"",need:d.need});
@@ -202,8 +223,10 @@ export function buildLibrary(days: KeywordDay[], source: Source, workflow?: Work
     const stats = missing.length ? null : sum(weeks);
     const bound = primaryUrls(src);
     const mismatch = !missing.length && Boolean(bound.size && pages.size && ![...bound].some(url=>pages.has(url)));
-    return { id,text,country,...labels,language,conflict,savedTopic,savedCategory,stats,weeks,
-      signals:trend(weeks,stats), pages, recorded:Boolean(src?.catalog || src?.bindings.size), mismatch,source:src };
+    const recorded=Boolean(src?.catalog || src?.bindings.size), delivery=deliveryOf(src);
+    const stage=delivery==="published" || delivery==="reviewed" ? "made" : recorded ? "pending" : "discovered";
+    return { id,text,country,...labels,language,conflict,savedTopic,savedCategory,stats,weeks,stage,delivery,
+      signals:trend(weeks,stats), pages, recorded, mismatch,source:src };
   });
   return { terms, end,start,dates,missing,observed,catalogAt:source.asOf,warnings,local };
 }

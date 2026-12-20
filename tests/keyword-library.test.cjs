@@ -204,3 +204,103 @@ test("latest local version is explicit, an obsolete target stays only in history
  assert.equal(detail.mismatch,true);assert.equal(detail.bindings[0].version,"v2");assert(!detail.bindings[0].previous);
  assert(detail.bindings[1].previous);assert(detail.bindings.every(b=>!b.taskLink));
 });
+
+test("stage counts stay reversible and independent of query-language checks, paths and pagination",()=>{
+ const d=days(),pageUrl="https://flatkey.ai/pt/blog/gpu",extra=name.toUpperCase();
+ for(const q of [name,extra]) {
+   d[16].byProperty.rows.push(["bra",q,0,20,7]);
+   d[26].byProperty.rows.push(["bra",q,0,60,5]);
+ }
+ d[16].byPage.rows.push(["bra",pageUrl,extra,0,20,7]);
+ d[16].byProperty.rows.push(["esp",name,1,4,8]);
+ const data=buildLibrary(d,{...source,targets:[
+   {...target,plannedUrls:[pageUrl],rankUrl:pageUrl},
+   {...target,country:"ES",wordLanguage:null,publishedUrls:[pageUrl],pageState:"published"},
+   {...target,country:"DE",publishedUrls:[pageUrl]}
+ ],signals:[{country:"BR",query:extra,queryLanguage:"pt-BR"}]});
+ const base=view(data,"stage=unsupported");
+ assert.equal(base.stage,"all");
+ assert.deepEqual(base.stageCounts,{all:3,pending:1,made:1,discovered:1});
+ const saved=view(data,"stage=recorded");
+ assert.equal(saved.matched,2);
+ assert.equal(saved.stageCounts.discovered,1);
+ assert.deepEqual(saved.rows.map(r=>r.stage).sort(),["made","pending"]);
+ assert.equal(view(data,"scope=all&stage=made").matched,2);
+ assert.equal(view(data,"scope=history&stage=made").rows[0].country,"DE");
+ const made=view(data,"stage=made&filter=pending");
+ assert.equal(made.rows[0].country,"ES");assert.equal(made.rows[0].delivery,"published");
+ assert.deepEqual(made.stageCounts,{all:1,pending:0,made:1,discovered:0});
+ const p=view(data,"stage=pending&filter=heat&country=BR&page=88");
+ assert.deepEqual(p.stageCounts,{all:2,pending:1,made:0,discovered:1});
+ assert.equal(p.selected,1);assert.equal(p.counts.pending,0);assert.equal(p.counts.heat,1);
+ assert.equal(p.page,1);assert.equal(p.rows[0].text,name);assert.equal(p.hot[0].stage,"pending");
+ assert.equal(p.rows[0].delivery,"none");assert.equal(p.totals.impressions,80);
+ assert.equal(p.tree[0].rows.length,1);assert.equal(p.tree[0].rows[0].hot,1);
+ const discovered=view(data,"stage=discovered&lang=pt-BR&entry="+p.rows[0].id);
+ assert.equal(discovered.rows[0].text,extra);assert.equal(discovered.rows[0].delivery,"none");
+ assert.equal(discovered.detail,null);
+ const path=new URLSearchParams({country:"BR",category:p.rows[0].category,topic:p.rows[0].topic,intent:p.rows[0].intent,
+    q:name,exact:"1",stage:"made"});
+ const empty=view(data,path);
+ assert.equal(empty.matched,0);assert.equal(empty.stageCounts.pending,1);assert.equal(empty.tree.length,4);
+ for(const level of empty.tree)assert.equal(level.rows.find(r=>r.key===path.get(level.field)).total,0);
+ path.set("stage","pending");path.set("entry",p.rows[0].id);
+ assert.equal(view(data,path).detail.stage,"pending");
+});
+
+test("only verified delivery evidence marks an existing term made, even with incomplete GSC days",()=>{
+ const pageUrl="https://flatkey.ai/pt/blog/project",publishedAt="2024-02-03T00:00:00Z";
+ const task={id:"t",siteDomain:"flatkey.ai",pageUrl,language:"pt-BR",country:"BR",keyword:name,status:"published",contentVersion:"v1"};
+ const pub={...task,taskId:task.id,publishedAt};
+ const page=(publications=[],archive=[])=>view(buildLibrary(days(14),source,
+    {tasks:[task],publications,historicalImports:[{siteDomain:task.siteDomain,publications:archive}]})).rows[0];
+ assert.equal(page().stage,"pending");
+ assert.equal(page([{...pub,status:"failed"},{...pub,pageUrl:"https://example.org"},{...pub,publishedAt:"2999-01-01T00:00:00Z"}]).stage,"pending");
+ assert.equal(page([],[{...pub,verificationState:"published_unverified"}]).stage,"pending");
+ assert.equal(page([],[{...pub,verificationState:"live_verified"}]).delivery,"published");
+ assert.equal(page([pub]).stage,"made");assert.equal(page([pub]).stats,null);
+ assert.equal(page([{...pub,status:"verified"}]).delivery,"published");
+ assert.equal(view(buildLibrary([],{...source,targets:[{...target,pageState:"planned",publishedUrls:[pageUrl]}]})).rows[0].stage,"pending");
+});
+
+test("independent review applies only to the latest draft and never implies publication",()=>{
+ const pageUrl="https://flatkey.ai/pt/blog/project",reviewedAt="2024-02-03T00:00:00Z";
+ const task={id:"t",siteDomain:"flatkey.ai",pageUrl,language:"pt-BR",country:"BR",keyword:name,
+   updatedAt:reviewedAt,status:"review_pending",contentVersion:"sha256:"+"a".repeat(64)};
+ const review={taskId:task.id,pageUrl,country:task.country,language:task.language,rawQuery:name,queryLanguage:"pt-BR",
+   reviewedAt,querySource:"GSC",contentVersion:task.contentVersion,writer:"writer",reviewer:"reviewer",writingRun:"one",reviewRun:"two",
+   audience:"developers",contribution:"examples",sourceEvidence:["https://example.org"],reviewReceipt:"receipt",
+   evidenceHash:"sha256:"+"b".repeat(64),scores:{intent:15,audience:15,accuracy:20,originality:15,fluency:15,structure:10,product:5,technical:5},
+   checks:{facts:true,links:true,locale:true,claims:true,intent:true,unique:true,useful:true,examples:true,images:true,arithmetic:true,
+     queryFit:true,titlePromises:true,buyerQuestions:true,addedValue:true},blockers:[],feedback:"pass",verdict:"pass"};
+ const held={taskId:task.id,query:name,country:task.country,language:task.language,url:pageUrl,version:task.contentVersion,
+   state:"held",reviewDigest:"c".repeat(64),observedAt:reviewedAt};
+ const row=(editorialReview,drafts=[])=>view(buildLibrary([],{...source,drafts},{tasks:editorialReview?[{...task,editorialReview}]:[]})).rows[0];
+ assert.equal(row(review).delivery,"reviewed");assert.equal(row(review).stage,"made");
+ assert.equal(row({...review,reviewRun:"one"}).stage,"pending");
+ assert.equal(row({...review,rawQuery:name.toUpperCase()}).delivery,"draft");
+ assert.equal(row(null,[held]).delivery,"reviewed");
+ assert.equal(row(null,[{...held,reviewDigest:null}]).stage,"pending");
+ const revised={...held,observedAt:"2024-02-04T00:00:00Z",state:"revise",version:"sha256:"+"d".repeat(64)};
+ assert.equal(row(null,[held,revised]).stage,"pending");assert.equal(row(review,[held,revised]).delivery,"draft");
+});
+
+test("production catalog excludes ranking-only aliases from published counts and keeps genuine inventory",async()=>{
+ const pageUrl="https://flatkey.ai/pt/blog/project",rankUrl="https://flatkey.ai/pt/blog/other";
+ const base=[{...target,id:"a",keyword:"production",publishedUrls:[pageUrl],pageState:"published"},
+   {...target,id:"b",keyword:"plan",plannedUrls:[rankUrl],pageState:"planned"}];
+ const expanded=[...base,{...target,id:"c",keyword:"rank only"}].map(t=>({...t,rankUrl,
+   publishedUrls:[...t.publishedUrls,rankUrl],pageState:"published",workState:"completed"}));
+ const {loadKeywordLibrary}=withMocks("src/lib/services/keyword-library.ts",{
+   "server-only":{},"../prisma":{prisma:{$queryRaw:async()=>[]}},
+   "../growth-keyword-catalog":{catalogWorkspace:()=>({targets:expanded,generatedAt:date})},
+   "../approved-weekly-keyword-capture":{},"./approved-weekly-keyword-capture":{loadNovemberSecondKeywordCapture:async()=>null},
+   "./growth-workspace":{loadGrowthDashboardWorkspace:async()=>({targets:base})},
+   "./growth-hotspots":{loadGrowthHotspotView:async()=>({items:[]})},"./seo-workflow":{loadWorkflowSnapshot:async()=>({})}
+ });
+ const data=await loadKeywordLibrary(false),page=view(data,"stage=made");
+ assert.deepEqual(page.stageCounts,{all:3,pending:2,made:1,discovered:0});
+ assert.equal(page.rows[0].text,"production");assert.equal(page.rows[0].bound,1);
+ const other=view(data,"q=rank+only&stage=pending");
+ assert.equal(other.rows[0].bound,0);assert.equal(view(data,"entry="+other.rows[0].id).detail.ranks[0].url,rankUrl);
+});

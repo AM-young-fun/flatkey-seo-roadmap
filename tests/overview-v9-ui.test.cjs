@@ -59,18 +59,23 @@ const { SeoWorkWorkspace } = require("../src/components/SeoWorkWorkspace.tsx");
 const { PageHeader } = require("../src/components/PageHeader.tsx");
 const { PreviewModeProvider } = require("../src/components/PreviewMode.tsx");
 
-test("backlinks is a standalone active item in the shared workspace menu",()=>{
-  const html=render(React.createElement(PageHeader,{active:"backlinks"}));
-  const nav=html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
-  assert.match(nav,/总览[\s\S]*?关键词建设[\s\S]*?href="\/backlinks"[^>]*aria-current="page"[^>]*>[\s\S]*?外链建设/);
-  assert.doesNotMatch(nav,/优化效果|工作任务|定时任务|关键词目标/);
-  assert.equal(nav.match(/aria-current="page"/g)?.length,1);
+test("each of the four primary destinations highlights one item in the shared navigation",()=>{
+  const entries=[["overview","/","总览"],["opportunities","/library","总词库"],["backlinks","/backlinks","外链库"],["work","/work","工作任务"]];
+  for (const [active,path] of entries) {
+    const html=render(React.createElement(PageHeader,{active}));
+    const nav=html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
+    const links=[...nav.matchAll(/<a ([^>]+)>[\s\S]*?<span>([^<]+)<\/span><\/a>/g)];
+    assert.deepEqual(links.map(([,attrs,label])=>[attrs.match(/href="([^"]*)"/)[1],label]), entries.map(([,href,label])=>[href,label]));
+    assert.doesNotMatch(nav,/优化效果|关键词建设|外链建设|定时任务|关键词目标/);
+    assert.equal(nav.match(/aria-current="page"/g)?.length,1);
+    assert.ok(links.find(([,attrs])=>attrs.includes('aria-current="page"'))[1].includes('href="'+path+'"'));
+  }
 });
 
-test("result notifications are separate from the three main links and the credentials utility",()=>{
+test("result notifications are separate from the four main links and the credentials utility",()=>{
   const html = render(React.createElement(PageHeader, { active: "results" }));
   const nav = html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
-  assert.equal(nav.split('aria-label="工具与设置"')[0].match(/<a /g)?.length, 3);
+  assert.equal(nav.split('aria-label="工具与设置"')[0].match(/<a /g)?.length, 4);
   assert.doesNotMatch(nav, /href="\/results"|aria-current/);
   assert.match(html, /href="\/results"[^>]*aria-current="page"[^>]*aria-label="消息中心"/);
   assert.match(html, /src="\/flatkey-mark.svg"/);

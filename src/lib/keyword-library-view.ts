@@ -1,5 +1,5 @@
 import { countryLabel } from "./keyword-topics";
-import { primaryUrls, dimensionKeys, hasHeat, sum, termLabel, trend, type Dimension, type Library, type Term } from "./keyword-library";
+import { primaryUrls, dimensionKeys, hasHeat, sum, termLabel, trend, type Dimension, type Library, type Stage, type Term } from "./keyword-library";
 
 const markets = ["US","ES","BR"];
 const size = 25;
@@ -23,6 +23,7 @@ export function readFilters(params: URLSearchParams) {
   return {
     path, exact:params.get("exact")==="1", scope:fixed(params.get("scope"),["priority","all","history"]), search:(params.get("q")||"").slice(0,500),
     status:fixed(params.get("filter"),["all",...statusKeys]) as "all" | Filter, language:params.get("lang")?.slice(0,24)||"",
+    stage:fixed(params.get("stage"),["all","recorded","pending","made","discovered"]) as "all" | "recorded" | Stage,
     page:Math.max(1, Math.floor(Number(params.get("page"))) || 1),
     view:fixed(params.get("group"),["terms",...dimensionKeys]) as "terms" | Dimension,
     sort:fixed(params.get("sort"),["impressions","clicks","position","growth","heat","ctr"]),
@@ -56,7 +57,7 @@ export function groupRows(terms: Term[], field: Dimension) {
 function visibleSeries(t: Term) {
   const {id,text,country,category,topic,intent,language,conflict,savedTopic,savedCategory,stats,weeks,signals,recorded,mismatch}=t;
   return {id,text,country,name:countryLabel(country),category,topic,intent,language,conflict,savedTopic,savedCategory,
-    stats,weeks,signals,recorded,mismatch,shown:t.pages.size,bound:primaryUrls(t.source).size};
+    stats,weeks,signals,recorded,mismatch,stage:t.stage,delivery:t.delivery,shown:t.pages.size,bound:primaryUrls(t.source).size};
 }
 type Group = ReturnType<typeof groupRows>[number];
 function sortValue(r:Term | Group, sort:string) {
@@ -81,8 +82,13 @@ function tree(terms:Term[],path:Path) {
       const priority = (k:string) => field==="country" && markets.includes(k)?markets.indexOf(k):3;
       return priority(a.key)-priority(b.key) || b.hot-a.hot || b.total-a.total || a.label.localeCompare(b.label);
     });
-    levels.push({field,rows:list.map(({key,label,total,hot})=>({key,label,total,hot}))});
-    const expanded=path[field] || (field==="country" && list[0]?.key==="US"?"US":"");
+    const rows=list.map(({key,label,total,hot})=>({key,label,total,hot}));
+    const active=path[field];
+    if (active && !rows.some(r=>r.key===active)) {
+      rows.unshift({key:active,label:field==="country"?countryLabel(active):active,total:0,hot:0});
+    }
+    levels.push({field,rows});
+    const expanded=path[field];
     if (!expanded) break;
     current = current.filter(t=>t[field]===expanded);
   }
@@ -123,12 +129,19 @@ export function libraryPage(data: Library, params: URLSearchParams) {
     langCounts.set(lang,(langCounts.get(lang)||0)+1);
     return !f.language || f.language===lang;
   });
-  const selected=terms.filter(t=>dimensionKeys.every(key=>!f.path[key] || f.path[key]===t[key]));
+  const atStage=(t:Term)=>f.stage==="all" || (f.stage==="recorded" ? t.recorded : t.stage===f.stage);
+  const stageCounts={all:0,pending:0,made:0,discovered:0};
   const counts = Object.fromEntries(statusKeys.map(k=>[k,0])) as Record<Filter,number>;
-  const filtered=selected.filter(t=>{
+  let selected=0;
+  const filtered=terms.filter(t=>{
+    if (!dimensionKeys.every(key=>!f.path[key] || f.path[key]===t[key])) return false;
     const fs=flags(t);
+    const match=f.status==="all" || fs[f.status];
+    if (match) { stageCounts.all++; stageCounts[t.stage]++; }
+    if (!atStage(t)) return false;
+    selected++;
     for (const key of statusKeys) if (fs[key]) counts[key]++;
-    return f.status==="all" || fs[f.status];
+    return match;
   });
   const hot = filtered.filter(hasHeat).sort((a,b)=>Number(b.signals.growth)-Number(a.signals.growth)
     || Number(b.signals.hot)-Number(a.signals.hot) || order("growth")(a,b));
@@ -140,9 +153,9 @@ export function libraryPage(data: Library, params: URLSearchParams) {
   const {end,start,dates,missing,observed,catalogAt,warnings,local}=data;
   return {
     end,start,dates,missing,observed,catalogAt,warnings,local,plan:scoped.filter(t=>t.recorded).length,
-    universe:data.terms.length,scopeTotal:scoped.length,selected:selected.length,matched:filtered.length,counts,
+    universe:data.terms.length,scopeTotal:scoped.length,selected,matched:filtered.length,counts,stage:f.stage,stageCounts,
     languages:[...langCounts.entries()].sort((a,b)=>b[1]-a[1]),
-    tree:tree(terms,f.path),hot:preview.map(visibleSeries),hotCount:hot.length,
+    tree:tree(terms.filter(atStage),f.path),hot:preview.map(visibleSeries),hotCount:hot.length,
     totals:sum(filtered.map(t=>t.stats)),measured:filtered.filter(t=>t.stats).length,comparable:filtered.filter(t=>t.weeks[2] && t.weeks[3]).length,
     rows:group ? [] : filtered.sort(order(f.sort)).slice(from,from+size).map(visibleSeries),
     groups:group?.slice(from,from+size)||[],page,maxPage,total,size,

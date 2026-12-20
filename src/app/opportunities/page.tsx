@@ -1,4 +1,4 @@
-import {KeywordLibrary} from "@/components/KeywordLibrary";
+import { redirect } from "next/navigation";
 import {WeeklyBoard} from "@/components/WeeklyBoard";
 import { ConfirmedKeywordTargets } from "@/components/ConfirmedKeywordTargets";
 import { GrowthCollectionReview } from "@/components/GrowthCollectionReview";
@@ -15,10 +15,11 @@ export const metadata = { title: "关键词建设 · Flatkey SEO" };
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
-  if (params.view === "library") {
+  if (params.view === "library" || Object.keys(params).every(k => k === "planWeek")) {
     const initial = new URLSearchParams();
     for (const [key,value] of Object.entries(params)) if (typeof value === "string") initial.set(key,value);
-    return <KeywordLibrary initial={initial.toString()} planWeek={initial.get("planWeek")||undefined}/>;
+    initial.delete("view");
+    redirect("/library" + (initial.size ? "?" + initial.toString() : ""));
   }
   if (params.view === "collection") return <main className={workspace.shell}><PageHeader active="opportunities" /><div className={workspace.pageSection}><GrowthCollectionReview supplement={params.supplement === "1"} /></div></main>;
   if (params.view === "priority") return <main className={workspace.shell}>

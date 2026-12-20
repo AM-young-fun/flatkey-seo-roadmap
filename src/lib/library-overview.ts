@@ -1,0 +1,149 @@
+import type { PropertyLine } from "../../scripts/lib/keyword-day.cjs";
+import { countryCode, countryLabel } from "./keyword-topics";
+import { seoToday, shiftDay, validRange, workWeekDateRange, type DateRange } from "./seo-date-range";
+import { closedTrafficSummaryDay, type TrafficSummaryPeriod } from "./seo-traffic-summary";
+
+// Planning uses Beijing Fridays; traffic closes at LA midnight. An archive
+// week is an ordinary date range, independent of the planning board cutover.
+export function overviewPeriod(week?: string | null, now = new Date()) {
+  const today = seoToday(now);
+  const current = workWeekDateRange(today).start;
+  const closed = closedTrafficSummaryDay(now);
+  const start = week === "past" ? shiftDay(current, -7) : week || current;
+  if (!validRange({ start, end: start }) || start < "2000-01-01" || start > shiftDay(current, 730)
+    || new Date(start).getUTCDay() !== 5) throw Error("invalid_week");
+  const end = shiftDay(start, 6);
+  return { start, end, current, today, laToday: shiftDay(closed, 1), closed };
+}
+export type OverviewPeriod = ReturnType<typeof overviewPeriod>;
+export type DailyMetrics = {
+  organicSessions: number | null; totalSessions: number | null;
+  organicRegistrations: number | null; totalRegistrations: number | null;
+  clicks: number | null; impressions: number | null;
+};
+export type Metric = keyof DailyMetrics;
+export type Evidence = {
+  daily: Map<string, DailyMetrics>;
+  periods: TrafficSummaryPeriod[];
+  keywords: Map<string, PropertyLine[]>;
+};
+export const emptyDay = (): DailyMetrics => ({
+  organicSessions: null, totalSessions: null, organicRegistrations: null,
+  totalRegistrations: null, clicks: null, impressions: null,
+});
+
+const previous = (range: DateRange) => ({start: shiftDay(range.start, -7), end: shiftDay(range.end, -7)});
+const days = ({ start, end }: DateRange) => Array.from({ length: 7 }, (_, i) => shiftDay(start, i)).filter(date => date <= end);
+
+function queries(source: Evidence, range: DateRange) {
+  const totals = new Map<string, {
+    country: string; query: string; clicks: number; impressions: number; weighted: number;
+  }>();
+  for (const day of days(range)) {
+    const rows = source.keywords.get(day);
+    if (!rows) return null;
+    for (const [code, query, clicks, impressions, position] of rows) {
+      const country = countryCode(code);
+      const id = JSON.stringify([country, query]);
+      const entry = totals.get(id) ?? { country, query, clicks: 0, impressions: 0, weighted: 0 };
+      entry.clicks += clicks;
+      entry.impressions += impressions;
+      entry.weighted += impressions * position;
+      totals.set(id, entry);
+    }
+  }
+  return totals;
+}
+
+function queryChanges(source: Evidence, available: string[]) {
+  const observed = available.filter(date => source.keywords.has(date));
+  if (!observed.length) return null;
+  const range = { start: observed[0], end: observed.at(-1)! };
+  const current = queries(source, range);
+  if (!current) return null;
+  const prior = queries(source, previous(range));
+  const rows = Array.from(current, ([id, item]) => {
+    const old = prior?.get(id);
+    return {
+      query: item.query, country: item.country, clicks: item.clicks, impressions: item.impressions,
+      position: item.weighted / item.impressions,
+      previousClicks: old?.clicks ?? null,
+      previousPosition: old ? old.weighted / old.impressions : null,
+      change: old ? item.clicks - old.clicks : null,
+    };
+  });
+  type Row = typeof rows[number];
+  const byClicks = (a: Row, b: Row) => b.clicks - a.clicks || b.impressions - a.impressions
+    || a.country.localeCompare(b.country) || a.query.localeCompare(b.query);
+  const top = (entries: Row[]) => entries.slice(0, 7).map(item => ({ ...item, market: countryLabel(item.country) }));
+  const up = rows.filter(row => (row.change ?? 0) > 0);
+  const down = rows.filter(row => (row.change ?? 0) < 0);
+  return {
+    range, previous: previous(range), count: current.size, previousCount: prior?.size ?? null,
+    risingCount: prior ? up.length : null, fallingCount: prior ? down.length : null,
+    popular: top(rows.sort(byClicks)),
+    rising: top(up.sort((a, b) => b.change! - a.change! || byClicks(a, b))),
+    falling: top(down.sort((a, b) => a.change! - b.change! || byClicks(a, b))),
+  };
+}
+
+function traffic(window: OverviewPeriod, source: Evidence) {
+  const available = days(window).filter(d => d <= window.closed);
+  const read = (date: string) => date <= window.closed ? source.daily.get(date) ?? emptyDay() : emptyDay();
+  const daily = days(window).map(date => ({
+    date, current: read(date), previousDate: shiftDay(date, -7), previous: read(shiftDay(date, -7)),
+  }));
+  const metric = (name: Metric) => {
+    // A period can exist even when individual report days are missing.
+    const periods = name === "clicks" || name === "impressions" ? [] :
+      source.periods.flatMap(row => row[name] ? [{ start: row.start, end: row.end, value: row[name].value }] : []);
+    const dates = available.filter(date => read(date)[name] !== null ||
+      periods.some(p => p.start >= window.start && p.end <= window.closed && p.end <= window.end &&
+        p.start <= date && date <= p.end));
+    if (!dates.length) return { current: null, previous: null, range: null };
+    const range = { start: dates[0], end: dates.at(-1)! };
+    function total(r: DateRange) {
+      const exact = periods.find(p => p.start === r.start && p.end === r.end);
+      if (exact) return exact.value;
+      // A user registered on two different days may be one period user.
+      if (r.start !== r.end && (name === "organicRegistrations" || name === "totalRegistrations")) return null;
+      let value = 0;
+      for (const date of days(r)) {
+        const n = read(date)[name];
+        if (n === null) return null;
+        value += n;
+      }
+      return value;
+    }
+    return { current: total(range), previous: total(previous(range)), range };
+  };
+  return {
+    daily,
+    metrics: {
+      organicSessions: metric("organicSessions"), totalSessions: metric("totalSessions"),
+      organicRegistrations: metric("organicRegistrations"), totalRegistrations: metric("totalRegistrations"),
+      clicks: metric("clicks"), impressions: metric("impressions"),
+    },
+  };
+}
+
+export function buildOverview(window: OverviewPeriod, source: Evidence) {
+  const selected = traffic(window, source);
+  const available = days(window).filter(d => d <= window.closed);
+  let priorTraffic = null;
+  // Never substitute one archive week for another. In an empty current
+  // week only, offer the previous week's complete GA4 as a separate series.
+  if (window.start === window.current && Object.values(selected.metrics).every(metric => !metric.range)) {
+    const range = previous(window);
+    const prior = traffic({ ...window, ...range }, source);
+    const sessions = prior.metrics.organicSessions;
+    if (sessions.current !== null && sessions.range?.start === range.start && sessions.range.end === range.end)
+      priorTraffic = { ...prior, range };
+  }
+  return { window, ...selected, priorTraffic, keywords: queryChanges(source, available) };
+}
+
+export type OverviewReport = ReturnType<typeof buildOverview> & {
+  published: { blogs: number; landings: number; refresh: number; languages: number } | null;
+  unavailable: string[];
+};

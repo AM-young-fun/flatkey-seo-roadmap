@@ -1,0 +1,248 @@
+const test = require("node:test"), assert = require("node:assert/strict");
+const fs = require("node:fs"), Module = require("node:module"), ts = require("typescript");
+require.extensions[".ts"] = (m, file) => m._compile(ts.transpileModule(fs.readFileSync(file, "utf8"), {
+  compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true}
+}).outputText, file);
+const directory = require("../src/lib/work-directory.ts");
+const {workDirectory, backlinkDirectory, validDirectoryWeek} = directory;
+const now = new Date("2026-12-20T10:00:00Z");
+const task = {
+  id: "pt-A", kind: "blog", status: "drafting", dueAt: "2026-12-17T16:00:00Z",
+  updatedAt: "2026-12-18T05:00:00Z", siteDomain: "flatkey.ai", country: "BR", language: "pt-BR",
+  keyword: "Gemini  API preço", pageUrl: "https://flatkey.ai/pt/blog/gemini", title: "Custos",
+  topicId: "gem", business: "API", failureReason: "PRIVATE", nextAction: "PRIVATE"
+};
+const snapshot = (tasks, extra = {}) => ({
+  tasks, issues: [], publications: [], historicalImports: [], optimizations: [], ...extra
+});
+const read = (tasks, week) => workDirectory(snapshot(tasks), new Map([["gem", "Gemini 4"]]), week, now);
+const link = {
+  id: "L", name: "Docs", keyword: "Gemini preço", market: "BR", channel: "free", category: "other",
+  relatedKeywords: ["Gemini preço", "Gemini  preço", "gemini preço", "  ", "Gemini  preço", "H100"],
+  sourceUrl: "https://example.org/docs?token=PRIVATE#PRIVATE", targetUrl: "https://flatkey.ai/pt/blog/gemini",
+  contact: "PRIVATE", pitch: "PRIVATE", draft: "PRIVATE", history: [], stage: "candidate",
+};
+test("all work preserves exact identity, topic, language evidence, archival state and site boundaries", () => {
+  const tasks = [task, {...task, id:"en", wordLanguage:"en-US", country:"US"},
+    {...task, id:"none", keyword:null, topicId:null, country:null},
+    {...task, id:"ja", language:"ja", country:"JP"}, {...task, id:"done", status:"verified"},
+    {...task, id:"deleted", deletedAt:"2026-12-20"}, {...task, id:"unrelated", siteDomain:"example.org"},
+    {...task, id:"product", channel:"product"}, {...task, id:"git", channel:"github"},
+    {...task, id:"promotion", kind:"promotion"}];
+  const before = JSON.stringify(tasks);
+  const data = read(tasks);
+  assert.equal(data.planWeek, "all");
+  assert.equal(data.total, 5);
+  const byId = id => data.rows.find(row => row.id === id);
+  assert.equal(byId("pt-A").queryLanguage, undefined);
+  assert.equal(byId("en").queryLanguage, "en-US");
+  assert.equal(byId("pt-A").date, "2026-12-18");
+  assert.equal(byId("pt-A").topic, "Gemini 4");
+  assert.equal(byId("pt-A").intent, "价格与额度");
+  assert.equal(byId("pt-A").business, "API");
+  assert.deepEqual(byId("pt-A").keywords, [task.keyword]);
+  assert.equal(byId("pt-A").done, false);
+  assert.equal(byId("done").done, true);
+  assert.equal(byId("ja").archived, true);
+  assert.equal(byId("none").country, "?");
+  assert.deepEqual(byId("none").keywords, []);
+  assert.doesNotMatch(JSON.stringify(data), /PRIVATE/);
+  assert.equal(JSON.stringify(tasks), before);
+});
+test("maintenance, loop follow-ups and ordinary reviews retain separate work types without withdrawn orders", () => {
+  const review = {...task, kind:"review"};
+  const tasks = [
+    {...task, id:"refresh", kind:"optimization", workClass:"content_refresh"},
+    {...task, id:"links", kind:"optimization", workClass:"internal_linking"},
+    {...task, id:"tech", kind:"technical", workClass:"technical_seo"},
+    {...review, id:"growth", loopWork:{group:"growth"}},
+    {...review, id:"models", loopWork:{group:"models"}},
+    {...review, id:"old", loopWork:{group:"delivery", withdrawn:true}, dueAt:"2026-11-19"},
+    {...review, id:"withdrawn", loopWork:{group:"hotfix", withdrawn:true}},
+    {...review, id:"plain"}
+  ];
+  for (const week of ["all", "2026-12-18", "2026-12-25"]) {
+    const data = read(tasks, week);
+    assert.deepEqual(Object.fromEntries(data.rows.map(row => [row.id, row.action])), {
+      refresh:"旧文翻新", links:"主题内链", tech:"技术修复", growth:"增长与下跌", models:"模型验收", plain:"复查"
+    });
+    assert.ok(!data.menu.includes("2026-11-13"));
+  }
+  assert.equal(read(tasks,"past").total, 0);
+});
+test("task folders agree with keyword library categories and exact-market topic resolution", () => {
+  const {buildLibrary} = require("../src/lib/keyword-library.ts");
+  const topics = new Map([["gem","Gemini 4"],["other","Other"]]);
+  const tasks = [
+    task, {...task, id:"same", topicId:undefined}, {...task, id:"us", country:"US", topicId:undefined},
+    {...task, id:"gpu", keyword:"H100 aluguel", business:"GPU", topicId:undefined},
+    {...task, id:"one", keyword:"comparison", topicId:"gem"},
+    {...task, id:"two", keyword:"comparison", topicId:"other", business:"GPU"}
+  ];
+  const source = {asOf:null,targets:[],topics:[...topics].map(([topicId,name]) => ({site:"flatkey.ai", topicId, name}))};
+  const library = buildLibrary([],source,snapshot(tasks));
+  const work = workDirectory(snapshot(tasks),topics,"all",now);
+  for (const row of work.rows) {
+    const matching = library.terms.find(t => t.text === row.keyword && t.country === row.country);
+    assert.deepEqual([row.business,row.topic,row.intent], [matching.category,matching.topic,matching.intent]);
+  }
+  for (const [business,label] of [["CLOUD_GPU","GPU"], ["FLATKEY_API","API"]]) {
+    assert.equal(read([{...task,business}]).rows[0].business, label);
+  }
+});
+test("past Fridays, current and next week preserve original dates and forecast only eligible work", () => {
+  const tasks = [task, {...task, id:"prior", dueAt:"2026-12-17T15:59:59Z"},
+    {...task, id:"early", dueAt:"2026-12-03T15:59:59Z"},
+    {...task, id:"done", status:"verified"}, {...task, id:"planned", dueAt:"2026-12-25"}];
+  const all = read(tasks);
+  assert.equal(all.total, 5);
+  assert.ok(all.menu.includes("2026-12-11"));
+  assert.ok(all.menu.includes("2026-11-27"));
+  assert.equal(all.current, "2026-12-18");
+  assert.equal(read(tasks,"past").total, 2);
+  assert.deepEqual(read(tasks,"2026-12-11").rows.map(r => r.id), ["prior"]);
+  assert.deepEqual(read(tasks,"2026-12-04").rows, []);
+  assert.ok(read(tasks,"2026-12-04").menu.includes("2026-12-04"));
+  const rollover = workDirectory(snapshot(tasks),new Map(),"2026-12-25",new Date("2026-12-24T16:00:00Z"));
+  assert.equal(rollover.current,"2026-12-25");
+  assert.ok(rollover.rows.some(row => row.id === task.id && row.carried));
+  assert.equal(read(tasks,"2026-12-18").total, 2);
+  const next = read(tasks,"2026-12-25");
+  assert.deepEqual(next.rows.map(r => r.id), [task.id, "planned"]);
+  assert.equal(next.rows[0].date, "2026-12-25");
+  assert.equal(next.rows[0].original, "2026-12-18");
+  assert.equal(next.rows[0].carried, true);
+  assert.equal(next.rows[0].href, "/work/pt-A?planWeek=2026-12-25");
+  assert.equal(read(tasks,"2027-01-01").total, 0);
+});
+test("follow-up checks link to the underlying task and never invent a query from its title", () => {
+  const release = {...task, id:"release", taskId:task.id, publishedAt:"2026-12-10T17:25:00Z",
+    status:"published", kind:"optimization", contentVersion:"v1"};
+  const change = {id:"c", publicationId:release.id, changedAt:release.publishedAt, contentVersion:"v1"};
+  const optimization = {...task, id:"fx", taskId:task.id, changes:[change], observations:[], baseline:{}};
+  const result = workDirectory(snapshot([task], {publications:[release], optimizations:[optimization]}), new Map(), "all", now);
+  const check = result.rows.find(r => r.id === "fx-7");
+  assert.equal(check.action, "7 天复查");
+  assert.equal(check.keyword, task.keyword);
+  assert.equal(check.topic, "Gemini API");
+  assert.match(check.href, /^\/work\/pt-A\?/);
+  const removed = snapshot([{...task, loopWork:{withdrawn:true}}], {publications:[release], optimizations:[optimization]});
+  assert.deepEqual(workDirectory(removed, new Map(), "all", now).rows, []);
+});
+test("unplanned links, precise term associations and closed records remain visible without outreach data", () => {
+  const source = [link, link, {...link, id:"ES", market:"ES", category:"gateway", keyword:"Gemini precio",
+    relatedKeywords:[], stage:"closed", history:[{at:"2026-12-10",label:"已关闭", note:"PRIVATE"}]},
+    {...link, id:"live", stage:"live", publication:{url:"https://example.org/story?q=PRIVATE",date:"2026-12-18"}},
+    {...link, id:"pending", stage:"contacted", watch:{submittedAt:"2026-12-18",checks:[]}},
+    {...link, id:"unsafe", targetUrl:"javascript:bad()", sourceUrl:"https://PRIVATE@example.org/"}];
+  const before = JSON.stringify(source);
+  const data = backlinkDirectory(source,"all",now);
+  assert.equal(data.total, 5);
+  const [first, es, published, submitted, unsafe] = data.rows;
+  assert.equal(first.date, "");
+  assert.equal(first.queryLanguage, undefined);
+  assert.equal(first.source, "https://example.org/docs");
+  assert.deepEqual(first.keywords, ["Gemini preço", "Gemini  preço", "gemini preço", "H100"]);
+  assert.deepEqual(first.associations, first.keywords.map(keyword => ({
+    country:"BR", business:keyword === "H100" ? "GPU" : "API", keyword
+  })));
+  assert.deepEqual(es.associations, [{business:"API", country:"ES", keyword:"Gemini precio"}]);
+  assert.equal(es.archived, true);
+  assert.equal(es.done, false);
+  assert.equal(published.done, true);
+  assert.equal(published.publishedUrl, "https://example.org/story");
+  assert.equal(submitted.done, false);
+  assert.equal(submitted.status, "已投稿");
+  assert.equal(unsafe.source, undefined);
+  assert.equal(unsafe.url, undefined);
+  assert.equal(backlinkDirectory(source,"2026-12-04",now).total, 1);
+  assert.equal(backlinkDirectory(source,"2026-12-18",now).total, 2);
+  assert.doesNotMatch(JSON.stringify(data), /PRIVATE/);
+  assert.equal(JSON.stringify(source), before);
+});
+test("only valid dated Fridays, the archive and all-time are allowed", () => {
+  for (const value of ["past", "all", "2026-11-27", "2026-12-18", "2026-12-25"]) assert.ok(validDirectoryWeek(value, now));
+  for (const value of ["", "2026-02-30", "2026-12-19", "2026-12-18T00:00Z", "2099-01-02"])
+    assert.equal(validDirectoryWeek(value, now), false);
+});
+test("human-only endpoint isolates reads, tolerates unavailable topic metadata and guards private data", async () => {
+  let actor="human", localPreview=true, fail=false;
+  const reads = [];
+  class WorkflowError extends Error { constructor(code, message, status) {super(message); this.status = status;} }
+  const mocks = {
+    "@/lib/seo-workflow-http": {authorizeWorkflow:async () => ({actor, localPreview}),
+      workflowErrorResponse:e => new Response(null, {status:e.status || 503}), workflowHeaders:{"Cache-Control":"private, no-store"}},
+    "@/lib/seo-workflow-state": {WorkflowError},
+    "@/lib/work-directory": directory,
+    "@/lib/services/seo-workflow": {loadWorkflowSnapshot:async opts => {assert.ok(opts.allHistory); reads.push("work"); return snapshot([task]);}},
+    "@/lib/services/backlinks": {weeklyBacklinks:async () => {reads.push("backlinks"); return {items:[link]};}},
+    "@/lib/services/growth-hotspots": {loadSavedHotspotTopics:async () => {
+      reads.push("topics");
+      if (fail) throw Error("PRIVATE");
+      return [{id:"gem", text:"Gemini 4", sites:[{siteDomain:"flatkey.ai"}]},
+        {id:"gem", text:"PRIVATE", sites:[{siteDomain:"example.org"}]}];
+    }}
+  };
+  const original = Module._load;
+  let route;
+  try {
+    Module._load = (name,...args) => Object.hasOwn(mocks,name) ? mocks[name] : original.call(Module,name,...args);
+    route = require("../src/app/api/seo/work-directory/route.ts");
+  } finally { Module._load = original; }
+  const get = (q="", headers={}) => route.GET(new Request("https://example.org/api/seo/work-directory?"+q, {headers}));
+  assert.equal((await get("", {authorization:"Bearer fake"})).status, 403);
+  actor="collector";
+  assert.equal((await get()).status, 403);
+  actor="human";
+  for(const invalid of ["view=publish","planWeek=2026-12-20","view=work&view=backlinks","planWeek=all&planWeek=past"])
+    assert.equal((await get(invalid)).status, 400);
+  assert.deepEqual(reads, []);
+  const links = await get("view=backlinks");
+  assert.equal(links.headers.get("cache-control"), "private, no-store");
+  assert.equal((await links.json()).total, 1);
+  assert.deepEqual(reads, ["backlinks"]);
+  assert.equal((await (await get("view=work")).json()).rows[0].topic, "Gemini API");
+  assert.deepEqual(reads, ["backlinks", "work"]);
+  localPreview=false;
+  assert.equal((await (await get()).json()).rows[0].topic, "Gemini 4");
+  fail=true;
+  const partial = await (await get()).json();
+  assert.equal(partial.warnings.length, 1);
+  assert.equal(partial.rows[0].topic, "Gemini API");
+  assert.doesNotMatch(JSON.stringify(partial), /PRIVATE/);
+});
+
+const {directoryView} = require("../src/lib/directory-view.ts");
+test("directory selections retain the exact keyword association and never duplicate a source", () => {
+  const data=backlinkDirectory([link], "all", now);
+  const choose=filter=>directoryView(data,new URLSearchParams(filter));
+  const root=choose({});
+  assert.equal(root.total,1);
+  assert.equal(root.counts.all,1);
+  assert.deepEqual(root.tree[0].map(r=>r.total),[1,1]);
+  const gpu=choose({dir0:"GPU",dir1:"BR",dir2:"H100"});
+  assert.equal(gpu.rows[0].keyword,"H100");
+  assert.equal(gpu.rows[0].business,"GPU");
+  assert.equal(gpu.rows[0].country,"BR");
+  assert.equal(gpu.tree[1][0].total,1);
+  assert.equal(choose({dir0:"GPU",dir1:"BR",dir2:link.keyword}).rows.length,0);
+  assert.equal(choose({dir0:"API",dir1:"BR",search:"H100"}).rows.length,0);
+  assert.equal(choose({search:"h100"}).rows[0].business,"GPU");
+  assert.equal(data.rows[0].keyword,link.keyword);
+});
+test("work type opens country, category, topic and intent with independent status counts", () => {
+  const data=read([task,{...task,id:"complete",status:"verified"}, {...task,id:"US",country:"US"}]);
+  const params=new URLSearchParams({dir0:"新博客",dir1:"BR",dir2:"API",dir3:"Gemini 4",dir4:"价格与额度",stage:"made"});
+  const result=directoryView(data,params);
+  assert.equal(result.path.length,5);
+  assert.equal(result.counts.pending,1);
+  assert.equal(result.counts.made,1);
+  assert.equal(result.rows.length,1);
+  assert.equal(result.rows[0].id,"complete");
+  params.set("stage","pending");
+  assert.equal(directoryView(data,params).total,2);
+  params.set("search","missing");
+  const empty=directoryView(data,params);
+  assert.equal(empty.rows.length,0);
+  assert.equal(empty.tree[4][0].total,0);
+});
