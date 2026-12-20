@@ -2,6 +2,7 @@
 const { isSeoWorkday }=require("./seo-workday.cjs");
 const START="2026-12-18";
 const POLICY="locale-workdays-v1";
+const EDITORIAL="flatkey-editorial-v2",CUTOVER="2026-12-21";
 const locales={US:"en-US",ES:"es-ES",BR:"pt-BR"};
 const stamp=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"});
 const day=t=>Number.isFinite(Date.parse(t))?stamp.format(new Date(t)):"";
@@ -86,7 +87,76 @@ function latestPlans(plans) {
   }
   return scheduled;
 }
-function buildWeeks({plans=[],tasks=[],publications=[],now=new Date()}={}) {
+function editorialSlots(start) {
+  const dates=weekTemplate(start).dates.filter(d=>d>=CUTOVER);
+  return dates.flatMap(date=>Object.entries(locales).flatMap(([country,language])=>
+    ["regular","extra","extra","refresh","refresh"].map((lane,index)=>({
+      date,kind:lane==="refresh"?"refresh":"new",country,language,lane,index,taskId:null}))));
+}
+function editorialProjection(week,agenda,entries,existing) {
+  const slots=editorialSlots(week.start);
+  const records=agenda?.orders||[];
+  const selected=new Map(records.filter(o=>o.taskId).map(o=>[o.taskId,o]));
+  const ids=new Set(),pages=new Set(),terms=new Set();
+  const items=week.items.filter(i=>i.week===week.start && i.original>=week.start);
+  let tools=0;
+  for(const item of items) {
+    if(item.reason==="complete"||item.started)continue;
+    item.date=null;
+    item.reason="superseded";
+  }
+  for(const item of items) {
+    const t=entries.get(item.taskId);
+    const order=selected.get(item.taskId);
+    if(item.started || item.reason==="complete"){
+      if(!item.date || item.date<CUTOVER){
+        if(item.started&&item.reason!=="complete"){item.date=null;item.reason="in_progress";}
+        continue;
+      }
+    } else {
+      if(!order||!t)continue;
+      if(t.keyword!==order.keyword||t.pageUrl!==order.pageUrl||item.country!==order.country||
+        order.date<item.original||!week.dates.includes(order.date)||order.date<CUTOVER||
+        t.status!=="ready"||qualification(t,existing)){item.reason="not_ready";continue;}
+      item.date=order.date;item.reason="";
+    }
+    if(!t)continue;
+    const fail=()=>{item.date=null;item.reason=item.started?"in_progress":"not_ready";};
+    const query=JSON.stringify([item.country,t.keyword]);
+    if(pages.has(t.pageUrl)||terms.has(query)){fail();continue;}
+    if(item.kind==="tool"){
+      if(++tools>week.toolCap){fail();continue;}
+    }else{
+      const slot=slots.find(s=>s.date===item.date&&s.country===item.country&&s.kind===item.kind&&!s.taskId&&
+        (!order||order.index===s.index));
+      if(!slot){fail();continue;}
+      slot.taskId=t.id;
+      if(order)slot.order=order;
+    }
+    ids.add(item.taskId);pages.add(t.pageUrl);terms.add(query);
+  }
+  for(const order of records){
+    if(order.taskId||order.lane==="tool")continue;
+    const slot=slots.find(s=>s.date===order.date&&s.country===order.country&&s.index===order.index&&s.lane===order.lane);
+    if(!slot||slot.taskId||slot.order)continue;
+    slot.order=order;
+  }
+  const count=kind=>slots.filter(s=>s.kind===kind&&(s.order||s.taskId)).length;
+  const ready=kind=>slots.filter(s=>s.kind===kind&&(s.taskId||["drafting","review","held"].includes(s.order?.state))).length;
+  week.items=items;
+  week.policy=EDITORIAL;
+  week.agendaVersion=agenda?.version||0;
+  week.slots=slots;
+  week.dates=week.dates.filter(d=>d>=CUTOVER);
+  week.summary={...week.summary,new:count("new"),refresh:count("refresh"),tool:items.filter(i=>i.kind==="tool"&&ids.has(i.taskId)).length,
+    perKind:0,newTarget:week.dates.length*9,refreshTarget:week.dates.length*6,
+    regular:slots.filter(s=>s.lane==="regular"&&(s.taskId||s.order)).length,
+    extra:slots.filter(s=>s.lane==="extra"&&(s.taskId||s.order)).length,
+    readyNew:ready("new"),readyRefresh:ready("refresh"),
+    research:slots.filter(s=>s.order?.state==="research"&&!s.taskId).length,
+    superseded:items.filter(i=>i.reason==="superseded").length,reserve:0};
+}
+function buildWeeks({plans=[],tasks=[],publications=[],now=new Date(),agendas}={}) {
   const today=stamp.format(now);
   const scheduled=latestPlans(plans),weeks=[],existing=new Set(),byTask=new Map();
   for(const p of publications) {
@@ -177,6 +247,9 @@ function buildWeeks({plans=[],tasks=[],publications=[],now=new Date()}={}) {
       reserve:week.items.filter(i=>i.reason==="reserve").length,started:week.items.filter(i=>i.started).length,
       earlier:week.items.filter(i=>i.reason==="complete"&&i.completed&&i.completed<start).length};
   }
+  if(Array.isArray(agendas))for(const week of weeks) {
+    editorialProjection(week,agendas.find(a=>a.start===week.start),entries,existing);
+  }
   return weeks;
 }
 function executionMap(weeks) {
@@ -186,7 +259,7 @@ function executionMap(weeks) {
 }
 function allowedToday(t,weeks,now=new Date()) {
   if(!managed(t))return true;
-  const source=(weeks||[]).filter(w=>w.policy===POLICY&&w.releaseAllowed===false&&
+  const source=(weeks||[]).filter(w=>[POLICY,EDITORIAL].includes(w.policy)&&w.releaseAllowed===false&&
     w.start===friday(stamp.format(now))&&w.end===shift(w.start,6));
   if(source.length!==1||!Array.isArray(source[0].items))return false;
   const row=executionMap(source).get(t.id);
@@ -195,4 +268,4 @@ function allowedToday(t,weeks,now=new Date()) {
     row.language===(row.kind==="tool"?t.language:localeFor(t))&&isSeoWorkday(now)&&
     now.getTime()>=Date.parse(row.date+"T10:15:00+08:00");
 }
-module.exports={START,POLICY,category,managed,localeFor,qualification,weekTemplate,buildWeeks,executionMap,allowedToday};
+module.exports={START,POLICY,EDITORIAL,CUTOVER,editorialSlots,category,managed,localeFor,qualification,weekTemplate,buildWeeks,executionMap,allowedToday};

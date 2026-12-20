@@ -15,6 +15,14 @@ export function isSeoExtraCapacity(value: unknown) {
 }
 
 export function seoExtraCapacityProblem(tasks: WorkflowTask[], scheduledIds: ReadonlySet<string>, newIds: ReadonlySet<string>) {
+  for(const t of tasks){
+    if(t.siteDomain!=="flatkey.ai"||t.kind!=="blog"||t.deletedAt||!isSeoExtraCapacity(t.capacityClass)||!newIds.has(t.id)||!scheduledIds.has(t.id))continue;
+    const date=new Date(t.dueAt);
+    if(seoToday(date)<"2026-12-21")continue;
+    const active=tasks.filter(row=>row.siteDomain==="flatkey.ai"&&row.kind==="blog"&&!row.deletedAt&&scheduledIds.has(row.id)&&
+      isSeoExtraCapacity(row.capacityClass)&&seoToday(new Date(row.dueAt))===seoToday(date));
+    if(!isSeoWorkday(date)||active.length>6||active.filter(row=>row.country===t.country).length>2)return "当天该语言的名额、原词或目标页已占用。";
+  }
   const uncensored = tasks.filter(task => scheduledIds.has(task.id) && !task.deletedAt && task.capacityClass === UNCENSORED_EXTRA);
   const uncensoredByDay = new Map<string, number>();
   for (const task of uncensored) {
@@ -25,9 +33,10 @@ export function seoExtraCapacityProblem(tasks: WorkflowTask[], scheduledIds: Rea
     if (!newIds.has(task.id)) continue;
     const date = new Date(task.dueAt);
     if (!isSeoWorkday(date)) return "Uncensored 加推只在项目工作日排期";
+    if (task.siteDomain==="flatkey.ai" && seoToday(date)>="2026-12-21")continue;
     if ((uncensoredByDay.get(seoToday(date)) ?? 0) > UNCENSORED_DAILY_LIMIT) return "当日 Uncensored 加推已达到两篇上限";
   }
-  // Authorized hotspots have no delivery quota. Only growth boosts share these limits.
+  // Growth boosts also keep their narrower weekly restrictions.
   const scheduled = tasks.filter(task => scheduledIds.has(task.id) && !task.deletedAt && task.capacityClass === WEEKLY_GROWTH_EXTRA)
     .map(task => ({ task, day: seoToday(new Date(task.dueAt)) }));
   for (const { task, day } of scheduled) {

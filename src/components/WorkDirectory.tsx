@@ -1,4 +1,6 @@
 "use client";
+import {PublisherReply} from "./PublisherReply";
+import {editorialLabels as copy} from "@/lib/editorial-labels";
 
 import {useEffect, useMemo, useState} from "react";
 import {useSearchParams} from "next/navigation";
@@ -65,6 +67,7 @@ function LinkProgress({r}:{r:DirectoryRow}){
       {dates.map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}
         {key==="最近回访"&&r.checkResult&&<small>{r.checkResult}</small>}</dd></div>)}
     </dl>
+    {r.reply&&r.reply!=="none"&&<PublisherReply value={r.replyDetails}/>}
     {r.history?.length?<><h3>最近记录</h3><ol className={d.timeline}>
       {r.history.map((event,index)=><li key={index}><time dateTime={event.date}>{event.date}</time>{event.label}</li>)}
     </ol></>:null}
@@ -77,6 +80,7 @@ function Detail({r,work}:{r:DirectoryRow;work:boolean}){
     <h2 dir="auto">{r.name}</h2>
     <div className={s.byline}>{market(r.country)} · {r.business} · {r.action}</div>
     {work?<><div className={s.info}>{r.status} · {r.topic} › {r.intent}</div>
+      {r.editorial&&!r.keyword&&<p>{copy.notQuery}</p>}
       {r.verification&&<p>复核任务单独统计，不占新稿或重写名额。</p>}
       <p>原词语言 {r.queryLanguage||"待核"} · 页面语言 {r.locale||"待核"}</p>
       {r.original&&<p>原定日期 {r.original}{r.carried?" · 顺延至 "+r.date:""}</p>}</>:<LinkProgress r={r}/>}
@@ -116,7 +120,7 @@ function Rows({work,rows}:{work:boolean;rows:DirectoryRow[]}) {
         onClick={e=>{e.stopPropagation();open(r)}}>{r.status}<ChevronRight aria-hidden="true" size={13}/></button>;
       return <tr key={r.id} onClick={()=>open(r)}>
         <td><button className={d.name} dir="auto" onClick={event=>{event.stopPropagation();open(r)}}>{r.name}</button>
-          <small>{work?r.action:market(r.country)+" · "+r.business}</small>
+          <small>{work?[r.action,r.articleType].filter(Boolean).join(" · "):market(r.country)+" · "+r.business}</small>
           {!work&&src&&r.name!==new URL(src).hostname&&<small className={d.domain}>{new URL(src).hostname}</small>}</td>
         <td data-name="关键词">{work||!r.keyword?<span dir="auto">{r.keyword||"未绑定原词"}</span>:
           <button dir="auto" className={d.term} title="查看这个原词的全部外链"
@@ -145,6 +149,36 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
   const recordHref=(id:string)=>"/work?"+new URLSearchParams({planWeek:start,stage:"all",record:id});
   const label=(date:string)=>["周日","周一","周二","周三","周四","周五","周六"][new Date(date).getUTCDay()];
   const dayLabel=(date:string)=>date.slice(5).replace("-",".")+" "+label(date);
+  if(summary.newTarget!==undefined)return <details className={d.schedule}>
+    <summary>
+      <b>{start===current?"当前周":"所选周"}排期</b>
+      <span>新稿 <strong>{summary.new}</strong> / {summary.newTarget}</span>
+      <span>重写 <strong>{summary.refresh}</strong> / {summary.refreshTarget}</span>
+      <span>{copy.research} <strong>{summary.research}</strong></span>
+      <span>新工具 <strong>{summary.tool}</strong> / {toolCap}</span>
+      <span className={d.draft}>仅制稿</span>
+      <span className={d.expand}>每日安排 <ChevronRight size={15}/></span>
+    </summary>
+    <div>
+      <p>{start} 至 {end} · 北京时间。{copy.daily} {copy.hold}</p>
+      <table className={d.calendar} aria-label="三语每日制稿排期">
+        <thead><tr><th>工作日</th>{targets.map(([code,name])=><th key={code}>{name}</th>)}</tr></thead>
+        <tbody>{dates.map(date=><tr key={date}><th scope="row">{dayLabel(date)}</th>
+          {targets.map(([country,language])=><td key={country}>
+            {slots.filter(i=>i.country===country&&i.date===date).map(i=>{
+              const id=i.taskId||i.order?.id;
+              const kind=i.lane==="regular"?"常规":i.lane==="extra"?"热点 "+i.index:"重写 "+((i.index||0)-2);
+              return id?<Link key={i.index} data-lane={i.lane} prefetch={false} href={recordHref(id)}
+                title={i.order?.title} aria-label={[dayLabel(date),language,kind,i.order?.title].filter(Boolean).join(" ")}>
+                {kind} <ArrowUpRight size={11}/></Link>:<span key={i.index}>{kind} 待补</span>;
+            })}
+          </td>)}</tr>)}</tbody>
+      </table>
+      <p>{copy.regular} {summary.regular} · {copy.extra} {summary.extra} · {copy.rewrite} {summary.refresh} · {copy.cancelled} {summary.superseded}</p>
+      {plan.tools.map(tool=><p key={tool.id}><strong>新工具</strong> · {dayLabel(tool.date)} · <Link prefetch={false}
+        href={recordHref(tool.id)}><bdi>{tool.keyword}</bdi> <ArrowUpRight size={12}/></Link></p>)}
+    </div>
+  </details>;
   return <details className={d.schedule}>
     <summary>
       <b>{start===current?"当前周":"所选周"}排期</b>
@@ -268,7 +302,7 @@ export function WorkDirectory({view,planWeek}:{view:View;planWeek?:string}){
     <div className={s.canvas}>
       <header className={s.heading}>
         <div><h1>{work?"工作任务":"外链库"}</h1>
-          <div className={s.sub}>{work?"选择国家，再按工作类型、业务、话题和意图查看任务。":"按国家、业务、关键词和目标页查看外链。投稿和联系记录单独统计。"}</div>
+          <div className={s.sub}>{work?"选择国家，再按工作类型、业务、话题和意图查看任务。":copy.limit}</div>
         </div>
         {work&&data&&<DirectorySelect label="选择周次" value={week} icon={<CalendarDays size={16}/>} className={d.week}
           onChange={value=>update({...reset,planWeek:value})}
@@ -278,6 +312,7 @@ export function WorkDirectory({view,planWeek}:{view:View;planWeek?:string}){
       {error===url?<div className={s.warning} role="alert">读取失败，请重试。<button onClick={()=>{setError("");refresh(x=>x+1)}}>重试</button></div>:
         !ready?<div className={s.loader} role="status">正在读取…</div>:<>
           {data.warnings.length>0&&<p className={s.warning}>{data.warnings.join(" · ")}</p>}
+          {!work&&data.opportunities&&<div className={d.limit}><b>{data.opportunities.week} · 当前周</b> {data.opportunities.used} / {data.opportunities.limit} · {copy.limit}</div>}
           {work&&data.schedule&&<Schedule plan={data.schedule} current={data.current}/>}
           <Content data={data} query={search.toString()}/>
         </>}

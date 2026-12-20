@@ -1,6 +1,7 @@
 import "server-only";
 import { checkDestination } from "../../../scripts/lib/backlink-destination.cjs";
 import { randomUUID } from "node:crypto";
+import { currentReply, countOpportunities, opportunityWeek } from "../backlink-receipts";
 import { mkdir, readFile, rename, rmdir, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { Prisma } from "@prisma/client";
@@ -236,12 +237,24 @@ export async function backlinkWorkspace(localPreview: boolean, input?: unknown, 
 export async function backlinkCollection(input?: unknown, view:string|null=null) {
   if (!process.env.DATABASE_URL || process.env.NODE_ENV !== "production" || process.env.VERCEL_ENV === "preview")
     throw new WorkflowError("backlinks_forbidden", "仅正式环境支持采集。", 403);
+  if(view==="replies" && input===undefined) {
+    const {version,book}=await readSnapshot(null),now=new Date();
+    // Only expose matching keys for already logged replies. No message text or private notes.
+    return {version,week:opportunityWeek(now),used:countOpportunities(book,now),limit:2,
+      replies:book.items.flatMap(t=>{
+        const reply=currentReply(t);
+        if(!reply||/[?#@]/.test(t.sourceUrl+t.targetUrl))return [];
+        return [{id:t.id,sourceUrl:t.sourceUrl,targetUrl:t.targetUrl,keyword:t.keyword,market:t.market,
+          loggedAt:reply.event.at,kind:reply.kind,proof:reply.event.receipt?.proof??null}];
+      })};
+  }
   if (view==="impact" && input===undefined) {
     const today=seoToday();
     const {book}=await readSnapshot(null);
     return {today,live:book.items.flatMap(item=>item.stage==="live" && item.publication &&
       ((item.market==="US" && backlinkPage(item.targetUrl)?.lang==="en") ||
-        (item.market==="ES" && backlinkPage(item.targetUrl)?.lang==="es"))
+        (item.market==="ES" && backlinkPage(item.targetUrl)?.lang==="es") ||
+        (item.market==="BR" && backlinkPage(item.targetUrl)?.lang==="pt-BR"))
       && item.nextDate && item.nextDate<=today ? [{
         id:item.id,market:item.market,sourceUrl:item.publication.url.split(/[?#]/)[0],
         targetUrl:item.targetUrl.split(/[?#]/)[0],published:item.publication.date,due:item.nextDate,

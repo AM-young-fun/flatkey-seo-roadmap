@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { shiftDay, type DateRange } from "@/lib/seo-date-range";
 import type { Metric, OverviewPeriod, OverviewReport } from "@/lib/library-overview";
+import { editorialLabels as copy } from "@/lib/editorial-labels";
 import { DirectorySelect } from "./DirectorySelect";
 import { PageHeader } from "./PageHeader";
 import Link from "./AppLink";
@@ -101,6 +102,12 @@ function Traffic({ data }: { data: OverviewReport }) {
     </div>
     <p className={s.range}>{data.priorTraffic && <strong>当前周流量待更新，显示上周 </strong>}{rangeText(range)}
       {" · "}对比 {rangeText({ start: shiftDay(range.start, -7), end: shiftDay(range.end, -7) })} · 洛杉矶时间
+    </p>
+    <p className={s.range}>{copy.freshness} · {([
+      ["GA4",metrics.organicSessions],["GSC",metrics.clicks],
+    ] as const).map(([label,v])=><span key={label}>{label} {v.current===null||!v.range?copy.partial:v.range.end}
+      {v.range&&v.current!==null&&(v.range.end<end||v.range.start>range.start)?" · "+copy.partial:""}{" · "}</span>)}
+      GSC Web · 关键词 {data.keywords?.range.end||copy.pending}
     </p>
     <div className={s.cards}>
       {cards.map(key => {

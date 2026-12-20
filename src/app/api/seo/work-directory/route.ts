@@ -1,5 +1,6 @@
 import { authorizeWorkflow, workflowErrorResponse, workflowHeaders } from "@/lib/seo-workflow-http";
 import { WorkflowError } from "@/lib/seo-workflow-state";
+import { countOpportunities,opportunityWeek } from "@/lib/backlink-receipts";
 import { weeklyBacklinks } from "@/lib/services/backlinks";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
 import { loadSavedHotspotTopics } from "@/lib/services/growth-hotspots";
@@ -25,8 +26,9 @@ export async function GET(request: Request) {
       throw new WorkflowError("invalid_week", "请选择有效的周五日期。", 400);
 
     if (view === "backlinks") {
-      const { items } = await weeklyBacklinks(localPreview);
-      return Response.json(backlinkDirectory(items, planWeek, now), { headers: workflowHeaders });
+      const book=await weeklyBacklinks(localPreview);
+      return Response.json({...backlinkDirectory(book.items,planWeek,now),
+        opportunities:{week:opportunityWeek(now),used:countOpportunities(book,now),limit:2}}, {headers:workflowHeaders});
     }
 
     const snapshot = await loadWorkflowSnapshot({ allHistory: true }, localPreview);

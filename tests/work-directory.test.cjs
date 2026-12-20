@@ -174,6 +174,7 @@ test("human-only endpoint isolates reads, tolerates unavailable topic metadata a
       workflowErrorResponse:e => new Response(null, {status:e.status || 503}), workflowHeaders:{"Cache-Control":"private, no-store"}},
     "@/lib/seo-workflow-state": {WorkflowError},
     "@/lib/work-directory": directory,
+    "@/lib/backlink-receipts": require("../src/lib/backlink-receipts.ts"),
     "@/lib/services/seo-workflow": {loadWorkflowSnapshot:async opts => {assert.ok(opts.allHistory); reads.push("work"); return snapshot([task]);}},
     "@/lib/services/backlinks": {weeklyBacklinks:async () => {reads.push("backlinks"); return {items:[link]};}},
     "@/lib/services/growth-hotspots": {loadSavedHotspotTopics:async () => {

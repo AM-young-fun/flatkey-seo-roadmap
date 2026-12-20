@@ -286,6 +286,9 @@ function Overview({item,data,save,saving}:Props) {
   </>;
 }
 
+import {PublisherReply} from "./PublisherReply";
+import {visibleReply,currentReply} from "@/lib/backlink-receipts";
+
 export function BacklinkDetail(props:Props) {
   const {item,focusCost}=props;
   const [tab,setTab]=useState(focusCost?"cost":"details");
@@ -294,6 +297,7 @@ export function BacklinkDetail(props:Props) {
     <div className={s.actions}><span className={s.badge} data-state={key}>{statusLabels[key]}</span>
       {reason&&<strong>{reason}</strong>}
       {markets[item.market]} · {categories[item.category]} · {channels[item.channel]}</div>
+    {currentReply(item)&&tab==="details"&&<PublisherReply value={visibleReply(item)}/>}
     {evidence&&tab==="details"&&<div className={s.evidence} data-state={key}>
       <div className={s.row}><strong>{new Date(evidence.at).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})} 北京时间</strong>
         <Button className={s.text} onClick={()=>setTab("history")}>查看操作记录</Button></div>

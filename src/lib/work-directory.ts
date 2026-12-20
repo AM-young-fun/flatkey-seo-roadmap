@@ -1,3 +1,5 @@
+import { visibleReply, replyTitle, type ReplyDisplay } from "./backlink-receipts";
+import {editorialLabels as copy} from "./editorial-labels";
 import {pendingNewPage} from "./flatkey-target";
 import {retiredBinding} from "../../scripts/lib/backlink-destination.cjs";
 import {executionMap,managed,type FlatkeyWeek} from "../../scripts/lib/flatkey-weekly.cjs";
@@ -18,14 +20,16 @@ export type DirectoryRow = Association & {
   carried: boolean; href: string; source?: string; url?: string; targetHidden?: boolean; locale?: string;
   historicalTarget?: boolean; plannedTarget?: boolean; executionWeek?: string;
   queryLanguage?: string; archived?: boolean; verification?: boolean; publishedUrl?: string; associations?: Association[];
+  editorial?:boolean; articleType?:string; model?:string;
   statusCode?: Status; statusGroup?: BacklinkGroup; statusReason?: string;
-  reply?: BacklinkReply; replyDate?: string; replySummary?: string;
+  replyDetails?: ReplyDisplay; reply?: BacklinkReply; replyDate?: string; replySummary?: string;
   contactDate?: string; followUpDate?: string; nextDate?: string; checkDate?: string;
   checkResult?: string; publishedDate?: string; history?: { date: string; label: string }[];
 };
 export type DirectoryData = {
   view: "work" | "backlinks"; rows: DirectoryRow[]; total: number; menu: string[];
   current: string; planWeek: string; warnings: string[];
+  opportunities?:{week:string;used:number;limit:number};
   schedule?:Pick<FlatkeyWeek,"start"|"end"|"dates"|"toolCap"|"summary"|"slots">&{
     tools:{id:string;date:string;keyword:string}[];
   };
@@ -120,7 +124,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
         if(planWeek!=="all")continue;
         if(r.level!=="done"){
           r.level="archived";
-          r.status=item?.started?"在制稿 · 暂缓":item?.reason==="market"?"仅保留历史":
+          r.status=item?.reason==="superseded"?copy.cancelled:item?.started?"在制稿 · 暂缓":item?.reason==="market"?"仅保留历史":
             item?.reason==="existing"?"既有页面":item?.reason==="not_tool"?"非工具页":item?.reason==="expired"?"本周未排 · 需复核时效":"候补";
         }
       }else{
@@ -154,6 +158,30 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
       href: taskId ? "/work/" + encodeURIComponent(taskId) + "?planWeek=" + planWeek : "",
     });
   }
+  const display=(s:string)=>Object.hasOwn(copy,s)?copy[s as keyof typeof copy]:s;
+  const settled=new Set((snapshot.flatkeyWeeks||[]).flatMap(w=>w.slots.flatMap(s=>
+    s.order?.carriedFrom?[s.order.carriedFrom+":"+s.order.id]:[])));
+  for(const w of snapshot.flatkeyWeeks||[]){
+    if(planWeek!=="all"&&w.start!==planWeek)continue;
+    for(const slot of w.slots){
+      const o=slot.order;
+      if(!o||planWeek==="all"&&settled.has(w.start+":"+o.id))continue;
+      const articleType=o.type==="other"?"其他":display(o.comparison||o.type);
+      const action=o.lane==="refresh"?copy.rewrite:display(o.lane);
+      const ordinary=slot.taskId&&rows.find(r=>r.id===slot.taskId);
+      if(ordinary){ordinary.articleType=articleType;ordinary.action=action;continue;}
+      if(o.taskId)continue;
+      const keyword=o.keyword||"";
+      const labels=classify(keyword||o.title,undefined,undefined);
+      const status={research:copy.research,assigned:"已排期",drafting:"制稿中",review:"待独立审核",held:"AI 已通过 · 待确认",blocked:copy.recheck}[o.state];
+      rows.push({id:o.id,name:o.title,country:o.country,keyword,keywords:keyword?[keyword]:[],
+        topic:o.model||labels.topic,business:labels.category,intent:articleType,articleType,model:o.model,action,
+        status,done:false,date:o.date,original:o.originalDate||o.date,carried:!!o.carriedFrom,href:"",url:o.pageUrl,
+        editorial:true,plannedTarget:o.lane!=="refresh",executionWeek:w.start,locale:slot.language,queryLanguage:o.queryLanguage});
+      dates.push(o.date);
+    }
+  }
+  rows.sort((a,b)=>Number(!!b.editorial)-Number(!!a.editorial)|| (a.editorial?a.date.localeCompare(b.date)||a.country.localeCompare(b.country):0));
   const schedule=selected&&{start:selected.start,end:selected.end,dates:selected.dates,slots:selected.slots,
     toolCap:selected.toolCap,summary:selected.summary,
     tools:selected.items.flatMap(item=>item.kind==="tool" && item.date && tasks.has(item.taskId)
@@ -231,6 +259,11 @@ function linkEvidence(t: Backlink) {
   // A manually recorded response can coexist with a subsequent visit result.
   if (t.stage === "replied" && reply === "none") reply = "human";
   if (reply === "human" && t.expenses?.some(quote => isArticleQuote(t, quote))) replySummary = "编辑报价";
+  const replyDetails=visibleReply(t);
+  if (replyDetails && replyDetails.kind===reply){
+    replySummary=replyTitle(replyDetails);
+    replyDate=day(replyDetails.receivedAt);
+  }
   if (!reset) contactDate = day(t.watch?.submittedAt) || contactDate;
   const checkDate = !reset && lastCheck ? day(lastCheck.date) : "";
   const checkResult = checkDate && lastCheck ? visitLabels[lastCheck.result] : undefined;
@@ -242,7 +275,7 @@ function linkEvidence(t: Backlink) {
   return {
     statusCode, statusGroup, status: statusLabels[statusCode],
     statusReason: statusCode === "found" || statusCode === "rejected" ? undefined : reason,
-    reply, replyDate: replyDate || undefined, replySummary, contactDate: contactDate || undefined,
+    reply, ...(replyDetails?{replyDetails}:{}), replyDate: replyDate || undefined, replySummary, contactDate: contactDate || undefined,
     followUpDate: followUpDate || undefined, nextDate: stopped ? undefined : day(t.nextDate) || undefined,
     checkDate: checkDate || undefined, checkResult, publishedDate: publishedDate || undefined,
     publishedUrl: publishedDate ? publicUrl(t.publication?.url) : undefined, history,

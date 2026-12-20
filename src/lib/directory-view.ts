@@ -74,7 +74,7 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     if(target && destination!==target)continue;
     const stage=work?stageOf(row):linkStage(row);
     const included=active==="all"||active===stage;
-    const match=!query||[row.name,row.action,row.id,row.url,row.publishedUrl,row.source,row.status,row.replySummary,row.statusReason,labels[stage],
+    const match=!query||[row.name,row.action,row.id,row.url,row.publishedUrl,row.source,row.status,row.replySummary,row.replyDetails?.excerpt,row.replyDetails?.terms,row.articleType,row.statusReason,labels[stage],
       ...(work?[row.topic,row.intent]:[])].some(v=>v?.toLowerCase().includes(query));
     const seen=new Set<string>();
     let selected=false, counted=false;
