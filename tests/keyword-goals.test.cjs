@@ -24,9 +24,15 @@ test('reuses in-progress goal across weeks and preserves independent countries a
 });
 test('navigation includes backlink management and legacy analysis deep links remain',()=>{
  const source=fs.readFileSync(require.resolve('../src/components/PageHeader.tsx'),'utf8');const nav=source.slice(source.indexOf('const workspaceLinks'),source.indexOf('] as const;'));
- for(const label of ['总览','关键词建设','外链建设'])assert.ok(nav.includes(label));
+ const links=[...nav.matchAll(/\[\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*(\w+)\s*\]/g)].map(match=>match.slice(1));
+ assert.deepEqual(links,[
+  ['overview','/','总览','LayoutDashboard'],
+  ['opportunities','/library','总词库','Library'],
+  ['backlinks','/backlinks','外链库','Link2'],
+  ['work','/work','工作任务','ListChecks'],
+ ]);
  assert.doesNotMatch(nav,/日周效果|href="\/reports/);
- for(const label of ['工作任务','优化效果','定时任务','页面优化','页面审批','问题处理'])assert.ok(!nav.includes(label));
+ for(const label of ['关键词建设','外链建设','优化效果','定时任务','页面优化','页面审批','问题处理'])assert.ok(!nav.includes(label));
  const route=fs.readFileSync(require.resolve('../src/app/opportunities/page.tsx'),'utf8');assert.match(route,/params\.details/);assert.match(route,/params\.view === "new".*KeywordGoals/);assert.match(route,/return <KeywordDetails/);
 });
 

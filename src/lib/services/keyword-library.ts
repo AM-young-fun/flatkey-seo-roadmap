@@ -32,7 +32,8 @@ async function readDrafts(dir:string,warnings:string[]) {
       if (file!==hash+".json" || !Number.isFinite(Date.parse(observedAt)) || data.releaseAllowed!==false ||
         !/^[0-9a-f]{64}$/.test(data.evidenceHash) || !/^sha256:[0-9a-f]{64}$/.test(data.version) ||
         !["en-US","es-ES","pt-BR"].includes(data.language) || data.language.slice(-2)!==data.country ||
-        !data.taskId || !data.query || !["pending","held","revise"].includes(data.state||"")) throw Error();
+        !data.taskId || !data.query || !["pending","held","revise"].includes(data.state||"") ||
+        data.state==="held" && !/^[0-9a-f]{64}$/.test(data.reviewDigest||"")) throw Error();
       records.push(data);
     } catch { warnings.push("部分样稿关联待核"); }
   }
@@ -83,7 +84,12 @@ async function readCatalog(local:boolean, warnings:string[]): Promise<Source> {
   if (!capture?.complete) warnings.push("历史排名记录未读齐");
   const workspace=catalogWorkspace(base,hotspots?.items||[],capture?.complete?approvedCaptureRankedWords(capture):[]);
   const all=new Map(base.targets.map(t=>[t.id,t]));
-  for(const t of workspace.targets)all.set(t.id,t);
+  // The legacy catalog also calls URLs found in SERPs "published". Only
+  // inventory and delivery evidence from the base workspace proves production.
+  for(const t of workspace.targets) {
+    const original=all.get(t.id);
+    all.set(t.id,{...t, publishedUrls:original?.publishedUrls||[], pageState:original?.pageState||"unmapped"});
+  }
   return { targets:[...all.values()], topics:workspace.topics, asOf:workspace.generatedAt };
 }
 async function readDays(local:boolean, warnings:string[]):Promise<KeywordDay[]> {

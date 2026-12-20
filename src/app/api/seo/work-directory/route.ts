@@ -1,0 +1,55 @@
+import { authorizeWorkflow, workflowErrorResponse, workflowHeaders } from "@/lib/seo-workflow-http";
+import { WorkflowError } from "@/lib/seo-workflow-state";
+import { weeklyBacklinks } from "@/lib/services/backlinks";
+import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
+import { loadSavedHotspotTopics } from "@/lib/services/growth-hotspots";
+import { backlinkDirectory, validDirectoryWeek, workDirectory } from "@/lib/work-directory";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+export async function GET(request: Request) {
+  try {
+    if (request.headers.has("authorization")) throw new WorkflowError("human_required", "请使用网页登录。", 403);
+    const { actor, localPreview } = await authorizeWorkflow(request);
+    if (actor !== "human" || (process.env.NODE_ENV === "development" && !localPreview))
+      throw new WorkflowError("human_required", "请使用网页登录。", 403);
+
+    const params = new URL(request.url).searchParams;
+    const view = params.get("view") ?? "work";
+    const planWeek = params.get("planWeek") ?? "all";
+    const now = new Date();
+    if ((view !== "work" && view !== "backlinks") || params.getAll("view").length > 1)
+      throw new WorkflowError("invalid_view", "操作参数无效", 400);
+    if (params.getAll("planWeek").length > 1 || !validDirectoryWeek(planWeek, now))
+      throw new WorkflowError("invalid_week", "请选择有效的周五日期。", 400);
+
+    if (view === "backlinks") {
+      const { items } = await weeklyBacklinks(localPreview);
+      return Response.json(backlinkDirectory(items, planWeek, now), { headers: workflowHeaders });
+    }
+
+    const snapshot = await loadWorkflowSnapshot({ allHistory: true }, localPreview);
+    const topics = new Map<string, string>();
+    const warnings: string[] = [];
+    const ids = new Set<string>();
+    for (const t of snapshot.tasks) {
+      if (t.siteDomain === "flatkey.ai" && !t.deletedAt && t.topicId) ids.add(t.topicId);
+    }
+    if (ids.size && !localPreview) {
+      try {
+        const records = await loadSavedHotspotTopics([...ids], localPreview);
+        for (const t of records) {
+          if (t.sites.some(site => site.siteDomain === "flatkey.ai")) topics.set(t.id, t.text);
+        }
+      } catch {
+        // Task status still comes from the original ledger. Only topic hints degrade.
+        warnings.push("话题关系图读取失败");
+      }
+    }
+    const data = workDirectory(snapshot, topics, planWeek, now);
+    return Response.json({ ...data, warnings }, { headers: workflowHeaders });
+  } catch (error) {
+    return workflowErrorResponse(error);
+  }
+}
