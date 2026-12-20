@@ -25,6 +25,9 @@ function isAuthorizedCron(request: NextRequest): boolean {
 export async function proxy(request: NextRequest) {
   // The loop handler verifies credentials and separates collector imports from human decisions.
   if (request.nextUrl.pathname === "/api/seo/loop" && ["GET", "POST"].includes(request.method)) return NextResponse.next();
+  if (request.nextUrl.pathname === "/api/seo/workflow/editorial" &&
+      ["GET","POST"].includes(request.method) && request.headers.has("authorization") && !request.headers.has("origin"))
+    return NextResponse.next();
   if (request.nextUrl.pathname === "/api/seo/backlinks/collection" &&
       ["GET","POST"].includes(request.method) && request.headers.has("authorization") && !request.headers.has("origin"))
     return NextResponse.next(); // Authenticated and restricted in the collection handler.

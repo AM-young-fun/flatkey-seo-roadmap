@@ -1,3 +1,4 @@
+import {editorialLabels as copy} from "./editorial-labels";
 import {executionMap,managed} from "../../scripts/lib/flatkey-weekly.cjs";
 import {pendingNewPage} from "./flatkey-target";
 import {createHash} from "node:crypto";
@@ -187,6 +188,21 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
     }
   }
   const effective=workflow?.flatkeyWeeks&&executionMap(workflow.flatkeyWeeks);
+  const settled=new Set((workflow?.flatkeyWeeks||[]).flatMap(w=>w.slots.flatMap(s=>
+    s.order?.carriedFrom?[s.order.carriedFrom+":"+s.order.id]:[])));
+  for(const w of workflow?.flatkeyWeeks||[])for(const s of w.slots) {
+    const o=s.order;
+    if(!o||o.taskId||!o.keyword||!o.pageUrl||settled.has(w.start+":"+o.id))continue;
+    const entry=identity(get(o.country,o.keyword));
+    entry.evidence.push({basis:"assignment",taskId:o.id,week:w.start,date:o.date,url:o.pageUrl});
+    plans.weeks.add(w.start);
+    entry.planned.add(o.pageUrl);
+    if(o.lane!=="refresh")entry.pendingPages.add(baseUrl(o.pageUrl));
+    setLanguage(entry,o.queryLanguage,"原词证据");
+    bind(entry,{taskId:o.id,url:o.pageUrl,language:s.language,date:o.date,version:o.draftHash||"",need:o.title,
+      state:o.state==="held"?"AI 已通过 · 待确认":o.state==="research"?copy.research:o.state==="blocked"?copy.recheck:"已排期"});
+    if(o.draftHash)entry.drafts.set(draftKey(o.id,s.language),{at:Date.parse(o.updatedAt||"")||0,reviewed:o.state==="held",url:o.pageUrl});
+  }
   const knownTasks = new Set<string>();
   const existingTasks = new Set<string>();
   for (const t of workflow?.tasks || []) {
@@ -287,7 +303,7 @@ export function activeTerm(t:Term, week:string):Term|null {
   const assignments=src.evidence.filter(p=>p.week).sort((a,b)=>a.date.localeCompare(b.date));
   const planned=assignments.filter(p=>p.week===week);
   const drafts=assignments.flatMap(p=>{
-    const task=[...src.bindings.values()].find(b=>b.taskLink && b.taskId===p.taskId && b.url===p.url);
+    const task=[...src.bindings.values()].find(b=>(b.taskLink||b.taskId.startsWith("ed-")) && b.taskId===p.taskId && b.url===p.url);
     const draft=task && src.drafts.get(draftKey(task.taskId,task.language));
     return draft?.url===p.url?[{draft,assignment:p}]:[];
   });

@@ -102,3 +102,17 @@
  .schedule table :is(th,td){padding:6px 2px;overflow-wrap:anywhere}
  .schedule td :is(a,span){display:block;width:auto;line-height:1.9}
 }
+
+.limit{background:#f7f8fc;color:var(--muted);padding:12px 16px;border-radius:10px;font-size:13px;line-height:1.7;margin-bottom:16px}
+.limit b{color:var(--ink);margin-right:10px}
+.schedule table.calendar{table-layout:fixed}
+.schedule table.calendar th:first-child{width:102px}
+.schedule table.calendar td :is(a,span){width:auto;display:inline-flex;font-size:12px;line-height:1.6;padding:3px 5px;margin:2px;border-radius:5px;gap:2px;align-items:center}
+.calendar td a{background:#f0efff;color:#5640a6}
+.calendar td a[data-lane=extra]{background:#fff4e8;color:#965013}
+.calendar td a[data-lane=refresh]{background:#eef9f5;color:#19624d}
+@media(max-width:720px){
+ .schedule table.calendar th:first-child{width:53px}
+ .schedule table.calendar td :is(a,span){width:95%;margin:2px 0;font-size:11px;justify-content:center;padding:2px}
+ .calendar svg{display:none}
+}

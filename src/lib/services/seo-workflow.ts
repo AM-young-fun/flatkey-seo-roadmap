@@ -24,7 +24,11 @@ import { reservedOriginalIdentity } from "@/lib/reserved-original-keyword";
 import { loadReservedOriginalAdmissions } from "./reserved-original-keyword";
 import { canClaimMoeBlogContinuation, moeBlogPlanId, moeBlogResearchId, moeBlogRunId, moeBlogRunStage, moeBlogTaskId } from "@/lib/moe-blog-continuation";
 
+import {agendaKind} from "../editorial-agenda";
+import type {Agenda} from "../../../scripts/lib/flatkey-weekly.cjs";
 const legacyKinds = Object.keys(WORKFLOW_SCHEMAS);
+const readKinds=[...legacyKinds,agendaKind];
+const editorial=(rows:{kind:string;payload:unknown}[])=>rows.filter(row=>row.kind===agendaKind).map(row=>row.payload as Agenda);
 const json = (value: unknown) => value as Prisma.InputJsonValue;
 function quarterContentNeedsBinding(plan: WorkflowPlan, all: WorkflowStoredRow[]) {
   const prior = all.find(row => row.kind === "plan" && row.record.id === plan.id)?.record as WorkflowPlan | undefined;
@@ -54,8 +58,9 @@ export async function loadWorkflowSnapshot(options: WorkflowSnapshotOptions = {}
   requireDatabase();
   // Keep the canonical graph intact and avoid rewriting every JSON document in
   // PostgreSQL. The explicit list response is compacted after snapshot rules run.
-  const rows = await requestRead("workflow:database", () => timedRead("database", () => prisma.seoWorkflowRecord.findMany({ where: { kind: { in: legacyKinds } }, select: { kind: true, payload: true }, orderBy: { updatedAt: "desc" } })));
-  const records = rows.map(row => ({ kind: row.kind as WorkflowKind, record: row.payload as unknown as WorkflowRecord }));
+  const rows = await requestRead("workflow:database", () => timedRead("database", () => prisma.seoWorkflowRecord.findMany({ where: { kind: { in: readKinds } }, select: { kind: true, payload: true }, orderBy: { updatedAt: "desc" } })));
+  options={...options,agendas:editorial(rows)};
+  const records = rows.filter(r=>r.kind!==agendaKind).map(row => ({ kind: row.kind as WorkflowKind, record: row.payload as unknown as WorkflowRecord }));
   if (options.operational) {
     const candidates = records.flatMap(row => {
       if (row.kind !== "task" || row.record.status !== "ready") return [];
@@ -193,8 +198,8 @@ export async function saveWorkflowMutation(input: unknown, actor: WorkflowActor,
         }
       }
     }
-    const rows = await tx.seoWorkflowRecord.findMany({ where: { kind: { in: legacyKinds } } });
-    const all = rows.map(row => ({ kind: row.kind as WorkflowKind, record: row.payload as unknown as WorkflowRecord }));
+    const rows = await tx.seoWorkflowRecord.findMany({ where: { kind: { in: readKinds } } });
+    const all = rows.filter(r=>r.kind!==agendaKind).map(row => ({ kind: row.kind as WorkflowKind, record: row.payload as unknown as WorkflowRecord }));
     const leaseTask = articleLease && all.find(row => row.kind === "task" && row.record.id === articleLease.taskId)?.record;
     const leasedArticleId = leaseTask && articleLease
       && new Date(leaseTask.recordedAt).getTime() === articleLease.scheduledFor.getTime() ? leaseTask.id : undefined;
@@ -249,7 +254,7 @@ export async function saveWorkflowMutation(input: unknown, actor: WorkflowActor,
         operation = { ...request, record: { ...rawRecord, keywordId } };
       }
     }
-    const prepared = prepareWorkflowMutation(operation, all, actor, now, leasedArticleId);
+    const prepared = prepareWorkflowMutation(operation, all, actor, now, leasedArticleId,false,editorial(rows));
     const newMaintenance = publishedMaintenanceMutationTasks(prepared.kind, prepared.record, all);
     await assertPublishedMaintenanceTasks(tx, newMaintenance, all, new Date(prepared.record.updatedAt));
     const contentTasks = quarterContentMutationTasks(prepared.kind, prepared.record, all);

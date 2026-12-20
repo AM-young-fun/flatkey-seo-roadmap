@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { attachReply, guardOpportunities, replyUpdate } from "./backlink-receipts";
+import { editorialLabels as copy } from "./editorial-labels";
 import { dueForVisit, budgetFor, canQuoteArticle, isArticleQuote, publisher, money, stages, reviewDate, submissionMethods, visitLabels, type Backlink, type BacklinkBook, type BacklinkSeed, type Stage } from "./backlink-types";
 import { seoToday, shiftDay } from "./seo-date-range";
 import { followUpOutcomes, screeningOptions, type FollowUpOutcome } from "./backlink-types";
@@ -164,7 +166,7 @@ export const collectionInput = z.strictObject({
   version: z.int().nonnegative(),
   change: z.discriminatedUnion("action", [
     z.strictObject({action: z.literal("import"), review: z.literal(true), items: z.array(proposal).min(1).max(25)}),
-    visit, compare, retain, supplement,
+    visit, compare, retain, supplement, replyUpdate,
   ]),
 });
 const changes = z.discriminatedUnion("action", [
@@ -228,6 +230,12 @@ function requireDraft(item: Backlink) {
 }
 
 export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new Date()): BacklinkBook {
+  if (typeof input==="object" && input!==null && "action" in input && input.action==="replyEvidence")
+    return attachReply(book,input,now) ?? reject(copy.mismatch);
+  return guardOpportunities(book,applyChange(book,input,now),now) ?? reject(copy.cap);
+}
+
+function applyChange(book:BacklinkBook,input:unknown,now:Date):BacklinkBook {
   const result = changes.safeParse(input);
   if (!result.success) {
     const issue = result.error.issues[0];

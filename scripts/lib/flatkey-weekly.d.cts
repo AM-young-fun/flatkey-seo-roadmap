@@ -1,21 +1,33 @@
 export const START:string;
 export const POLICY:"locale-workdays-v1";
+export const EDITORIAL:"flatkey-editorial-v2";
+export const CUTOVER:string;
+export type Order={
+ id:string;date:string;country:"US"|"ES"|"BR";index:number;lane:"regular"|"extra"|"refresh"|"tool";
+ type:string;comparison?:"model"|"competitor"|"upgrade"|"technical";title:string;keyword?:string;
+ queryLanguage?:string;pageUrl?:string;model?:string;sourceHash:string;taskId?:string;
+ state:"research"|"assigned"|"drafting"|"review"|"held"|"blocked";evidenceHash?:string;draftHash?:string;
+ originalDate?:string;carriedFrom?:string;carryHash?:string;reviewScore?:number;
+ reviewHash?:string;reason?:string;runId?:string;reviewRun?:string;updatedAt?:string;
+};
+export type Agenda={start:string;version:number;orders:Order[]};
 export type Lane="new"|"refresh"|"tool";
 type Task={siteDomain:string;kind:string;dueAt:string;id:string;country?:string|null;language?:string|null};
 type Plan={weekStart:string;status:string;taskIds:string[];id:string;targets?:unknown};
 type Publication={siteDomain:string;pageUrl:string;status:string};
-type Slot={kind:Lane;date:string;language:string;country:string;taskId:string|null};
+export function editorialSlots(start:string):Slot[];
+type Slot={lane?:Order["lane"];index?:number;order?:Order;kind:Lane;date:string;language:string;country:string;taskId:string|null};
 export type Item={taskId:string;kind:Lane;country:string;language:string;date:string|null;original:string;
  week:string;reason:string;started:boolean;completed?:string};
 export type FlatkeyWeek=ReturnType<typeof weekTemplate>&{
- policy:typeof POLICY;planIds:string[];items:Item[];releaseAllowed:false;
- summary:{new:number;refresh:number;tool:number;perKind:number;reserve:number;started:number;earlier:number};
+ policy:typeof POLICY|typeof EDITORIAL;agendaVersion?:number;planIds:string[];items:Item[];releaseAllowed:false;
+ summary:{newTarget?:number;refreshTarget?:number;regular?:number;extra?:number;readyNew?:number;readyRefresh?:number;research?:number;superseded?:number;new:number;refresh:number;tool:number;perKind:number;reserve:number;started:number;earlier:number};
 };
 export function weekTemplate(start:string):{start:string;end:string;dates:string[];slots:Slot[];toolCap:number};
 export function category(t:Task):Lane|undefined;
 export function managed(t:Task):boolean;
 export function qualification(t:Task,existing?:Set<string>):string;
 export function localeFor(t:Pick<Task,"language"|"country">):string;
-export function buildWeeks(data:{plans:Plan[];tasks:Task[];publications?:Publication[];now?:Date}):FlatkeyWeek[];
+export function buildWeeks(data:{plans:Plan[];tasks:Task[];agendas?:Agenda[];publications?:Publication[];now?:Date}):FlatkeyWeek[];
 export function executionMap(weeks:FlatkeyWeek[]):Map<string,Item>;
 export function allowedToday(t:Task,weeks:FlatkeyWeek[]|undefined,now?:Date):boolean;

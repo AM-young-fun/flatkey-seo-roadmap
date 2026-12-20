@@ -65,7 +65,8 @@ export type Quote = {
 export type Backlink = BacklinkSeed & {
   stage: Stage; owner?: string; nextDate?: string; expenses: Quote[];
   watch?: BacklinkWatch;
-  history: { at: string; label: string; note: string; outcome?: FollowUpOutcome }[];
+  opportunityWeeks?: string[];
+  history: { at: string; label: string; note: string; outcome?: FollowUpOutcome; receipt?:import('./backlink-receipts').ReplyReceipt }[];
   publication?: { url: string; anchor: string; rel: keyof typeof relLabels; date: string };
   metrics?: { visits: number; signups: number; payers: number; date: string };
 };

@@ -116,7 +116,7 @@ async function readWeeks(client, asOf) {
     const flatkeyTasks=tasks.filter(t=>t.siteDomain==='flatkey.ai');
     const gaps=Array.isArray(p?.gaps)?p.gaps:[];
     const projections=entries.map(b=>b.flatkeyWeeks?.find(w=>w.start===range.start&&w.end===range.end&&
-      w.policy==="locale-workdays-v1"&&w.releaseAllowed===false&&w.planIds?.includes(p?.id)));
+      ["locale-workdays-v1","flatkey-editorial-v2"].includes(w.policy)&&w.releaseAllowed===false&&w.planIds?.includes(p?.id)));
     const projection=projections[0];
     const consistent=projection&&projections.every(w=>JSON.stringify(w)===JSON.stringify(projection));
     if(projections.some(Boolean)&&!consistent)issues.push({code:"flatkey_schedule_changed"});
@@ -142,6 +142,7 @@ async function readWeeks(client, asOf) {
     weeks.push({...range,planId:p?.id??null,version:p?.version??null,planStatus:p?.status??null,
       weekStart:p?.weekStart??null,updatedAt:p?.updatedAt??null,targets:p?.targets??null,quarterlyContent:p?.quarterlyContent??null,
       gaps,counts:{...counts(tasks),flatkey:counts(flatkeyTasks),declared:ids.length,missing:missingTaskIds.length},
+      editorialOrders:issues.length?[]:(execution?.slots||[]).flatMap(s=>s.order&&!s.taskId?[s.order]:[]),
       flatkeyPlan:execution,scheduledFlatkeyTasks:issues.length?[]:scheduledFlatkeyTasks,
       taskIds,tasks,flatkeyTasks,missingTaskIds,issues,status:issues.length?'partial':'completed'});
   }

@@ -84,7 +84,7 @@ def execution_tasks(week):
     if week.get("start","") < "2026-12-18":
         return planned(week.get("flatkeyTasks", []))
     plan = week.get("flatkeyPlan") or {}
-    if week.get("status") != "completed" or plan.get("policy") != "locale-workdays-v1" or plan.get("releaseAllowed") is not False:
+    if week.get("status") != "completed" or plan.get("policy") not in ("locale-workdays-v1","flatkey-editorial-v2") or plan.get("releaseAllowed") is not False:
         return []
     assigned = {(i["taskId"],i.get("date"),i["kind"]) for i in plan.get("items", [])
                 if i.get("date") in plan.get("dates", []) and not i.get("reason")}
@@ -97,7 +97,7 @@ def execution_tasks(week):
 def execution_label(week):
     if week.get("start","") >= "2026-12-18" and (not week.get("flatkeyPlan") or week.get("status") != "completed"):
         return "排期待核"
-    return str(len(execution_tasks(week)))+" 项"
+    return str(len(execution_tasks(week))+len(week.get("editorialOrders", [])))+" 项"
 
 def repeated_window(root,gsc):
     # One report per run day, but a repeated GSC cutoff is not a fresh measurement.

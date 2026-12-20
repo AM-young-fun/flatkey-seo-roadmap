@@ -36,7 +36,7 @@ export function quarterContentDailyMix(quarterStart: string, dates: readonly str
   }));
 }
 
-export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: WorkflowPlan | undefined, all: WorkflowStoredRow[], dates: string[], now: Date, modern=false) {
+export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: WorkflowPlan | undefined, all: WorkflowStoredRow[], dates: string[], now: Date, modern=false,expanded=false) {
   const policy = plan.quarterlyContent, targets = plan.targets;
   if (!policy || !("cadence" in targets) || targets.cadence !== "growth") return;
   function fail(code: string, message: string): never { throw new WorkflowError(code, message); }
@@ -54,11 +54,11 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
     || !previous?.strategyAllocation && plan.strategyAllocation) {
     fail("quarter_content_legacy_allocation", "旧投入回执沿原计划保存，新的源文及重写使用独立配额");
   }
-  const daily=modern?3:5;
+  const daily=modern?3:5,refreshDaily=expanded?6:daily;
   const mix = quarterContentDailyMix(policy.quarterStart, dates,modern);
   const api = [...mix.values()].reduce((total, row) => total + row.api, 0);
   if (targets.apiBlogs !== api || targets.gpuBlogs !== dates.length * daily - api || targets.optimizedPages !== 0
-    || targets.contentRefreshPages !== dates.length * daily) fail("quarter_content_targets", "请按工作日核对 API 和 GPU 新稿分配、旧文重写名额和优化额度。");
+    || targets.contentRefreshPages !== dates.length * refreshDaily) fail("quarter_content_targets", "请按工作日核对 API 和 GPU 新稿分配、旧文重写名额和优化额度。");
   if (!isExecutableWorkflowPlan(plan.status)) return;
   if (plan.gaps.some(gap => ["apiBlogs", "gpuBlogs", "modelFitBlogs", "contentRefreshPages"].includes(gap.category)
     && (!gap.date || !mix.has(gap.date) || gap.siteDomain !== (gap.category === "modelFitBlogs" ? "modelfit.cc" : "flatkey.ai")))) {
@@ -71,7 +71,7 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
   const store = new Map(all.filter(row => row.kind === "task").map(row => [row.record.id, row.record as WorkflowTask]));
   const existingIds = new Set(plans.flatMap(committed));
   const own = plan.taskIds.flatMap(id => store.get(id) ?? []);
-  const routine = own.filter(task => !isSeoExtraCapacity(task.capacityClass) || modern && flatkeyBlog(task));
+  const routine = own.filter(task => !isSeoExtraCapacity(task.capacityClass) || modern && !expanded && flatkeyBlog(task));
   const additions = routine.filter(task => !existingIds.has(task.id));
   const publications = keywordScopePublications(all);
   const catchUps = new Map((plan.catchUpDeliveries ?? []).map(row => [row.taskId, row]));
@@ -154,7 +154,7 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
     const open = Math.max(0, daily - blogs.length);
     const apiGap = Math.min(open, Math.max(0, allowed.api - apiBlogs));
     const modelFitExpected = Math.max(5, today.filter(task => existingIds.has(task.id) && modelFitBlog(task)).length);
-    const refreshExpected = Math.max(daily, today.filter(task => existingIds.has(task.id) && flatkeyRefresh(task)).length);
+    const refreshExpected = Math.max(refreshDaily, today.filter(task => existingIds.has(task.id) && flatkeyRefresh(task)).length);
     if (gaps("apiBlogs", "flatkey.ai") !== apiGap || gaps("gpuBlogs", "flatkey.ai") !== open - apiGap
       || today.filter(modelFitBlog).length + gaps("modelFitBlogs", "modelfit.cc") !== modelFitExpected
       || today.filter(flatkeyRefresh).length + gaps("contentRefreshPages", "flatkey.ai") !== refreshExpected) {

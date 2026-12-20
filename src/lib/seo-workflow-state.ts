@@ -84,14 +84,15 @@ function maintenanceHistory(all: WorkflowStoredRow[]): Parameters<typeof mainten
 }
 
 // Keep existing records available for verification, closeout and observation.
-function flatkeySchedule(all: WorkflowStoredRow[], now:Date) {
+type EditorialWeeks=import("../../scripts/lib/flatkey-weekly.cjs").Agenda[];
+function flatkeySchedule(all: WorkflowStoredRow[], now:Date, agendas?:EditorialWeeks) {
   const plans=all.filter(row=>row.kind==="plan").map(row=>row.record as WorkflowPlan);
   const tasks=all.filter(row=>row.kind==="task").map(row=>row.record as WorkflowTask);
   const publications=keywordScopePublications(all);
-  return buildWeeks({plans,tasks,publications,now});
+  return buildWeeks({plans,tasks,publications,now,agendas});
 }
 
-function assertTask(task: WorkflowTask, previous: WorkflowTask | undefined, all: WorkflowStoredRow[], actor: WorkflowActor, now: Date, articleLeaseTaskId?: string) {
+function assertTask(task: WorkflowTask, previous: WorkflowTask | undefined, all: WorkflowStoredRow[], actor: WorkflowActor, now: Date, articleLeaseTaskId?: string,agendas?:EditorialWeeks) {
   const changingExecution = !previous || task.status !== previous.status;
   if(!task.deletedAt && seoToday(now)>=START && (managed(task) || previous && managed(previous))) {
     const starting=changingExecution && task.status==="drafting";
@@ -104,7 +105,7 @@ function assertTask(task: WorkflowTask, previous: WorkflowTask | undefined, all:
       || previous.wordLanguage && previous.wordLanguage!==task.wordLanguage
       || !previous.wordLanguage && task.wordLanguage && qualification(task));
     if(changed || starting && (!previous || !managed(previous) || qualification(task) ||
-        !allowedToday(previous,flatkeySchedule(all,now),now))) {
+        !allowedToday(previous,flatkeySchedule(all,now,agendas),now))) {
       reject("flatkey_daily_slot","请按当天已排定的原词、语言和页面领稿。");
     }
   }
@@ -658,7 +659,7 @@ function assertOptimization(value: WorkflowOptimization, previous: WorkflowOptim
   }
 }
 
-export function prepareWorkflowMutation(input: unknown, all: WorkflowStoredRow[], actor: WorkflowActor, now = new Date(), articleLeaseTaskId?: string, fromLoop = false) {
+export function prepareWorkflowMutation(input: unknown, all: WorkflowStoredRow[], actor: WorkflowActor, now = new Date(), articleLeaseTaskId?: string, fromLoop = false,agendas?:EditorialWeeks) {
   const mutation = workflowMutationSchema.parse(input), kind = ACTION_KIND[mutation.action];
   const parsed = WORKFLOW_SCHEMAS[kind].parse(mutation.record);
   const checkTimes = (value: unknown) => {
@@ -712,7 +713,7 @@ export function prepareWorkflowMutation(input: unknown, all: WorkflowStoredRow[]
     delete task.draftStartedAt;
     if(oldTask?.draftStartedAt)task.draftStartedAt=oldTask.draftStartedAt;
     else if(managed(task) && task.status==="drafting" && oldTask?.status!=="drafting")task.draftStartedAt=stamp;
-    assertTask(task, oldTask, all, actor, now, articleLeaseTaskId);
+    assertTask(task, oldTask, all, actor, now, articleLeaseTaskId,agendas);
   }
   if (kind === "plan") {
     const plan = record as WorkflowPlan, prior = previous as WorkflowPlan | undefined;
@@ -762,7 +763,7 @@ function isCodexTrackedTask(task: WorkflowTask) {
 }
 
 type BoardDates = { preset: ListDatePreset; customRange: DateRange };
-export type WorkflowSnapshotOptions = { week?: string; pageUrl?: string; allHistory?: boolean; operational?: boolean; workList?: boolean; boardDates?: BoardDates;
+export type WorkflowSnapshotOptions = { agendas?:EditorialWeeks;week?: string; pageUrl?: string; allHistory?: boolean; operational?: boolean; workList?: boolean; boardDates?: BoardDates;
   reservedOriginalAdmissions?: ReadonlyMap<string, ReservedOriginalIdentity> };
 
 function workBoardPlan(plans: WorkflowPlan[], tasks: WorkflowTask[], dates: BoardDates, today: string): WorkflowWorkBoardPlan | undefined {
@@ -826,7 +827,7 @@ export function workflowSnapshot(all: WorkflowStoredRow[], options: WorkflowSnap
   }
   // Read all Monday buckets once. Expose only the effective slot IDs and dates,
   // never a modified copy of the signed plan or a second set of task records.
-  const schedule=options.pageUrl?[]:flatkeySchedule(all,now);
+  const schedule=options.pageUrl?[]:flatkeySchedule(all,now,options.agendas);
   const flatkeyWeeks=options.allHistory||options.operational?schedule:schedule.filter(w=>
     w.start<=shiftWorkflowDay(weekStart,6)&&w.end>=weekStart);
   const snapshot = { flatkeyWeeks, weekStart, weekEnd: shiftWorkflowDay(weekStart, 6), plan: plans[0] ?? null, approvals, tasks, publications, historicalImports, optimizations, issues, runs, storage, generatedAt: now.toISOString(), summary: {

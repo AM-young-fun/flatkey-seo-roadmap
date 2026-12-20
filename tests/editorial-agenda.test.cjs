@@ -1,0 +1,134 @@
+const test=require("node:test"),assert=require("node:assert/strict");
+require("./register-ui-modules.cjs");
+const {buildWeeks,allowedToday,editorialSlots,executionMap}=require("../scripts/lib/flatkey-weekly.cjs");
+const {prepareAgenda}=require("../src/lib/editorial-agenda.ts");
+const {workflowSnapshot}=require("../src/lib/seo-workflow-state.ts");
+const {workDirectory,backlinkDirectory}=require("../src/lib/work-directory.ts");
+const {buildLibrary,activeTerm}=require("../src/lib/keyword-library.ts");
+const {changeBacklinkBook,collectionInput}=require("../src/lib/backlinks.ts");
+const {guardOpportunities,currentReply,visibleReply}=require("../src/lib/backlink-receipts.ts");
+const now=new Date("2026-12-20T21:00:00+08:00"),mon=new Date("2026-12-21T10:16:00+08:00");
+const start="2026-12-18",date="2026-12-21";
+const t={siteDomain:"flatkey.ai",kind:"blog",id:"original",title:"original",keyword:"gateway API",country:"US",language:"en",
+ pageUrl:"https://flatkey.ai/blog/first",dueAt:date+"T10:15:00+08:00",status:"ready",weekStart:date,source:"automation",dependencies:[]};
+const plan={id:"test-plan",version:53,taskIds:[t.id],weekStart:date,status:"scheduled",targets:{cadence:"growth",executionRange:{start,end:"2026-12-24"}}};
+const graph={plans:[plan],tasks:[t],publications:[]};
+const req={version:0,start,planId:plan.id,planVersion:53,action:"replace",requestId:"preview"};
+const order={id:"ed-source",date,country:"US",index:0,lane:"regular",title:"Comparison question",type:"comparison",comparison:"competitor",
+ state:"research",sourceHash:"a".repeat(64)};
+const orders=[order];
+const prepare=(list,input,clock=now)=>prepareAgenda(input,list,graph,clock);
+test("rebuilds working days including holiday and partial weeks without changing originals",()=>{
+ assert.equal(editorialSlots(start).length,60);
+ assert.equal(editorialSlots("2026-12-25").length,75);
+ assert.equal(editorialSlots("2027-01-01").length,60);
+ assert.equal(editorialSlots("2027-02-05").length,0);
+ const list=editorialSlots(start).map(({date,lane,index,country},i)=>({...order,title:"question "+i,id:"ed-"+i,date,lane,index,country,
+  model:"model",...(lane==="refresh"?{keyword:"raw "+i,pageUrl:"https://flatkey.ai"+({US:"",ES:"/es",BR:"/pt"})[country]+"/blog/old-"+i}:{})}));
+ const saved=prepare([],{...req,orders:list});
+ const before=structuredClone(graph);
+ const weeks=buildWeeks({...graph,agendas:[saved],now});
+ assert.equal(weeks[0].summary.regular,12);
+ assert.equal(weeks[0].summary.extra,24);assert.equal(weeks[0].summary.refresh,24);assert.equal(weeks[0].summary.readyRefresh,0);
+ assert.equal(executionMap(weeks).get(t.id).reason,"superseded");
+ assert(!allowedToday(t,weeks,mon));
+ assert.deepEqual(graph,before);
+ const input=[{kind:"task",record:t},{kind:"plan",record:plan}];
+ const snap=workflowSnapshot(input,{allHistory:true,agendas:[saved]},"database",now);
+ const work=workDirectory(snap,new Map(),start,now);
+ assert.equal(work.rows.filter(r=>r.editorial).length,60);
+ assert(!work.rows.some(r=>r.id===t.id));
+ const library=buildLibrary([],{targets:[],asOf:null},snap);
+ const terms=Array.from(library.terms.values()).filter(r=>activeTerm(r,start));
+ assert.equal(terms.length,24);
+ assert(!terms.some(t=>t.text.startsWith("question")));
+ assert(!workflowSnapshot(input,{operational:true,agendas:[saved]},"database",mon).tasks.some(r=>r.id===t.id));
+});
+test("scheduled original must match its stored country, verbatim query, URL and actual date",()=>{
+ const bound={...order,taskId:t.id,state:"assigned",pageUrl:t.pageUrl,keyword:t.keyword};
+ const saved=prepare([],{...req,orders:[bound]});
+ assert(allowedToday(t,buildWeeks({...graph,agendas:[saved],now}),mon));
+ assert.throws(()=>prepare([],{...req,orders:[{...bound,keyword:"rewritten"}]}));
+ for(const patch of [{date:"2026-12-20"},{date:"2026-12-18"},{country:"JP"},{lane:"extra"},{state:"held"},{lane:"refresh",index:3},{index:3},{comparison:undefined},{title:"private@example.net"}])
+   assert.throws(()=>prepare([],{...req,orders:[{...order,...patch}]}));
+ assert.throws(()=>prepare([],{...req,orders:[order,order]}));
+ assert.throws(()=>prepare([],{...req,orders,planVersion:54}),{code:"agenda_conflict"});
+});
+test("claim fencing, evidence, independent review and permanent publication hold",()=>{
+ const saved=prepare([],{...req,orders});
+ const claim={action:"claim",start,id:order.id,version:1,requestId:"first",runId:"author",queryLanguage:"en",keyword:"raw API query",pageUrl:"https://flatkey.ai/blog/new",
+ evidenceHash:"b".repeat(64),sourceHash:order.sourceHash,checkedAt:mon.toISOString(),localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true};
+ const advance=(op,prev)=>prepare([prev],op,mon);
+ assert.throws(()=>prepare([saved],claim,now));
+ for(const patch of [{queryLanguage:"pt"},{pageUrl:"https://flatkey.ai/es/blog/test"},{sourceHash:"d".repeat(64)},{uniqueIntent:false}])
+  assert.throws(()=>advance({...claim,...patch},saved));
+ const active=advance(claim,saved);
+ assert.throws(()=>advance(claim,active),{code:"agenda_conflict"});
+ assert.throws(()=>advance({...req,version:2,orders},active));
+ const review={action:"review",start,id:order.id,version:2,requestId:"draft",runId:claim.runId,draftHash:"d".repeat(64),evidenceHash:claim.evidenceHash};
+ const ready=advance(review,active);
+ const hold={...review,version:3,requestId:"hold",action:"hold",reviewHash:"e".repeat(64),reviewRun:"reviewer",score:94,checksPassed:true,independentAI:true};
+ for(const patch of [{score:89},{reviewRun:claim.runId},{draftHash:"f".repeat(64)},{checksPassed:false},{action:"publish"}])
+   assert.throws(()=>advance({...hold,...patch},ready));
+ const done=advance(hold,ready);
+ assert.equal(done.orders[0].state,"held");
+ assert.equal(buildWeeks({...graph,agendas:[done],now:mon})[0].releaseAllowed,false);
+});
+const event={label:"已回复",at:"2026-12-18T02:10:00Z",note:"private raw mailbox note"};
+const item={id:"ref-1",name:"example",stage:"replied",channel:"editorial",market:"US",sourceUrl:"https://example.org/a",
+ keyword:"api price",targetUrl:"https://flatkey.ai/blog/price",category:"gateway",expenses:[],history:[event]};
+const op={action:"replyEvidence",id:item.id,keyword:item.keyword,market:item.market,sourceUrl:item.sourceUrl,targetUrl:item.targetUrl,loggedAt:event.at,
+ receipt:{kind:"human",proof:"c".repeat(64),receivedAt:"2026-12-17T12:00:00Z",excerpt:"It costs $32.",quote:"$32",currencyUnspecified:true}};
+test("only allowlisted redacted snippets attach to current events, no duplicate send or contact change",()=>{
+ const book={items:[item]};
+ const result=changeBacklinkBook(book,op,now);
+ assert.equal(changeBacklinkBook(result,op,now),result);
+ assert.equal(result.items[0].stage,item.stage);
+ assert.equal(visibleReply(result.items[0]).excerpt,"It costs $32.");
+ const dir=backlinkDirectory(result.items,"all",now);
+ assert.equal(dir.rows[0].replyDate,"2026-12-17");
+ assert(!JSON.stringify(dir).match(/private raw|cccccccc/));
+ for(const receipt of [{kind:"auto"},{excerpt:"contact me at me@example.org"},{excerpt:"https://mail.google.com/secret"},{quote:"$123"}])
+   assert.throws(()=>changeBacklinkBook(book,{...op,receipt:{...op.receipt,...receipt}},now));
+ for(const patch of [{id:"other"},{market:"BR"},{keyword:"different"},{targetUrl:"https://flatkey.ai/models/example"}])
+   assert.throws(()=>changeBacklinkBook(book,{...op,...patch},now));
+ assert(!currentReply({...item,history:[{label:"待准备"},event]}));
+ assert(collectionInput.safeParse({version:2,change:op}).success);
+ assert(!collectionInput.safeParse({version:2,change:{...op,send:true}}).success);
+});
+test("two per Friday week across countries and channels, history cannot be erased by closing",()=>{
+ const empty={items:[]};
+ const added={items:["US","BR","ES"].map((market,i)=>({...item,market,stage:"pending",id:"ref"+i}))};
+ assert(!guardOpportunities(empty,added,mon));
+ const two=guardOpportunities(empty,{items:added.items.slice(0,2)},mon);
+ const closed={items:two.items.map(i=>({...i,stage:"closed"}))};
+ const third={items:[...closed.items,added.items[2]]};
+ assert(!guardOpportunities(closed,third,mon));
+ assert(guardOpportunities(closed,third,new Date("2026-12-25T10:35:00+08:00")));
+ assert(guardOpportunities(closed,{items:[...closed.items,item]},mon));
+});
+
+test("only fresh unclaimed research carries over with its original key and counts once",()=>{
+ const saved=prepare([],{...req,orders});
+ const next={...plan,id:"next-plan",weekStart:"2026-12-28",taskIds:[],targets:{...plan.targets,executionRange:{start:"2026-12-25",end:"2026-12-31"}}};
+ const full={...graph,plans:[plan,next]},clock=new Date("2026-12-24T14:20:00+08:00");
+ const carry={from:start,version:1,id:order.id,date:"2026-12-25",index:0,sourceHash:order.sourceHash,carryHash:"7".repeat(64),checkedAt:clock.toISOString(),intentStillCurrent:true};
+ const op={...req,start:carry.date,orders:[],planId:next.id,carry:[carry]};
+ const rolled=prepareAgenda(op,[saved],full,clock);
+ assert.equal(rolled.orders[0].originalDate,order.date);
+ assert.equal(saved.orders[0].date,order.date);
+ for(const patch of [{date:date},{index:3},{intentStillCurrent:false},{version:2},{checkedAt:mon.toISOString()}])
+  assert.throws(()=>prepareAgenda({...op,carry:[{...carry,...patch}]},[saved],full,clock));
+ assert.throws(()=>prepareAgenda(op,[{...saved,orders:[{...order,state:"drafting"}]}],full,clock));
+ assert.throws(()=>prepareAgenda({...op,orders:[{...order,date:carry.date,id:"ed-wrong",title:"Another article"}]},[saved],full,clock));
+ const snap=workflowSnapshot([{kind:"task",record:t},...full.plans.map(record=>({kind:"plan",record}))],{allHistory:true,agendas:[saved,rolled]},"database",clock);
+ const list=workDirectory(snap,new Map(),"all",clock).rows.filter(r=>r.id===order.id);
+ assert.equal(list.length,1);assert(list[0].carried);assert.equal(list[0].original,order.date);
+});
+test("no new outreach slots on weekends or duplicate admissions across weeks",()=>{
+ const blank={items:[]},after={items:[{...item,stage:"pending"}]};
+ assert(!guardOpportunities(blank,after,new Date("2026-12-26T12:00:00+08:00")));
+ const saved=guardOpportunities(blank,after,mon);
+ const approved=guardOpportunities(saved,{items:saved.items.map(i=>({...i,stage:"approved"}))},new Date("2026-12-25T12:00:00+08:00"));
+ assert.deepEqual(approved.items[0].opportunityWeeks,[start]);
+});

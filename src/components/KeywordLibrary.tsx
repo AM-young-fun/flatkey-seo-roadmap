@@ -112,7 +112,7 @@ function Placements({r}:{r:Detail}){
           {r.placements.filter(item=>item.url===g.url).slice(0,5).map(item=><div className={s.placement} key={item.id}>
             <Link prefetch={false} href={linkUrl(r,item.id,g.url||"unknown")}>{item.name} <ArrowUpRight size={13}/></Link>
             <span>{item.status}</span>
-            <small>{item.reply==="human"?item.replySummary||"对方已回复":item.reply==="auto"?"自动回复":"暂无回信记录"} {item.replyDate}</small>
+            <small>{item.reply==="human"?item.replySummary||"对方已回复":item.reply==="auto"?item.replySummary||"自动回复":"暂无回信记录"} {item.replyDate}</small>
           </div>)}
         </>}
       </section>)}
