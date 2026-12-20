@@ -13,7 +13,7 @@ Module._load = function(name, parent, ...args) {
   if (parent?.filename.endsWith("/SeoWorkWorkspace.tsx")) {
     if (name === "./useSeoCountry") return { useSeoCountry: () => ["all"] };
     if (name === "./UiSelect") return { UiSelect: () => null };
-    if (name === "./useSeoAnalytics") return { useSeoRead: url => {
+    if (name === "./useSeoAnalytics") return { shanghaiStamp: value=>value, useSeoRead: url => {
       if (url?.includes("workList=1")) listRequest = new URLSearchParams(url.split("?")[1]);
       return { data: url?.includes("taskId=") ? detail : null };
     } };
@@ -109,4 +109,38 @@ test("explicit date selections and the legacy next-week link survive follow-up f
   assert.equal(params.get("range"),"custom");
   assert.equal(params.get("rangeStart"),"2026-12-11");
   assert.equal(params.get("rangeEnd"),"2026-12-17");
+});
+
+test("the full task page never offers a planned destination as a live page or a preview",()=>{
+  const pageUrl="https://flatkey.ai/blog/uncensored-llm-api";
+  const order={id:"assigned",siteDomain:"flatkey.ai",kind:"blog",pageType:"blog",keyword:"uncensored llm api",pageUrl,
+    title:"API",country:"US",language:"en",status:"ready",dueAt:"2026-12-22T14:15:00+08:00",dependencies:[],
+    evidence:[{label:"target",url:pageUrl+"#section"}],nextAction:"Legacy instruction",acceptanceCriteria:["Legacy check"],
+    artifactUrl:pageUrl+"?preview=1",brief:{plan:"Legacy plan",reason:"Verified need"}};
+  const show=(patch={},publications=[])=>{
+    detail={task:{...order,...patch},dependencies:[],approvals:[],publications,optimizations:[]};
+    return renderToStaticMarkup(React.createElement(WorkTaskPage,{taskId:order.id,listHref:"/work"}));
+  };
+  const receipt={taskId:order.id,siteDomain:"flatkey.ai",pageUrl,status:"verified",publishedAt:"2026-06-01T00:00Z"};
+  for(const change of [{pageUrl:"https://flatkey.ai/models/example"},{taskId:"other"},{status:"draft"},{publishedAt:"2999-12-01T00:00Z"}]) {
+    const html=show({},[{...receipt,...change}]);
+    assert.ok(html.includes("计划页 · 尚未验收"));
+    assert.ok(html.includes("仅制稿"));
+    assert.ok(html.includes("等待发布指令"));
+    assert.ok(html.includes("Verified need"));
+    assert.ok(!html.includes('href="'+pageUrl));
+    assert.doesNotMatch(html,/查看已上线页面数据/);
+    assert.match(html,/<details[^>]*><summary>原单方案与验收要求（历史记录）<\/summary>[^]*?Legacy check<\/li><\/ul><\/details>/);
+    assert.match(html,/<summary>原始执行指令（历史记录）<\/summary>[^]*?Legacy instruction/);
+  }
+  const preview="https://staging-website.flatkey.ai/blog/uncensored-llm-api";
+  assert.ok(show({artifactUrl:preview}).includes('href="'+preview+'"'));
+  for(const html of [show({},[receipt]),show({status:"verified"}),show({kind:"optimization"}),show({siteDomain:"other.ai"})]) {
+    assert.ok(html.includes('href="'+pageUrl+'"'));
+    assert.ok(html.includes("查看已上线页面数据"));
+    assert.doesNotMatch(html,/计划页 · 尚未验收/);
+  }
+  const tool=show({kind:"landing",pageType:"tool",pageUrl:"https://flatkey.ai/tools/budget",artifactUrl:null,evidence:[]});
+  assert.match(tool,/先提交测试预览/);
+  assert.doesNotMatch(tool,/href="https:\/\/flatkey.ai\/tools\/budget|查看已上线页面数据|仅制稿/);
 });

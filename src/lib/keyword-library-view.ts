@@ -1,7 +1,7 @@
 import { backlinkIndex, exactTarget, backlinkStages, linkKey, linkStage, linkSummary } from "./directory-view";
 import type { DirectoryRow } from "./work-directory";
 import { countryLabel } from "./keyword-topics";
-import { activeTerm, primaryUrls, dimensionKeys, hasHeat, sum, termLabel, trend, type Dimension, type Library, type Stage, type Term } from "./keyword-library";
+import { activeTerm, baseUrl, primaryUrls, dimensionKeys, hasHeat, sum, termLabel, trend, type Dimension, type Library, type Stage, type Term } from "./keyword-library";
 import { seoToday, shiftDay, validRange, workWeekDateRange } from "./seo-date-range";
 
 const markets = ["US","ES","BR"];
@@ -108,6 +108,7 @@ function urlInfo(url:string) {
 }
 function detail(t: Term,active:boolean) {
   const source=t.source, bound=primaryUrls(source);
+  const targetInfo=(url:string)=>({...urlInfo(url),planned:!!source?.pendingPages.has(baseUrl(url))});
   const pages = Array.from(t.pages,([url,rows])=>({
     ...urlInfo(url),target:bound.has(url),stats:rows.get(url) || null,
     fragments:[...rows].filter(([v])=>v!==url).map(([v,stats])=>({...urlInfo(v),stats})),
@@ -115,12 +116,12 @@ function detail(t: Term,active:boolean) {
   const ranks = [...source?.ranks||[]].sort((a,b)=>Date.parse(b.checkedAt)-Date.parse(a.checkedAt));
   const related=new Set([...(source?.planned||[]),...(source?.delivered||[])]);
   for (const url of bound) related.delete(url);
-  return { ...visibleSeries(t), pages, boundPages:[...bound].map(urlInfo), related:[...related].map(urlInfo),
+  return { ...visibleSeries(t), pages, boundPages:[...bound].map(targetInfo), related:[...related].map(targetInfo),
     evidence:active?(source?.evidence||[]).map(p=>({...p,url:urlInfo(p.url).url})):[],
     ranks:ranks.map(r=>({...r,url:r.url?urlInfo(r.url).url:""})),
     languages:[...source?.languages||[]], languagesFrom:[...source?.languagesFrom||[]],
     configured:[...source?.catalogLanguages||[]], topics:Array.from(source?.topicNames||[],([id,name])=>({id,name})),
-    bindings:Array.from(source?.bindings.values()||[],b=>({...b,url:b.url?urlInfo(b.url).url:""})),
+    bindings:Array.from(source?.bindings.values()||[],b=>({...b,...(b.url?targetInfo(b.url):{url:"",hidden:false,planned:false})})),
     taskIds:[...source?.termIds||[]] };
 }
 // Keep outreach history attached to its actual destination. A matching query
@@ -135,7 +136,7 @@ function destinations(t: Term, rows: DirectoryRow[]) {
     groups.get(url)!.push(row);
   }
   return [...groups].map(([url,items])=>({
-    url, bound:own.has(url),planned:!!t.source?.planned.has(url)&&!t.source?.delivered.has(url),
+    url, bound:own.has(url),planned:!!t.source?.pendingPages.has(url),
     statuses:linkSummary(items),total:items.length,live:items.filter(row=>linkStage(row)==="live").length,
   }));
 }
