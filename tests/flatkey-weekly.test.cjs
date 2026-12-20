@@ -173,3 +173,19 @@ test("a draft started two weeks later stays attached to its own day and a time-l
  assert.equal(weeks.flatMap(w=>w.items).filter(i=>i.date&&i.taskId==="late").length,1);
  assert.equal(executionMap(weeks).get("fresh").date,"2027-01-05");
 });
+
+test("work schedule links only admitted tools and keeps parked draft URLs non-clickable",()=>{
+ const tasks=[tool("budget"),tool("other"),tool("reserve"),delivery("refresh","2026-12-21","US",{kind:"optimization"})];
+ const snap=workflowSnapshot(rows([plan(friday,tasks)],tasks),{allHistory:true},"database",now);
+ const list=workDirectory(snap,new Map(),friday,now);
+ assert.deepEqual(list.schedule.tools,["budget","other"].map(id=>({id,keyword:id,date:"2026-12-21"})));
+ assert.equal(list.schedule.summary.tool,list.schedule.tools.length);
+ assert.equal(list.rows.find(row=>row.id==="budget").plannedTarget,true);
+ assert.ok(!list.rows.find(row=>row.id==="refresh").plannedTarget);
+ const archive=workDirectory(snap,new Map(),"all",now);
+ assert.equal(archive.rows.find(row=>row.id==="reserve").plannedTarget,true);
+ for (const tool of list.schedule.tools) {
+   const view=directoryView(list,new URLSearchParams({stage:"all",record:tool.id}));
+   assert.ok(view.rows.some(row=>row.id===tool.id));
+ }
+});

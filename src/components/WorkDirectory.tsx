@@ -121,7 +121,7 @@ function Rows({work,rows}:{work:boolean;rows:DirectoryRow[]}) {
         <td data-name="关键词">{work||!r.keyword?<span dir="auto">{r.keyword||"未绑定原词"}</span>:
           <button dir="auto" className={d.term} title="查看这个原词的全部外链"
             onClick={e=>{e.stopPropagation();selectTerm(r.country,r.keyword)}}>{r.keyword}</button>}
-          {work?<small>{r.queryLanguage||"语种待核"} · {r.intent}</small>:r.keywords.length>1&&<small>另有 {r.keywords.length-1} 个原词</small>}</td>
+          {work?<small>{r.queryLanguage?"原词 "+r.queryLanguage:"原词语种待核"}{r.locale&&r.locale!=="待核"&&" · 页面 "+r.locale} · {r.intent}</small>:r.keywords.length>1&&<small>另有 {r.keywords.length-1} 个原词</small>}</td>
         {work?<><td>{market(r.country)}<small>{r.business}</small></td>
           <td>{r.date||"未排期"}{r.carried&&<small>从 {r.original} 顺延</small>}</td>
           <td>{status}</td></>:<>
@@ -142,6 +142,7 @@ function Rows({work,rows}:{work:boolean;rows:DirectoryRow[]}) {
 function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;current:string}) {
   const {summary,dates,slots,start,end,toolCap}=plan;
   const targets=[["US","英语"],["ES","西语"],["BR","葡语"]];
+  const recordHref=(id:string)=>"/work?"+new URLSearchParams({planWeek:start,stage:"all",record:id});
   const label=(date:string)=>["周日","周一","周二","周三","周四","周五","周六"][new Date(date).getUTCDay()];
   const dayLabel=(date:string)=>date.slice(5).replace("-",".")+" "+label(date);
   return <details className={d.schedule}>
@@ -157,13 +158,16 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
       <p>{start} 至 {end} · 北京时间。每个工作日每种语言各 1 篇新稿、最多 1 篇重写，热点和加推共用名额。新工具全站每周最多 2 个。</p>
       <table aria-label="三语每日制稿排期"><thead><tr><th>工作日</th>{targets.map(([code,name])=><th key={code}>{name}</th>)}</tr></thead>
         <tbody>{dates.map(date=><tr key={date}><th scope="row">{dayLabel(date)}</th>
-          {targets.map(([country])=><td key={country}>{slots.filter(i=>i.country===country&&i.date===date).map(i=>{
+          {targets.map(([country,language])=><td key={country}>{slots.filter(i=>i.country===country&&i.date===date).map(i=>{
             const kind=i.kind==="new"?"新稿":"重写";
-            return i.taskId?<Link key={kind} prefetch={false} href={"/work/"+encodeURIComponent(i.taskId)+"?planWeek="+start}>
+            return i.taskId?<Link key={kind} prefetch={false} href={recordHref(i.taskId)}
+              aria-label={dayLabel(date)+" "+language+" "+kind}>
               {kind} <ArrowUpRight size={12}/></Link>:<span key={kind}>{kind}待补</span>;
           })}</td>)}
         </tr>)}</tbody>
       </table>
+      {plan.tools?.map(tool=><p key={tool.id}><strong>新工具</strong> · {dayLabel(tool.date)} · <Link prefetch={false}
+        href={recordHref(tool.id)}><bdi>{tool.keyword}</bdi> <ArrowUpRight size={12}/></Link></p>)}
       <p>空缺 {summary.perKind-summary.new} 篇新稿、{summary.perKind-summary.refresh} 篇重写。复核任务单列。
         {summary.earlier>0&&<>已提前完成的 {summary.earlier} 项不占本周名额。</>}
         {summary.reserve>0&&<>{summary.reserve} 项候补按原单顺延。</>}</p>

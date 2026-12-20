@@ -1,3 +1,4 @@
+import {pendingNewPage} from "./flatkey-target";
 import {retiredBinding} from "../../scripts/lib/backlink-destination.cjs";
 import {executionMap,managed,type FlatkeyWeek} from "../../scripts/lib/flatkey-weekly.cjs";
 import type { ReviewSnapshot } from "./flatkey-editorial";
@@ -25,7 +26,9 @@ export type DirectoryRow = Association & {
 export type DirectoryData = {
   view: "work" | "backlinks"; rows: DirectoryRow[]; total: number; menu: string[];
   current: string; planWeek: string; warnings: string[];
-  schedule?:Pick<FlatkeyWeek,"start"|"end"|"dates"|"toolCap"|"summary"|"slots">;
+  schedule?:Pick<FlatkeyWeek,"start"|"end"|"dates"|"toolCap"|"summary"|"slots">&{
+    tools:{id:string;date:string;keyword:string}[];
+  };
 };
 
 function publicUrl(raw?: string) {
@@ -142,7 +145,9 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
       id: r.id, name: task?.title || r.name, keyword, keywords: keyword.trim() ? [keyword] : [],
       country, business: labels.category, topic: labels.topic, intent: labels.intent, action,
       ...(r.kind==="effect"||task?.kind==="review"||task?.loopWork?.group==="delivery"?{verification:true}:{}),
-      ...(assigned?.date&&!assigned.reason ? {executionWeek:assigned.week, plannedTarget:assigned.kind!=="refresh"} : {}),
+      ...(assigned?.date&&!assigned.reason ? {executionWeek:assigned.week} : {}),
+      ...(task && r.kind==="keyword" && pendingNewPage(task) && !assigned?.completed &&
+        assigned?.reason!=="existing" && r.level!=="done" ? {plannedTarget:true} : {}),
       status: r.status, done: r.level === "done", archived: r.level === "archived",
       date: r.date, original: r.original, carried: r.carried, queryLanguage: r.queryLanguage,
       locale: r.locale, url: publicUrl(r.url),
@@ -150,7 +155,10 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
     });
   }
   const schedule=selected&&{start:selected.start,end:selected.end,dates:selected.dates,slots:selected.slots,
-    toolCap:selected.toolCap,summary:selected.summary};
+    toolCap:selected.toolCap,summary:selected.summary,
+    tools:selected.items.flatMap(item=>item.kind==="tool" && item.date && tasks.has(item.taskId)
+      ? [{id:item.taskId,date:item.date,keyword:tasks.get(item.taskId)!.keyword||tasks.get(item.taskId)!.title}]:[])
+      .sort((a,b)=>a.date.localeCompare(b.date))};
   return { view: "work", ...(schedule?{schedule}:{}), rows, total: rows.length, menu: menu(window.current, dates, planWeek),
     current: window.current, planWeek, warnings: [] };
 }

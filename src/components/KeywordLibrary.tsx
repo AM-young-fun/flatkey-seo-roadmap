@@ -161,7 +161,8 @@ function GroupTable({rows,view,open}:{rows:Group[];view:Result["view"];open:(g:G
 function Metrics({stats}:{stats:Measure|null}){
   return <>{stats?<small>展示 {fmt(stats.impressions)} · 点击 {fmt(stats.clicks)} · CTR {ctr(stats)} · 平均位置 {pos(stats.position)}</small>:<small>没有可见统计行</small>}</>;
 }
-function PageLink({item}:{item:{url:string;hidden?:boolean}}){
+function PageLink({item}:{item:{url:string;hidden?:boolean;planned?:boolean}}){
+  if(item.planned)return <><small>计划页 · 尚未验收</small><div><code>{item.url}</code></div></>;
   return <><SeoAnchor target="_blank" rel="noreferrer" href={item.url}>{item.url} <ArrowUpRight size={13}/></SeoAnchor>{item.hidden&&<small>参数或段落内容已隐藏</small>}</>;
 }
 function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Change}){
@@ -192,15 +193,15 @@ function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Chan
     <h3>计划与交付</h3>
     {[...new Set(r.evidence.map(item=>({assignment:"已指派",plan:"已纳入周计划",inventory:"已核实线上页面",publication:"已验收发布",history:"历史发布记录",review:"审核通过"})[item.basis]))].map(label=><p key={label}>{label}</p>)}
     {!r.boundPages.length&&<p>尚未绑定目标页。</p>}
-    {r.boundPages.map((u,i)=><div key={i}><small>目标页</small><PageLink item={u}/></div>)}
+    {r.boundPages.map((u,i)=><div key={i}>{!u.planned&&<small>目标页 </small>}<PageLink item={u}/></div>)}
     {!!r.related.length&&<details className={s.binding}><summary>词库中另有 {r.related.length} 个相关网址</summary>
       {r.related.map((u,i)=><div key={i}><PageLink item={u}/></div>)}</details>}
     {r.bindings.map((b,i)=><section key={i} className={s.binding}>
-      <b>{b.previous?"历史版本 · ":""}{b.state}</b> · {b.language||"页面语种待核"} {b.date&&" · "+b.date.slice(0,10)}
+      <b>{b.previous?"历史版本 · ":""}{b.state}</b> · {b.language||"页面语种待核"} {b.date&&(b.planned&&b.taskLink?" · 原定 ":" · ")+b.date.slice(0,10)}
       {b.need&&<p dir="auto">{b.need}</p>}
       {b.taskId&&(!b.taskLink?<p>{b.taskId}</p>:
         <Link prefetch={false} href={"/work/"+encodeURIComponent(b.taskId)+(week?"?planWeek="+encodeURIComponent(week):"")}>{b.taskId} <ArrowUpRight size={13}/></Link>)}
-      {b.url&&<div><PageLink item={{url:b.url}}/></div>}
+      {b.url&&!r.boundPages.some(u=>u.url===b.url&&u.planned)&&<div><PageLink item={b}/></div>}
       {b.version&&<small>版本 {b.version}</small>}
     </section>)}
     {r.taskIds.filter(id=>!linked.has(id)).map(id=><p key={id}>{id}</p>)}
@@ -225,7 +226,7 @@ function Rules({data}:{data:Result}){
     <h2>制作状态</h2>
     <p>待处理只计所选周已排期、尚未完成的关键词。已制作包含各周已上线的内容和独立审核通过的稿件。每个国家的同一原词只计一次，已有成果的词归入已制作。切换周次只改变待处理范围。</p>
     <h3>外链进度</h3>
-    <p>按国家和原词精确关联。数字代表外链条数，筛选框里的数字代表关键词数。一个词可以同时有多种外链状态。自动回复与对方直接回复分开统计。</p>
+    <p>按国家、原词和目标网址精确关联。同词其他页的记录单列，投稿或收到回复后仍需验收才计入已上线。数字代表外链条数，筛选框里的数字代表关键词数。一个词可以同时有多种外链状态。自动回复与对方直接回复分开统计。</p>
     <h3>怎样判断热门</h3>
     <p>火焰旁的数字是组内符合任一热门条件的原词数。同一词在同一市场只计一次。</p>
     <h3>展示升温</h3><p>上周至少 20 次展示，本周至少 50 次。净增至少 30 次，且增幅至少 50%。</p>

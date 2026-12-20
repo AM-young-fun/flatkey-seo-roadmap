@@ -425,8 +425,40 @@ test("a planned blog never inherits same-word outreach to an existing model",()=
  assert.equal(read({links:"other"}).total,1);assert.equal(read({links:"none"}).total,1);
  assert.equal(read({links:"live"}).total,0);assert.equal(read({links:"any"}).total,0);
  const detail=read({entry:row.id}).detail;
+ assert.equal(detail.boundPages[0].planned,true);
+ assert.equal(detail.bindings[0].planned,true);
+ assert.equal(detail.bindings[0].date,"2026-12-18");
+ assert.deepEqual(detail.linkPages.map(g=>g.planned),[true,false]);
  assert.deepEqual(detail.linkPages.map(g=>[g.url,g.bound,g.total,g.live]),[[blog,true,0,0],[model,false,2,1]]);
  const extra=read({links:"submitted"},[...rows,{...rows[0],id:"three",url:blog}]);
  assert.deepEqual(extra.rows[0].links,[{label:"已投稿",count:1}]);
  assert.equal(extra.rows[0].otherLinks,2);
+});
+
+test("planned URLs, approved drafts, live pages and updates retain independent link status",()=>{
+ const task=job("article"), query=task.keyword, other="https://flatkey.ai/blog/other";
+ const src={...source,targets:[{...target,country:"US",keyword:query,pageState:"planned",plannedUrls:[task.pageUrl,other]}],
+   plans:[schedule("2026-12-18",[task.id])]};
+ const inspect=(t=task,publications=[],opt=src)=>{
+  const data=buildLibrary(days(),opt,{tasks:[t],publications});
+  return view(data,"entry="+data.terms[0].id).detail;
+ };
+ const plan=inspect();
+ assert.equal(plan.related[0].planned,true);
+ assert.equal(plan.boundPages[0].planned,true);
+ assert.equal(inspect({...task,status:"approved"}).bindings[0].planned,true);
+ assert.equal(inspect(task,[published(task.id,{publishedAt:"2999-01-01T00:00:00Z"})]).boundPages[0].planned,true);
+ const otherDelivery=inspect(task,[published(task.id,{pageUrl:other})]);
+ assert.equal(otherDelivery.boundPages.find(b=>b.url===other).planned,false);
+ assert.equal(otherDelivery.boundPages.find(b=>b.url===task.pageUrl).planned,true);
+ for(const info of [inspect({...task,kind:"optimization"}),inspect({...task,status:"published"}),inspect(task,[published(task.id)]),inspect(task,[published(task.id,{status:"published"})])]){
+   assert.equal(info.boundPages[0].planned,false);
+   assert.ok(info.bindings.every(b=>!b.planned));
+ }
+ const draft={query,country:"US",queryLanguage:"en",taskId:task.id,language:"en",url:task.pageUrl,version:"v2",need:"draft",state:"held",reviewDigest:"a".repeat(64),observedAt:date};
+ const onlyDraft=buildLibrary([],{targets:[],drafts:[draft]});
+ const detail=view(onlyDraft,"entry="+onlyDraft.terms[0].id).detail;
+ assert.equal(detail.delivery,"reviewed");
+ assert.equal(detail.boundPages[0].planned,true);
+ assert.equal(detail.bindings[0].planned,true);
 });

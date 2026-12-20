@@ -1,4 +1,5 @@
 import {executionMap,managed} from "../../scripts/lib/flatkey-weekly.cjs";
+import {pendingNewPage} from "./flatkey-target";
 import {createHash} from "node:crypto";
 import type { KeywordDay } from "../../scripts/lib/keyword-day.cjs";
 import { shift, validDay } from "../../scripts/lib/keyword-day.cjs";
@@ -35,7 +36,7 @@ export type Source = {
 type QueryRank = { rank: number; checkedAt: string; url: string };
 type Identity = {
   languages: Set<string>; catalogLanguages: Set<string>; languagesFrom: Set<string>; topicNames: Map<string,string>;
-  businesses: Set<string>; termIds: Set<string>; planned: Set<string>; delivered: Set<string>; bindings: Map<string,Binding>;
+  businesses: Set<string>; termIds: Set<string>; planned: Set<string>; pendingPages: Set<string>; delivered: Set<string>; bindings: Map<string,Binding>;
   ranks: QueryRank[]; catalog: boolean; mismatch: boolean;
   drafts: Map<string,{at:number; reviewed:boolean; url:string}>;
   evidence: ContentEvidence[];
@@ -86,7 +87,7 @@ export function hasHeat(row: Pick<Term,"signals">) {
 function identity(row: Initial): Identity {
   return row.source ??= {
     languages: new Set(), catalogLanguages: new Set(), languagesFrom: new Set(), topicNames: new Map(), businesses: new Set(),
-    termIds: new Set(), planned: new Set(), delivered: new Set(), bindings: new Map(), ranks: [], catalog: false, mismatch: false, drafts:new Map(), evidence:[],
+    termIds: new Set(), planned: new Set(), pendingPages: new Set(), delivered: new Set(), bindings: new Map(), ranks: [], catalog: false, mismatch: false, drafts:new Map(), evidence:[],
   };
 }
 function setLanguage(entry: Identity, lang: string | null | undefined, source: string) {
@@ -175,7 +176,10 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
       for(const url of t.maintenancePublishedUrls||[])if(contentUrl(url) && t.publishedUrls.includes(url) && t.plannedUrls.includes(url))
         entry.evidence.push({basis:"inventory",taskId:"",date:source.asOf||"",url});
     }
-    for (const item of t.plannedUrls) if (owned(item)) entry.planned.add(item);
+    for (const item of t.plannedUrls) if (owned(item)) {
+      entry.planned.add(item);
+      if(t.pageState==="planned")entry.pendingPages.add(baseUrl(item));
+    }
     for (const id of t.taskIds) entry.termIds.add(id);
     if (t.country && t.rankSource === "serp" && t.rank && t.rank > 0 && t.checkedAt &&
       Number.isFinite(Date.parse(t.checkedAt)) && t.languageStatus === "match") {
@@ -184,6 +188,7 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
   }
   const effective=workflow?.flatkeyWeeks&&executionMap(workflow.flatkeyWeeks);
   const knownTasks = new Set<string>();
+  const existingTasks = new Set<string>();
   for (const t of workflow?.tasks || []) {
     if (t.siteDomain !== "flatkey.ai" || !t.keyword?.trim() || t.deletedAt || t.loopWork?.withdrawn || t.channel === "github" || t.channel === "product") continue;
     const entry = identity(get(t.country,t.keyword));
@@ -205,14 +210,22 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
     if (t.topicId && topics.has(t.topicId)) entry.topicNames.set(t.topicId,topics.get(t.topicId)!);
     if (t.business) entry.businesses.add(String(t.business)==="FLATKEY_API"?"API":String(t.business)==="CLOUD_GPU"?"GPU":t.business);
     const url = owned(t.pageUrl);
-    if (url) entry.planned.add(url);
+    if (url) {
+      entry.planned.add(url);
+      if (pendingNewPage(t) && slot?.reason!=="existing") entry.pendingPages.add(baseUrl(url));
+      if (t.kind==="optimization" || t.maintenance?.refresh || slot?.reason==="existing" ||
+          ["published","verified","observing"].includes(t.status)) {
+        existingTasks.add(t.id);
+        entry.pendingPages.delete(baseUrl(url));
+      }
+    }
     if (t.contentVersion) {
       entry.drafts.set(draftKey(t.id,t.language), {at:Date.parse(t.updatedAt)||0, reviewed:review==="held",url});
     }
     const state = review === "held" ? "AI 已通过 · 待确认" : review === "revise" ? "退回修改" :
       review === "stale" || review === "invalid" ? "需复审" : t.contentVersion && !["verified","observing","published"].includes(t.status)
         ? "已有稿件 · 待核" : "原任务";
-    bind(entry,{taskId:t.id,taskLink:true,version:t.contentVersion||"",url,language:t.language||"",state,date:t.dueAt||"",need:t.research?.intent||""});
+    bind(entry,{taskId:t.id,taskLink:true,version:t.contentVersion||"",url,language:t.language||"",state,date:Number.isFinite(Date.parse(t.dueAt))?seoToday(new Date(t.dueAt)):"",need:t.research?.intent||""});
   }
   for (const p of workflow?.publications || []) {
     if (p.siteDomain !== "flatkey.ai" || !p.keyword?.trim() || !["verified","published"].includes(p.status)) continue;
@@ -251,6 +264,7 @@ function collectIdentity(get: (country:string | null, q:string)=>Initial, source
     latest.add(id);
     if (!previous) {
       entry.planned.add(d.url);
+      if(!existingTasks.has(d.taskId))entry.pendingPages.add(baseUrl(d.url));
       const reviewed=d.state==="held" && /^[a-f0-9]{64}$/.test(d.reviewDigest||"") && at>0 && at<=Date.now();
       entry.drafts.set(key,{at,reviewed,url:d.url});
     }
@@ -301,6 +315,10 @@ export function buildLibrary(days: KeywordDay[], source: Source, workflow?: Work
     return row;
   }
   const planWeeks=collectIdentity(get,source,workflow);
+  // Resolve exact public URLs before filtering by week. Approved drafts
+  // have no publication evidence, even when a previous week is selected.
+  for(const {source:src} of map.values())if(src?.pendingPages.size)
+    for(const url of src.delivered)src.pendingPages.delete(baseUrl(url));
   const byDay = new Map(days.map(day=>[day.date,day]));
   if (byDay.size !== days.length) throw Error("duplicate_day");
   const end = [...byDay.keys()].sort().at(-1) || null;

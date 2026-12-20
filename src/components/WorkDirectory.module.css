@@ -90,6 +90,8 @@
 .schedule table thead{background:#f8f8fc}
 .schedule td :is(a,span){display:inline-block;width:76px}
 .schedule td span{color:var(--muted)}
+.schedule p strong{font-size:inherit;margin:0}
+.schedule p a{overflow-wrap:anywhere;color:var(--violet)}
 .schedule a:hover{text-decoration:underline}
 @media (max-width:760px){
  .schedule summary{padding:12px;gap:9px 15px;font-size:12px}
