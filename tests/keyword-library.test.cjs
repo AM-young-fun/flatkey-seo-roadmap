@@ -149,18 +149,35 @@ test("protected read model rejects collector tokens, invalid sessions, malformed
 });
 test("the private importer validates both views, skips unchanged records and never overwrites changed days",async()=>{
  const store=new Map();
- const {importKeywordDay}=withMocks("src/lib/services/keyword-day-import.ts",{
-   "../prisma":{prisma:{seoAnalyticsDay:{createMany:async({data,skipDuplicates})=>{
-    assert(skipDuplicates);const day=data[0];if(store.has(day.date))return {count:0};
-    store.set(day.date,JSON.parse(JSON.stringify(day)));return {count:1};},
-    findUniqueOrThrow:async({where})=>store.get(where.kind_date.date)}}}});
+ const {importKeywordDay,readKeywordDay}=withMocks("src/lib/services/keyword-day-import.ts",{
+   "../prisma":{prisma:{
+     $executeRaw:async(sql,kind,date,observedAt,payload)=>{
+       assert.match(sql.join("?"),/ON CONFLICT \(kind, date\) DO NOTHING/);
+       assert.match(sql.join("?"),/::jsonb/);
+       assert.equal(kind,KIND);assert.equal(typeof payload,"string");
+       if(store.has(date))return 0;
+       store.set(date,{kind,date,observedAt,complete:true,payload});return 1;
+     },
+     $queryRaw:async(sql,kind,date)=>{
+       assert.match(sql.join("?"),/payload::text/);
+       assert.equal(kind,KIND);
+       return store.has(date)?[store.get(date)]:[];
+     }
+   }}});
  const day=days()[0],headers={"Cache-Control":"private, no-store"};
  assert.equal((await importKeywordDay({...day,dataState:"all"},headers)).status,400);assert.equal(store.size,0);
+ assert.deepEqual(await readKeywordDay(day.date),[]);
+ day.byPage.rows.push(["usa","https://flatkey.ai/blog/example","GPU",1,3,46.333333333333336]);day.byPage.pageSizes=[1];
  assert.equal((await (await importKeywordDay(day,headers)).json()).stored,true);
+ assert.deepEqual((await readKeywordDay(day.date))[0].payload,day);
  assert.equal((await (await importKeywordDay(day,headers)).json()).stored,false);
  day.byProperty.rows.push(["usa","GPU",1,2,3]);day.byProperty.pageSizes=[1];
  assert.equal((await importKeywordDay(day,headers)).status,409);
- assert.equal(store.get(day.date).payload.byProperty.rows.length,0);
+ assert.equal(JSON.parse(store.get(day.date).payload).byProperty.rows.length,0);
+ const precise=JSON.parse(store.get(day.date).payload);
+ precise.byPage.rows[0][5]=46.33333333333334;
+ assert.equal((await importKeywordDay(precise,headers)).status,409);
+ assert.equal((await readKeywordDay(day.date))[0].payload.byPage.rows[0][5],46.333333333333336);
 });
 
 test("a plan and its cross-market link keep the exact query without matching similar terms, private parameters or task IDs",()=>{

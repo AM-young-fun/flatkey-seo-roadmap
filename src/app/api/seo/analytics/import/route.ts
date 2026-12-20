@@ -121,6 +121,10 @@ export async function GET(request: Request) {
   if (siteMetrics && (!kind || !allowedSiteMetricKinds.has(kind))) {
     return Response.json({ message: "指标投影仅支持明确的站点指标范围" }, { status: 400, headers });
   }
+  if (kind === "flatkey-keywords-v1" && start === end) {
+    const {readKeywordDay} = await import("@/lib/services/keyword-day-import");
+    return Response.json({rows: await readKeywordDay(start)}, {headers});
+  }
   const rows = await prisma.seoAnalyticsDay.findMany({
     where: { date: { gte: start, lte: end }, ...(kind ? { kind } : {}) },
     select: { kind: true, date: true, observedAt: true, complete: true, ...(kind && (start === end || siteMetrics) ? { payload: true } : {}) },
