@@ -1,5 +1,6 @@
 "use strict";
 const { isSeoWorkday }=require("./seo-workday.cjs");
+const {burstSlots,current}=require("./flatkey-signals.cjs");
 const START="2026-12-18";
 const POLICY="locale-workdays-v1";
 const EDITORIAL="flatkey-editorial-v2",CUTOVER="2026-12-21";
@@ -93,7 +94,7 @@ function editorialSlots(start) {
     ["regular","extra","extra","refresh","refresh"].map((lane,index)=>({
       date,kind:lane==="refresh"?"refresh":"new",country,language,lane,index,taskId:null}))));
 }
-function editorialProjection(week,agenda,entries,existing) {
+function editorialProjection(week,agenda,entries,existing,now) {
   const slots=editorialSlots(week.start);
   const records=agenda?.orders||[];
   const selected=new Map(records.filter(o=>o.taskId).map(o=>[o.taskId,o]));
@@ -132,6 +133,12 @@ function editorialProjection(week,agenda,entries,existing) {
       if(!slot){fail();continue;}
       slot.taskId=t.id;
       if(order)slot.order=order;
+      // Keep the exact agenda slot for audit and duplicate protection. Only
+      // the execution projection loses its date when evidence expires.
+      if(order?.story&&!current(order,now)&&item.reason!=="complete"){
+        item.date=null;
+        item.reason="expired";
+      }
     }
     ids.add(item.taskId);pages.add(t.pageUrl);terms.add(query);
   }
@@ -141,8 +148,15 @@ function editorialProjection(week,agenda,entries,existing) {
     if(!slot||slot.taskId||slot.order)continue;
     slot.order=order;
   }
+  // Only create a burst row after a successfully admitted event. Regular
+  // projections and the fixed daily target never gain a phantom vacancy.
+  for(const s of burstSlots(records,week.dates)){
+    s.order=records.find(o=>o.lane==="rapid"&&o.date===s.date&&o.country===s.country);
+    slots.push(s);
+  }
+  const rapid=records.filter(o=>o.story?.kind==="rapid_hotspot");
   const count=kind=>slots.filter(s=>s.kind===kind&&(s.order||s.taskId)).length;
-  const ready=kind=>slots.filter(s=>s.kind===kind&&(s.taskId||["drafting","review","held"].includes(s.order?.state))).length;
+  const ready=kind=>slots.filter(s=>s.kind===kind&&(!s.order?.story||current(s.order,now))&&(s.taskId||["drafting","review","held"].includes(s.order?.state))).length;
   week.items=items;
   week.policy=EDITORIAL;
   week.agendaVersion=agenda?.version||0;
@@ -150,10 +164,12 @@ function editorialProjection(week,agenda,entries,existing) {
   week.dates=week.dates.filter(d=>d>=CUTOVER);
   week.summary={...week.summary,new:count("new"),refresh:count("refresh"),tool:items.filter(i=>i.kind==="tool"&&ids.has(i.taskId)).length,
     perKind:0,newTarget:week.dates.length*9,refreshTarget:week.dates.length*6,
+    rapidEvents:new Set(rapid.map(o=>o.story.eventId)).size,rapid:rapid.length,
+    burst:rapid.filter(o=>o.lane==="rapid").length,fixedNew:count("new")-rapid.filter(o=>o.lane==="rapid").length,
     regular:slots.filter(s=>s.lane==="regular"&&(s.taskId||s.order)).length,
     extra:slots.filter(s=>s.lane==="extra"&&(s.taskId||s.order)).length,
     readyNew:ready("new"),readyRefresh:ready("refresh"),
-    research:slots.filter(s=>s.order?.state==="research"&&!s.taskId).length,
+    research:slots.filter(s=>s.order?.state==="research"&&!s.taskId&&(!s.order.story||current(s.order,now))).length,
     superseded:items.filter(i=>i.reason==="superseded").length,reserve:0};
 }
 function buildWeeks({plans=[],tasks=[],publications=[],now=new Date(),agendas}={}) {
@@ -248,7 +264,7 @@ function buildWeeks({plans=[],tasks=[],publications=[],now=new Date(),agendas}={
       earlier:week.items.filter(i=>i.reason==="complete"&&i.completed&&i.completed<start).length};
   }
   if(Array.isArray(agendas))for(const week of weeks) {
-    editorialProjection(week,agendas.find(a=>a.start===week.start),entries,existing);
+    editorialProjection(week,agendas.find(a=>a.start===week.start),entries,existing,now);
   }
   return weeks;
 }
@@ -262,6 +278,8 @@ function allowedToday(t,weeks,now=new Date()) {
   const source=(weeks||[]).filter(w=>[POLICY,EDITORIAL].includes(w.policy)&&w.releaseAllowed===false&&
     w.start===friday(stamp.format(now))&&w.end===shift(w.start,6));
   if(source.length!==1||!Array.isArray(source[0].items))return false;
+  const order=source[0].slots?.find(slot=>slot.taskId===t.id)?.order;
+  if(order?.story&&!current(order,now))return false;
   const row=executionMap(source).get(t.id);
   return !!row&&!row.reason&&row.date===stamp.format(now)&&Date.parse(t.dueAt)<=now.getTime()&&
     row.kind===category(t)&&row.country===t.country&&row.original===day(t.dueAt)&&!qualification(t)&&

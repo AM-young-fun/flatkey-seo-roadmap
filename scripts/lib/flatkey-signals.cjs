@@ -1,0 +1,96 @@
+"use strict";
+// One allocation policy for editorial writes, scan hand-offs, and the read models.
+const {isSeoWorkday}=require("./seo-workday.cjs");
+const locale={US:"en-US",ES:"es-ES",BR:"pt-BR"};
+const stamp=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"});
+const day=d=>stamp.format(d);
+const hours=3600000;
+const timestamp=value=>typeof value==="string"&&/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/.test(value)&&Number.isFinite(Date.parse(value));
+const rapidPolicy=Object.freeze({maxAgeHours:72,eventsPerDay:1,eventsPerWeek:3,burstIndex:7});
+function channel(order){
+  if(order.story)return order.story.kind;
+  if(order.lane==="extra")return order.model?"planned_model_series":"planned_hotspot";
+  return order.lane==="rapid"?"unverified":order.lane;
+}
+function sourceUrl(value){
+  try{
+    const u=new URL(value);
+    return u.protocol==="https:"&&u.hostname.includes(".")&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&
+      !/^(?:\d+\.)+\d+$|(?:\.local|\.internal)$/.test(u.hostname)&&value===u.href&&u.pathname!=="/";
+  }catch{return false;}
+}
+function current(order,now){
+  const s=order.story;
+  if(!s)return !["extra","rapid"].includes(order.lane);
+  if(!timestamp(s.observedAt)||!timestamp(s.expiresAt))return false;
+  if(!(Date.parse(s.observedAt)<=+now&&Date.parse(s.expiresAt)>+now))return false;
+  if(s.kind==="rapid_hotspot"&&order.date!==day(now))return false;
+  if(s.eventAt&&!(Date.parse(s.eventAt)<=Date.parse(s.observedAt)&&
+    Date.parse(s.expiresAt)<=Date.parse(s.eventAt)+rapidPolicy.maxAgeHours*hours))return false;
+  return true;
+}
+// Only canonical public source hosts, no lookalikes, alternate origins or unverified link shorteners.
+const vendors=new Set(["openai.com","platform.openai.com","developers.openai.com","help.openai.com","www.anthropic.com","anthropic.com","docs.anthropic.com",
+ "platform.claude.com","ai.google.dev","blog.google","deepmind.google","cloud.google.com","developers.googleblog.com","x.ai","docs.x.ai","api-docs.deepseek.com",
+ "www.minimax.io","platform.minimax.io","www.minimaxi.com","huggingface.co","qwen.ai","qwenlm.github.io","mistral.ai","docs.mistral.ai","z.ai","docs.z.ai",
+ "ai.meta.com","www.llama.com","kimi.com","platform.moonshot.ai","www.kimi.com","docs.moonshot.cn","docs.bigmodel.cn","blackforestlabs.ai","stability.ai"]);
+const peers=new Set(["openrouter.ai","www.together.ai","fal.ai","www.runpod.io"]);
+function validateStory(o,now){
+  const s=o.story;
+  if(!s||!["extra","rapid"].includes(o.lane)||!current(o,now)||o.lane==="rapid"&&s.kind!=="rapid_hotspot")return false;
+  if(!Object.hasOwn(locale,o.country)||!o.keyword?.trim()||!o.pageUrl||![locale[o.country],locale[o.country].slice(0,2)].includes(o.queryLanguage))return false;
+  const prefix="https://flatkey.ai"+({US:"",ES:"/es",BR:"/pt"})[o.country]+"/blog/";
+  if(!o.pageUrl.startsWith(prefix)||!/^[a-z0-9-]+$/.test(o.pageUrl.slice(prefix.length)))return false;
+  if([s.localIntentVerified,s.uniqueIntent,s.factsVerified,s.targetVerified].some(f=>f!==true)||
+    ![s.marketHash,s.researchHash].every(v=>/^[a-f0-9]{64}$/.test(v))||
+    s.marketHash===s.researchHash||!sourceUrl(s.sourceUrl))return false;
+  const source=new URL(s.sourceUrl), own=source.hostname==="flatkey.ai";
+  if(s.origin==="catalog"&&(!own||!o.model||!s.catalogHash||
+    !["/models/"+encodeURIComponent(o.model).replaceAll("%2F","~2F")].includes(source.pathname)))return false;
+  if(s.origin!=="catalog"&&s.catalogHash)return false;
+  if(s.origin==="vendor"&&(!vendors.has(source.hostname)||source.hostname==="huggingface.co"&&
+     !/^\/(?:deepseek-ai|MiniMaxAI|Qwen|meta-llama|mistralai|openai|google|zai-org|moonshotai)\/[^/]+/.test(source.pathname)))return false;
+  if(s.origin==="competitor"&&!peers.has(source.hostname))return false;
+  if(!["vendor","catalog","competitor","gsc","history"].includes(s.origin))return false;
+  if(s.origin==="catalog"&&(!/^[a-f0-9]{64}$/.test(s.catalogHash)))return false;
+  if(["history","gsc"].includes(s.origin)&&!own)return false;
+  if(s.kind==="planned_model_series"&&!o.model)return false;
+  if(s.kind==="rapid_hotspot"){
+    if(!timestamp(s.eventAt))return false;
+    if(!s.eventId||!s.eventAt||!["vendor","catalog"].includes(s.origin))return false;
+    return o.date===day(now)&&isSeoWorkday(now)&&+now>=Date.parse(o.date+"T10:15:00+08:00");
+  }
+  // A durable research topic carries a dated demand signal and must not pose
+  // as a still-live release event. Verify availability again at claim time.
+  return o.lane==="extra"&&["planned_hotspot","planned_model_series"].includes(s.kind)&&!s.eventAt&&!s.eventId&&
+    Date.parse(s.expiresAt)>Date.parse(o.date+"T10:15:00+08:00")&&
+    Date.parse(s.expiresAt)<=Date.parse(s.observedAt)+14*24*hours;
+}
+function rapidSlot(o,orders,otherWeeks,now,occupied=[]){
+  if(o.story?.kind!=="rapid_hotspot"||!validateStory(o,now))return {reason:"invalid_evidence"};
+  const {story:s,country,date}=o;
+  const sameEvent=r=>r.story.eventId===s.eventId||r.story.sourceUrl===s.sourceUrl||r.model&&r.model===o.model&&Date.parse(r.story.eventAt)===Date.parse(s.eventAt);
+  const all=orders.filter(r=>r.story?.kind==="rapid_hotspot");
+  const event=all.filter(sameEvent);
+  if(otherWeeks.some(a=>a.orders.some(r=>r.story?.kind==="rapid_hotspot"&&sameEvent(r)))||
+    event.some(r=>r.date!==date||r.country===country||r.story.eventId!==s.eventId||
+      r.story.sourceUrl!==s.sourceUrl||r.story.eventAt!==s.eventAt||r.story.origin!==s.origin||r.model!==o.model||
+      r.story.marketHash===s.marketHash||r.story.expiresAt!==s.expiresAt))return {reason:"event_duplicate"};
+  if(all.some(r=>r.date===date&&!sameEvent(r)))return {reason:"day_limit"};
+  if(!event.length&&new Set(all.map(r=>r.story.eventId)).size>=rapidPolicy.eventsPerWeek)return {reason:"week_limit"};
+  const used=index=>[...orders,...occupied].some(r=>r.country===country&&r.date===date&&r.index===index);
+  const index=[1,2].find(i=>!used(i))??rapidPolicy.burstIndex;
+  if(used(index))return {reason:"slot_taken"};
+  return {index,lane:index===rapidPolicy.burstIndex?"rapid":"extra"};
+}
+function burstSlots(orders,dates){
+  return orders.filter(o=>o.lane==="rapid"&&o.index===rapidPolicy.burstIndex&&o.story?.kind==="rapid_hotspot"&&
+    locale[o.country]&&dates.includes(o.date)).map(o=>({date:o.date,kind:"new",country:o.country,
+      language:locale[o.country],lane:"rapid",index:o.index,taskId:null}));
+}
+function displayOrder(o,now){
+  return {channel:channel(o),story:o.story,sourceHash:o.sourceHash,orderId:o.id,
+    proofMissing:!o.story&&["extra","rapid"].includes(o.lane),
+    expired:!!o.story&&!current(o,now),burst:o.lane==="rapid"};
+}
+module.exports={rapidPolicy,sourceUrl,current,validateStory,rapidSlot,burstSlots,channel,displayOrder};

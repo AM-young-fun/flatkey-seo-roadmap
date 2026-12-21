@@ -4,17 +4,30 @@ import { countryLabel } from "./keyword-topics";
 import { activeTerm, baseUrl, primaryUrls, dimensionKeys, hasHeat, sum, termLabel, trend, type Dimension, type Library, type Stage, type Term } from "./keyword-library";
 import { seoToday, shiftDay, validRange, workWeekDateRange } from "./seo-date-range";
 
+function progress(t:Term): "research" | "blocked" | "review" | "working" | "planned" {
+  const states=t.source?.evidence.filter(e=>e.week).map(e=>e.status) || [];
+  if (states.includes("research")) return "research";
+  if (states.some(s=>s==="blocked" || s==="failed")) return "blocked";
+  if (states.some(s=>s==="review_pending" || s==="review")) return "review";
+  if (states.some(s=>s==="drafting" || s==="claimed" || s==="writing")) return "working";
+  return "planned";
+}
+
 const markets = ["US","ES","BR"];
 const size = 25;
 const fixed = (s:string | null, options:string[]) => s && options.includes(s) ? s : options[0];
 function flags(t:Term) {
   return {
+    priority:!!t.priority,
+    working:t.stage==="pending" && progress(t)==="working",
+    blocked:t.stage==="pending" && progress(t)==="blocked",
+    review:t.stage==="pending" && progress(t)==="review",
     ...t.signals, heat:hasHeat(t), multi:t.pages.size>1, mismatch:t.mismatch,
     missing:!t.stats && !t.weeks.some(Boolean), pending:!t.language, open:t.intent==="意图待核",
     linked:!!(t.source?.delivered.size || t.source?.planned.size), recorded:t.recorded, discovered:!t.recorded,
   };
 }
-const statusKeys = ["heat","growth","hot","steady","opportunity","multi","mismatch","missing","pending","open","linked","recorded","discovered"] as const;
+const statusKeys = ["priority","working","blocked","review","heat","growth","hot","steady","opportunity","multi","mismatch","missing","pending","open","linked","recorded","discovered"] as const;
 type Filter = typeof statusKeys[number];
 type Path = Partial<Record<Dimension,string>>;
 export function readFilters(params: URLSearchParams) {
@@ -29,7 +42,7 @@ export function readFilters(params: URLSearchParams) {
     stage:fixed(params.get("stage"),["all","recorded","pending","made","discovered"]) as "all" | "recorded" | Stage,
     page:Math.max(1, Math.floor(Number(params.get("page"))) || 1),
     view:fixed(params.get("group"),["terms",...dimensionKeys]) as "terms" | Dimension,
-    sort:fixed(params.get("sort"),["impressions","clicks","position","growth","heat","ctr"]),
+    sort:fixed(params.get("sort"),["impressions","clicks","position","growth","heat","ctr","priority"]),
     entry:params.get("entry")||"",
   };
 }
@@ -53,18 +66,19 @@ export function groupRows(terms: Term[], field: Dimension) {
     const comparable = compare.length * 5 >= rows.length * 4;
     const changes = trend([null,null,before,after],null);
     return { key,label:termLabel(rows[0],field),total:rows.length,measured:rows.filter(t=>t.stats).length,
-      hot:rows.filter(hasHeat).length,unknown:rows.filter(r=>!r.language).length,stats,before,after,
+      hot:rows.filter(hasHeat).length,prioritized:rows.filter(r=>r.priority).length,unknown:rows.filter(r=>!r.language).length,stats,before,after,
       compared:compare.length,comparable,signals:{hot:comparable&&changes.hot,growth:comparable&&changes.growth} };
   });
 }
 function visibleSeries(t: Term) {
   const {id,text,country,category,topic,intent,language,conflict,savedTopic,savedCategory,stats,weeks,signals,recorded,mismatch}=t;
   return {id,text,country,name:countryLabel(country),category,topic,intent,language,conflict,savedTopic,savedCategory,
-    stats,weeks,signals,recorded,mismatch,stage:t.stage,delivery:t.delivery,plannedWeek:t.plannedWeek,plannedDate:t.plannedDate,
+    stats,weeks,signals,recorded,mismatch,researchCount:t.research?.length||0,priority:t.priority,progress:progress(t),marker:t.marker,stage:t.stage,delivery:t.delivery,plannedWeek:t.plannedWeek,plannedDate:t.plannedDate,
     shown:t.pages.size,bound:primaryUrls(t.source).size};
 }
 type Group = ReturnType<typeof groupRows>[number];
 function sortValue(r:Term | Group, sort:string) {
+  if (sort==="priority") return "prioritized" in r?r.prioritized:r.priority?.rank||0;
   if (sort==="heat") return "hot" in r?r.hot:Number(hasHeat(r));
   if (sort==="growth") {
     const before = "weeks" in r ? r.weeks[2] : r.comparable ? r.before : null;
@@ -117,6 +131,8 @@ function detail(t: Term,active:boolean) {
   const related=new Set([...(source?.planned||[]),...(source?.delivered||[])]);
   for (const url of bound) related.delete(url);
   return { ...visibleSeries(t), pages, boundPages:[...bound].map(targetInfo), related:[...related].map(targetInfo),
+    research:t.research?.map(({pageUrl,relatedPages,...item})=>({...item,
+      page:pageUrl?urlInfo(pageUrl):null,related:relatedPages.map(urlInfo)}))||[],
     evidence:active?(source?.evidence||[]).map(p=>({...p,url:urlInfo(p.url).url})):[],
     ranks:ranks.map(r=>({...r,url:r.url?urlInfo(r.url).url:""})),
     languages:[...source?.languages||[]], languagesFrom:[...source?.languagesFrom||[]],
@@ -140,11 +156,42 @@ function destinations(t: Term, rows: DirectoryRow[]) {
     statuses:linkSummary(items),total:items.length,live:items.filter(row=>linkStage(row)==="live").length,
   }));
 }
+// A suggestion is backed by an observed query in the same site, market,
+// topic and intent. Never copy its metrics into the candidate or assign a slot.
+function researchCandidates(data:Library, now:Date) {
+  const candidates=data.terms.filter(t=>t.source?.catalog && !t.source.evidence.length || progress(t)==="research");
+  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"}).format(now);
+  if (!data.end || data.end<shiftDay(today,-3) || data.end>=today || data.missing.length) return candidates;
+  const strongest=new Map<string,NonNullable<Term["priority"]>>();
+  const key=(t:Term)=>JSON.stringify([t.country,t.topic,t.intent]);
+  for (const t of data.terms) {
+    const before=t.weeks[2], after=t.weeks[3];
+    if (!hasHeat(t) || !before || !after || !t.stats || t.conflict || t.mismatch ||
+        !/^[A-Z]{2}$/.test(t.country) || t.topic.endsWith("待核") || t.intent==="意图待核") continue;
+    const rank=t.signals.growth?3:t.signals.hot?2:1;
+    const prior=strongest.get(key(t));
+    if (!prior || rank>prior.rank || rank===prior.rank && (after.clicks>prior.after.clicks ||
+        after.clicks===prior.after.clicks && after.impressions>prior.after.impressions))
+      strongest.set(key(t),{id:t.id,text:t.text,before,after,rank});
+  }
+  return candidates.map(t=>({...t,priority:t.conflict?undefined:strongest.get(key(t))}));
+}
+
+function overdue(terms:Term[],currentWeek:string) {
+  return terms.flatMap(term=>{
+    const last=term.source?.evidence.flatMap(e=>e.week?[e.week]:[]).sort().at(-1);
+    if (!last || last>=currentWeek) return [];
+    const original=activeTerm(term,last);
+    return original?.stage==="pending"?[original]:[];
+  });
+}
+
 export function libraryPage(data: Library, params: URLSearchParams, now=new Date(), linkRows?:DirectoryRow[]) {
   const f=readFilters(params);
-  const links=linkRows?backlinkIndex(linkRows):null;
+  const links=data.site==="flatkey.ai" && linkRows ? backlinkIndex(linkRows) : null;
   const matchesFor=(r:Term)=>links?.get(linkKey(r.country,r.text))||[];
-  const active=params.get("mode")==="active";
+  const collection=fixed(params.get("collection"),["assigned","candidates","overdue","history"]);
+  const active=params.get("mode")==="active" && collection==="assigned";
   const attributed=(r:Term,rows:DirectoryRow[])=>{
     if(!rows.length)return rows;
     const urls=primaryUrls(r.source);
@@ -165,7 +212,7 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
   const planWeek=validRange({start:requested,end:requested}) && new Date(requested).getUTCDay()===5 &&
     requested>="2000-01-01" && requested<=shiftDay(currentWeek,730) ? requested : currentWeek;
   const choices=new Map([...data.planWeeks,currentWeek,planWeek].map(d=>[d,0]));
-  const inScope=(r:Term)=>f.scope==="all"||markets.includes(r.country)===(f.scope==="priority");
+  const inScope=(r:Term)=>data.site!=="flatkey.ai" || f.scope==="all" || markets.includes(r.country)===(f.scope==="priority");
   const activeRows:Term[]=[];
   if(active)for(const term of data.terms) {
     if(!term.source?.evidence.length)continue;
@@ -176,8 +223,17 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
     for(const week of planned)choices.set(week,(choices.get(week)||0)+1);
   }
   const weeks=active?[...choices.keys()].sort().map(start=>({start,end:shiftDay(start,6),pending:choices.get(start)!})):[];
-  const universe=active?activeRows:data.terms;
-  const scoped=universe.filter(inScope);
+  // Research-only catalog entries and raw search evidence remain available
+  // without making either a weekly assignment. Preserve exact research links.
+  const universe=active ? activeRows : collection==="candidates"
+    ? researchCandidates(data,now)
+    : collection==="overdue" ? overdue(data.terms,currentWeek)
+    : collection==="history"
+      ? data.terms.filter(t=>!t.recorded || t.source?.evidence.some(e=>e.basis==="history" || e.week && e.week<currentWeek)
+        || t.source?.bindings.size && !t.source.evidence.length)
+      : data.terms;
+  const channel=active && data.site==="flatkey.ai" && params.get("channel");
+  const scoped=universe.filter(t=>inScope(t)&&(!channel||t.marker?.channel===channel));
   const langCounts = new Map<string,number>();
   const searched = scoped.filter(r=>{
     if (f.exact && f.search ? r.text!==f.search : query && !matches(r,query)) return false;
@@ -218,7 +274,7 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
   const chosen=f.entry?filtered.find(r=>r.id===f.entry):undefined;
   const {end,start,dates,missing,observed,catalogAt,warnings,local}=data;
   return {
-    end,start,dates,missing,observed,catalogAt,warnings,local,plan:scoped.filter(t=>t.recorded).length,
+    site:data.site,collection,end,start,dates,missing,observed,catalogAt,warnings,local,plan:scoped.filter(t=>t.recorded).length,
     universe:universe.length,scopeTotal:scoped.length,selected,matched:filtered.length,counts,stage:f.stage,stageCounts,
     currentWeek,planWeek,weeks,linkFilter,linkCounts,linksAvailable:!!links,
     languages:[...langCounts.entries()].sort((a,b)=>b[1]-a[1]),
@@ -226,7 +282,7 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
     totals:sum(filtered.map(t=>t.stats)),measured:filtered.filter(t=>t.stats).length,comparable:filtered.filter(t=>t.weeks[2] && t.weeks[3]).length,
     rows:group ? [] : filtered.sort(order(f.sort)).slice(from,from+size).map(t=>({...visibleSeries(t),...statusFields(t)})),
     groups:group?.slice(from,from+size)||[],page,maxPage,total,size,
-    detail:chosen ? {...detail(chosen,active),...statusFields(chosen),linkPages:links?destinations(chosen,matchesFor(chosen)):[],
+    detail:chosen ? {...detail(chosen,active || collection!=="assigned"),...statusFields(chosen),linkPages:links?destinations(chosen,matchesFor(chosen)):[],
       placements:matchesFor(chosen).map(row=>{
         const {id,name,status,reply,replyDate,replySummary}=row;
         return {id,name,status,reply,replyDate,replySummary,url:exactTarget(row)};

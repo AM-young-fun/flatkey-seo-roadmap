@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
-import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Weeks } from "./OverviewWeeks";
+import { ClusterSummary } from "./ClusterDashboard";
+import { ArrowRight } from "lucide-react";
 import { shiftDay, type DateRange } from "@/lib/seo-date-range";
-import type { Metric, OverviewPeriod, OverviewReport } from "@/lib/library-overview";
+import type { Metric, OverviewReport } from "@/lib/library-overview";
 import { editorialLabels as copy } from "@/lib/editorial-labels";
-import { DirectorySelect } from "./DirectorySelect";
 import { PageHeader } from "./PageHeader";
 import Link from "./AppLink";
 import s from "./LibraryOverview.module.css";
+import {loopLabels as l} from "@/lib/loop-labels";
+import {EditorialMarker,channels,planHref} from "./EditorialMarker";
 
 const labels = {
   organicSessions: "自然搜索会话", totalSessions: "全部会话", organicRegistrations: "自然搜索注册",
@@ -18,29 +20,6 @@ const labels = {
 const fmt = (n?: number | null) => n == null ? "—" : n.toLocaleString("zh-CN");
 const md = (date: string) => date.slice(5).replace("-", ".");
 const rangeText = (range: DateRange) => range.start === range.end ? md(range.start) : md(range.start) + " – " + md(range.end);
-
-function Weeks({ period }: { period: OverviewPeriod }) {
-  const router = useRouter();
-  const [pending, start] = useTransition();
-  const go = (week: string) => start(() => router.push("/?planWeek=" + week));
-  const options = Array.from({ length: 53 }, (_, i) => shiftDay(period.current, -7 * i));
-  if (!options.includes(period.start)) options.push(period.start);
-  return <div className={s.week} aria-busy={pending}>
-    <button type="button" disabled={pending || period.start < "2000-01-08"} onClick={() => go(shiftDay(period.start, -7))} aria-label="上一周">
-      <ChevronLeft size={17} aria-hidden="true" />
-    </button>
-    <DirectorySelect label="选择周次" value={period.start} disabled={pending} onChange={go}
-      className={s.weekPicker} icon={<CalendarDays size={16} aria-hidden="true" />}
-      options={options.sort().reverse().map(week => ({
-        value: week,
-        label: (week === period.current ? "当前周 · " : "") + week.slice(0, 4) + "." + rangeText({start: week, end: shiftDay(week, 6)}),
-      }))} />
-    <button type="button" disabled={pending || period.start >= period.current} onClick={() => go(shiftDay(period.start, 7))} aria-label="下一周">
-      <ChevronRight size={17} aria-hidden="true" />
-    </button>
-    {period.start !== period.current && <button type="button" className={s.back} disabled={pending} onClick={() => go(period.current)}>返回当前周</button>}
-  </div>;
-}
 
 function Change({ value, base }: { value: number | null; base?: number | null }) {
   const sign = value && value > 0 ? "+" : "";
@@ -93,6 +72,8 @@ function Traffic({ data }: { data: OverviewReport }) {
   const cards: Metric[] = ["organicSessions", "totalSessions", "clicks", "impressions"];
   const [metric, setMetric] = useState<Metric>(() => cards.find(key => daily.some(day => day.current[key] !== null)) ?? "organicSessions");
   const end = p.closed < range.end ? p.closed : range.end;
+  if (end < range.start) return null;
+  const matched = {start:range.start,end};
   const selected = metrics[metric];
   const more = "/?view=analysis&planWeek=" + p.start + (range.start <= end ? "&start=" + range.start + "&end=" + end : "");
   return <section className={s.panel}>
@@ -100,8 +81,8 @@ function Traffic({ data }: { data: OverviewReport }) {
       <h2>流量与转化</h2>
       <Link href={more} className={s.more}>查看趋势 <ArrowRight size={14} aria-hidden="true" /></Link>
     </div>
-    <p className={s.range}>{data.priorTraffic && <strong>当前周流量待更新，显示上周 </strong>}{rangeText(range)}
-      {" · "}对比 {rangeText({ start: shiftDay(range.start, -7), end: shiftDay(range.end, -7) })} · 洛杉矶时间
+    <p className={s.range}>{data.priorTraffic && <strong>当前周流量待更新，显示上周 </strong>}{rangeText(matched)}
+      {" · "}对比上周同期 {rangeText({ start: shiftDay(matched.start, -7), end: shiftDay(matched.end, -7) })} · 洛杉矶时间
     </p>
     <p className={s.range}>{copy.freshness} · {([
       ["GA4",metrics.organicSessions],["GSC",metrics.clicks],
@@ -130,6 +111,8 @@ function Traffic({ data }: { data: OverviewReport }) {
       {(["organicRegistrations","totalRegistrations"] as const).map(key =>
         <button key={key} type="button" aria-pressed={key === metric} onClick={() => setMetric(key)}>
           <span>{labels[key]}</span> <b>{fmt(metrics[key].current)}</b>
+          <small>{metrics[key].current!==null && metrics[key].previous!==null
+            ? <Change value={metrics[key].current-metrics[key].previous} base={metrics[key].previous}/> : "缺少完整对比"}</small>
           {metrics[key].current !== null && metrics[key].range && <small>{rangeText(metrics[key].range)}</small>}
         </button>)}
     </div>
@@ -145,7 +128,7 @@ function Queries({ data }: { data: OverviewReport }) {
   return <section className={s.panel}>
     <div className={s.heading}>
       <h2>关键词变化</h2>
-      <Link href="/library" className={s.more}>总词库 <ArrowRight size={14} aria-hidden="true" /></Link>
+      <Link href={"/library?planWeek="+data.window.start} className={s.more}>总词库 <ArrowRight size={14} aria-hidden="true" /></Link>
     </div>
     {!keywords ? <p className={s.blank}>GSC Web · 本期暂无定稿数据</p> : <>
       <p className={s.range}>{rangeText(keywords.range)}{" · "}对比 {rangeText(keywords.previous)} · GSC Web</p>
@@ -184,16 +167,24 @@ function Summary({ data }: { data: OverviewReport }) {
   return <>
     {data.unavailable.length > 0 && <p role="alert">{data.unavailable.join(" · ")} 读取失败，请重试。</p>}
     {p.closed < p.start && <p role="status">该周还没有完整统计日。</p>}
-    <div className={s.layout}><Traffic data={data} /><Queries data={data} /></div>
-    <section className={s.footer}>
+    {data.editorial&&<section className={s.channels}>
+      <div className={s.heading}><h2>{l.plan}</h2><Link className={s.more} href={planHref(p.start)}>总词库 <ArrowRight size={14} aria-hidden="true"/></Link></div>
+      <div className={s.lanes}>{channels.map(key=><Link key={key} prefetch={false} href={planHref(p.start,{channel:key,stage:"all"})}>
+        <EditorialMarker item={{channel:key,orderId:"",sourceHash:"",proofMissing:false,expired:false,burst:false}}/>
+        <strong>{fmt(data.editorial?.byChannel[key]??0)}</strong></Link>)}</div>
+      <p className={s.note}>{l.research} {data.editorial.research} · {l.inProgress} {data.editorial.ready} · {l.held} {data.editorial.held} · {l.event} {data.editorial.rapidEvents} / 3 · {l.burst} +{data.editorial.burst} · {copy.hold}</p>
+    </section>}
+    <ClusterSummary week={p.start} primary={data}/>
+    {(p.closed>=p.start||data.priorTraffic)&&<div className={s.layout}><Traffic data={data} /><Queries data={data} /></div>}
+    {p.start<=p.today&&<section className={s.footer}>
       <div className={s.heading}>
         <h2>实际上线</h2>
-        <Link className={s.more} href={"/work?planWeek=" + p.start}>工作任务 <ArrowRight size={14} aria-hidden="true" /></Link>
+        <Link className={s.more} href={"/work?planWeek=" + p.start}>{l.other} <ArrowRight size={14} aria-hidden="true" /></Link>
       </div>
       <dl>{([["新博客",published?.blogs],["落地页",published?.landings],["原页优化",published?.refresh],["语言版本",published?.languages]] as const)
         .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{fmt(value)}</dd></div>)}</dl>
       <p className={s.note}>按平台发布回执和网址去重。语言版本单列，草稿、重复回写与补链不算新博客。</p>
-    </section>
+    </section>}
   </>;
 }
 

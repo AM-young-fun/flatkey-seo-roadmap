@@ -78,3 +78,22 @@ test("the scope distinguishes Google supplements by source and Beijing capture d
   assert.match(html,/Google 免费补查 · 2026-12-05/);
   assert.doesNotMatch(html,/缺完整前十回执/);
 });
+
+test("the selected Beijing week, stage and exact binding show only sanitized current reply evidence",t=>{
+  t.after(()=>{query="view=scope";});
+  const base={market:"ES",category:"other",channel:"editorial",stage:"replied",sourceUrl:"https://sample.example/post",
+    targetUrl:"https://flatkey.ai/es/blog/api",keyword:"Precio + API",expenses:[],history:[
+      {at:"2026-12-18T00:01:00Z",label:"已回复",note:"private mailbox text",receipt:{
+        kind:"human",receivedAt:"2026-12-17T15:59:00Z",excerpt:"EUR 10",terms:"One link",quote:"EUR 10",proof:"a".repeat(64)}}]};
+  query=new URLSearchParams({view:"all",country:"ES",term:base.keyword,target:base.targetUrl,reply:"human",
+    planWeek:"2026-12-11",status:"replied"}).toString();
+  cached={version:1,book:{items:[{...base,id:"a",name:"Article"},{...base,id:"b",name:"Mismatch",keyword:"precio + api"}]}};
+  const html=render(React.createElement(BacklinkWorkspace,{taskId:""}));
+  assert.match(html,/已回复 · 共 1 条/);
+  assert.match(html,/人工回复 · 2026-12-17/);
+  assert.match(html,/发布方条件 · <bdi>One link/);
+  assert.match(html,/编辑报价 · EUR 10/);
+  assert.match(html,/待人工复核/);
+  assert.match(html,/href="\/competitors\?q=Precio\+%2B\+API&amp;country=ES&amp;site=flatkey.ai"/);
+  assert.doesNotMatch(html,/Mismatch|private mailbox|aaaaaaaaaaa/);
+});

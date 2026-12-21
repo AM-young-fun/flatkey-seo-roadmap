@@ -7,7 +7,7 @@ import { isAbsolute, join } from "node:path";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { BacklinkError, changeBacklinkBook, collectionInput, readBacklinkBook, retain, supplement, supplementBook } from "@/lib/backlinks";
-import { bindComparisons, bindGoogleSnapshots, classifyBacklink, competitorIssue, inFocus, inCoverage, paidPriority, sourcePriority, landingIssue, targetCategory, retainRanks, captureRanks, backlinkPage, type BacklinkScopeData } from "@/lib/backlink-scope";
+import { exactAdmissionTarget, bindComparisons, bindGoogleSnapshots, classifyBacklink, competitorIssue, inFocus, inCoverage, paidPriority, sourcePriority, landingIssue, targetCategory, retainRanks, captureRanks, backlinkPage, type BacklinkScopeData } from "@/lib/backlink-scope";
 import { loadBacklinkTargets } from "./backlink-targets";
 import { dueForVisit, publisher } from "@/lib/backlink-types";
 import { seoToday } from "@/lib/seo-date-range";
@@ -127,11 +127,9 @@ async function applyChange(previous: Snapshot, input: z.infer<typeof mutation>,
     // destination. Recording a past submission, reply or visit is independent.
     const checked=new Set<string>();
     for(const item of [...review,...vet]) {
-      const target=classifyBacklink(item,scope).target;
-      if(!target || !inFocus(target) || target.market!==item.market || item.targetUrl!==target.url || item.keyword!==target.keyword)
+      const target=exactAdmissionTarget(item,scope);
+      if(!target)
         throw new BacklinkError("请核对国家、原词和目标页网址。");
-      const issue=landingIssue(target);
-      if(issue)throw new BacklinkError(issue);
       if(checked.has(target.url))continue;
       if(localPreview || !(await checkDestination(target.url,target.market)).ok)
         throw new BacklinkError("目标页未通过在线核验，暂停送审和新增外联。");

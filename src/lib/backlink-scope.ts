@@ -182,6 +182,25 @@ export function sourceFamily(raw:string) {
   return parts.slice(/\.(?:co|com|net|org|edu|gov)\.[a-z]{2}$/i.test(host)?-3:-2).join(".");
 }
 
+const ownedSites = new Set(["flatkey.ai", "rackrate.org", "modelfit.cc", "rougecue.org", "jev-llm.com", "mochichatbot.com"]);
+export function independentSource(raw:string) {
+  return URL.canParse(raw) && !ownedSites.has(sourceFamily(raw));
+}
+
+// New admissions require one unambiguous binding. Normalized suggestions in
+// the research view cannot authorize another spelling, market or destination.
+export function exactAdmissionTarget(item:Entry, scope?:BacklinkScopeData) {
+  if (!scope || scope.rankingReadFailed || !independentSource(item.sourceUrl) ||
+      !item.targetUrl.startsWith("https://flatkey.ai/") || /[?#]/.test(item.targetUrl)) return;
+  const matches = scope.targets.filter(t=>t.market===item.market && t.keyword===item.keyword && t.url===item.targetUrl);
+  const target = matches[0];
+  if (matches.length!==1 || !inFocus(target) || landingIssue(target) ||
+      (item.competitor && item.competitor.keyword!==item.keyword) ||
+      item.relatedKeywords?.some(keyword=>!scope.targets.some(t=>t.market===item.market &&
+        t.keyword===keyword && t.url===item.targetUrl && inFocus(t)))) return;
+  return target;
+}
+
 function adEntry(raw:string) {
   if (!URL.canParse(raw)) return false;
   const url=new URL(raw);
@@ -201,7 +220,7 @@ export function referenceIssue(source:Reference, rival:string, free:boolean) {
 
 export function competitorIssue(item:Entry, target?:BacklinkTarget) {
   const proof=item.competitor;
-  if (sourceFamily(item.sourceUrl)==="flatkey.ai" || (item.rivalUrl && sourceFamily(item.sourceUrl)===sourceFamily(item.rivalUrl)))
+  if (!independentSource(item.sourceUrl) || (item.rivalUrl && sourceFamily(item.sourceUrl)===sourceFamily(item.rivalUrl)))
     return "本站或被引方自引，不能作为站外来源";
   if (adEntry(item.sourceUrl) || adEntry(item.contact)) return "广告入口，排除";
   if (!proof && item.profile?.screening?.origin!=="rival") {

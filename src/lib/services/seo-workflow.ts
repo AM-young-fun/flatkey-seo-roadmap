@@ -52,8 +52,9 @@ function requireDatabase() { if (!process.env.DATABASE_URL) throw new WorkflowEr
 export async function loadWorkflowSnapshot(options: WorkflowSnapshotOptions = {}, localPreview = false) {
   const directory = localDirectory(localPreview);
   if (directory) {
-    const rows = (await requestRead(`workflow:local:${directory}`, () => timedRead("local", () => readLocal(directory)))).records;
-    return timedRead("snapshot", async () => workflowSnapshot(rows, options, "local_preview"));
+    const state = await requestRead(`workflow:local:${directory}`, () => timedRead("local", () => readLocal(directory)));
+    const {records,agendas}=state as LocalState & {agendas?:WorkflowSnapshotOptions["agendas"]};
+    return timedRead("snapshot", async () => workflowSnapshot(records, agendas?{...options,agendas}:options, "local_preview"));
   }
   requireDatabase();
   // Keep the canonical graph intact and avoid rewriting every JSON document in

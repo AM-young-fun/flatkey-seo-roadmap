@@ -26,6 +26,7 @@ export type Evidence = {
   daily: Map<string, DailyMetrics>;
   periods: TrafficSummaryPeriod[];
   keywords: Map<string, PropertyLine[]>;
+  positions?: Map<string, number | null>;
 };
 export const emptyDay = (): DailyMetrics => ({
   organicSessions: null, totalSessions: null, organicRegistrations: null,
@@ -91,7 +92,7 @@ function traffic(window: OverviewPeriod, source: Evidence) {
   const available = days(window).filter(d => d <= window.closed);
   const read = (date: string) => date <= window.closed ? source.daily.get(date) ?? emptyDay() : emptyDay();
   const daily = days(window).map(date => ({
-    date, current: read(date), previousDate: shiftDay(date, -7), previous: read(shiftDay(date, -7)),
+    date, current: read(date), previousDate: shiftDay(date, -7), previous: date <= window.closed ? read(shiftDay(date, -7)) : emptyDay(),
   }));
   const metric = (name: Metric) => {
     // A period can exist even when individual report days are missing.
@@ -127,6 +128,31 @@ function traffic(window: OverviewPeriod, source: Evidence) {
   };
 }
 
+// All six rows use exactly the same closed dates. A shorter receipt may
+// still be useful in a dated Flatkey card, but never as a whole-row total.
+function siteTotals(window: OverviewPeriod, source: Evidence, selected: ReturnType<typeof traffic>) {
+  const end=window.closed<window.end?window.closed:window.end;
+  function period(which:"current"|"previous") {
+    const exact=(key:Metric)=>{
+      const metric=selected.metrics[key];
+      return metric.range?.start===window.start && metric.range.end===end ? metric[which] : null;
+    };
+    const daily=selected.daily.filter(row=>row.date<=end).map(row=>{
+      const date=which==="current"?row.date:row.previousDate;
+      const m=row[which];
+      return {date,sessions:m.organicSessions,clicks:m.clicks,impressions:m.impressions,
+        position:source.positions?.get(date)??null,registrations:m.organicRegistrations};
+    });
+    const impressions=exact("impressions");
+    const position=impressions && daily.every(day=>!day.impressions || day.position!==null)
+      ? daily.reduce((sum,day)=>sum+(day.impressions??0)*(day.position??0),0)/impressions : null;
+    return {daily, sessions:exact("organicSessions"), clicks:exact("clicks"), impressions, position,
+      registrations:exact("organicRegistrations"), gaDays:daily.filter(d=>d.sessions!==null).length,
+      gscDays:daily.filter(d=>d.clicks!==null).length};
+  }
+  return {current:period("current"),previous:period("previous")};
+}
+
 export function buildOverview(window: OverviewPeriod, source: Evidence) {
   const selected = traffic(window, source);
   const available = days(window).filter(d => d <= window.closed);
@@ -152,10 +178,11 @@ export function buildOverview(window: OverviewPeriod, source: Evidence) {
       }
     }
   }
-  return { window, ...selected, priorTraffic, keywords: queryChanges(source, available) };
+  return { window, ...selected, site:siteTotals(window,source,selected), priorTraffic, keywords: queryChanges(source, available) };
 }
 
 export type OverviewReport = ReturnType<typeof buildOverview> & {
+  editorial?: { target:number|null; reserved:number; blocked:number; byChannel:Record<string,number>; research:number; ready:number; held:number; burst:number; rapidEvents:number; missing:number };
   published: { blogs: number; landings: number; refresh: number; languages: number } | null;
   unavailable: string[];
 };

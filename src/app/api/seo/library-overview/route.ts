@@ -14,6 +14,7 @@ import {
 } from "@/lib/seo-traffic-summary";
 import { buildOverview, emptyDay, overviewPeriod, type Evidence, type OverviewPeriod } from "@/lib/library-overview";
 
+import {channel, current} from "../../../../../scripts/lib/flatkey-signals.cjs";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
@@ -94,6 +95,7 @@ async function readTraffic(range: DateRange, local: boolean, source: Evidence) {
       if (entry?.kind === "gsc-site" && entry.property === "sc-domain:flatkey.ai" && entry.complete) {
         daily.clicks = entry.clicks;
         daily.impressions = entry.impressions;
+        source.positions?.set(date,entry.position);
       }
     }
     source.daily.set(date, daily);
@@ -114,11 +116,31 @@ export async function GET(request: Request) {
     } catch { throw new WorkflowError("invalid_week", "请选择有效的周五日期。", 400); }
     const range = { start: shiftDay(window.start, -7), end: window.end < window.closed ? window.end : window.closed };
     const trafficRange = window.start === window.current ? { ...range, start: shiftDay(window.start, -14) } : range;
-    const source: Evidence = { daily: new Map(), periods: [], keywords: new Map() };
+    const source: Evidence = { daily: new Map(), periods: [], keywords: new Map(), positions: new Map() };
     const [traffic, keywords, workflow] = await Promise.allSettled([
-      trafficRange.start <= trafficRange.end && readTraffic(trafficRange, localPreview, source),
-      range.start <= range.end && readQueries(range, localPreview, source),
-      loadWorkflowSnapshot({ allHistory: true }, localPreview).then(snapshot => searchRows(snapshot, window).published),
+      window.start <= window.current && trafficRange.start <= trafficRange.end && readTraffic(trafficRange, localPreview, source),
+      window.start <= window.closed && range.start <= range.end && readQueries(range, localPreview, source),
+      loadWorkflowSnapshot({ allHistory: true }, localPreview).then(snapshot => {
+        const published=searchRows(snapshot,window).published;
+        const week=snapshot.flatkeyWeeks?.find(w=>w.start===window.start);
+        if(!week||!week.agendaVersion)return {published};
+        const now=new Date();
+        const records=week.slots.flatMap(s=>s.order?[s.order]:[]);
+        const orders=records.filter(o=>!o.story||current(o,now));
+        const byChannel:Record<string,number>={};
+        for(const o of orders)byChannel[channel(o)]=(byChannel[channel(o)]||0)+1;
+        const {newTarget,refreshTarget}=week.summary;
+        const target=newTarget!=null&&refreshTarget!=null?newTarget+refreshTarget:null;
+        // Standalone rapid additions and tool work have separate capacity.
+        const reserved=week.slots.filter(s=>s.kind!=="tool" && s.lane!=="rapid" &&
+          (s.order ? orders.includes(s.order) : !!s.taskId)).length;
+        // A completed review remains held even when the event is no longer actionable.
+        return {published,editorial:{byChannel,target,reserved,blocked:orders.filter(o=>o.state==="blocked").length,held:records.filter(o=>o.state==="held").length,
+          research:orders.filter(o=>o.state==="research").length,
+          ready:orders.filter(o=>o.state==="assigned"||o.state==="drafting"||o.state==="review").filter(o=>!o.story||current(o,now)).length,
+          missing:orders.filter(o=>o.lane==="extra"&&!o.story).length,
+          burst:week.summary.burst??0,rapidEvents:week.summary.rapidEvents??0}};
+      }),
     ]);
     if (traffic.status === "rejected" && keywords.status === "rejected") throw traffic.reason;
     const unavailable = [
@@ -128,7 +150,8 @@ export async function GET(request: Request) {
     ];
     return Response.json({
       ...buildOverview(window, source), unavailable,
-      published: workflow.status === "fulfilled" && window.start <= window.today ? workflow.value : null,
+      published: workflow.status === "fulfilled" && window.start <= window.today ? workflow.value.published : null,
+      editorial:workflow.status==="fulfilled"?workflow.value.editorial:undefined,
     }, { headers: workflowHeaders });
   } catch (error) { return workflowErrorResponse(error); }
 }

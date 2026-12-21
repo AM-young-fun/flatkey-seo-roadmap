@@ -29,7 +29,10 @@ test('navigation includes backlink management and legacy analysis deep links rem
   ['overview','/','总览','LayoutDashboard'],
   ['opportunities','/library','总词库','Library'],
   ['backlinks','/backlinks','外链库','Link2'],
-  ['work','/work','工作任务','ListChecks'],
+  ['clusters','/clusters','集群站点','Network'],
+  ['competitors','/competitors','竞品分析','Telescope'],
+  ['retirements','/retirements','废弃页面','Archive'],
+  ['knowledge','/knowledge','知识库','BookOpen'],
  ]);
  assert.doesNotMatch(nav,/日周效果|href="\/reports/);
  for(const label of ['关键词建设','外链建设','优化效果','定时任务','页面优化','页面审批','问题处理'])assert.ok(!nav.includes(label));

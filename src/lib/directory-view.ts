@@ -59,7 +59,8 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   const term=work?null:params.get("term");
   const target=work?null:params.get("target");
   const title=(i:number,key:string)=>i===0?market(key):!work&&i===3?targetLabel(key):key;
-  const depth=work?5:4, path:FolderPath=[];
+  const library=work&&params.get("view")==="plan";
+  const depth=work&&!library?5:4, path:FolderPath=[];
   for(let i=0;i<depth;i++){
     const key=params.get("dir"+i);
     if(!key)break;
@@ -69,7 +70,9 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   const counts=Object.fromEntries(Object.keys(labels).map(key=>[key,0]));
   const rows:DirectoryRow[]=[];
   let total=0;
+  const channel=params.get("channel");
   for(const row of data.rows) {
+    if(work&&channel&&channel!==row.marker?.channel)continue;
     const destination=work?"":exactTarget(row)||"unknown";
     if(target && destination!==target)continue;
     const stage=work?stageOf(row):linkStage(row);
@@ -84,7 +87,7 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
       if(term && a.keyword!==term)continue;
       if (!match && ![a.country,market(a.country),a.business,a.keyword].some(v=>v.toLowerCase().includes(query))) continue;
       if(included&&!counted){total++;counted=true;}
-      const keys=work?[a.country,row.action,a.business,row.topic,row.intent]:[a.country,a.business,named(a.keyword),destination];
+      const keys=library?[a.country,a.business,row.topic,row.intent]:work?[a.country,row.action,a.business,row.topic,row.intent]:[a.country,a.business,named(a.keyword),destination];
       let fits=true;
       for(let i=0;i<keys.length;i++) {
         const key=keys[i], id=i+"\n"+key;
@@ -119,7 +122,8 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     (row.executionWeek===data.schedule.start || row.editorial && data.schedule.dates.includes(row.date)) &&
     data.schedule.start>=data.current);
   const rank = (row:DirectoryRow)=>scheduled(row) ? (data.today && row.date<data.today ? 1 : 0) : 2;
-  rows.sort((a,b)=>rank(a)-rank(b) ||
+  const priority=(r:DirectoryRow)=>r.marker?.channel==="rapid_hotspot"&&!r.marker.expired?0:1;
+  rows.sort((a,b)=>priority(a)-priority(b)||rank(a)-rank(b) ||
     (rank(a)===0?a.date.localeCompare(b.date):b.date.localeCompare(a.date)) ||
     a.name.localeCompare(b.name,"zh-CN"));
   return {path,active,counts,tree,rows,total};

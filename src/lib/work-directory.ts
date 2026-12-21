@@ -1,4 +1,6 @@
 import { visibleReply, replyTitle, type ReplyDisplay } from "./backlink-receipts";
+import {displayOrder,type Marker} from "../../scripts/lib/flatkey-signals.cjs";
+import {loopLabels as loopCopy} from "./loop-labels";
 import {editorialLabels as copy} from "./editorial-labels";
 import {pendingNewPage} from "./flatkey-target";
 import {retiredBinding} from "../../scripts/lib/backlink-destination.cjs";
@@ -20,7 +22,7 @@ export type DirectoryRow = Association & {
   carried: boolean; href: string; source?: string; url?: string; targetHidden?: boolean; locale?: string;
   historicalTarget?: boolean; plannedTarget?: boolean; executionWeek?: string;
   queryLanguage?: string; archived?: boolean; verification?: boolean; publishedUrl?: string; associations?: Association[];
-  editorial?:boolean; articleType?:string; model?:string;
+  marker?:Marker; editorial?:boolean; articleType?:string; model?:string;
   statusCode?: Status; statusGroup?: BacklinkGroup; statusReason?: string;
   replyDetails?: ReplyDisplay; reply?: BacklinkReply; replyDate?: string; replySummary?: string;
   contactDate?: string; followUpDate?: string; nextDate?: string; checkDate?: string;
@@ -167,17 +169,18 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
       const o=slot.order;
       if(!o||planWeek==="all"&&settled.has(w.start+":"+o.id))continue;
       const articleType=o.type==="other"?"其他":o.comparison==="technical"?copy.comparison:display(o.comparison||o.type);
-      const action=o.lane==="refresh"?copy.rewrite:display(o.lane);
+      const marker=displayOrder(o,now);
+      const action=o.lane==="refresh"?copy.rewrite:loopCopy[marker.channel];
       const ordinary=slot.taskId&&rows.find(r=>r.id===slot.taskId);
-      if(ordinary){ordinary.articleType=articleType;ordinary.action=action;continue;}
+      if(ordinary){ordinary.articleType=articleType;ordinary.action=action;ordinary.marker=marker;continue;}
       if(o.taskId)continue;
       const keyword=o.keyword||"";
       const labels=classify(keyword||o.title,undefined,undefined);
-      const status={research:copy.research,assigned:"已排期",drafting:"制稿中",review:"待独立审核",held:"AI 已通过 · 待确认",blocked:copy.recheck}[o.state];
+      const status=marker.expired&&o.state!=="held"?loopCopy.expired:{research:copy.research,assigned:"已排期",drafting:"制稿中",review:"待独立审核",held:"AI 已通过 · 待确认",blocked:copy.recheck}[o.state];
       rows.push({id:o.id,name:o.title,country:o.country,keyword,keywords:keyword?[keyword]:[],
         topic:o.model||labels.topic,business:labels.category,intent:articleType,articleType,model:o.model,action,
         status,done:false,date:o.date,original:o.originalDate||o.date,carried:!!o.carriedFrom,href:"",url:o.pageUrl,
-        editorial:true,plannedTarget:o.lane!=="refresh",executionWeek:w.start,locale:slot.language,queryLanguage:o.queryLanguage});
+        marker,archived:marker.expired,editorial:true,plannedTarget:o.lane!=="refresh",executionWeek:w.start,locale:slot.language,queryLanguage:o.queryLanguage});
       dates.push(o.date);
     }
   }
@@ -294,8 +297,15 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
     const evidence = linkEvidence(t);
     const events = t.history.map(e => day(e.at));
     const original = [...events, evidence.contactDate, evidence.publishedDate].filter(Boolean).sort()[0] || day(t.nextDate);
-    dates.push(original);
-    if (planWeek !== "all" && (!original || original > window.end || (planWeek !== "past" && original < planWeek))) continue;
+    const due=evidence.nextDate;
+    const retired=retiredBinding(t.market || "?",t.keyword || "",t.targetUrl);
+    const open=!retired&&!stoppedContact(t.history,t.watch)&&["pending","waiting","verify","replied"].includes(evidence.statusGroup);
+    const follow=!!due&&open&&due>=planWeek&&due<=window.end;
+    const carry=!!original&&open&&original<window.current&&planWeek===window.current&&(!due||due<window.current);
+    const touched=[...events,evidence.publishedDate,evidence.checkDate].some(d=>d&&d>=planWeek&&d<=window.end);
+    dates.push(...events,original,...(due&&open?[due]:[]));
+    if(planWeek==="past"&&(!original||original>window.end))continue;
+    if(planWeek!=="all"&&planWeek!=="past"&&!follow&&!carry&&!touched&&(!original||original<planWeek||original>window.end))continue;
     const keywords = [...new Set([t.keyword, ...(t.relatedKeywords || [])].filter(k => k?.trim()))];
     const associations = (keywords.length ? keywords : [""]).map(k => linkAssociation(t, k));
     const primary = associations[0];
@@ -305,7 +315,7 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
       id: t.id, name: t.name, ...primary, keywords, associations, topic: labels.topic,
       intent: labels.intent, action: channels[t.channel], ...evidence, done,
       archived: ["closed", "rejected", "bounced"].includes(evidence.statusCode),
-      date: (done && evidence.publishedDate) || original, original, carried: false,
+      date: (done && evidence.publishedDate) || (follow && due) || (carry && window.current) || original, original, carried: carry||!!(follow&&original&&original<planWeek),
       source: publicUrl(t.sourceUrl), url: publicUrl(t.targetUrl),
       ...(retiredBinding(primary.country,primary.keyword,t.targetUrl)?{historicalTarget:true}:{}),
       // A redacted query may represent a different page. Keep it out of exact matches.

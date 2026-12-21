@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { attachReply, guardOpportunities, replyUpdate } from "./backlink-receipts";
+import { previouslyAdmitted, attachReply, guardOpportunities, replyUpdate } from "./backlink-receipts";
 import { editorialLabels as copy } from "./editorial-labels";
 import { dueForVisit, budgetFor, canQuoteArticle, isArticleQuote, publisher, money, stages, reviewDate, submissionMethods, visitLabels, type Backlink, type BacklinkBook, type BacklinkSeed, type Stage } from "./backlink-types";
 import { seoToday, shiftDay } from "./seo-date-range";
 import { followUpOutcomes, screeningOptions, type FollowUpOutcome } from "./backlink-types";
 import { allowedOutcomes } from "./backlink-status";
-import { sourceFamily, backlinkPage, comparisonKey, type LinkComparison, inCoverage, snapshotKey, spanishGatewayPages, type BacklinkScopeData, type GoogleSnapshot } from "./backlink-scope";
+import { independentSource, sourceFamily, backlinkPage, comparisonKey, type LinkComparison, inCoverage, snapshotKey, spanishGatewayPages, type BacklinkScopeData, type GoogleSnapshot } from "./backlink-scope";
 import { nextSerpPeriodKey, periodDue } from "./serp-periods";
 
 export type { BacklinkBook, Backlink, BacklinkSeed } from "./backlink-types";
@@ -38,10 +38,11 @@ const profile = z.strictObject({
   method: z.enum(Object.keys(submissionMethods) as (keyof typeof submissionMethods)[]), evidenceUrl: url, checkedAt: z.iso.date(),
   requirements: required.max(2000), turnaround: required.max(240), caution: text.max(1500).optional(),
 });
+const keywordText = z.string().max(250).refine(s=>s.trim().length>0);
 const fields = z.strictObject({
-  relatedKeywords:z.array(required.max(250)).max(30).optional(),
+  relatedKeywords:z.array(keywordText).max(30).optional(),
   competitor:z.strictObject({
-    keyword:required.max(250),period:z.iso.date(),position:z.int().min(1).max(10),url,checkedAt:z.iso.datetime(),
+    keyword:keywordText,period:z.iso.date(),position:z.int().min(1).max(10),url,checkedAt:z.iso.datetime(),
   }).optional(),
   name: required.max(120), market: z.enum(["US", "ES", "BR", "GLOBAL"]),
   category: z.enum(["gateway", "token", "directory", "gpu", "other"]),
@@ -50,7 +51,7 @@ const fields = z.strictObject({
     try { return /(^|\.)flatkey\.ai$/.test(new URL(v).hostname); } catch { return false; }
   }, "落点需使用 Flatkey 网址"),
   rivalUrl: optionalUrl, contact: text.max(2048), pitch: text.max(1500), draft: text.max(12000),
-  materials: text.max(12000).optional(), keyword: required.max(250), owner: text.max(80).optional(),
+  materials: text.max(12000).optional(), keyword: keywordText, owner: text.max(80).optional(),
   profile: profile.optional(),
 });
 const id = required.max(180);
@@ -209,7 +210,7 @@ function reject(message: string): never { throw new BacklinkError(message); }
 // Shared intake forms can serve several domains. Never use an arbitrary contact
 // note or a provider's homepage as a key for a whole channel.
 function intakeKey(item: Backlink) {
-  const contact=item.contact.trim();
+  const contact=item.contact?.trim()??"";
   if (item.channel==="editorial" || item.profile?.method==="email") {
     const email=contact.replace(/^mailto:/i,"").toLowerCase();
     if (z.email().safeParse(email).success) return email;
@@ -232,7 +233,26 @@ function requireDraft(item: Backlink) {
 export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new Date()): BacklinkBook {
   if (typeof input==="object" && input!==null && "action" in input && input.action==="replyEvidence")
     return attachReply(book,input,now) ?? reject(copy.mismatch);
-  return guardOpportunities(book,applyChange(book,input,now),now) ?? reject(copy.cap);
+  const next=applyChange(book,input,now);
+  if (next!==book && seoToday(now)>="2026-12-21") {
+    const prior=new Map(book.items.map(i=>[i.id,i]));
+    for (const item of next.items) {
+      const old=prior.get(item.id);
+      if (old===item) continue;
+      // A returned proposal can change materials, never transfer a historical
+      // receipt or a counted slot to a different publisher, term or page.
+      if (old && previouslyAdmitted(old) && (old.sourceUrl!==item.sourceUrl ||
+          old.targetUrl!==item.targetUrl || old.market!==item.market || old.keyword!==item.keyword)) reject(copy.mismatch);
+      if (old?.stage===item.stage || !["pending","approved"].includes(item.stage)) continue;
+      if (!independentSource(item.sourceUrl) || !item.targetUrl.startsWith("https://flatkey.ai/") ||
+          /[?#]/.test(item.targetUrl) || item.market==="GLOBAL") reject(copy.mismatch);
+      const family=sourceFamily(item.sourceUrl), intake=intakeKey(item);
+      const duplicate=next.items.some(other=>other.id!==item.id && previouslyAdmitted(other) &&
+        (sourceFamily(other.sourceUrl)===family || (intake && intake===intakeKey(other))));
+      if (duplicate) reject("同一投稿表单或编辑邮箱已有在途或已提交记录，请核对原单。");
+    }
+  }
+  return guardOpportunities(book,next,now) ?? reject(copy.cap);
 }
 
 function applyChange(book:BacklinkBook,input:unknown,now:Date):BacklinkBook {

@@ -4,7 +4,9 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Checkbox, Input, Tabs } from "antd";
 import { Copy, ExternalLink, Pencil } from "lucide-react";
 import { seoToday } from "@/lib/seo-date-range";
-import { backlinkPage, classifyBacklink, inFocus, landingIssue, referenceIssue, samePageTargets, type BacklinkScopeData } from "@/lib/backlink-scope";
+import { competitorHref } from "@/lib/backlink-library";
+import { loopLabels } from "@/lib/loop-labels";
+import { backlinkPage, classifyBacklink, exactAdmissionTarget, landingIssue, referenceIssue, samePageTargets, type BacklinkScopeData } from "@/lib/backlink-scope";
 import { screeningOptions, type Screening } from "@/lib/backlink-types";
 import { allowedOutcomes, currentStatus, statusLabels } from "@/lib/backlink-status";
 import { categories, channels, markets, followUpOutcomes, relLabels, submissionMethods, visitLabels, dueForVisit,
@@ -253,15 +255,15 @@ function Overview({item,data,save,saving}:Props) {
   const metrics=item.metrics;
   const match=classifyBacklink(item,data.scope);
   const target=match.target;
-  const verified=!!target&&inFocus(target)&&!landingIssue(target)&&item.targetUrl===target.url&&
-    item.market===target.market&&item.keyword===target.keyword;
+  const verified=!!exactAdmissionTarget(item,data.scope);
+  const href=competitorHref(item);
   if(editing) return <BacklinkEditor {...{item,save,saving}} scope={data.scope} cancel={()=>setEditing(false)}/>;
   return <>
     <div className={s.row}><span>{item.keyword} · {item.owner||"未分配负责人"}</span>
       {item.stage==="candidate"&&<Button className={s.text} onClick={()=>setEditing(true)}><Pencil size={13}/> 编辑资料</Button>}</div>
     <dl className={s.links}>
       <dt>{item.channel==="free"?"来源页面":"来源原文"}</dt><dd><Out href={item.sourceUrl}/></dd>
-      <dt>主关键词</dt><dd>{item.keyword}</dd>
+      <dt>主关键词</dt><dd><bdi>{item.keyword}</bdi> {href&&<Link href={href} prefetch={false}>{loopLabels.competitors}</Link>}</dd>
       {!!item.relatedKeywords?.length&&<><dt>同页关联词</dt><dd>{item.relatedKeywords.join(" · ")}</dd></>}
       <dt>发现方式</dt><dd>{item.competitor?"竞品反查 · "+item.competitor.period+" 期 · 自然第 "+item.competitor.position+" 位":"日常发现"}</dd>
       {item.rivalUrl&&<><dt>竞品引用</dt><dd><Out href={item.rivalUrl}/></dd></>}
@@ -298,7 +300,7 @@ export function BacklinkDetail(props:Props) {
       {reason&&<strong>{reason}</strong>}
       {markets[item.market]} · {categories[item.category]} · {channels[item.channel]}</div>
     {currentReply(item)&&tab==="details"&&<PublisherReply value={visibleReply(item)}/>}
-    {evidence&&tab==="details"&&<div className={s.evidence} data-state={key}>
+    {evidence&&!currentReply(item)&&tab==="details"&&<div className={s.evidence} data-state={key}>
       <div className={s.row}><strong>{new Date(evidence.at).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})} 北京时间</strong>
         <Button className={s.text} onClick={()=>setTab("history")}>查看操作记录</Button></div>
       <TextLinks text={evidence.note}/>

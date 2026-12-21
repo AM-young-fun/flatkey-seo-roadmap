@@ -128,7 +128,12 @@ test("private GET enforces human access, dates, complete site data and exact dom
         seoAnalyticsDay: { findMany:async options => { reads++; where = options.where; return sources; } },
         $queryRaw:async () => { reads++; return []; },
       }};
-      if (name === "@/lib/services/seo-workflow") return {loadWorkflowSnapshot:async () => {reads++; return {}; }};
+      if (name === "@/lib/services/seo-workflow") return {loadWorkflowSnapshot:async () => {
+        reads++;
+        const story={kind:"rapid_hotspot",observedAt:"2025-12-26T03:00:00Z",expiresAt:"2025-12-27T03:00:00Z"};
+        return {flatkeyWeeks:[{start:base.date,agendaVersion:2,summary:{newTarget:3,refreshTarget:2},
+          slots:["held","research","assigned"].map(state=>({kind:"new",lane:"extra",order:{date:base.date,state,story}}))}]};
+      }};
       if (name === "@/lib/weekly-board") return {searchRows:()=>({published:null})};
       return original.call(this, name, parent, ...rest);
     };
@@ -153,6 +158,10 @@ test("private GET enforces human access, dates, complete site data and exact dom
   assert.equal(report.metrics.clicks.current, 8);
   assert.equal(report.metrics.impressions.current, 20);
   assert.equal(report.priorTraffic, null);
+  assert.equal(report.editorial.held,1);
+  assert.equal(report.editorial.ready,0);
+  assert.equal(report.editorial.research,0);
+  assert.equal(report.editorial.reserved,0);
   assert(report.daily.slice(1).every(d => d.current.organicSessions === null && d.current.clicks === null));
 });
 
@@ -184,4 +193,103 @@ test("an empty current week can show the preceding matched days when Thursday is
     copy.daily.delete(missing);
     assert.equal(buildOverview(period,copy).priorTraffic,null,missing);
   }
+});
+
+test("next week has planning only, even when prior reports and future-dated data exist",()=>{
+  const period=overviewPeriod("2026-12-25",now);
+  const evidence=source();
+  for (const day of ["2026-12-18","2026-12-25"]) {
+    evidence.daily.set(day,{...emptyDay(),organicSessions:19,clicks:7});
+    evidence.keywords.set(day,[["usa","example",2,3,4]]);
+  }
+  const report=buildOverview(period,evidence);
+  assert.equal(report.window.start,"2026-12-25");
+  assert.equal(report.window.end,"2026-12-31");
+  assert.equal(report.keywords,null);assert.equal(report.priorTraffic,null);
+  assert.equal(report.site.current.daily.length,0);assert.equal(report.site.previous.daily.length,0);
+  assert.ok(report.daily.every(day=>day.current.organicSessions===null && day.previous.organicSessions===null));
+  assert.ok(Object.values(report.metrics).every(m=>m.current===null && m.previous===null));
+});
+
+test("six-site totals compare only identical closed dates and weight GSC positions by impressions",()=>{
+  const period=overviewPeriod(undefined,new Date("2026-12-21T04:00:00Z"));
+  assert.equal(period.closed,"2026-12-19");
+  const evidence={...source(),positions:new Map()};
+  for (const [day,impressions,position] of [["2026-12-11",20,8],["2026-12-12",20,6],
+      ["2026-12-18",10,2],["2026-12-19",30,6]]) {
+    evidence.daily.set(day,{...emptyDay(),impressions,clicks:0,organicSessions:5,organicRegistrations:2});
+    evidence.positions.set(day,position);
+  }
+  const report=buildOverview(period,evidence);
+  assert.equal(report.site.current.position,5);
+  assert.equal(report.site.previous.position,7);
+  assert.equal(report.site.current.clicks,0);
+  assert.equal(report.site.current.registrations,null);
+  assert.equal(report.site.current.sessions,10);
+  evidence.periods.push({start:"2026-12-18",end:"2026-12-19",organicRegistrations:{value:3}});
+  evidence.positions.delete("2026-12-19");
+  const missing=buildOverview(period,evidence);
+  assert.equal(missing.site.current.registrations,3);
+  assert.equal(missing.site.current.position,null);
+  evidence.daily.delete("2026-12-19");
+  const short=buildOverview(period,evidence);
+  assert.equal(short.metrics.clicks.current,0);
+  assert.equal(short.site.current.clicks,null);
+  assert.equal(short.site.current.sessions,null);
+  assert.equal(short.site.current.position,null);
+});
+
+test("overview renders six domains, evidence gaps, monitoring-only and week navigation without duplicating the primary site",()=>{
+  const Module=require("node:module"),original=Module._load;
+  const React=require("react"),{renderToStaticMarkup:render}=require("react-dom/server");
+  const {clusterWeek}=require("../src/lib/cluster-week.ts");
+  const period=overviewPeriod(undefined,now);
+  const plan={start:period.start,end:period.end,sites:[{
+    siteDomain:"rackrate.org",mode:"content",target:15,reserved:12,remaining:3,excess:2,days:[],tasks:[]
+  }]};
+  const data=clusterWeek(period,[],plan);
+  let ClusterSummary,Weeks;
+  try {
+    Module._load=function(name,...args) {
+      if (name.endsWith(".module.css"))return {};
+      if (name==="next/navigation")return {useRouter:()=>({push(){}})};
+      if (name==="./DirectorySelect")return {DirectorySelect:({options})=>React.createElement("select",null,
+        options.map(({value,label})=>React.createElement("option",{value,key:value},label)))};
+      if (name==="./AppLink")return ({href,children})=>React.createElement("a",{href},children);
+      if (name==="./PageHeader")return {};
+      if (name==="./useSeoAnalytics")return {useOverviewRead:()=>({data,error:null,pending:false})};
+      return original.call(this,name,...args);
+    };
+    ({ClusterSummary}=require("../src/components/ClusterDashboard.tsx"));
+    ({Weeks}=require("../src/components/OverviewWeeks.tsx"));
+  } finally { Module._load=original; }
+  const primary={...buildOverview(period,source()),editorial:{target:75,reserved:60,blocked:3,burst:1}};
+  const html=render(React.createElement(ClusterSummary,{primary,week:period.start}));
+  for (const domain of ["flatkey.ai","rackrate.org","modelfit.cc","rougecue.org","jev-llm.com","mochichatbot.com"])
+    assert.ok(html.includes(domain),domain);
+  assert.equal((html.match(/仅观察/g)||[]).length,2);
+  assert.match(html,/六站 SEO 成果/);assert.match(html,/超额 2/);assert.match(html,/等待依据 3/);
+  assert.match(html,/60 \/ 75/);assert.match(html,/GSC 0\/1/);
+  assert.match(html,/2026-12-18 至 2026-12-18 对比上周同期 2026-12-11 至 2026-12-11/);
+  const expanded=render(React.createElement(ClusterSummary,{expanded:true,week:period.start,initialSite:"rackrate.org"}));
+  assert.doesNotMatch(expanded,/flatkey\.ai/);assert.match(expanded,/五站表现/);
+  const rack=data.sites.find(s=>s.domain==="rackrate.org");
+  rack.plan.tasks=[{id:"task-id",kind:"landing",date:"2026-12-18",action:"preserve",counted:false}];
+  rack.current.daily=[{date:"2026-12-18",sessions:7,registrations:2},{date:"2026-12-19",sessions:9,registrations:4},
+    {date:"2026-12-20",sessions:null,registrations:null}].map(day=>({...day,clicks:null,impressions:null,position:null}));
+  rack.current.gaDays=2;
+  const partial=render(React.createElement(ClusterSummary,{expanded:true,week:period.start,initialSite:"rackrate.org"}));
+  assert.match(partial,/16<\/b><small[^>]*>12-18 – 12-19<\/small><small>GA4 2\/3 · 不完整/);
+  assert.match(partial,/4<\/b><small[^>]*>12-19<\/small><small>GA4 1\/3 · 不完整/);
+  assert.match(partial,/library\?site=rackrate\.org&amp;planWeek=2026-12-18&amp;q=task-id/);
+  assert.doesNotMatch(partial,/work\/task-id/);
+  const rouge=data.sites.find(s=>s.domain==="rougecue.org");
+  rouge.plan={...rack.plan,siteDomain:rouge.domain,target:2,reserved:0,remaining:2,excess:0,tasks:[]};
+  const noListings=render(React.createElement(ClusterSummary,{expanded:true,week:period.start,initialSite:rouge.domain}));
+  assert.match(noListings,/未排期/);assert.match(noListings,/空余 2/);
+  const options=render(React.createElement(Weeks,{period}));
+  assert.match(options,/下周 · 2026.12.25/);assert.match(options,/当前周 · 2026.12.18/);
+  assert.match(options,/2026.12.11/);
+  const future=render(React.createElement(Weeks,{period:overviewPeriod("2026-12-25",now)}));
+  assert.match(future,/返回当前周/);
 });

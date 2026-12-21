@@ -1,0 +1,58 @@
+import { authorizeWorkflow, workflowErrorResponse, workflowHeaders } from "@/lib/seo-workflow-http";
+import { WorkflowError } from "@/lib/seo-workflow-state";
+import { overviewPeriod } from "@/lib/library-overview";
+import { clusterWeek, clusterWindow, type ClusterPlan } from "@/lib/cluster-week";
+import { loadPanel } from "@/lib/services/platform-panels";
+import { CLUSTER_SITES, clusterDomainForProperty } from "@/lib/seo-cluster-sites";
+import { readAnalyticsEvidence } from "@/lib/seo-analytics-files";
+import { analyticsStorageKind, analyticsObservationSchema, type AnalyticsObservation } from "@/lib/seo-analytics";
+import { readAcquisitionPeriods } from "@/lib/services/seo-acquisition-period";
+import { prisma } from "@/lib/prisma";
+
+export const dynamic = "force-dynamic";
+const kinds = ["ga4-site","gsc-site"] as const;
+async function observations(range:{start:string; end:string}, local:boolean) {
+  if (local) {
+    const inputs = await Promise.allSettled(CLUSTER_SITES.map(site =>
+      readAnalyticsEvidence(range, "all", site.domain, kinds)));
+    return inputs.flatMap(input => input.status === "fulfilled" ? input.value : []);
+  }
+  const records = await prisma.seoAnalyticsDay.findMany({
+    where:{date:{gte:range.start,lte:range.end},
+      kind:{in:CLUSTER_SITES.flatMap(site => kinds.map(kind => analyticsStorageKind(kind, "all", site.domain)))}},
+    select:{kind:true,date:true,payload:true}
+  });
+  return records.flatMap((record):AnalyticsObservation[] => {
+    const parsed = analyticsObservationSchema.safeParse(record.payload);
+    if (!parsed.success || parsed.data.date !== record.date || parsed.data.country) return [];
+    const site = clusterDomainForProperty(parsed.data.property);
+    if (!site || analyticsStorageKind(parsed.data.kind, "all", site) !== record.kind) return [];
+    return [parsed.data];
+  });
+}
+export async function GET(request: Request) {
+  try {
+    const {actor, localPreview} = await authorizeWorkflow(request);
+    if (actor !== "human") throw new WorkflowError("human_required", "请使用网页登录。", 403);
+    const params = new URL(request.url).searchParams;
+    let period;
+    try {
+      if (params.getAll("planWeek").length > 1) throw Error("duplicate_week");
+      period = overviewPeriod(params.get("planWeek"));
+    } catch { throw new WorkflowError("invalid_week","请选择有效的周五日期。",400); }
+    const interval = clusterWindow(period);
+    const [evidence, plans, acquisitions] = await Promise.allSettled([
+      interval ? observations({start:interval.previous.start,end:interval.current.end},localPreview) : [],
+      loadPanel("knowledge",localPreview),
+      interval && !localPreview ? Promise.all([readAcquisitionPeriods(interval.current),readAcquisitionPeriods(interval.previous)]) : [],
+    ]);
+    const workflow = plans.status === "fulfilled" ?
+      plans.value?.workflow as {weeks?:ClusterPlan[]; day?:string; planStatus?:string} | undefined : undefined;
+    const plan = workflow?.day === period.today && workflow.planStatus === "verified"
+      ? workflow.weeks?.find(w=>w.start===period.start) : undefined;
+    const report = clusterWeek(period,evidence.status === "fulfilled" ? evidence.value : [], plan,
+      acquisitions.status === "fulfilled" ? acquisitions.value.flat() : [],
+      plans.status === "fulfilled" ? plans.value : null);
+    return Response.json(report,{headers:workflowHeaders});
+  } catch (error) { return workflowErrorResponse(error); }
+}
