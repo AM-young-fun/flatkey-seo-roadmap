@@ -400,3 +400,19 @@ test("retired model destinations remain searchable with original contact status"
   assert.equal(data.rows[0].statusCode,"contacted");
   assert.equal(data.rows[1].historicalTarget,undefined);
 });
+
+test("current editorial week keeps today and upcoming work above past work and renders a readable technical comparison", () => {
+  const {directoryView} = require("../src/lib/directory-view.ts");
+  const days = ["2026-12-21","2026-12-22","2026-12-23","2026-12-24"];
+  const slots = days.map(date=>({date,country:"US",lane:"refresh",index:3,language:"en-US",order:{
+    id:"ed-"+date,date,country:"US",title:"A vs B "+date,state:"research",lane:"refresh",
+    type:"comparison",comparison:"technical",index:3}}));
+  const week = {start:"2026-12-18",end:"2026-12-24",dates:days,items:[],slots,summary:{},toolCap:2};
+  const data = workDirectory(snapshot([],{flatkeyWeeks:[week]}),new Map(),week.start,new Date("2026-12-21T16:30:00Z"));
+  const result=directoryView(data,new URLSearchParams());
+  assert.equal(data.today,days[1]);
+  assert.deepEqual(result.rows.map(r=>r.date),[days[1],days[2],days[3],days[0]]);
+  assert.ok(result.rows.every(r=>r.articleType===require("../src/lib/editorial-labels.ts").editorialLabels.comparison));
+  const links=directoryView({...data,view:"backlinks"},new URLSearchParams());
+  assert.deepEqual(links.rows.map(r=>r.date),[...days].reverse());
+});

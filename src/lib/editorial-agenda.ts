@@ -29,7 +29,7 @@ export const agendaInput=z.discriminatedUnion("action",[
   z.strictObject({...base,action:z.literal("claim"),id,runId:id,keyword:raw,queryLanguage:z.enum(["en","es","pt","en-US","es-ES","pt-BR"]),pageUrl:page,
     evidenceHash:hash,checkedAt:z.iso.datetime({offset:true}),sourceHash:hash,localIntentVerified:z.literal(true),
     uniqueIntent:z.literal(true),factsVerified:z.literal(true),targetVerified:z.literal(true)}),
-  z.strictObject({...base,action:z.literal("review"),id,runId:id,draftHash:hash,evidenceHash:hash}),
+  z.strictObject({...base,action:z.literal("review"),id,runId:id,draftHash:hash,evidenceHash:hash,reviewEvidenceHash:hash.optional()}),
   z.strictObject({...base,action:z.literal("hold"),id,runId:id,draftHash:hash,evidenceHash:hash,
     reviewHash:hash,reviewRun:id,score:z.int().min(90).max(100),independentAI:z.literal(true),checksPassed:z.literal(true)}),
   z.strictObject({...base,action:z.literal("block"),id,runId:id,reason:z.enum(["evidence","duplicate","billing","rejected","technical","stale","unknown"])}),
@@ -61,8 +61,9 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
     if(!plan||plan.version!==op.planVersion||!("executionRange" in plan.targets)||
       plan.targets.executionRange.start!==op.start||!["reviewed","scheduled"].includes(plan.status))conflict();
     // Replacements may only change the unclaimed tail. Save a full immutable snapshot at each version.
-    const locked=previous.filter(o=>o.date<today||o.state!=="research"&&o.state!=="assigned"||
+    const locked=previous.filter(o=>o.date<today||o.carriedFrom||o.state!=="research"&&o.state!=="assigned"||
       o.taskId&&tasks.get(o.taskId)?.status!=="ready");
+    if(previous.some(o=>o.taskId&&!locked.includes(o)&&!op.orders.some(n=>n.taskId===o.taskId&&n.id===o.id&&n.sourceHash===o.sourceHash)))reject();
     const carried:Order[]=[];
     for(const c of op.carry||[]){
       const source=existing.find(a=>a.start===c.from&&a.version===c.version);
@@ -100,7 +101,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
     if(!o||o.taskId||o.date>today||op.action==="claim"&&o.date!==today||
       existing.some(a=>a.start>op.start&&a.orders.some(other=>other.id===o.id))||!isSeoWorkday(now)||now.getTime()<Date.parse(today+"T10:15:00+08:00"))reject();
     if(op.action==="claim"){
-      if(o.state!=="research"||o.sourceHash!==op.sourceHash||o.keyword&&o.keyword!==op.keyword||o.pageUrl&&o.pageUrl!==op.pageUrl||
+      if(o.state!=="research"||o.sourceHash!==op.sourceHash||o.queryLanguage&&o.queryLanguage!==op.queryLanguage||o.keyword&&o.keyword!==op.keyword||o.pageUrl&&o.pageUrl!==op.pageUrl||
         op.queryLanguage.split("-")[0]!==locale[o.country]||Date.parse(op.checkedAt)>now.getTime()||
         now.getTime()-Date.parse(op.checkedAt)>86400000||o.lane!=="refresh"&&live.has(op.pageUrl)||
         graph.tasks.some(t=>t.siteDomain==="flatkey.ai"&&!t.deletedAt&&!t.loopWork&&["ready","drafting","review_pending","approved"].includes(t.status)
@@ -110,16 +111,18 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       if(!validPage(o))reject();
     }else if(op.action==="review"){
       if(o.state!=="drafting"||o.runId!==op.runId||o.evidenceHash!==op.evidenceHash)reject();
-      Object.assign(o,{state:"review",draftHash:op.draftHash});
+      // Keep claim evidence immutable. Final illustrations and reader checks may be
+      // added later, so bind the independent review to the complete version as well.
+      Object.assign(o,{state:"review",draftHash:op.draftHash,reviewEvidenceHash:op.reviewEvidenceHash||op.evidenceHash});
     }else if(op.action==="hold"){
-      if(o.state!=="review"||o.runId!==op.runId||o.draftHash!==op.draftHash||o.evidenceHash!==op.evidenceHash||
-        op.reviewRun===op.runId||op.reviewHash===op.draftHash)reject();
+      if(o.state!=="review"||o.runId!==op.runId||o.draftHash!==op.draftHash||(o.reviewEvidenceHash||o.evidenceHash)!==op.evidenceHash||
+        op.reviewRun===op.runId||op.reviewHash===op.draftHash||op.reviewHash===op.evidenceHash)reject();
       Object.assign(o,{state:"held",reviewHash:op.reviewHash,reviewRun:op.reviewRun,reviewScore:op.score});
     }else if(op.action==="block"){
       if(!["research","drafting","review"].includes(o.state)||o.runId&&o.runId!==op.runId)reject();
       Object.assign(o,{state:"blocked",reason:op.reason,runId:op.runId});
     }else{
-      if(o.state!=="blocked"||o.runId!==op.runId||o.reason==="rejected"||o.draftHash)reject();
+      if(o.state!=="blocked"||o.runId!==op.runId||o.reason==="rejected"||o.reason==="duplicate"||o.draftHash)reject();
       delete o.runId;delete o.reason;delete o.evidenceHash;
       o.state="research";
     }

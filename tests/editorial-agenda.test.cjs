@@ -132,3 +132,28 @@ test("no new outreach slots on weekends or duplicate admissions across weeks",()
  const approved=guardOpportunities(saved,{items:saved.items.map(i=>({...i,stage:"approved"}))},new Date("2026-12-25T12:00:00+08:00"));
  assert.deepEqual(approved.items[0].opportunityWeeks,[start]);
 });
+
+test("the complete review evidence may extend the claim but cannot be exchanged after review",()=>{
+ const draft={...order,state:"drafting",runId:"writer",evidenceHash:"2".repeat(64)};
+ const prev={start,version:2,orders:[draft]};
+ const rev={action:"review",id:order.id,version:2,start,runId:"writer",draftHash:"3".repeat(64),
+  requestId:"review-x",evidenceHash:draft.evidenceHash,reviewEvidenceHash:"4".repeat(64)};
+ const result=prepare([prev],rev,mon);
+ assert.equal(result.orders[0].evidenceHash,draft.evidenceHash);
+ assert.equal(result.orders[0].reviewEvidenceHash,rev.reviewEvidenceHash);
+ const hold={action:"hold",start,version:3,id:order.id,runId:"writer",draftHash:rev.draftHash,evidenceHash:rev.reviewEvidenceHash,
+   reviewHash:"5".repeat(64),reviewRun:"someone-else",requestId:"keep-x",score:96,checksPassed:true,independentAI:true};
+ assert.throws(()=>prepare([result],{...hold,evidenceHash:draft.evidenceHash},mon));
+ assert.throws(()=>prepare([result],{...hold,reviewHash:hold.evidenceHash},mon));
+ assert.equal(prepare([result],hold,mon).orders[0].state,"held");
+ const blocked={...prev,orders:[{...draft,state:"blocked",reason:"duplicate"}]};
+ assert.throws(()=>prepare([blocked],{action:"reconcile",start,id:order.id,version:2,runId:"writer",
+   requestId:"no-retry",noActiveAttempt:true,billingReconciled:true,reconciliationHash:"8".repeat(64)},mon));
+});
+test("a weekly adjustment cannot silently drop a pinned original or an accepted carry",()=>{
+ const bound={...order,taskId:t.id,state:"assigned",pageUrl:t.pageUrl,keyword:t.keyword};
+ const saved=prepare([],{...req,orders:[bound]});
+ assert.throws(()=>prepare([saved],{...req,version:1,orders:[]}));
+ const carried={...saved,orders:[{...order,carriedFrom:"2026-12-11",originalDate:"2026-12-14",carryHash:"4".repeat(64)}]};
+ assert.deepEqual(prepare([carried],{...req,version:1,orders:[]}).orders,carried.orders);
+});

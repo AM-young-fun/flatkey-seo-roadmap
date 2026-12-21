@@ -113,6 +113,14 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     if(path[i]&&!group.has(path[i].key))group.set(path[i].key,{...path[i],total:0});
     return [...group.values()].sort((a,b)=>b.total-a.total||a.title.localeCompare(b.title,"zh-CN"));
   });
-  rows.sort((a,b)=>b.date.localeCompare(a.date)||a.name.localeCompare(b.name,"zh-CN"));
+  // On a live planning week show today's work first, followed by upcoming dates.
+  // Keep history and backlink events in reverse chronological order.
+  const scheduled = (row:DirectoryRow)=>!!(work && data.schedule && row.articleType &&
+    (row.executionWeek===data.schedule.start || row.editorial && data.schedule.dates.includes(row.date)) &&
+    data.schedule.start>=data.current);
+  const rank = (row:DirectoryRow)=>scheduled(row) ? (data.today && row.date<data.today ? 1 : 0) : 2;
+  rows.sort((a,b)=>rank(a)-rank(b) ||
+    (rank(a)===0?a.date.localeCompare(b.date):b.date.localeCompare(a.date)) ||
+    a.name.localeCompare(b.name,"zh-CN"));
   return {path,active,counts,tree,rows,total};
 }
