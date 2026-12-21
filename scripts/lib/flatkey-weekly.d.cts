@@ -6,7 +6,7 @@ export type Order={
  id:string;date:string;country:"US"|"ES"|"BR";index:number;lane:"regular"|"extra"|"refresh"|"tool";
  type:string;comparison?:"model"|"competitor"|"upgrade"|"technical";title:string;keyword?:string;
  queryLanguage?:string;pageUrl?:string;model?:string;sourceHash:string;taskId?:string;
- state:"research"|"assigned"|"drafting"|"review"|"held"|"blocked";evidenceHash?:string;draftHash?:string;
+ state:"research"|"assigned"|"drafting"|"review"|"held"|"blocked";evidenceHash?:string;reviewEvidenceHash?:string;draftHash?:string;
  originalDate?:string;carriedFrom?:string;carryHash?:string;reviewScore?:number;
  reviewHash?:string;reason?:string;runId?:string;reviewRun?:string;updatedAt?:string;
 };

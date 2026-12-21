@@ -28,7 +28,7 @@ export type DirectoryRow = Association & {
 };
 export type DirectoryData = {
   view: "work" | "backlinks"; rows: DirectoryRow[]; total: number; menu: string[];
-  current: string; planWeek: string; warnings: string[];
+  current: string; planWeek: string; warnings: string[]; today?: string;
   opportunities?:{week:string;used:number;limit:number};
   schedule?:Pick<FlatkeyWeek,"start"|"end"|"dates"|"toolCap"|"summary"|"slots">&{
     tools:{id:string;date:string;keyword:string}[];
@@ -166,7 +166,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
     for(const slot of w.slots){
       const o=slot.order;
       if(!o||planWeek==="all"&&settled.has(w.start+":"+o.id))continue;
-      const articleType=o.type==="other"?"其他":display(o.comparison||o.type);
+      const articleType=o.type==="other"?"其他":o.comparison==="technical"?copy.comparison:display(o.comparison||o.type);
       const action=o.lane==="refresh"?copy.rewrite:display(o.lane);
       const ordinary=slot.taskId&&rows.find(r=>r.id===slot.taskId);
       if(ordinary){ordinary.articleType=articleType;ordinary.action=action;continue;}
@@ -187,7 +187,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
     tools:selected.items.flatMap(item=>item.kind==="tool" && item.date && tasks.has(item.taskId)
       ? [{id:item.taskId,date:item.date,keyword:tasks.get(item.taskId)!.keyword||tasks.get(item.taskId)!.title}]:[])
       .sort((a,b)=>a.date.localeCompare(b.date))};
-  return { view: "work", ...(schedule?{schedule}:{}), rows, total: rows.length, menu: menu(window.current, dates, planWeek),
+  return { view: "work", today:day(now), ...(schedule?{schedule}:{}), rows, total: rows.length, menu: menu(window.current, dates, planWeek),
     current: window.current, planWeek, warnings: [] };
 }
 
