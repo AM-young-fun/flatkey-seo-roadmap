@@ -1,4 +1,5 @@
 import "server-only";
+import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { envBool } from "@/lib/env";
@@ -14,6 +15,9 @@ export async function loadGrowthDiscovery(id:string){const row=await prisma.seoW
 /** No fetch/provider client. Claims expose one exact approved request to the
  * existing worker and durably reserve it; saved raw receipts advance the cursor. */
 export async function saveGrowthDiscovery(raw:unknown,actor:"human"|"collector",now=new Date()){
+  return persistGrowthDiscovery(raw,actor,now);
+}
+async function persistGrowthDiscovery(raw:unknown,actor:"human"|"collector",now:Date,exact?:FirstPageCommand){
   const command=growthDiscoveryCommandSchema.parse(raw);
   if(command.action==="prepare")assertDiscoveryScope(command);
   return prisma.$transaction(async tx=>{
@@ -45,6 +49,16 @@ export async function saveGrowthDiscovery(raw:unknown,actor:"human"|"collector",
         state.approval={actor:"human",hash:command.manifestHash,maxCostMicros:command.maxCostMicros,approvedAt:now.toISOString()};state.reason="APPROVED";
       }else if(command.action==="claim"){
         if(envBool("DISABLE_EXTERNAL_FETCH"))throw new GrowthCollectionError("discovery_stopped","外部请求紧急停止，未预留新页");
+        if(exact){
+          assertExactApproval(current,exact,now);
+          // The original approval event and the live row must be the same revision.
+          const event=await tx.seoWorkflowEvent.findUnique({where:{requestId:`gd:${exact.id}:${exact.expectedVersion}`}});
+          const approval={action:"approve",id:exact.id,expectedVersion:exact.expectedVersion-1,manifestHash:exact.manifestHash,maxCostMicros:exact.maxCostMicros};
+          if(!row||row.key!==key(exact.id)||row.kind!==GROWTH_DISCOVERY_KIND||row.recordId!==exact.id||row.siteDomain!=="flatkey.ai"||
+             row.status!=="APPROVED"||row.version!==exact.expectedVersion||!event||event.recordKey!==row.key||event.kind!==row.kind||
+             event.version!==row.version||event.requestHash!==collectionHash({actor:"human",command:approval})||collectionHash(event.payload)!==collectionHash(current))
+            throw new GrowthCollectionError("discovery_approval_changed","discovery_approval_changed");
+        }
         const next=approvedDiscoveryPageRequest(current,now);if(!next)return{state:current,request:null,maySubmit:false,paidRequests:0};
         const connection=await tx.dataForSeoConnection.findUnique({where:{siteDomain:"flatkey.ai"}});if(connection?.connectionVersion!==current.manifest.connectionVersion)throw new GrowthCollectionError("discovery_connection_changed","连接已变化，须复核原清单");
         if(await tx.dataForSeoRun.findUnique({where:{requestId:next.page.runId}}))throw new GrowthCollectionError("discovery_page_exists","原页账本已存在，禁止重新请求");
@@ -77,11 +91,11 @@ export async function saveGrowthDiscovery(raw:unknown,actor:"human"|"collector",
   },{maxWait:10000,timeout:30000});
 }
 
-async function markDiscoveryPageUnknown(id:string,index:number,errorCode:string){
+async function markDiscoveryPageUnknown(id:string,index:number,errorCode:string,expectedRunId?:string){
   return prisma.$transaction(async tx=>{
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"dataforseo:discovery-budget"}))`;
     const stored=await tx.seoWorkflowRecord.findUnique({where:{key:key(id)}}),current=stored?.payload as unknown as GrowthDiscoveryState|null;
-    if(!current)return null;const page=current.pages.find(page=>page.index===index);if(!page||page.status==="SAVED")return current;
+    if(!current)return null;const page=current.pages.find(page=>page.index===index);if(!page||page.status==="SAVED"||(expectedRunId&&(page.runId!==expectedRunId||current.id!==id)))return current;
     if(page.status==="UNKNOWN"&&current.reason===errorCode)return current;
     const state=structuredClone(current);state.version++;state.pages.find(page=>page.index===index)!.status="UNKNOWN";state.reason=errorCode;state.complete=false;
     await tx.dataForSeoRun.update({where:{requestId:page.runId},data:{status:"UNKNOWN",errorCode}});
@@ -135,21 +149,70 @@ export async function runGrowthDiscoveryCron(options:{deadline?:number;now?:Date
     let next:ReturnType<typeof approvedDiscoveryPageRequest>;
     try{next=approvedDiscoveryPageRequest(state,clock());}catch{return{status:"NEEDS_REVIEW",paidRequests,manifestId:state.id};}
     if(!next)return{status:state.complete?"COMPLETE":state.reason,paidRequests,manifestId:state.id};
-    let claimed:Awaited<ReturnType<typeof saveGrowthDiscovery>>;
-    try{claimed=await saveGrowthDiscovery({action:"claim",id:state.id,expectedVersion:state.version,manifestHash:state.manifest.hash},"collector",clock());}
-    catch{return{status:"ALREADY_CLAIMED_OR_NEEDS_REVIEW",paidRequests,manifestId:state.id};}
-    if(!claimed.request||!claimed.maySubmit)return{status:"NEEDS_REVIEW",paidRequests,manifestId:state.id};state=claimed.state;
-    try{
-      const [live,connection,ledger]=await Promise.all([loadGrowthDiscovery(state.id),prisma.dataForSeoConnection.findUnique({where:{siteDomain:"flatkey.ai"}}),prisma.dataForSeoRun.findUnique({where:{requestId:next.page.runId}})]);
-      if(envBool("DISABLE_EXTERNAL_FETCH")||!live||live.version!==state.version||live.manifest.hash!==state.manifest.hash||live.approval?.actor!=="human"||live.approval.hash!==state.manifest.hash||live.approval.maxCostMicros!==state.manifest.maxCostMicros||ledger?.status!=="PENDING"||ledger.rawResponse||ledger.requestHash!==collectionHash(next.task)||connection?.connectionVersion!==state.manifest.connectionVersion||!connection.encryptedCredentials)throw new Error("PRE_SUBMIT_CHANGED");
-      const auth=decryptDataForSeoCredentials(connection.encryptedCredentials);
-      paidRequests++;
-      const rawResponse=await postDataForSeoLabsTask(next.task,auth,Math.max(1,deadline-Date.now()-10000));
-      const collectedAt=await cacheDiscoveryPageRaw(next.page.runId,rawResponse,clock());
-      const saved=await saveGrowthDiscovery({action:"receipt",id:state.id,expectedVersion:state.version,manifestHash:state.manifest.hash,page:next.page.index,collectedAt:collectedAt.toISOString(),raw:JSON.parse(rawResponse),rawText:rawResponse},"collector",clock());state=saved.state;
-      if(state.pages.some(page=>page.status==="UNKNOWN"))return{status:"NEEDS_REVIEW",paidRequests,manifestId:state.id};
-      if(state.complete)return{status:"COMPLETE",paidRequests,manifestId:state.id};
-    }catch{await markDiscoveryPageUnknown(state.id,next.page.index,"SUBMISSION_OUTCOME_UNKNOWN");return{status:"NEEDS_REVIEW",paidRequests,manifestId:state.id};}
+    const result=await submitApprovedPage(state,next,clock,deadline);
+    paidRequests+=result.paidRequests;
+    state=result.state;
+    if(result.stop)return{status:result.stop,paidRequests,manifestId:state.id};
   }
   return{status:"CONTINUATION_REQUIRED",paidRequests,manifestId:state.id};
+}
+
+const firstPageSchema=z.object({
+  action:z.literal("executeApprovedFirstPage"),id:z.string().regex(/^period_\d{4}-\d{2}-\d{2}_(US|ES)$/),
+  expectedVersion:z.number().int().min(2),manifestHash:z.string().regex(/^[a-f0-9]{64}$/),maxCostMicros:z.literal(132000)
+}).strict();
+type FirstPageCommand=z.infer<typeof firstPageSchema>;
+
+function assertExactApproval(state:GrowthDiscoveryState,command:FirstPageCommand,now:Date){
+  const m=state.manifest,a=state.approval;
+  assertGrowthDiscoveryManifest(m);
+  if(state.id!==command.id||m.id!==command.id||state.version!==command.expectedVersion||m.hash!==command.manifestHash||
+     !m.periodKey||!allowsDiscovery(m)||m.site!=="flatkey.ai"||m.limit!==1000||m.maxPages!==1||m.maxCostMicros!==command.maxCostMicros||
+     state.reason!=="APPROVED"||state.complete!==false||state.nextPage!==0||state.pages.length!==0||
+     a?.actor!=="human"||a.hash!==m.hash||a.maxCostMicros!==m.maxCostMicros||
+     !(Date.parse(m.preparedAt)<=Date.parse(a.approvedAt)&&Date.parse(a.approvedAt)<=now.getTime()&&now.getTime()<Date.parse(m.expiresAt)))
+    throw new GrowthCollectionError("discovery_approval_required","discovery_approval_required",403);
+}
+
+/** An exact, collector-only execution. No manifest selection, cursor loop or recovery. */
+export async function executeApprovedFirstPage(raw:unknown,actor:"collector"|"human",now?:Date){
+  if(actor!=="collector")throw new GrowthCollectionError("collector_required","collector_required",403);
+  const parsed=firstPageSchema.safeParse(raw);
+  if(!parsed.success)throw new GrowthCollectionError("discovery_invalid","discovery_invalid",400);
+  const command=parsed.data,clock=()=>now??new Date(),state=await loadGrowthDiscovery(command.id);
+  if(!state)throw new GrowthCollectionError("discovery_missing","discovery_missing",404);
+  assertExactApproval(state,command,clock());
+  const next=approvedDiscoveryPageRequest(state,clock());
+  if(!next)throw new GrowthCollectionError("discovery_page_missing","discovery_page_missing");
+  const result=await submitApprovedPage(state,next,clock,Date.now()+210000,command);
+  const saved=result.state.pages[0]?.status==="SAVED"&&result.stop!=="NEEDS_REVIEW";
+  return{status:saved?"SAVED":result.paidRequests?"UNKNOWN":"NEEDS_REVIEW",paidRequests:result.paidRequests,complete:saved&&result.state.complete};
+}
+
+async function submitApprovedPage(state:GrowthDiscoveryState,next:NonNullable<ReturnType<typeof approvedDiscoveryPageRequest>>,clock:()=>Date,deadline:number,exact?:FirstPageCommand){
+  let paidRequests=0;
+  let claimed:Awaited<ReturnType<typeof persistGrowthDiscovery>>;
+  try{claimed=await persistGrowthDiscovery({action:"claim",id:state.id,expectedVersion:state.version,manifestHash:state.manifest.hash},"collector",clock(),exact);}
+  catch(error){if(exact)throw error;return{state,stop:"ALREADY_CLAIMED_OR_NEEDS_REVIEW",paidRequests};}
+  if(!claimed.request||!claimed.maySubmit)return{state,stop:"NEEDS_REVIEW",paidRequests};state=claimed.state;
+  try{
+    const [live,connection,ledger]=await Promise.all([loadGrowthDiscovery(state.id),prisma.dataForSeoConnection.findUnique({where:{siteDomain:"flatkey.ai"}}),prisma.dataForSeoRun.findUnique({where:{requestId:next.page.runId}})]);
+    if(envBool("DISABLE_EXTERNAL_FETCH")||!live||live.version!==state.version||live.manifest.hash!==state.manifest.hash||live.approval?.actor!=="human"||live.approval.hash!==state.manifest.hash||live.approval.maxCostMicros!==state.manifest.maxCostMicros||ledger?.status!=="PENDING"||ledger.rawResponse||ledger.requestHash!==collectionHash(next.task)||connection?.connectionVersion!==state.manifest.connectionVersion||!connection.encryptedCredentials)throw new Error("PRE_SUBMIT_CHANGED");
+    if(exact&&(live.id!==exact.id||live.version!==exact.expectedVersion+1||collectionHash(live)!==collectionHash(state)||
+       live.reason!=="PAGE_CLAIMED"||live.pages.length!==1||live.pages[0].status!=="CLAIMED"||
+       live.pages[0].runId!==next.page.runId||live.pages[0].index!==0||live.pages[0].offset!==0||
+       connection.siteDomain!=="flatkey.ai"||ledger.siteDomain!==connection.siteDomain||ledger.connectionVersion!==connection.connectionVersion||
+       ledger.requestId!==next.page.runId||collectionHash(ledger.requestJson)!==collectionHash([next.task])||
+       ledger.estimatedCostMicros!==exact.maxCostMicros||ledger.budgetCostMicros!==exact.maxCostMicros||
+       ledger.actualCostMicros!=null||ledger.rawResponse!=null||ledger.collectedAt!=null||ledger.completedAt!=null||
+       Date.parse(live.manifest.expiresAt)<=clock().getTime()))throw new Error("PRE_SUBMIT_CHANGED");
+    const auth=decryptDataForSeoCredentials(connection.encryptedCredentials);
+    paidRequests++;
+    const rawResponse=await postDataForSeoLabsTask(next.task,auth,Math.max(1,deadline-Date.now()-10000));
+    const collectedAt=await cacheDiscoveryPageRaw(next.page.runId,rawResponse,clock());
+    const saved=await saveGrowthDiscovery({action:"receipt",id:state.id,expectedVersion:state.version,manifestHash:state.manifest.hash,page:next.page.index,collectedAt:collectedAt.toISOString(),raw:JSON.parse(rawResponse),rawText:rawResponse},"collector",clock());state=saved.state;
+    if(state.pages.some(page=>page.status==="UNKNOWN"))return{state,stop:"NEEDS_REVIEW",paidRequests};
+    if(state.complete)return{state,stop:"COMPLETE",paidRequests};
+  }catch{await markDiscoveryPageUnknown(state.id,next.page.index,"SUBMISSION_OUTCOME_UNKNOWN",exact?next.page.runId:undefined);return{state,stop:"NEEDS_REVIEW",paidRequests};}
+  return{state,stop:null,paidRequests};
 }
