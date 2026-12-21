@@ -1,4 +1,6 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { collectionPeriod } from "@/components/growth-collection-period";
+import { OriginalLabsReview } from "@/components/OriginalLabsReview";
 import {WeeklyBoard} from "@/components/WeeklyBoard";
 import { ConfirmedKeywordTargets } from "@/components/ConfirmedKeywordTargets";
 import { GrowthCollectionReview } from "@/components/GrowthCollectionReview";
@@ -21,7 +23,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     initial.delete("view");
     redirect("/library" + (initial.size ? "?" + initial.toString() : ""));
   }
-  if (params.view === "collection") return <main className={workspace.shell}><PageHeader active="opportunities" /><div className={workspace.pageSection}><GrowthCollectionReview supplement={params.supplement === "1"} /></div></main>;
+  if (params.view === "collection") {
+    const period = collectionPeriod(params);
+    if (!period) notFound();
+    return <main className={workspace.shell}><PageHeader active="opportunities" /><div className={workspace.pageSection}>
+      {params.periodKey !== undefined
+        ? <OriginalLabsReview key={period.key} periodKey={period.key} />
+        : <GrowthCollectionReview key={period.key + String(params.supplement === "1")} supplement={params.supplement === "1"} />}
+    </div></main>;
+  }
   if (params.view === "priority") return <main className={workspace.shell}>
     <PageHeader active="opportunities" />
     <div className={workspace.pageSection}><PagePriorityWorkspace /></div>
