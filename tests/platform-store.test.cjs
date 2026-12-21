@@ -1,0 +1,146 @@
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
+const {createHash,randomUUID}=require("node:crypto"),{gzipSync}=require("node:zlib");
+require("./register-ui-modules.cjs");
+const {changeSnapshot,currentPanels,snapshotReceipt,decodePanels}=require("../src/lib/services/platform-store.ts");
+const {seoToday,shiftDay}=require("../src/lib/seo-date-range.ts");
+const {prepare,reconcile}=require("../scripts/seo-loop/platform-import.cjs");
+const sha=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
+const day=seoToday(),now=new Date().toISOString();
+function fixture(tag="a",status="partial",date=day) {
+ const panels={},manifest={version:"platform-v3",releaseAllowed:false,day:date,generatedAt:now,panels:{},failures:[]};
+ for(const kind of ["competitors","knowledge","retirements"]){
+  const d={sourceDay:date,version:tag,status,checkedAt:now};
+  const p={kind,...d,stats:{},issues:[],releaseAllowed:false,...(kind==="retirements"?{rows:[]}:kind==="knowledge"?{markets:[]}:{sources:[],opportunities:[]})};
+  panels[kind]=p;
+  manifest.panels[kind]={...d,hash:sha(p)};
+ }
+ return {manifest,panels};
+}
+const encode=data=>gzipSync(JSON.stringify(data)).toString("base64");
+const cmd=(data,expected=0)=>({action:"import",operationId:randomUUID(),archive:encode(data),expected});
+function storage(){
+ const rows=new Map();
+ const displaySnapshot={
+  findUnique:async({where})=>rows.get(where.key)||null,
+  upsert:async({create})=>{if(!rows.has(create.key))rows.set(create.key,create);},
+  create:async({data})=>{assert.ok(!rows.has(data.key));rows.set(data.key,data);},
+  updateMany:async({where,data})=>{
+    if(rows.get(where.key)?.revision!==where.revision)return {count:0};
+    rows.set(where.key,{key:where.key,...data});return {count:1};
+  }
+ };
+ return {rows,displaySnapshot,$transaction:async f=>f({displaySnapshot})};
+}
+test("one atomic pointer, duplicate replay, conflict, complete-source protection and exact previous rollback",async()=>{
+ const db=storage();
+ assert.equal(await currentPanels(db),null);
+ const a=await changeSnapshot(db,cmd(fixture()));
+ assert.equal(a.revision,1);
+ assert.deepEqual(await changeSnapshot(db,cmd(fixture())),a);
+ await assert.rejects(changeSnapshot(db,cmd(fixture("b"))),/version_conflict/);
+ const b=await changeSnapshot(db,cmd(fixture("b","complete"),1));
+ assert.equal(b.previous,a.digest);
+ await assert.rejects(changeSnapshot(db,cmd(fixture("c"),2)),/source_regression/);
+ await assert.rejects(changeSnapshot(db,{action:"rollback",operationId:randomUUID(),target:"9".repeat(64),expected:2}),/not_previous/);
+ const restored=await changeSnapshot(db,{action:"rollback",operationId:randomUUID(),target:a.digest,expected:2});
+ assert.equal(restored.previous,b.digest);assert.equal(restored.digest,a.digest);
+ assert.equal(restored.revision,3);assert.equal(db.rows.size,3);
+ assert.equal((await currentPanels(db)).panels.knowledge.version,"a");
+ db.rows.get("seo-panels-v3:"+a.digest).body=Buffer.from("broken");
+ await assert.rejects(snapshotReceipt(db),/invalid_archive/);
+ await assert.rejects(changeSnapshot(db,{action:"rollback",operationId:randomUUID(),target:b.digest,expected:2}),/version_conflict/);
+ const recovered=await changeSnapshot(db,{action:"rollback",operationId:randomUUID(),target:b.digest,expected:3});
+ assert.equal(recovered.digest,b.digest);assert.equal(recovered.revision,4);
+});
+test("partial and complete sources keep distinct dates, invalid archives, secret fields and altered evidence fail closed",async()=>{
+ const db=storage();
+ for(const edit of [p=>p.panels.competitors.stats.changed=true,p=>p.panels.knowledge.releaseAllowed=true,
+    p=>p.manifest.panels.knowledge.checkedAt="bad-date",p=>p.panels.knowledge.extra="unexpected",p=>p.panels.knowledge.workflow={privateNotes:"unexpected",threadId:"a",messageBody:"b"},p=>p.panels.knowledge.rules={apiKey:"example"},
+    p=>p.panels.retirements.rows=[{url:"https://example.org/?token=private"}],
+    p=>p.panels.knowledge.rules={releaseAllowed:true},p=>delete p.panels.retirements]){
+  const p=fixture();edit(p);
+  if (p.panels.knowledge.workflow||p.panels.knowledge.rules||p.panels.knowledge.extra)p.manifest.panels.knowledge.hash=sha(p.panels.knowledge);
+  await assert.rejects(changeSnapshot(db,cmd(p)));
+ }
+ await assert.rejects(changeSnapshot(db,cmd(fixture("a","partial",shiftDay(day,-1)))),/stale_import/);
+ assert.throws(()=>decodePanels(Buffer.from("bad")),/invalid_archive/);
+ assert.equal(db.rows.size,0);
+});
+test("read back a lost response without a second submission, never overwrite unknown or repeat a pending request",async t=>{
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"panel-"));
+ t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+ const save=p=>{for(const [k,v] of Object.entries({manifest:p.manifest,...p.panels}))
+   fs.writeFileSync(path.join(tmp,k+".json"),JSON.stringify(v));};
+ save(fixture());
+ const db=storage();let posts=0;
+ const opts={folder:tmp,state:path.join(tmp,"state"),expected:0,action:"import",api:async(_,body)=>{
+   if(!body)return snapshotReceipt(db);
+   posts++;if(posts===1)await changeSnapshot(db,body);
+   throw Error("lost");
+ }};
+ const a=await reconcile(opts);
+ assert.equal(a.status,"verified");assert.equal(a.digest,prepare(tmp).digest);
+ assert.equal((await reconcile(opts)).write,false);assert.equal(posts,1);
+ save(fixture("b"));opts.expected=1;
+ await assert.rejects(reconcile(opts),/write_unconfirmed/);
+ await assert.rejects(reconcile(opts),/unreconciled_write/);assert.equal(posts,2);
+ assert.equal((await reconcile({...opts,action:"verify"})).status,"different");
+ assert.equal(posts,2);
+ const fake=await changeSnapshot(db,{...cmd(fixture("b"),1)});
+ await assert.rejects(reconcile({...opts,action:"verify",api:async()=>({...fake,action:"rollback"})}),/unreconciled_write/);
+ await assert.rejects(reconcile({...opts,action:"verify"}),/unreconciled_write/);
+ assert.ok(fs.existsSync(path.join(opts.state,"pending.json")));
+});
+test("collector can read receipts only, human can read panels only, browser origins cannot import",async t=>{
+ const Module=require("node:module"),orig=Module._load,db=storage();
+ const original={DATABASE_URL:process.env.DATABASE_URL,SEO_PLATFORM_SNAPSHOT_DIR:process.env.SEO_PLATFORM_SNAPSHOT_DIR};
+ process.env.DATABASE_URL="mock";delete process.env.SEO_PLATFORM_SNAPSHOT_DIR;
+ t.after(()=>{Module._load=orig;for(const [k,v] of Object.entries(original))if(v===undefined)delete process.env[k];else process.env[k]=v;});
+ Module._load=function(name,...rest){
+  if(name==="@/lib/prisma"||name==="../prisma")return {prisma:db};
+  if(name==="./services/import-tokens")return {authenticateImportToken:async r=>r.headers.get("authorization")==="Bearer test"};
+  if(name==="./seo-analytics-access")return {analyticsLocalPreview:()=>false,authorizeAnalyticsRead:async r=>r.headers.get("cookie")==="session=human",privateAnalyticsHeaders:{"Cache-Control":"private, no-store"}};
+  return orig.call(this,name,...rest);
+ };
+ const receipts=require("../src/app/api/seo/platform/snapshots/route.ts");
+ const panel=require("../src/app/api/seo/platform/[kind]/route.ts");
+ const user={cookie:"session=human"},token={authorization:"Bearer test"},ctx={params:Promise.resolve({kind:"knowledge"})};
+ const req=(headers,body)=>new Request("https://example.org/api/seo/platform/snapshots",{headers,...(body?{method:"POST",body:JSON.stringify(body)}:{})});
+ assert.equal((await receipts.GET(req({}))).status,401);
+ assert.equal((await receipts.GET(req(user))).status,403);
+ assert.equal((await receipts.POST(req({...token,origin:"https://example.org"},cmd(fixture())))).status,403);
+ assert.equal((await panel.GET(req(token),ctx)).status,403);
+ assert.equal((await receipts.POST(req(token,cmd(fixture())))).status,200);
+ const receipt=await (await receipts.GET(req(token))).json();
+ assert.equal(receipt.revision,1);assert.ok(!("markets" in receipt.panels.knowledge));
+ const response=await panel.GET(req(user),ctx);
+ assert.equal(response.status,200);assert.match(response.headers.get("Cache-Control"),/no-store/);
+ assert.equal(sha(await response.json()),receipt.panels.knowledge.hash);
+ process.env.SEO_PLATFORM_SNAPSHOT_DIR="/other";
+ assert.equal((await receipts.GET(req(token))).status,409);
+ assert.equal((await receipts.POST(req(token,cmd(fixture("b"),1)))).status,409);
+});
+
+test("weekly peer comparisons admit the first matched window and reject unknown nested columns",()=>{
+ const p=fixture(),c=p.panels.competitors;
+ p.panels.knowledge.reform={intake:{gaps:{"batch-overlap":2,"target-query-proof":1,"source-mismatch":3}}};
+ const evidence={bodyHash:"b".repeat(64),captureHash:"a".repeat(64),internalSources:["/de/tools/example"],flags:{robotsAllowIndex:true}};
+ const plan={batches:[{items:[{evidence}]}]};
+ Object.assign(p.panels.retirements,{batchPlan:plan,batchPlans:[plan]});
+ p.panels.retirements.mergeObservations={issue:"unavailable"};
+ for(const kind of ["knowledge","retirements"])p.manifest.panels[kind].hash=sha(p.panels[kind]);
+ const weekly={from:shiftDay(day,-7),to:day,compared:7,added:0,noLongerListed:2,changed:1,digestOnly:3};
+ c.research=[{network:{conflicts:{'keyword-targets':1,'same-intent':2},peers:[{weekly}]}}];
+ const pack=()=>{p.manifest.panels.competitors.hash=sha(c);return decodePanels(Buffer.from(encode(p),"base64"));};
+ assert.deepEqual(pack().panels.competitors.research,c.research);
+ evidence.internalSources=["/private/notes"];
+ p.manifest.panels.retirements.hash=sha(p.panels.retirements);
+ assert.throws(pack,/snapshot_mismatch/);
+ evidence.internalSources=["/blog/test"];
+ p.manifest.panels.retirements.hash=sha(p.panels.retirements);
+ assert.deepEqual(pack().panels.competitors.research,c.research);
+ weekly.privateNotes="not a public panel field";
+ assert.throws(pack,/snapshot_mismatch/);
+});

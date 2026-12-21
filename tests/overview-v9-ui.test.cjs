@@ -59,8 +59,8 @@ const { SeoWorkWorkspace } = require("../src/components/SeoWorkWorkspace.tsx");
 const { PageHeader } = require("../src/components/PageHeader.tsx");
 const { PreviewModeProvider } = require("../src/components/PreviewMode.tsx");
 
-test("each of the four primary destinations highlights one item in the shared navigation",()=>{
-  const entries=[["overview","/","总览"],["opportunities","/library","总词库"],["backlinks","/backlinks","外链库"],["work","/work","工作任务"]];
+test("each primary destination highlights one item in the shared navigation",()=>{
+  const entries=[["overview","/","总览"],["opportunities","/library","总词库"],["backlinks","/backlinks","外链库"],["clusters","/clusters","集群站点"],["competitors","/competitors","竞品分析"],["retirements","/retirements","废弃页面"],["knowledge","/knowledge","知识库"]];
   for (const [active,path] of entries) {
     const html=render(React.createElement(PageHeader,{active}));
     const nav=html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
@@ -72,10 +72,10 @@ test("each of the four primary destinations highlights one item in the shared na
   }
 });
 
-test("result notifications are separate from the four main links and the credentials utility",()=>{
+test("result notifications are separate from the seven main links and the credentials utility",()=>{
   const html = render(React.createElement(PageHeader, { active: "results" }));
   const nav = html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
-  assert.equal(nav.split('aria-label="工具与设置"')[0].match(/<a /g)?.length, 4);
+  assert.equal(nav.split('aria-label="工具与设置"')[0].match(/<a /g)?.length, 7);
   assert.doesNotMatch(nav, /href="\/results"|aria-current/);
   assert.match(html, /href="\/results"[^>]*aria-current="page"[^>]*aria-label="消息中心"/);
   assert.match(html, /src="\/flatkey-mark.svg"/);

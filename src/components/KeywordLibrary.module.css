@@ -25,6 +25,15 @@
 .side{position:sticky;top:78px;max-height:calc(100dvh - 95px);overflow:auto;scrollbar-width:thin}
 .tree{padding:16px 11px}
 .treeHead{padding:4px 8px 16px;font-size:15px}
+.sites{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:0 0 16px;margin-bottom:12px;border-bottom:1px solid var(--edge)}
+.sites button{display:flex;align-items:center;justify-content:space-between;border:1px solid var(--edge);background:white;min-height:38px;min-width:0;padding:7px 8px;color:var(--ink);font-size:13px;font-weight:560;border-radius:8px}
+.sites button svg{visibility:hidden}
+.sites button:is([aria-pressed=true],:hover){color:var(--violet);background:var(--purpleBg);border-color:#ded4ff}
+.sites button[aria-pressed=true] svg{visibility:visible}
+@media(min-width:801px) and (max-width:1360px){
+ .sites button{font-size:12px;padding-inline:6px}
+ .sites button svg{display:none}
+}
 .treeHead button,.textLink,.quick .textLink{color:var(--violet);font-size:13px;font-weight:540}
 .treeHead button:hover,.textLink:hover,.more a:hover{text-decoration:underline}
 .filters label{border:1px solid #dbddeb;border-radius:8px;background:#fff;min-height:38px;padding:0 10px;font-size:13px;min-width:0}

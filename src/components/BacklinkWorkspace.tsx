@@ -1,13 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Drawer, Input, Modal } from "antd";
 import { ArrowUpRight, ChevronLeft, ChevronRight, FileUp, Plus, RefreshCw, Search, Wallet } from "lucide-react";
 import { isArticleQuote, categories, channels, markets, screeningOptions, submissionMethods, dueForVisit, costStages, money, publisher, budgetFor,
   type Backlink, type BacklinkResponse } from "@/lib/backlink-types";
 import { currentStatus, statusKeys, statusLabels, type Status } from "@/lib/backlink-status";
-import { seoToday } from "@/lib/seo-date-range";
+import { activityWeeks, competitorHref, libraryMatch, replyView } from "@/lib/backlink-library";
+import { countOpportunities, opportunityWeek } from "@/lib/backlink-receipts";
+import { editorialLabels as copy } from "@/lib/editorial-labels";
+import { loopLabels } from "@/lib/loop-labels";
+import { seoToday, shiftDay } from "@/lib/seo-date-range";
 import { seoTablePage } from "@/lib/seo-table-page";
 import { PageLoading } from "./PageLoading";
 import { PageHeader } from "./PageHeader";
@@ -107,7 +111,13 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   const pending = (i: Backlink) => (i.channel!=="sponsor" && i.stage === "pending") || needsAcceptance(i) ||
     i.expenses.some(e=>e.state==="pending" && isArticleQuote(i,e));
   const query = search.trim().toLowerCase();
-  const matches = rows.flatMap(i=>{
+  const week=params.get("planWeek")||"all";
+  const currentWeek=opportunityWeek(new Date());
+  const activity=useMemo(()=>(data?.book.items??[]).map(item=>({item,weeks:activityWeeks(item)})),[data]);
+  const weeks=new Set([currentWeek]);
+  const matches = activity.flatMap(({item:i,weeks:dates})=>{
+    for (const value of dates) weeks.add(value);
+    if (!libraryMatch(i,params,dates)) return [];
     if (freeReview && !freePending(i)) return [];
     if (freeReview && scopeFilter && !scopeMatches(i,data?.scope,scopeFilter)) return [];
     if (tab==="visits" && !i.watch) return [];
@@ -139,21 +149,22 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
     caption.current?.focus({preventScroll:true});
     caption.current?.scrollIntoView({block:"start"});
   }
-  function selectStatus(next: string) {
+  function selectFilter(key:string,next:string) {
     setPage(1);
-    const url = new URL(location.href);
-    if (next) url.searchParams.set("status",next);
-    else url.searchParams.delete("status");
+    const url=new URL(location.href);
+    if (next) url.searchParams.set(key,next);
+    else url.searchParams.delete(key);
+    if (key==="country") url.searchParams.delete("dir0");
     history.replaceState(null,"",url);
   }
+  const selectStatus = (next:string)=>selectFilter("status",next);
   function reset(next?:Filter) {
     setPage(1);setSearch("");setCategory("");setChannel("");setScopeFilter("");setDiscovery("all");
     const url = new URL(location.href);
-    url.searchParams.delete("status");
+    for (const key of ["status","country","dir0","term","target","reply","planWeek"]) url.searchParams.delete(key);
     if (next) {
       url.searchParams.delete("taskId");
-      if (next==="all") url.searchParams.delete("view");
-      else url.searchParams.set("view",next);
+      url.searchParams.set("view",next);
     }
     history.replaceState(null,"",url);
   }
@@ -205,7 +216,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
     } catch {setError("请选择外链 JSON 文件，每次最多 100 条、126 KB。");}
   }
   const alert = error ? <p className={s.error} role="alert">{error}</p> : notice ? <p className={s.success} role="status">{notice}</p> : null;
-  const hasFilter = Boolean(search || channel || category || status || scopeFilter || discovery!=="all");
+  const hasFilter = Boolean(week!=="all" || ["country","dir0","term","target","reply"].some(k=>params.has(k)) || search || channel || category || status || scopeFilter || discovery!=="all");
   const freeCandidates = rows.filter(freePending);
   const counts = freeReview&&data?.scope ? reviewCounts(filtered,data.scope) : undefined;
   const live = rows.filter(i=>i.stage==="live");
@@ -256,6 +267,18 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
           {filters[k]}{k==="free-review"&&<span className={s.tabCount}>{freeCandidates.length}</span>}
         </Button>)}</div>
         {tab==="scope"?<BacklinkScope data={data} onShow={show} onCreate={createSource} save={save} saving={saving} refreshing={loading}/>:<>
+        <div className={s.filters}>
+          <UiSelect aria-label="选择周次" value={week} onChange={v=>selectFilter("planWeek",v)}
+            style={{width:246}} options={[{value:"all",label:"全部周次"},...[...weeks].sort().reverse()
+              .map(value=>({value,label:value+" ~ "+shiftDay(value,6)}))]}/>
+          <UiSelect aria-label="市场" value={params.get("country")||params.get("dir0")||""}
+            options={options("全部市场",markets)} onChange={v=>selectFilter("country",v)}/>
+          <UiSelect aria-label="回复情况" value={params.get("reply")||""}
+            options={options("回复情况",{human:"人工回复",auto:"自动回复",none:"无回复记录"})} onChange={v=>selectFilter("reply",v)}/>
+          <small>{currentWeek} · 当前周 {countOpportunities(book,new Date())} / 2 · {copy.limit}</small>
+          {params.get("term")&&<bdi>{params.get("term")}</bdi>}
+          {params.get("target")?.startsWith("https://flatkey.ai/")&&<bdi>{params.get("target")?.split(/[?#]/)[0]}</bdi>}
+        </div>
         {!freeReview&&<div className={s.statusFilters} role="group" aria-label="按当前状态筛选">
           <Button aria-pressed={!status} onClick={()=>selectStatus("")}>全部 <b>{matches.length}</b></Button>
           {statusKeys.filter(k=>totals.has(k)||k===status||tab==="all"&&(k==="bounced"||k==="live")).map(k=>
@@ -287,6 +310,8 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
           <tbody>{pagination.rows.map(i=>{
             const cost=i.expenses.find(e=>e.month===month);
             const current = currentStatus(i);
+            const reply=replyView(i);
+            const href=competitorHref(i);
             const screening=i.profile?.screening;
             const priority=sourcePriority(i,data.scope);
             return <tr key={i.id}>
@@ -300,11 +325,20 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
                   screening.destination&&screeningOptions.destination[screening.destination],
                 ].filter(Boolean).join(" · ")}</small>}
               </td>
-              <td data-label={freeReview?"范围":"方向"}>{freeReview?<ScopeLabel item={i} scope={data.scope}/>:<>{categories[i.category]}<small>{i.keyword}</small>
+              <td data-label={freeReview?"范围":"方向"}>{freeReview?<ScopeLabel item={i} scope={data.scope}/>:<>{categories[i.category]}<small dir="auto">{i.keyword}</small>
+                <small title={i.targetUrl.split(/[?#]/)[0]}>{i.targetUrl.split(/[?#]/)[0]}</small>
+                {href&&<SeoAnchor href={href}>{loopLabels.competitors} <ArrowUpRight size={12}/></SeoAnchor>}
                 {cost&&isArticleQuote(i,cost)&&<small>{priority==="P0"?"P0 · 正文优先":priority==="P1"?"P1 · 其他核心":"暂缓核准"}</small>}</>}</td>
               <td data-label={freeReview?"投稿方式":"渠道"}>{freeReview&&i.profile?submissionMethods[i.profile.method]:channels[i.channel]}</td>
               <td data-label="当前状态"><Button className={s.badge} data-state={current.key} aria-label={i.name+" · "+statusLabels[current.key]+" · 查看详情"} onClick={()=>show(i)}>{statusLabels[current.key]}</Button>
-                {current.reason&&<small className={s.reason}>{current.reason}</small>}{i.owner&&<small>{i.owner}</small>}</td>
+                {current.reason&&<small className={s.reason}>{current.reason}</small>}{i.owner&&<small>{i.owner}</small>}
+                {reply&&<>
+                  <small>{reply.kind} · {reply.date}</small>
+                  <small dir="auto" title={reply.summary}>{reply.summary}</small>
+                  {reply.terms&&<small title={reply.terms}>{copy.terms} · <bdi>{reply.terms}</bdi></small>}
+                  {reply.quote&&<small title={copy.noOrder}>{copy.quote} · {reply.quote} {reply.currency}</small>}
+                  <small>{reply.next}</small>
+                </>}</td>
               {freeReview?<><td data-label="审核周期">{i.profile?.turnaround||"未披露"}</td><td data-label="规则核对日">{i.profile?.checkedAt||"待核"}</td></>:<>
                 <td data-label="费用">{cost?<Button className={s.text} onClick={()=>show(i,true)}>{money(cost.amountCents+cost.extraCents)} · {cost.state==="pending"&&!isArticleQuote(i,cost)?"历史记录":costStages[cost.state]}</Button>:i.priceCents?<span>历史标价</span>:i.channel==="free"?"免费":"—"}</td>
                 <td data-label="跟进" className={due(i)?s.overdue:""}>{i.nextDate||"—"}</td></>}

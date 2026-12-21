@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CUTOVER, editorialSlots, type Agenda, type Order, buildWeeks, category, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
+import { rapidSlot, current, validateStory, sourceUrl } from "../../scripts/lib/flatkey-signals.cjs";
 import { isSeoWorkday } from "./seo-workday";
 import { seoToday, shiftDay, workWeekDateRange } from "./seo-date-range";
 import { WorkflowError, workflowHash } from "./seo-workflow-state";
@@ -13,7 +14,16 @@ const market=z.enum(["US","ES","BR"]);
 const locale={US:"en",ES:"es",BR:"pt"};
 const raw=z.string().min(1).max(240).refine(s=>s===s.trim()&&!/[\p{Cc}<>@]|https?:|(?:sk|pk)-[\w-]{12,}|(?:\d[\s.-]?){10,}|^[=+-]/iu.test(s));
 const page=z.string().max(450).regex(/^https:\/\/flatkey\.ai\/[a-z0-9/-]+$/);
+const time=z.iso.datetime({offset:true});
+const proof=z.strictObject({
+  kind:z.enum(["planned_hotspot","planned_model_series","rapid_hotspot"]),
+  origin:z.enum(["gsc","competitor","catalog","vendor","history"]),sourceUrl:z.string().max(450).refine(sourceUrl),
+  observedAt:time,expiresAt:time,eventAt:time.optional(),eventId:id.optional(),catalogHash:hash.optional(),
+  marketHash:hash,researchHash:hash,localIntentVerified:z.literal(true),uniqueIntent:z.literal(true),
+  factsVerified:z.literal(true),targetVerified:z.literal(true)
+});
 const schema=z.strictObject({
+  story:proof.optional(),
   id:id.refine(s=>s.startsWith("ed-")),country:market,date:z.iso.date(),index:z.int().min(0).max(6),
   lane:z.enum(["regular","extra","refresh","tool"]),title:raw,keyword:raw.optional(),pageUrl:page.optional(),
   sourceHash:hash,taskId:id.optional(),queryLanguage:z.enum(["en","es","pt","en-US","es-ES","pt-BR"]).optional(),
@@ -23,6 +33,12 @@ const schema=z.strictObject({
 });
 const base={start:z.iso.date(),version:z.int().min(0).max(2147483646),requestId:id};
 export const agendaInput=z.discriminatedUnion("action",[
+  z.strictObject({...base,action:z.literal("bind"),planId:id,planVersion:z.int().positive(),
+    id,sourceHash:hash,keyword:raw,pageUrl:page,queryLanguage:z.enum(["en","es","pt","en-US","es-ES","pt-BR"]),
+    story:proof.extend({kind:z.enum(["planned_hotspot","planned_model_series"])})}),
+  z.strictObject({...base,action:z.literal("rapid"),planId:id,planVersion:z.int().positive(),
+    order:schema.omit({index:true,lane:true,taskId:true}).extend({state:z.literal("research"),
+      story:proof.extend({kind:z.literal("rapid_hotspot"),eventId:id,eventAt:time})})}),
   z.strictObject({...base,action:z.literal("replace"),orders:z.array(schema).max(77),
     carry:z.array(z.strictObject({id,from:z.iso.date(),version:z.int().positive(),date:z.iso.date(),index:z.int().min(0).max(4),
       sourceHash:hash,carryHash:hash,checkedAt:z.iso.datetime({offset:true}),intentStillCurrent:z.literal(true)})).max(75).optional(),planId:id,planVersion:z.int().positive()}),
@@ -56,12 +72,35 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
   const dates=editorialSlots(op.start);
   const tasks=new Map(graph.tasks.map(t=>[t.id,t]));
   const live=new Set(graph.publications.filter(p=>p.siteDomain==="flatkey.ai"&&["published","verified"].includes(p.status)).map(p=>p.pageUrl));
-  if(op.action==="replace"){
+  if(op.action==="replace"||op.action==="rapid"||op.action==="bind"){
     const plan=graph.plans.find(p=>p.id===op.planId);
     if(!plan||plan.version!==op.planVersion||!("executionRange" in plan.targets)||
       plan.targets.executionRange.start!==op.start||!["reviewed","scheduled"].includes(plan.status))conflict();
+    if(op.action==="bind"){
+      const row=result.orders.find(o=>o.id===op.id);
+      if(!row||row.date<today||row.sourceHash!==op.sourceHash||row.state!=="research"||row.lane!=="extra"||row.taskId||row.story||
+        !isSeoWorkday(now)||now.getTime()<Date.parse(today+"T10:15:00+08:00")||
+        row.keyword&&row.keyword!==op.keyword||row.pageUrl&&row.pageUrl!==op.pageUrl||row.queryLanguage&&row.queryLanguage!==op.queryLanguage||
+        live.has(op.pageUrl)||graph.tasks.some(t=>t.siteDomain==="flatkey.ai"&&!t.deletedAt&&!t.loopWork&&
+           ["planned","ready","drafting","review_pending","approved"].includes(t.status)&&
+           (t.pageUrl===op.pageUrl||t.country===row.country&&t.keyword&&key(t.country,t.keyword)===key(row.country,op.keyword))))reject();
+      Object.assign(row,{story:op.story,keyword:op.keyword,pageUrl:op.pageUrl,queryLanguage:op.queryLanguage});
+      if(!validateStory(row,now)||!validPage(row))reject();
+    }else if(op.action==="rapid"){
+      if(op.start!==week.start||!old||op.order.date!==today)reject();
+      const o:Order={...op.order,lane:"extra",index:1};
+      const baseline=buildWeeks({...graph,agendas:[old],now}).find(w=>w.start===op.start);
+      if(!baseline||baseline.planIds.length!==1)reject();
+      const chosen=rapidSlot(o,previous,existing.filter(a=>a.start!==op.start),now,baseline.slots.filter(s=>s.taskId));
+      if("reason" in chosen||chosen.lane!=="extra"||o.type==="tool"||!validPage(o)||live.has(o.pageUrl!)||
+        (o.type==="comparison")!==Boolean(o.comparison)||
+        graph.tasks.some(t=>t.siteDomain==="flatkey.ai"&&!t.deletedAt&&!t.loopWork&&
+           ["planned","ready","drafting","review_pending","approved"].includes(t.status)&&
+           (t.pageUrl===o.pageUrl||t.country===o.country&&t.keyword&&key(t.country,t.keyword)===key(o.country,o.keyword!))))reject();
+      result.orders.push({...o,...chosen});
+    }else{
     // Replacements may only change the unclaimed tail. Save a full immutable snapshot at each version.
-    const locked=previous.filter(o=>o.date<today||o.carriedFrom||o.state!=="research"&&o.state!=="assigned"||
+    const locked=previous.filter(o=>o.story||o.date<today||o.carriedFrom||o.state!=="research"&&o.state!=="assigned"||
       o.taskId&&tasks.get(o.taskId)?.status!=="ready");
     if(previous.some(o=>o.taskId&&!locked.includes(o)&&!op.orders.some(n=>n.taskId===o.taskId&&n.id===o.id&&n.sourceHash===o.sourceHash)))reject();
     const carried:Order[]=[];
@@ -70,7 +109,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       const from=source?.orders.find(o=>o.id===c.id);
       // Only unclaimed research can consume a new slot. Never copy attempts, original tasks,
       // stale trends, rejected material, or approvals into a fresh queue.
-      if(c.from!==shiftDay(op.start,-7)||!from||from.date>=today||from.state!=="research"||from.taskId||
+      if(c.from!==shiftDay(op.start,-7)||!from||from.date>=today||from.state!=="research"||from.taskId||!["regular","refresh"].includes(from.lane)||from.story||
         from.sourceHash!==c.sourceHash||c.date<today||Date.parse(c.checkedAt)>now.getTime()||
         now.getTime()-Date.parse(c.checkedAt)>86400000||
         !dates.some(s=>s.date===c.date&&s.index===c.index&&s.country===from.country&&s.lane===from.lane))reject();
@@ -79,11 +118,12 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
     }
     result.orders=[...locked,...carried,...op.orders];
     for (const o of op.orders) {
+      if(o.story&&(o.story.kind==="rapid_hotspot"||!validateStory(o,now)||!o.taskId&&live.has(o.pageUrl!)))reject();
       if(o.date<today||o.date<CUTOVER||!dates.some(d=>d.date===o.date))reject();
       if(o.lane==="tool"){
         if(o.index<5||o.type!=="tool"||!o.taskId)reject();
       }else if(o.type==="tool"||!dates.some(d=>d.date===o.date&&d.country===o.country&&d.lane===o.lane&&d.index===o.index))reject();
-      if((o.type==="comparison")!==Boolean(o.comparison)||o.lane==="extra"&&!o.model||
+      if((o.type==="comparison")!==Boolean(o.comparison)||o.lane==="extra"&&!o.model&&!o.story||
         Boolean(o.taskId)!==(o.state==="assigned")||!validPage(o)||o.lane==="refresh"&&!o.keyword||
         (o.queryLanguage&&(!o.keyword||o.queryLanguage.split("-")[0]!==locale[o.country])))reject();
       if(o.taskId) {
@@ -91,16 +131,21 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
         const kind=o.lane==="regular"||o.lane==="extra"?"new":o.lane;
         if(!t||t.deletedAt||t.draftStartedAt||t.status!=="ready"||!plan.taskIds.includes(t.id)||category(t)!==kind||
           t.keyword!==o.keyword||t.country!==o.country||t.pageUrl!==o.pageUrl||qualification(t,live)||
-          seoToday(new Date(t.dueAt))>o.date||o.lane==="extra"&&!t.capacityClass?.startsWith("authorized_")||
+          seoToday(new Date(t.dueAt))>o.date||o.lane==="extra"&&(!o.story||!t.capacityClass?.startsWith("authorized_"))||
           o.lane==="regular"&&t.capacityClass?.startsWith("authorized_"))reject();
       }
     }
     if(result.orders.filter(o=>o.lane==="tool").length>2)reject();
+    }
   }else{
     const o=result.orders.find(row=>row.id===op.id);
     if(!o||o.taskId||o.date>today||op.action==="claim"&&o.date!==today||
       existing.some(a=>a.start>op.start&&a.orders.some(other=>other.id===o.id))||!isSeoWorkday(now)||now.getTime()<Date.parse(today+"T10:15:00+08:00"))reject();
+    // A capacity probe is not an authorization. Historical overflow rows remain readable.
+    if(op.action!=="block"&&(o.lane==="rapid"||o.story&&!current(o,now)))reject();
     if(op.action==="claim"){
+      if((o.lane==="extra"||o.lane==="rapid")&&(!validateStory(o,now)||Date.parse(op.checkedAt)<Date.parse(o.story!.observedAt)))reject();
+      if(existing.some(a=>a.orders.some(other=>other.reviewRun===op.runId)))reject();
       if(o.state!=="research"||o.sourceHash!==op.sourceHash||o.queryLanguage&&o.queryLanguage!==op.queryLanguage||o.keyword&&o.keyword!==op.keyword||o.pageUrl&&o.pageUrl!==op.pageUrl||
         op.queryLanguage.split("-")[0]!==locale[o.country]||Date.parse(op.checkedAt)>now.getTime()||
         now.getTime()-Date.parse(op.checkedAt)>86400000||o.lane!=="refresh"&&live.has(op.pageUrl)||
@@ -115,6 +160,8 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       // added later, so bind the independent review to the complete version as well.
       Object.assign(o,{state:"review",draftHash:op.draftHash,reviewEvidenceHash:op.reviewEvidenceHash||op.evidenceHash});
     }else if(op.action==="hold"){
+      if(existing.some(a=>a.orders.some(other=>other.reviewHash===op.reviewHash||
+          other.runId===op.reviewRun||other.reviewRun===op.reviewRun||other.reviewRun===op.runId)))reject();
       if(o.state!=="review"||o.runId!==op.runId||o.draftHash!==op.draftHash||(o.reviewEvidenceHash||o.evidenceHash)!==op.evidenceHash||
         op.reviewRun===op.runId||op.reviewHash===op.draftHash||op.reviewHash===op.evidenceHash)reject();
       Object.assign(o,{state:"held",reviewHash:op.reviewHash,reviewRun:op.reviewRun,reviewScore:op.score});
@@ -145,7 +192,12 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
   if(!projected||projected.planIds.length!==1)reject();
   for(const o of result.orders){
     if(o.taskId){
-      if(!projected.items.some(i=>i.taskId===o.taskId&&(i.date===o.date||i.reason==="complete")))reject();
+      // An expired binding can survive an unrelated update unchanged. It no
+      // longer has an execution date, and can never be newly assigned here.
+      const retained=o.story&&!current(o,now)&&previous.some(p=>p.id===o.id&&workflowHash(p)===workflowHash(o))&&
+        projected.slots.some(s=>s.taskId===o.taskId&&s.order?.id===o.id&&s.date===o.date);
+      if(!projected.items.some(i=>i.taskId===o.taskId&&(i.date===o.date||i.reason==="complete"||
+          i.reason==="expired"&&retained)))reject();
     }else if(!projected.slots.some(s=>s.order?.id===o.id))reject();
   }
   return result;

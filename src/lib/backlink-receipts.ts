@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Backlink, BacklinkBook } from "./backlink-types";
+import { independentSource, sourceFamily } from "./backlink-scope";
 import { stages, followUpOutcomes, legacyOutcome } from "./backlink-types";
 import { isSeoWorkday } from "./seo-workday";
 import { seoToday, shiftDay } from "./seo-date-range";
@@ -19,7 +20,7 @@ export type ReplyReceipt=z.infer<typeof receipt>;
 export type ReplyDisplay=z.infer<typeof content>;
 export const replyUpdate=z.strictObject({
   action:z.literal("replyEvidence"),id:z.string().min(1).max(200),loggedAt:z.iso.datetime({offset:true}),
-  market:z.enum(["US","ES","BR","GLOBAL"]), keyword:text,sourceUrl:z.url().max(2048),targetUrl:z.url().max(2048),
+  market:z.enum(["US","ES","BR","GLOBAL"]), keyword:z.string().refine(value=>text.safeParse(value).success),sourceUrl:z.url().max(2048),targetUrl:z.url().max(2048),
   receipt
 });
 const restart=new Set<string>([stages.candidate,stages.pending,stages.approved,"免费候选待审核",stages.contacted,"已发出","已投稿","已提交","发送成功"]);
@@ -32,9 +33,13 @@ export function currentReply(t:Backlink) {
   }
 }
 function safeReceipt(t:Backlink,r:ReplyReceipt) {
+  if (/[?#@]/.test(t.sourceUrl+t.targetUrl)) return false;
   if(r.kind==="auto" && (r.quote||r.currencyUnspecified))return false;
   if(r.currencyUnspecified&& !r.quote?.startsWith("$"))return false;
-  if(r.quote && !r.excerpt.replace(/[, .]/g,"").includes(r.quote.replace(/\D/g,"")))return false;
+  if (r.quote) {
+    const amount=r.quote.replace(/\D/g,"");
+    if (!r.excerpt.match(/\d+(?:[.,]\d+)*/g)?.some(value=>value.replace(/\D/g,"")===amount)) return false;
+  }
   for(const s of [r.excerpt,r.terms||""]){
     for(const [url] of s.matchAll(/https?:\/\/[^\s,，"）)]+/gi))
       if(![t.sourceUrl,t.targetUrl].includes(url) || /[?#]/.test(url))return false;
@@ -44,7 +49,8 @@ function safeReceipt(t:Backlink,r:ReplyReceipt) {
 export function visibleReply(t:Backlink):ReplyDisplay|undefined {
   const current=currentReply(t);
   const r=receipt.safeParse(current?.event.receipt);
-  if(!r.success||r.data.kind!==current?.kind||!safeReceipt(t,r.data))return;
+  if(!r.success || !current || r.data.kind!==current.kind || !safeReceipt(t,r.data) ||
+    !(Date.parse(r.data.receivedAt)<=Date.parse(current.event.at)+60000))return;
   const {kind,receivedAt,excerpt,terms,quote,currencyUnspecified}=r.data;
   return {kind,receivedAt,excerpt,terms,quote,currencyUnspecified};
 }
@@ -70,7 +76,23 @@ export function opportunityWeek(now:Date) {
 }
 export function countOpportunities(book:BacklinkBook,now:Date) {
   const week=opportunityWeek(now);
-  return book.items.filter(i=>i.opportunityWeeks?.includes(week)).length;
+  const first = new Map<string,string>();
+  for (const item of book.items) {
+    if (!item.opportunityWeeks?.length || !item.targetUrl.startsWith("https://flatkey.ai/") || !independentSource(item.sourceUrl)) continue;
+    const key = sourceFamily(item.sourceUrl);
+    for (const stamp of item.opportunityWeeks) {
+      const prior = first.get(key);
+      if (!prior || stamp < prior) first.set(key, stamp);
+    }
+  }
+  return [...first.values()].filter(stamp=>stamp===week).length;
+}
+const admittedLabels = new Set<string>([...restart, stages.replied, stages.live, "人工验收上线"]
+  .filter(label=>label!==stages.candidate));
+export function previouslyAdmitted(item:Backlink) {
+  return Boolean(item.opportunityWeeks?.length || item.watch || item.publication ||
+    ["pending","approved","contacted","replied","live"].includes(item.stage) ||
+    item.history.some(e=>admittedLabels.has(e.label)));
 }
 // Record the first admission on each original publisher, across all languages.
 // Historic receipts, visits, replies, verification and past sends never consume a slot.
@@ -78,12 +100,17 @@ export function guardOpportunities(before:BacklinkBook,after:BacklinkBook,now:Da
   if(after===before||seoToday(now)<"2026-12-21")return after;
   const old=new Map(before.items.map(i=>[i.id,i]));
   const week=opportunityWeek(now);
-  const added=after.items.filter(i=>["pending","approved"].includes(i.stage) &&
-    old.get(i.id)?.stage!==i.stage && !old.get(i.id)?.opportunityWeeks?.length && !i.opportunityWeeks?.length &&
-    !(i.stage==="approved"&&old.get(i.id)?.stage==="pending"));
+  const added=after.items.filter(i=>{
+    const prior=old.get(i.id);
+    return ["pending","approved"].includes(i.stage) && (!prior || !previouslyAdmitted(prior));
+  });
   if(!added.length)return after;
+  if(added.some(i=>!independentSource(i.sourceUrl) || !i.targetUrl.startsWith("https://flatkey.ai/") ||
+      /[?#]/.test(i.targetUrl) || i.market==="GLOBAL")) return;
   if(!isSeoWorkday(now)||now.getTime()<Date.parse(seoToday(now)+"T10:15:00+08:00")||
     countOpportunities(before,now)+added.length>2)return;
+  const reserved=new Set(before.items.filter(i=>i.opportunityWeeks?.includes(week)).map(i=>sourceFamily(i.sourceUrl)));
+  if(added.some(i=>reserved.has(sourceFamily(i.sourceUrl))))return;
   return {...after,items:after.items.map(i=>added.includes(i)?{...i,opportunityWeeks:[...i.opportunityWeeks||[],week]}:i)};
 }
 export const replyTitle=(reply:ReplyDisplay)=>reply.quote?

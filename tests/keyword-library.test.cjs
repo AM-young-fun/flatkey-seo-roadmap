@@ -317,6 +317,42 @@ const schedule=(start,taskIds,extra={})=>({id:"plan-"+start,weekStart:shift(star
 const published=(id,extra={})=>({id:"pub-"+id,taskId:id,keyword:id,kind:"source_blog",siteDomain:"flatkey.ai",
  country:"US",language:"en",pageUrl:"https://flatkey.ai/blog/"+id,contentVersion:"v1",
  status:"verified",publishedAt:"2024-06-01T00:00:00Z",verifiedAt:"2024-06-01T00:01:00Z",...extra});
+
+test("expired standalone and assigned stories stay in history, never in the active, overdue or candidate queues",t=>{
+ const later="2026-12-23T03:00:00Z",start="2026-12-18",day="2026-12-21";
+ t.mock.timers.enable({apis:["Date"],now:Date.parse(later)});
+ const story={kind:"rapid_hotspot",origin:"vendor",observedAt:day+"T06:00:00Z",
+   expiresAt:"2026-12-24T05:00:00Z",eventAt:day+"T05:00:00Z",eventId:"launch"};
+ const task=job("original",{dueAt:day+"T03:00:00Z",weekStart:day});
+ const make=(keyword,state,extra={})=>({id:"ed-"+keyword,date:day,country:"US",lane:"extra",
+   queryLanguage:"en",keyword,pageUrl:"https://flatkey.ai/blog/"+keyword,story,state,sourceHash:"a".repeat(64),...extra});
+ const records=[make("held","held",{draftHash:"b".repeat(64)}),make("research","research"),
+   make("original","assigned",{taskId:task.id,story:{...story,kind:"planned_hotspot",expiresAt:"2026-12-22T05:00:00Z"}})];
+ const flatkeyWeeks=[{start,items:[{taskId:task.id,date:day,week:start,kind:"new",reason:""}],
+   slots:records.map(order=>({order,language:"en-US",taskId:order.taskId||null,date:day}))}];
+ const workflow={tasks:[task],flatkeyWeeks};
+ const data=buildLibrary([],{targets:[],asOf:later,plans:[schedule(start,[task.id])]},workflow);
+ const history=active(data,"collection=history",later);
+ assert.equal(history.matched,3);
+ for(const row of history.rows) {
+   const detail=active(data,"collection=history&entry="+row.id,later).detail;
+   assert.equal(detail.marker.expired,true);assert.equal(detail.marker.orderId,"ed-"+row.text);
+   assert.equal(detail.evidence.length,1);assert.equal(detail.evidence[0].basis,"history");
+   assert.equal(detail.evidence[0].taskId,row.text==="original"?task.id:"ed-"+row.text);
+   assert.equal(detail.evidence[0].date,day);assert.equal(detail.evidence[0].originalWeek,start);
+   assert.equal(detail.boundPages[0].planned,false);
+   if(row.text==="held") {
+     assert.equal(row.delivery,"reviewed");assert.equal(row.stage,"made");
+     assert.equal(detail.bindings[0].version,"b".repeat(64));
+   } else assert.equal(row.delivery,"none");
+ }
+ assert.equal(active(data,"",later).matched,0);
+ assert.equal(active(data,"",later).weeks[0].pending,0);
+ assert.equal(active(data,"collection=overdue","2026-12-28T03:00:00Z").matched,0);
+ assert.equal(active(data,"collection=candidates",later).matched,0);
+ const withLive=buildLibrary([],{targets:[],asOf:later},{...workflow,publications:[published("held")]});
+ assert.equal(active(withLive,"",later).rows[0].delivery,"published");
+});
 test("active library uses admitted assignments, never status, candidate plans, generic work or discovery signals",()=>{
  const jobs=[job("scheduled"),job("human",{source:"human"}),job("withdrawn",{loopWork:{withdrawn:true}}),
    job("deleted",{deletedAt:date}),job("missing",{keyword:" "}),job("unmapped",{pageUrl:null}),
@@ -461,4 +497,236 @@ test("planned URLs, approved drafts, live pages and updates retain independent l
  assert.equal(detail.delivery,"reviewed");
  assert.equal(detail.boundPages[0].planned,true);
  assert.equal(detail.bindings[0].planned,true);
+});
+
+test("site directory validates exact ownership, preserves legacy Flatkey IDs and never borrows sibling records",()=>{
+ const {librarySites,librarySite}=require("../src/lib/keyword-library-sites.ts");
+ assert.deepEqual(Object.values(librarySites),["Flatkey","RackRate","ModelFit","RougeCue"]);
+ assert.equal(librarySite(null),"flatkey.ai");
+ for(const site of ["jev-llm.com","mochichatbot.com","__proto__","", "rackrate.org.example.com"])assert.equal(librarySite(site),null);
+ const targets=Object.keys(librarySites).map(site=>({...target,site,wordLanguage:site==="flatkey.ai"?"pt-BR":null,
+   topicName:site,plannedUrls:["https://"+site+"/item","https://outside.example/a"]}));
+ const d=days();d[4].byProperty.rows.push(["bra",name,5,55,5],["usa","Flatkey only",1,1,1]);
+ const legacy=buildLibrary(d,source).terms[0].id;
+ const ids=new Set();
+ for(const site of Object.keys(librarySites)){
+   const data=buildLibrary(d,{site,targets,asOf:date,signals:[{country:"BR",query:name,queryLanguage:"pt-BR"}]});
+   const t=data.terms[0];ids.add(t.id);
+   assert.equal(t.topic,site);assert.equal(t.text,name);
+   assert.deepEqual([...t.source.planned],["https://"+site+"/item"]);
+   if(site==="flatkey.ai"){assert.equal(t.id,legacy);assert.equal(t.language,"pt-BR");continue;}
+   assert.equal(t.language,"");assert.equal(t.stats,null);assert.equal(data.terms.length,1);
+   assert.equal(libraryPage(data,new URLSearchParams("entry="+legacy),new Date(),[]).detail,null);
+   assert.equal(libraryPage(data,new URLSearchParams(),new Date(),[]).linksAvailable,false);
+ }
+ assert.equal(ids.size,4);
+});
+
+test("cluster projection preserves original market, task and evidence without resurrecting withdrawals or counting speculative pages",()=>{
+ const site="rackrate.org",pageUrl="https://rackrate.org/compare/h200",keyword="  H200  preço? ";
+ const results=Array.from({length:10},(_,i)=>"https://serp.example/"+i);
+ const researchReview={reviewedAt:date,keyword,country:"BR",language:"pt-BR",serpResults:results,
+    openedResults:[...results.slice(0,4),results[2],results[6]],duplicateTaskIds:["original"]};
+ const row=job("satellite",{siteDomain:site,status:"drafting",keyword,pageUrl,country:"BR",language:"pt-BR",
+   research:{volume:0,kd:17,intent:"compare",observedAt:date},researchReview});
+ const removed={...row,id:"removed",keyword:"withdrawn"};
+ const foreign={...row,id:"foreign",keyword:"wrong URL",pageUrl:"https://modelfit.cc/compare/h200"};
+ const plans=[schedule("2026-12-18",[row.id,removed.id,foreign.id])];
+ const data=buildLibrary([],{...source,site,plans,projection:{tasks:[row,removed,foreign],publications:[]}},
+    {tasks:[{...removed,deletedAt:date},job("flatkey-only")]});
+ const current=active(data,"stage=pending&filter=working");
+ assert.equal(current.matched,1);assert.equal(current.rows[0].text,keyword);
+ assert.equal(current.rows[0].language,"");assert.equal(current.rows[0].country,"BR");
+ const detail=active(data,"entry="+current.rows[0].id).detail;
+ assert.deepEqual(detail.taskIds,[row.id]); assert.equal(detail.boundPages[0].planned,true);
+ assert.equal(detail.evidence[0].planId,plans[0].id);
+ assert.deepEqual(detail.bindings[0].research,{volume:0,difficulty:17,observedAt:date});
+ assert.equal(detail.bindings[0].need,"compare");assert.equal(detail.bindings[0].taskLink,false);
+ assert.deepEqual(detail.bindings[0].review,{reviewedAt:date,topTen:10,openedFirstFive:4,duplicateCount:1});
+ assert.equal(active(data,"stage=made").matched,0);
+ assert.equal(active(data,"collection=history&q=withdrawn").matched,0);
+ const real=buildLibrary([],{...source,site,plans,projection:{tasks:[row],publications:[]}},
+    {tasks:[{...row,wordLanguage:"pt",researchReview:{...researchReview,keyword:keyword.trim()}}]});
+ const original=active(real,"entry="+current.rows[0].id).detail;
+ assert.equal(original.language,"pt");assert.equal(original.bindings[0].taskLink,true);
+ assert.equal(original.bindings[0].review,undefined);
+});
+
+test("cluster heat requires seven complete country days per week and one bound exact owned page",()=>{
+ const site="rackrate.org",keyword="H200 price",url="https://rackrate.org/gpus/h200";
+ const values=days().map(({date},i)=>({kind:"gsc-page-queries",date,observedAt:date,complete:true,country:"US",
+   property:"https://rackrate.org/",rows:[
+    {url,query:keyword,clicks:0,impressions:i>=21?10:4,position:7},
+    {url:"https://modelfit.cc/else",query:"foreign",clicks:10,impressions:40,position:1},
+    {url:"https://rackrate.org/else",query:keyword,clicks:10,impressions:40,position:1},
+   ]}));
+ const info={...target,site,keyword,country:"US",topicName:"H200",wordLanguage:"en",plannedUrls:[url]};
+ const data=buildLibrary([],{targets:[info],site,asOf:date,pageDays:[...values,
+   {...values[0],country:null},{...values[0],property:"https://modelfit.cc/",date:"2026-11-01"}]});
+ const hot=view(data,"country=US&category=GPU&topic=H200&filter=heat");
+ assert.equal(hot.matched,1);assert.equal(hot.rows[0].stats.impressions,154);
+ assert.equal(hot.rows[0].shown,2);assert.equal(hot.hotCount,1);assert.equal(data.terms.length,1);
+ assert.deepEqual(hot.tree.map(g=>[g.field,g.rows[0].hot]),[["country",1],["category",1],["topic",1],["intent",1]]);
+ const missed=buildLibrary([],{targets:[info],site,asOf:date,pageDays:[...values.slice(0,26),values[27],
+   {...values[26],country:"ES"},{...values[26],complete:false}]});
+ assert.equal(view(missed,"country=US").rows[0].stats,null);assert.equal(view(missed,"filter=heat").matched,0);
+ const ambiguous=buildLibrary([],{targets:[{...info,plannedUrls:[url,"https://rackrate.org/else"]}],site,asOf:date,pageDays:values});
+ assert.equal(view(ambiguous).rows[0].stats,null);assert.equal(view(ambiguous).hotCount,0);
+});
+
+test("overdue original plans, research candidates, current progress, delivered and historical terms keep separate filters",()=>{
+ const tasks=[job("old",{dueAt:"2026-12-16T00:00:00Z"}),job("next",{dueAt:"2026-12-25T02:00:00Z"}),
+   job("now",{status:"review_pending"}),job("stalled",{status:"blocked"}),job("done")];
+ const plans=[schedule("2026-12-11",["old"]),schedule("2026-12-18",["now","stalled","done"]),schedule("2026-12-25",["next"])];
+ const d=days();d[0].byProperty.rows.push(["usa","observation",1,10,2]);
+ const data=buildLibrary(d,{...source,plans},{tasks,publications:[published("done")]});
+ assert.equal(active(data,"collection=candidates").rows[0].text,name);
+ assert.equal(active(data,"collection=overdue").rows[0].text,"old");
+ assert.equal(active(data,"collection=overdue").rows[0].plannedWeek,"2026-12-11");
+ assert.equal(active(data,"collection=history&q=observation").matched,1);
+ assert.equal(active(data,"stage=pending&filter=review").rows[0].text,"now");
+ assert.equal(active(data,"stage=pending&filter=blocked").rows[0].text,"stalled");
+ assert.equal(active(data,"stage=made").rows[0].text,"done");
+ assert.equal(active(data,"planWeek=2026-12-25&stage=pending").rows[0].text,"next");
+ assert.equal(active(data,"q=old").matched,0);assert.equal(active(data,"q=observation").matched,0);
+});
+
+test("research priority links complete recent market/topic/intent evidence without assigning or copying another term's metrics",()=>{
+ const d=days();d[14].byProperty.rows.push(["usa","H200 price",6,40,5]);d[23].byProperty.rows.push(["usa","H200 price",14,100,4]);
+ const candidate={...target,country:"US",keyword:"H200 cost per hour",wordLanguage:"en",topicName:"H200"};
+ const inputs={...source,targets:[candidate,{...candidate,country:"ES"},{...candidate,keyword:"H200 vs H100"},
+  {...candidate,keyword:"H100 price",topicName:"H100"}]};
+ const now="2026-09-29T10:00:00Z";
+ const data=buildLibrary(d,inputs);
+ const filter="collection=candidates&filter=priority";
+ const priority=active(data,filter,now);
+ assert.equal(priority.matched,1);assert.equal(priority.rows[0].text,candidate.keyword);
+ assert.equal(priority.rows[0].priority.text,"H200 price");assert.equal(priority.rows[0].stats,null);
+ assert.equal(priority.rows[0].priority.after.clicks,14);
+ assert.equal(view(data,"mode=research&q=H200+price&exact=1&entry="+priority.rows[0].priority.id).detail.stats.clicks,20);
+ assert.equal(active(data,"",now).matched,0);assert.equal(active(data,filter).matched,0);
+ assert.equal(active(buildLibrary(d.slice(1),inputs),filter,now).matched,0);
+ assert.equal(view(data).counts.priority,0);
+});
+
+test("site selection rejects unsupported or ambiguous parameters before loading data or Flatkey backlinks",async()=>{
+ const calls=[];
+ class WorkflowError extends Error{constructor(code,msg,status){super(msg);this.status=status;}}
+ const {GET}=withMocks("src/app/api/seo/keyword-library/route.ts",{
+  "@/lib/seo-workflow-http":{authorizeWorkflow:async()=>({actor:"human",localPreview:true}),
+   workflowErrorResponse:e=>new Response(null,{status:e.status}),workflowHeaders:{}},
+  "@/lib/seo-workflow-state":{WorkflowError},
+  "@/lib/services/keyword-library":{loadKeywordLibrary:async(local,site)=>{calls.push(site);return buildLibrary([],{...source,site});}},
+  "@/lib/services/backlinks":{weeklyBacklinks:async()=>{calls.push("links");return {items:[]};}},
+  "@/lib/work-directory":{backlinkDirectory:()=>({rows:[]})},"@/lib/keyword-library-view":{libraryPage}
+ });
+ const get=params=>GET(new Request("https://example.org/api/seo/keyword-library?mode=active&"+params));
+ for(const value of ["site=","site=mochichatbot.com","site=rackrate.org&site=flatkey.ai"])assert.equal((await get(value)).status,400);
+ assert.deepEqual(calls,[]);
+ const page=await (await get("site=modelfit.cc&links=any")).json();
+ assert.equal(page.site,"modelfit.cc");assert.equal(page.linksAvailable,false);assert.deepEqual(calls,["modelfit.cc"]);
+ await get("");assert.deepEqual(calls,["modelfit.cc","flatkey.ai","links"]);
+});
+
+test("competitor deep links match the verbatim site, market and phrase without mutating a cached plan or inferred language",()=>{
+ const {withExactResearch}=require("../src/lib/keyword-library.ts");
+ const site="rackrate.org",query="  Preço GPU +  ",country="BR",url="https://rackrate.org/pricing";
+ const item={id:"original-id",country,query,queryLanguage:"pt-BR",pageUrl:url+"?private=1",relatedPages:[
+     url+"/providers?private=2","https://flatkey.ai/else"],volume:0,difficulty:0,
+     metricDate:"2026-11-27 03:59:55",organic10:[{rank:1,url:"https://external.example/"}],analysis5:0,reviewedAt:date};
+ const panel={kind:"competitors",releaseAllowed:false,status:"partial",research:[
+   {siteDomain:"flatkey.ai",items:[{...item,id:"wrong-site"}]},
+   {siteDomain:site,items:[item,{...item,query:query.trim(),id:"normalized"},
+     {...item,id:"cross-site",pageUrl:"https://modelfit.cc/a"},
+     {...item,country:"ES",id:"other-market",queryLanguage:null,volume:null,difficulty:null}]}]};
+ const data=buildLibrary([],{...source,site});
+ const enriched=withExactResearch(data,panel,query,country);
+ assert.equal(enriched.terms.length,1);assert.equal(data.terms.length,0);
+ assert.equal(active(enriched).matched,0);assert.equal(active(enriched,"collection=candidates").matched,0);
+ const exact=new URLSearchParams({mode:"research",site,scope:"all",country,q:query,exact:"1",entry:enriched.terms[0].id});
+ const detail=libraryPage(enriched,exact).detail;
+ assert.equal(detail.text,query);assert.equal(detail.language,"pt-BR");assert.equal(detail.research.length,1);
+ assert.equal(detail.research[0].id,item.id);assert.equal(detail.research[0].metricDate,item.metricDate);
+ assert.equal(detail.research[0].volume,0);assert.equal(detail.research[0].difficulty,0);
+ assert.equal(detail.research[0].page.url,url);assert.equal(detail.research[0].related.length,1);
+ assert.equal(detail.research[0].related[0].url,url+"/providers");assert.equal(detail.boundPages.length,0);
+ assert.doesNotMatch(JSON.stringify(detail),/private=|cross-site|normalized|wrong-site|other-market/);
+ const other=withExactResearch(data,panel,query,"ES");
+ assert.equal(other.terms[0].language,"");assert.equal(other.terms[0].research[0].volume,null);
+ for (const value of [{...panel,releaseAllowed:true},{...panel,status:"failed"},{...panel,research:[]}])
+   assert.equal(withExactResearch(data,value,query,country),data);
+ const scheduled=buildLibrary([],{site,asOf:date,targets:[],plans:[schedule("2026-12-18",["binding"])]},
+   {tasks:[job("binding",{keyword:query,pageUrl:url,country,language:"pt-BR",wordLanguage:"es",siteDomain:site})]});
+ const checked=withExactResearch(scheduled,panel,query,country);
+ assert.equal(checked.terms[0].conflict,true);assert.equal(checked.terms[0].language,"");
+ assert.equal(scheduled.terms[0].language,"es");assert.deepEqual([...scheduled.terms[0].source.languages],["es"]);
+ assert.equal(checked.terms[0].id,scheduled.terms[0].id);
+ assert.deepEqual(active(checked).stageCounts,active(scheduled).stageCounts);
+});
+
+test("competitor panel is read exclusively on exact research links, after authorization",async()=>{
+ const reads=[],site="modelfit.cc";
+ let actor="collector";
+ class WorkflowError extends Error{constructor(code,msg,status){super(msg);this.status=status;}}
+ const {GET}=withMocks("src/app/api/seo/keyword-library/route.ts",{
+   "@/lib/seo-workflow-http":{authorizeWorkflow:async()=>({actor,localPreview:true}),
+     workflowErrorResponse:e=>new Response(null,{status:e.status}),workflowHeaders:{}},
+   "@/lib/seo-workflow-state":{WorkflowError},
+   "@/lib/services/keyword-library":{loadKeywordLibrary:async()=>buildLibrary([],{...source,site})},
+   "@/lib/services/backlinks":{},"@/lib/work-directory":{},"@/lib/keyword-library-view":{libraryPage},
+   "../../../../lib/services/platform-panels":{loadPanel:async(kind,local)=>{
+     reads.push([kind,local]);
+     return {kind,status:"complete",releaseAllowed:false,research:[{siteDomain:site,items:[
+       {id:"original",country:"US",query:"H200 pricing",queryLanguage:"en"}]}]};
+   }}
+ });
+ const get=mode=>GET(new Request("https://example.org/api/seo/keyword-library?site="+site+"&country=US&q=H200+pricing&"+mode));
+ assert.equal((await get("mode=research&exact=1")).status,403);
+ actor="human";
+ for(const mode of ["mode=active&exact=1","mode=research","mode=research&exact=1&collection=candidates"])
+   assert.equal((await (await get(mode)).json()).total,0);
+ assert.deepEqual(reads,[]);
+ const result=await (await get("mode=research&exact=1")).json();
+ assert.deepEqual(reads,[["competitors",true]]);
+ assert.equal(result.rows[0].text,"H200 pricing");assert.equal(result.rows[0].researchCount,1);
+});
+
+test("per-site service caches keep concurrent reads, scoped GSC keys and non-goal memberships isolated",async()=>{
+ const workspaces=[],members=[],storage=[];
+ const {loadKeywordLibrary}=withMocks("src/lib/services/keyword-library.ts",{
+   "server-only":{},"../prisma":{prisma:{
+     seoAnalyticsDay:{findMany:async({where})=>{
+       const kind=where.kind.in.find(key=>key.includes(":US:"));
+       const site=kind.split(":").at(-1);
+       storage.push(site);
+       const date=where.date.lte;
+       const payload={date,kind:"gsc-page-queries",property:site==="rougecue.org"?"sc-domain:"+site:"https://"+site+"/",
+         country:"US",source:"google-api",complete:true,observedAt:"2026-12-21T10:00:00.000Z",
+         rows:[{url:"https://"+site+"/blog/article",query:"own "+site,clicks:0,impressions:7,position:3}]};
+       return [{kind,date,payload},{kind,date,payload:{...payload,country:"ES"}},{kind,date,payload:{}}];
+     }},
+     seoWorkflowRecord:{findMany:async()=>[]},
+     siteKeyword:{findMany:async({where})=>{
+       members.push(where.siteDomain);
+       return [{keywordId:"r",keyword:{text:"private research"},topicId:null,topic:null,targetUrls:[]}];
+     }},
+   }},
+   "../growth-keyword-catalog":{},"../approved-weekly-keyword-capture":{},"./approved-weekly-keyword-capture":{},
+   "./growth-workspace":{loadGrowthDashboardWorkspace:async(local,now,site)=>{
+     workspaces.push(site);return {targets:[{...target,site,keyword:"target "+site}],opportunities:[],generatedAt:date};
+   }},
+   "./growth-hotspots":{},"./seo-workflow":{loadWorkflowSnapshot:async()=>({})}
+ });
+ const [rack,model,rouge,repeat]=await Promise.all(["rackrate.org","modelfit.cc","rougecue.org","rackrate.org"]
+   .map(site=>loadKeywordLibrary(false,site)));
+ assert.equal(rack,repeat);
+ assert.deepEqual(workspaces.sort(),["modelfit.cc","rackrate.org"]);assert.deepEqual(members,["rougecue.org"]);
+ assert.deepEqual(storage.sort(),["modelfit.cc","rackrate.org","rougecue.org"]);
+ for(const data of [rack,model,rouge]){
+   assert.equal(data.terms.length,2);
+   assert.equal(data.terms.filter(t=>t.text==="own "+data.site&&t.country==="US").length,1);
+   assert.ok(data.warnings.includes("有日期未通过 GSC 校验"));
+   assert.equal(active(data).matched,0);
+ }
+ assert.equal(rouge.terms[0].language,"");assert.equal(rouge.terms[0].country,"?");
 });

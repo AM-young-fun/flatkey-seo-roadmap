@@ -116,3 +116,6 @@
  .schedule table.calendar td :is(a,span){width:95%;margin:2px 0;font-size:11px;justify-content:center;padding:2px}
  .calendar svg{display:none}
 }
+.schedule .calendar [data-lane=planned_model_series]{color:#6233bb;background:#f2eeff}
+.schedule .calendar [data-lane=planned_hotspot]{color:#9c2b4f;background:#fff0f5}
+.schedule .calendar [data-lane=rapid_hotspot]{color:#a8350a;background:#fff0dd;font-weight:650}

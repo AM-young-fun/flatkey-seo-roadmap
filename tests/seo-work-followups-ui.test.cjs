@@ -77,9 +77,9 @@ function list(query) {
   const html = renderToStaticMarkup(React.createElement(SeoWorkWorkspace));
   return { html, params:listRequest };
 }
-test("work drill-down keeps work tasks selected with one current page and accessible follow-up controls", () => {
+test("work drill-down selects the keyword library with one current page and accessible follow-up controls", () => {
   const {html,params} = list("");
-  assert.match(html,/href="\/work"[^>]*aria-current="page"[^>]*>[\s\S]*?>工作任务<\/span>/);
+  assert.match(html,/href="\/library"[^>]*aria-current="page"[^>]*>[\s\S]*?>总词库<\/span>/);
   assert.equal(html.match(/aria-current="page"/g).length, 1);
   assert.match(html,/aria-label="打开主导航"/);
   assert.equal(html.match(/aria-controls="work-list-results"/g).length, 4);
