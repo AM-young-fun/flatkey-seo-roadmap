@@ -112,3 +112,33 @@ test("a publication can supply the original word and recover the market from its
   assert.equal(m.targets[0].keywordId,"x");
  }
 });
+
+test('annotated research or cross-script English assignments remain unbilled without altering the original',()=>{
+ for(const keyword of ['service（50 展示 / 均位 9.6）','service 价格','ツール']){
+  const m=single(input({memberships:[member({keyword})]}));
+  assert.deepEqual(m.queries,[]);
+  assert.equal(m.held[0].reason,'original_query_review_required');
+  assert.equal(m.pageEvidence[0].keyword,keyword);
+  assertGrowthCollectionManifest(m);
+ }
+ assert.equal(single(input({memberships:[member({keyword:'service (2026)'})]})).queries.length,1);
+});
+test('an old mixed-case rank alias cannot overwrite the commissioned literal',()=>{
+ const m=single(input({memberships:[member({keyword:'gpu rental'}),member({keyword:'GPU Rental',keywordId:'alias',marketAssignment:null,targetUrls:[]})],ranks:[{...oldRank,language:'en',country:'US'}]}));
+ assert.equal(m.targets[0].keywordId,'k');assert.equal(m.targets[0].keyword,'gpu rental');
+ assert.equal(m.queries[0].keyword,'gpu rental');assertGrowthCollectionManifest(m);
+});
+test('unverified prior manifests cannot support historical evidence',()=>{
+ const {corroborateReviewedPages}=require('../src/lib/growth-collection.ts');
+ const {ws,manifest}=collect(input());
+ assert.throws(()=>corroborateReviewedPages(ws.publishedCollection,{id:'2026-12-01',manifest,approval:{actor:'human',manifestHash:manifest.hash,maxCostMicros:manifest.maxCostMicros},runId:'wrong'}),e=>e.code==='invalid_reviewed_evidence');
+});
+
+test('explicit original-language and country conflicts remain vetoes on the exact historical identity',()=>{
+ const proof={site:'flatkey.ai',keywordId:'k',keyword:'gpu rental',language:'es-ES',source:'commissioned'};
+ const m=single(input({wordLanguageEvidence:[proof],ranks:[oldRank]}));
+ assert.equal(m.queries.length,0);
+ assert.ok(m.pageEvidence.some(e=>e.country==='US'&&e.primaryConflict&&!e.primarySource));
+ const market=single(input({ranks:[oldRank]}));
+ assert.ok(market.pageEvidence.some(e=>e.country==='JP'&&e.primaryConflict&&!e.primarySource));
+});

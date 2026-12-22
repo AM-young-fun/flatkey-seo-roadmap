@@ -8,7 +8,7 @@ import type { WorkflowSnapshot } from "@/lib/seo-workflow";
 import type { GrowthTarget, GrowthTargetRankDetails, GrowthWorkspace } from "@/lib/growth-types";
 import { approvedDiagnosticWordLanguages } from "@/lib/growth-word-language-evidence";
 import { siteSourceReadiness } from "@/lib/seo-cluster-sites";
-import { buildGrowthCollectionManifest, growthCollectionMonitoringQuote, GROWTH_COLLECTION_SCOPE, GROWTH_SUPPLEMENT_SCOPE } from "@/lib/growth-collection";
+import { corroborateReviewedPages, type GrowthCollectionState, REVIEWED_DECEMBER_PERIOD, GROWTH_COLLECTION_KIND, buildGrowthCollectionManifest, growthCollectionMonitoringQuote, GROWTH_COLLECTION_SCOPE, GROWTH_SUPPLEMENT_SCOPE } from "@/lib/growth-collection";
 import { serpPeriod, type SerpPeriod } from "@/lib/serp-periods";
 import { HOTSPOT_CONFIRMED_REVIEW_STATUS, HOTSPOT_KEYWORD_CONFIRMED } from "@/lib/growth-hotspot-admission";
 import { buildGrowthHotspotView, publishedGrowthHotspotTaskIds } from "@/lib/growth-hotspots";
@@ -447,6 +447,12 @@ async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSit
     FROM "KeywordSourceRow" WHERE "siteDomain" IN (${Prisma.join(goalSites)}) AND "sourceId" IN (${Prisma.join(Object.keys(SOURCE_SYNC_SOURCES))})
   `);
   workspace.publishedCollection=publishedCollectionTargets(input,workspace,pageAudits,publishedSources);
+  if(!localPreview&&serpPeriod(now).key>REVIEWED_DECEMBER_PERIOD){
+    const original=await db.seoWorkflowRecord.findUnique({
+      where:{key:GROWTH_COLLECTION_KIND+":"+REVIEWED_DECEMBER_PERIOD},select:{payload:true}
+    });
+    if(original) workspace.publishedCollection=corroborateReviewedPages(workspace.publishedCollection,original.payload as unknown as GrowthCollectionState);
+  }
   workspace.monitoringQuote = growthCollectionMonitoringQuote(buildGrowthCollectionManifest(workspace, serpPeriod(now).key, { revision: 0, connectionVersion: 0 }, now));
   return workspace;
 }
