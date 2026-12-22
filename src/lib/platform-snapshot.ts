@@ -1,3 +1,6 @@
+import { validRange } from "./seo-date-range";
+import { validRegistrations } from "../../scripts/lib/ga4-browser-registrations.cjs";
+
 export type PlatformKind = "competitors" | "retirements" | "knowledge";
 export type PlatformStatus = "complete" | "partial" | "absent" | "failed";
 export type PlatformPanel = {
@@ -13,12 +16,15 @@ const allowed = new Set<PlatformKind>(["competitors", "retirements", "knowledge"
 export function isPlatformKind(value: string): value is PlatformKind {
   return allowed.has(value as PlatformKind);
 }
-export function parsePlatformPanel(value: unknown, kind: PlatformKind): PlatformPanel | null {
+export function parsePlatformPanel(value: unknown, kind: PlatformKind, asOf = Date.now()): PlatformPanel | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const panel = value as Record<string, unknown>;
   if (panel.kind !== kind || typeof panel.status !== "string" || !["complete", "partial", "absent", "failed"].includes(panel.status) || panel.releaseAllowed !== false) return null;
   if (!safeFields(panel,kind) || (panel.origin!==undefined &&
       !["mounted","local","preview-only"].includes(String(panel.origin)))) return null;
+  if (kind === "knowledge" && panel.browserGa4 !== undefined &&
+      (!validRegistrations(panel.browserGa4, asOf) || typeof panel.cutoff !== "string" ||
+       !validRange({start:panel.browserGa4.end, end:panel.cutoff}))) return null;
   const issues = panel.issues;
   if (issues !== undefined && (!Array.isArray(issues) || issues.some(item => typeof item !== "string"))) return null;
   return panel as PlatformPanel;
@@ -56,7 +62,10 @@ const fieldsV3: Record<string,string> = {
   "competitors.stats.byType": "api blog comparison docs gpu models other pricing tools",
   "knowledge.browserGsc": "schema source generatedAt finalizedThrough observations",
   "knowledge.browserGsc.observations[]": "kind date observedAt source complete property clicks impressions position",
-  "knowledge": "browserGsc brand brands checkedAt cutoff final issues kind markets origin reform releaseAllowed rules sourceDay stats status version workflow",
+  "knowledge.browserGa4": "schema source property timeZone start end observedAt channel host event reportedEvent availablePercent events users markets days",
+  "knowledge.browserGa4.markets[]": "market events users",
+  "knowledge.browserGa4.days[]": "market date events users",
+  "knowledge": "browserGa4 browserGsc brand brands checkedAt cutoff final issues kind markets origin reform releaseAllowed rules sourceDay stats status version workflow",
   "knowledge.brand": "facts pmf",
   "knowledge.brand.facts[]": "id label source value verifiedAt",
   "knowledge.brand.pmf": "doWhat how where who why",

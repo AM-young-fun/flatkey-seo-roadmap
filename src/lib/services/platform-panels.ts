@@ -39,7 +39,8 @@ export async function loadPanel(kind: PlatformKind, localPreview: boolean) {
   const expected = manifest.panels?.[kind];
   if (manifest.version !== "platform-v3" || manifest.releaseAllowed !== false ||
       !validRange({start:manifest.day, end:seoToday()}) || !expected?.hash) throw Error("invalid_manifest");
-  const panel = parsePlatformPanel(await readPrivateFile(panelFile(kind, directory)), kind);
+  const panel = parsePlatformPanel(await readPrivateFile(panelFile(kind, directory)), kind,
+    Math.min(Date.now(), Date.parse(manifest.generatedAt)));
   if (!panel || panel.releaseAllowed !== false || typeof panel.version !== "string" ||
       !panel.version.trim() || panel.version !== expected.version ||
       (panel.status !== "absent" && (typeof panel.checkedAt !== "string" ||

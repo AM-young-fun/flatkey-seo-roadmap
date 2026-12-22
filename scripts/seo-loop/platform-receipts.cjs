@@ -1,6 +1,7 @@
 "use strict";
 // Private dashboard projection only. Do not write to the analytics or CMS tables.
 const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
+const { validRegistrations } = require("../lib/ga4-browser-registrations.cjs");
 const sha = bytes => crypto.createHash("sha256").update(bytes).digest("hex");
 const read = file => {
   if (!fs.lstatSync(file).isFile()) throw Error("invalid_source");
@@ -41,6 +42,55 @@ function verifiedChecks(proof) {
   }
   return [...checks.values()];
 }
+function landingGaps(source, cutoff) {
+  if (source?.status !== "partial" || !Array.isArray(source.gaps) || source.actual !== cutoff ||
+      !Array.isArray(source.reasons) || source.reasons.length !== 1 || source.reasons[0] !== "unverified-landing-host") return [];
+  const entries = new Map();
+  for (const pair of source.gaps) {
+    if (!Array.isArray(pair) || pair.length !== 2) throw Error("invalid_landing_gap");
+    const [market,date] = pair;
+    if (!["US","ES","BR","JP","all"].includes(market) || typeof date !== "string" ||
+        !/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(Date.parse(date)) ||
+        new Date(date).toISOString().slice(0,10) !== date || date > cutoff ||
+        Date.parse(cutoff) - Date.parse(date) > 6 * 86400000) throw Error("invalid_landing_gap");
+    const dates = entries.get(market) || new Set();
+    dates.add(date);
+    entries.set(market,dates);
+  }
+  return Array.from(entries, ([market,dates]) => ({
+    scope:"ga4-pages:" + market, status:"partial", dates:[...dates].sort(),
+  }));
+}
+
+function enrichRegistrations(panel, root, day) {
+  const source = panel.sourceDay;
+  if (!/^\d{4}-\d\d-\d\d$/.test(source) || source > day || !/^\d{4}-\d\d-\d\d$/.test(panel.cutoff)) return;
+  // Older snapshots predate the grouped landing attribution gaps. Use only
+  // the matching, still partial rule, without changing any verified dates.
+  const rule = panel.rules?.rules?.find(r => r.id === "ga4-page-registrations");
+  const snapshot = path.join(root,source,"knowledge-snapshot.json");
+  if (rule?.status === "partial" && rule.actual === panel.cutoff && Array.isArray(rule.gaps) &&
+      !rule.gaps.length && fs.existsSync(snapshot)) {
+    const k = read(snapshot);
+    if (k.day === source && k.version === panel.version && k.cutoff === panel.cutoff && k.releaseAllowed === false)
+      rule.gaps = landingGaps(k.sources?.[rule.id],panel.cutoff);
+  }
+  const directory = path.resolve(root,"../browser-ga4");
+  if (!fs.existsSync(directory)) return;
+  const files = fs.readdirSync(directory).filter(f => /^\d{4}-\d\d-\d\d-registration\.json$/.test(f) &&
+    f.slice(0,10) <= day).sort().reverse();
+  for (const file of files) {
+    const doc = read(path.join(directory,file));
+    if (!validRegistrations(doc) ||
+        new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"}).format(new Date(doc.observedAt)) !== file.slice(0,10))
+      throw Error("invalid_browser_registrations");
+    if (doc.end > panel.cutoff) continue;
+    const prior = panel.browserGa4;
+    if (!prior || doc.end > prior.end || (doc.end === prior.end && Date.parse(doc.observedAt) > Date.parse(prior.observedAt)))
+      panel.browserGa4 = doc;
+    if (doc.end === panel.cutoff) break;
+  }
+}
 function enrich(panels, root, day) {
   const directory=path.resolve(root,"../lifecycle/production");
   if (panels.retirements?.rows && fs.existsSync(directory)) {
@@ -53,6 +103,7 @@ function enrich(panels, root, day) {
     if (latest.size) panels.retirements.productionChecks=[...latest.values()];
   }
   if (panels.knowledge && panels.knowledge.status!=="absent" && fs.existsSync(root)) {
+    enrichRegistrations(panels.knowledge,root,day);
     const days=fs.readdirSync(root).filter(name=>/^\d{4}-\d\d-\d\d$/.test(name) && name<=day).sort().reverse();
     for (const source of days) {
       const file=path.join(root,source,"browser-gsc/overview/observations.json");
@@ -60,4 +111,4 @@ function enrich(panels, root, day) {
     }
   }
 }
-module.exports={browserEvidence,verifiedChecks,enrich};
+module.exports={browserEvidence,verifiedChecks,landingGaps,enrich};
