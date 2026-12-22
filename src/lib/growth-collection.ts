@@ -41,6 +41,7 @@ const strings = (items: string[]) => [...new Set(items)].sort();
 export type GrowthCollectionTarget = Pick<GrowthTarget, "id" | "keywordId" | "site" | "topicId" | "keyword" | "country" | "language" | "publishedUrls">;
 export type GrowthCollectionQuery = { key: string; keyword: string; country: GrowthCollectionCountry; language: string; targetIds: string[]; maxCostMicros: 6000 };
 export type GrowthCollectionManifest = {
+  primaryMarketOnly?: true;
   scopePolicy?: typeof GROWTH_COLLECTION_POLICY; pageEvidence?: NonNullable<GrowthWorkspace["publishedCollection"]>["evidence"]; coverage?: NonNullable<GrowthWorkspace["publishedCollection"]>["coverage"];
   version: "growth-collection-v1"; periodKey: string; periodLabel: string; periodDueAt: string; preparedAt: string; expiresAt: string;
   supplemental?: true; reviewedCsvHash?: string; sourceHash: string; configRevision: number; connectionVersion: number; targets: GrowthCollectionTarget[];
@@ -73,21 +74,67 @@ export function growthCollectionTargets(workspace: GrowthWorkspace) {
 export function growthCollectionSourceHash(workspace: GrowthWorkspace) {
   return collectionHash({scopePolicy:GROWTH_COLLECTION_POLICY,targets:growthCollectionTargets(workspace).map(target=>[target.id,target.keywordId,target.site,target.keyword,target.country,target.language,[...target.publishedUrls].sort()]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))});
 }
+// Only the paid projection is restricted. Historical observations, pages and
+// secondary-market targets are retained in the source and held evidence.
+function primaryTargets(evidence:NonNullable<GrowthCollectionManifest["pageEvidence"]>) {
+  const markets=new Map<string,Set<string>>();
+  const sources=new Map<string,Set<string>>();
+  for(const row of evidence){
+    if(!row.primarySource||!["assignment","task","publication"].includes(row.primarySource)||!row.country||!row.language||row.source.startsWith("historical-"))continue;
+    if(!["member-inventory:","publication:","task:","source-sync:","page-audit:"].some(p=>row.source.startsWith(p)))continue;
+    if(row.primarySource!=="assignment"&&!row.source.startsWith(row.primarySource+":"))continue;
+    if(row.targetId!==growthTargetId(row.site,row.keyword,row.country,row.language)||!growthPublicUrl(row.url,row.site))continue;
+    const key=growthWordKey(row.keyword),scopes=markets.get(key)??new Set<string>();
+    scopes.add(row.country+":"+row.language);
+    markets.set(key,scopes);
+    const keyId=JSON.stringify([row.targetId,row.keywordId]);
+    const pages=sources.get(keyId)??new Set<string>();
+    pages.add(row.url);
+    sources.set(keyId,pages);
+  }
+  return (t:Pick<GrowthTarget,"keyword"|"country"|"language"|"id"|"keywordId"|"publishedUrls">)=>{
+    const scopes=markets.get(growthWordKey(t.keyword));
+    if(scopes?.size!==1||!scopes.has(t.country+":"+t.language))return false;
+    return t.publishedUrls.some(url=>sources.get(JSON.stringify([t.id,t.keywordId]))?.has(url));
+  };
+}
 export function buildGrowthCollectionManifest(workspace: GrowthWorkspace, periodKey: string, configuration: { revision: number; connectionVersion: number }, now = new Date()): GrowthCollectionManifest {
   const period = serpPeriodFromKey(periodKey);
   const nextPeriod = serpPeriodFromKey(nextSerpPeriodKey(periodKey));
   if (!/^\d{4}-\d{2}-\d{2}$/.test(period.key)) throw new GrowthCollectionError("legacy_period", "本轮使用保留的14天期次身份，不创建旧半月期替代批次");
   const targets: GrowthCollectionTarget[] = [], reused: GrowthCollectionManifest["reused"] = [], held: GrowthCollectionManifest["held"] = [], groups = new Map<string, GrowthCollectionQuery>();
   const candidates = growthCollectionTargets(workspace);
-  for (const target of candidates.sort((a,b) => a.id.localeCompare(b.id))) {
+  const single=period.key>REVIEWED_DECEMBER_PERIOD;
+  const primary=primaryTargets(workspace.publishedCollection?.evidence??[]);
+  const reusable=(target: GrowthTarget)=>{
+    const checkedAt=target.checkedAt?Date.parse(target.checkedAt):NaN;
+    return target.observationEligible && target.checkedAt && target.rankSource==="serp" &&
+      checkedAt>=Date.parse(period.dueAt)&&checkedAt<Date.parse(nextPeriod.dueAt)&&
+      checkedAt<=now.getTime()&&now.getTime()-checkedAt<=14*86400000;
+  };
+  const captureKey=(t:GrowthTarget)=>JSON.stringify([t.country,t.language,growthWordKey(t.keyword)]);
+  const captured=new Set(single?candidates.filter(reusable).map(captureKey):[]);
+  for (const raw of candidates.sort((a,b) => a.id.localeCompare(b.id))) {
+    const ids=single?[...new Set([raw.keywordId,...(raw.aliasKeywordIds??[])])]
+      .sort((a,b)=>(a??"").localeCompare(b??"")).filter(id=>primary({...raw,keywordId:id})):[];
+    // Pick a deterministic ID with its own original evidence, never the first
+    // conflicting membership encountered in the input.
+    const target=ids.length?{...raw,keywordId:ids[0]}:raw;
     const market = target.country ? GROWTH_COLLECTION_MARKETS[target.country as GrowthCollectionCountry] : null;
     const urls = target.publishedUrls.filter(url => growthPublicUrl(url, target.site));
     const reason = !["flatkey.ai", "rackrate.org", "modelfit.cc"].includes(target.site) ? "本站不在付费排名或内容执行范围" : !market || market.language !== target.language ? "原市场/语言尚不支持，禁止回落其他国家" : target.pageState !== "published" || !urls.length ? "没有真实已建页面证据，保留目标但不进入付费队列" : hasPaidSearchOperator(target.keyword) ? "真实搜索运算符需要供应商独立费率与预算；完整列为待核费用，不按普通查询盲收费" : null;
     if (reason) { held.push({ targetId: target.id, reason }); continue; }
-    const checkedAt = target.checkedAt ? Date.parse(target.checkedAt) : NaN;
-    if (target.observationEligible && target.checkedAt && target.rankSource === "serp" && checkedAt >= Date.parse(period.dueAt) && checkedAt < Date.parse(nextPeriod.dueAt) && checkedAt <= now.getTime() && now.getTime() - checkedAt <= 14 * 86400000) {
+    if (single&&!primary(target)) {
+      held.push({targetId:target.id,reason:"primary_market_evidence_required"});
+      continue;
+    }
+    if (target.checkedAt&&reusable(target)) {
       targets.push({ id: target.id, keywordId: target.keywordId, site: target.site, topicId: target.topicId, keyword: target.keyword, country: target.country, language: target.language, publishedUrls: strings(urls) });
       reused.push({ targetId: target.id, checkedAt: target.checkedAt, rank: target.rank, captureState: target.captureState, originalScope: target.captureScope ?? null, originalPeriodKey: target.capturePeriodKey ?? null, originalRunId: target.captureRunId ?? null }); continue;
+    }
+    if(captured.has(captureKey(target))){
+      held.push({targetId:target.id,reason:"existing_capture_link_required"});
+      continue;
     }
     targets.push({ id:target.id,keywordId:target.keywordId,site:target.site,topicId:target.topicId,keyword:target.keyword,country:target.country,language:target.language,publishedUrls:strings(urls) });
     const key = `${target.country}:${target.language}:${growthWordKey(target.keyword)}`, existing = groups.get(key);
@@ -95,7 +142,7 @@ export function buildGrowthCollectionManifest(workspace: GrowthWorkspace, period
     else groups.set(key, { key, keyword: target.keyword, country: target.country as GrowthCollectionCountry, language: target.language!, targetIds: [target.id], maxCostMicros: 6000 });
   }
   const queries = [...groups.values()].sort((a,b) => a.key.localeCompare(b.key));
-  const content: Omit<GrowthCollectionManifest,"hash"> = { scopePolicy:GROWTH_COLLECTION_POLICY,pageEvidence:workspace.publishedCollection?.evidence??[],...(workspace.publishedCollection?{coverage:workspace.publishedCollection.coverage}:{}),version: "growth-collection-v1", periodKey: period.key, periodLabel: period.label, periodDueAt: period.dueAt, preparedAt: now.toISOString(), expiresAt: new Date(now.getTime()+24*3600000).toISOString(),
+  const content: Omit<GrowthCollectionManifest,"hash"> = { ...(single?{primaryMarketOnly:true}:{}),scopePolicy:GROWTH_COLLECTION_POLICY,pageEvidence:workspace.publishedCollection?.evidence??[],...(workspace.publishedCollection?{coverage:workspace.publishedCollection.coverage}:{}),version: "growth-collection-v1", periodKey: period.key, periodLabel: period.label, periodDueAt: period.dueAt, preparedAt: now.toISOString(), expiresAt: new Date(now.getTime()+24*3600000).toISOString(),
     sourceHash: growthCollectionSourceHash(workspace), configRevision: configuration.revision, connectionVersion: configuration.connectionVersion, targets, reused, held, queries, maxCostMicros: queries.length*6000, provider: "dataforseo_serp", device: "desktop", depth: 100, livePagePolicy: GROWTH_LIVE_PAGE_POLICY, pageLiveChecks: workspace.pageLiveChecks ?? [], pageLiveEvidenceComplete: workspace.pageLiveEvidenceComplete === true };
   return { ...content, hash: collectionHash(content) };
 }
@@ -191,6 +238,14 @@ export function assertGrowthCollectionManifest(manifest: GrowthCollectionManifes
     || new Set(manifest.queries.map(query=>growthWordKey(query.keyword))).size !== manifest.queries.length)) {
     throw new GrowthCollectionError("reviewed_quote_changed", "已核报价的期次、来源、唯一词或查询数量不符");
   }
+  if(manifest.primaryMarketOnly){
+    const primary=primaryTargets(manifest.pageEvidence??[]);
+    const paid=new Set(manifest.queries.map(q=>growthWordKey(q.keyword)));
+    const reused=new Set(manifest.reused.map(r=>r.targetId));
+    if(paid.size!==manifest.queries.length||manifest.targets.some(t=>
+      !primary(t)||(reused.has(t.id)&&paid.has(growthWordKey(t.keyword)))))
+      throw new GrowthCollectionError("primary_market_conflict","primary_market_conflict",409);
+  }
   const targetMap = new Map(manifest.targets.map(target => [target.id,target]));
   const period=serpPeriodFromKey(manifest.periodKey),nextPeriod=serpPeriodFromKey(nextSerpPeriodKey(manifest.periodKey));
   if(manifest.periodDueAt!==period.dueAt||manifest.reused.some(row=>{const checkedAt=Date.parse(row.checkedAt);return !Number.isFinite(checkedAt)||checkedAt<Date.parse(period.dueAt)||checkedAt>=Date.parse(nextPeriod.dueAt)||checkedAt>Date.parse(manifest.preparedAt)||Date.parse(manifest.preparedAt)-checkedAt>14*86400000;}))throw new GrowthCollectionError("reuse_period_mismatch","复用回执不在本期真实采集窗口；保留原期次，不能作为本期占位");
@@ -225,6 +280,8 @@ export function assertGrowthCollectionLivePages(manifest:GrowthCollectionManifes
     if(!target.publishedUrls.length||target.publishedUrls.some(url=>!growthPublicUrl(url,target.site)))throw new GrowthCollectionError("published_page_identity_required","缺少原词对应的本站真实已建页面身份",403);
     for(const url of target.publishedUrls)if(!manifest.pageEvidence?.some(e=>e.targetId===target.id&&e.site===target.site&&growthWordKey(e.keyword)===growthWordKey(target.keyword)&&e.country===target.country&&e.language===target.language&&e.url===url&&Boolean(e.source)))throw new GrowthCollectionError("published_page_evidence_required","每条收费目标及其实际页面须有原发布/映射/历史排名来源，不能只用语法有效URL",403);
   }
+  if(manifest.periodKey>REVIEWED_DECEMBER_PERIOD && manifest.primaryMarketOnly!==true)
+    throw new GrowthCollectionError("primary_market_review_required","primary_market_review_required",403);
 }
 
 export function assertGrowthCollectionApproval(state: GrowthCollectionState, now=new Date(), options: { newSubmission?: boolean; pageLiveChecks?: GrowthLivePageCheck[] } = {}) {
