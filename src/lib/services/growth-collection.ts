@@ -15,7 +15,10 @@ const supplementKind = "growth-collection-supplement";
 const collectionKind = (supplement = false) => supplement ? supplementKind : GROWTH_COLLECTION_KIND;
 export const growthCollectionRecordKey = (period: string, supplement = false) => `${collectionKind(supplement)}:${period}`;
 type Reader=Pick<Prisma.TransactionClient,"seoWorkflowRecord">;
-const effectiveIdentity=(manifest:GrowthCollectionManifest)=>collectionHash({sourceHash:manifest.sourceHash,reviewedCsvHash:manifest.reviewedCsvHash,configRevision:manifest.configRevision,connectionVersion:manifest.connectionVersion,targets:manifest.targets,reused:manifest.reused,held:manifest.held,queries:manifest.queries,maxCostMicros:manifest.maxCostMicros});
+const effectiveIdentity=(manifest:GrowthCollectionManifest)=>collectionHash({
+  ...(manifest.primaryMarketOnly?{primaryEdges:(manifest.pageEvidence??[]).filter(e=>e.primarySource)
+    .map(e=>JSON.stringify([e.targetId,e.keywordId,e.url,e.source,e.primarySource])).sort()}:{}),
+  sourceHash:manifest.sourceHash,reviewedCsvHash:manifest.reviewedCsvHash,configRevision:manifest.configRevision,connectionVersion:manifest.connectionVersion,targets:manifest.targets,reused:manifest.reused,held:manifest.held,queries:manifest.queries,maxCostMicros:manifest.maxCostMicros});
 export async function readGrowthCollection(periodKey:string,db:Reader=prisma,supplement=false):Promise<GrowthCollectionState|null>{
   serpPeriodFromKey(periodKey);
   const row=await db.seoWorkflowRecord.findUnique({where:{key:growthCollectionRecordKey(periodKey,supplement)},select:{payload:true}});
@@ -171,7 +174,7 @@ export async function saveGrowthCollection(raw:unknown,actor:"human"|"collector"
           if(!live||!liveConnection||live.revision!==current.manifest.configRevision||liveConnection.connectionVersion!==current.manifest.connectionVersion)throw new GrowthCollectionError("configuration_changed","预算或连接版本已变化，须重新审核");
           const reserved=(await tx.serpMonitorRun.aggregate({where:{OR:[{createdAt:{gte:new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1))}},{completedAt:{gte:new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1))}},{status:{in:["PLANNED","RUNNING","UNKNOWN"]}}]},_sum:{reservedCostMicros:true}}))._sum.reservedCostMicros??0;
           if(current.manifest.maxCostMicros>live.maxRunCostMicros||reserved+current.manifest.maxCostMicros>live.maxMonthCostMicros)throw new GrowthCollectionError("budget_exceeded","超过原单轮/月度预算上限；未调整预算或开关");
-          if (useReviewed) await assertNoNewReviewedResults(current.manifest,tx);
+          if (useReviewed || current.manifest.primaryMarketOnly) await assertNoNewReviewedResults(current.manifest,tx);
           if(await tx.serpMonitorRun.findFirst({where:{status:{in:["PLANNED","RUNNING","UNKNOWN"]}},select:{id:true}}))throw new GrowthCollectionError("open_run","仍有原采集账本未完成或结果不明，先续跑/核对，不重复建账");
           if(current.manifest.queries.length){
             decryptDataForSeoCredentials(liveConnection.encryptedCredentials);

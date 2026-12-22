@@ -96,6 +96,13 @@ const db = {
     catch (error) { state = before; throw error; }
     finally { inTransaction = false; release(); }
   },
+  $queryRaw: async (strings,start,end) => {
+    assert.equal(inTransaction,true);
+    assert.match(strings.join("?"),/FROM "SerpMonitorTask"/);
+    return state.tasks.filter(row=>row.providerTaskId&&row.checkedAt>=start&&row.checkedAt<end&&
+      row.normalizedJson?.queryStatus==="EXACT"&&row.normalizedJson?.captureComplete===true&&row.normalizedJson.rankingVerified===true)
+      .map(row=>({...row,providerLanguage:row.normalizedJson.languageCode,providerLocation:row.normalizedJson.locationCode,normalizedKeyword:row.normalizedJson.keyword}));
+  },
   $executeRaw: async query => {
     if (query?.sql?.includes("serp-monitor:submission-receipts")) {
       assert.equal(inTransaction, true);
@@ -157,12 +164,12 @@ function advanced(task, count = 100, overrides = {}) {
 }
 function growthFixtureWorkspace() {
   const rows = targets.flatMap(row => [["US", "en", row.keyword], ["JP", "ja", `モデル価格 ${row.keyword}`], ["BR", "pt-BR", `preço do modelo ${row.keyword}`], ["ES", "es-ES", `precio del modelo ${row.keyword}`]].map(([country, language, keyword]) => ({
-    id: `${row.siteDomain}:${row.keywordId}:${country}:${language}`, keywordId: `${row.keywordId}-${country}`, site: row.siteDomain, topicId: "fixture-topic", topicName: "Native-market model pricing", relatedTopicIds: ["fixture-topic"], keyword,
+    id: require("../src/lib/growth-workspace.ts").growthTargetId(row.siteDomain,keyword,country,language), keywordId: `${row.keywordId}-${country}`, site: row.siteDomain, topicId: "fixture-topic", topicName: "Native-market model pricing", relatedTopicIds: ["fixture-topic"], keyword,
     country, language, membership: "formal", pageState: "published", workState: "completed", publishedUrls: row.targetUrls, plannedUrls: [], languageStatus: "match", languageReason: "Fixture reviewed native-market source", observationEligible: false, monitoringEligible: true,
     rank: null, rankUrl: null, rankSource: null, rankEligible: false, captureState: "unqueried", checkedAt: null, taskIds: [], reason: "Published fixture page with reviewed original market keyword",
   })));
   const sites = [...new Set(rows.map(row => row.site))].map(domain => ({domain,name:domain,execution:true,keywordGoals:true,trafficGoal:true,dataOnly:false}));
-  return { publishedCollection:{targets:rows,evidence:rows.flatMap(t=>t.publishedUrls.map(url=>({targetId:t.id,keywordId:t.keywordId,site:t.site,keyword:t.keyword,country:t.country,language:t.language,url,source:"original-fixture-publication"}))),coverage:{rawMemberships:rows.length,recoveredPublicationIdentities:0,recoveredRankIdentities:0,publishedTargetIdentities:rows.length,noPageEvidence:0,unassignedPages:[]}},pageLiveEvidenceComplete: true, pageLiveChecks: rows.flatMap(target => target.publishedUrls.map(url => ({site:target.site,keywordId:target.keywordId,url,canonicalUrl:url,httpStatus:200,checkedAt:fixtureCheckedAt,verified:true,source:"explicit-test-live-check"}))), version: "growth-v1.5", generatedAt: new Date().toISOString(), sites, markets: [], quarter: { targetIds: rows.map(row=>row.id), keywordCount: rows.length, hash: "a".repeat(64) },
+  return { publishedCollection:{targets:rows,evidence:rows.flatMap(t=>t.publishedUrls.map(url=>({targetId:t.id,keywordId:t.keywordId,site:t.site,keyword:t.keyword,country:t.country,language:t.language,url,source:"publication:original-fixture",primarySource:"publication"}))),coverage:{rawMemberships:rows.length,recoveredPublicationIdentities:0,recoveredRankIdentities:0,publishedTargetIdentities:rows.length,noPageEvidence:0,unassignedPages:[]}},pageLiveEvidenceComplete: true, pageLiveChecks: rows.flatMap(target => target.publishedUrls.map(url => ({site:target.site,keywordId:target.keywordId,url,canonicalUrl:url,httpStatus:200,checkedAt:fixtureCheckedAt,verified:true,source:"explicit-test-live-check"}))), version: "growth-v1.5", generatedAt: new Date().toISOString(), sites, markets: [], quarter: { targetIds: rows.map(row=>row.id), keywordCount: rows.length, hash: "a".repeat(64) },
     topics: sites.map(site => ({id:`${site.domain}:fixture-topic`,topicId:"fixture-topic",site:site.domain,name:"Native-market model pricing",parentIds:[],targetIds:rows.filter(row=>row.site===site.domain).map(row=>row.id),formalCount:rows.filter(row=>row.site===site.domain).length,publishedCount:rows.filter(row=>row.site===site.domain).length,rankedCount:0,top50Count:0,markets:[]})), targets: rows, opportunities: [],
     reconciliation: { formalCount:rows.length,opportunityCount:0,reviewCount:0,totalCount:rows.length,uniqueKeywordCount:new Set(rows.map(row=>row.keyword)).size,rankedCount:0,top50Count:0,publishedCount:rows.length,countryCounts:[],historicalLanguageReview:{version:"fixture",rawSnapshotsPreserved:true,rows:0,matched:0,mismatched:0,unknown:0,comparableTrend:false,reason:"No prior fixture SERP results"},sources:[{name:"全部已存SERP",available:true,reason:null}],notes:[] },
     monitoringQuote: {approved:false,paidRequests:0,queryCount:rows.length,reusedCount:0,heldCount:0,maxCostMicros:rows.length*6000,queries:[],reason:"Fixture proposal; the real manifest service computes and freezes actual queries"},

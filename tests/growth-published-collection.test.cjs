@@ -33,3 +33,82 @@ test('GSC can corroborate an independently mapped target page but cannot attach 
 test('an exact original task page corroborates GSC without requiring current inventory or fresh QA',()=>{const r={site:'flatkey.ai',keyword:'gpu rental',country:'US',language:'en',rank:8,url,source:'gsc',exact:true,complete:false,checkedAt:null};const{manifest:m}=collect(input({memberships:[member({targetUrls:[]})],inventory:[],tasks:[{id:'original-task',siteDomain:'flatkey.ai',keywordId:'k',keyword:r.keyword,pageUrl:url,country:'US',language:'en'}],ranks:[r]}));assert.equal(m.targets.length,1);assert.equal(m.coverage.observedQueries[0].eligible,true);assert.deepEqual(m.coverage.observedQueries[0].originalTaskIds,['original-task']);});
 
 test('GSC country observation does not invent a different original target market',()=>{const r={site:'flatkey.ai',keyword:'gpu rental',country:'JP',language:'ja',rank:8,url,source:'gsc',exact:true,complete:false,checkedAt:null};const{manifest:m}=collect(input({ranks:[r]}));assert.deepEqual(m.targets.map(t=>t.country),['US']);assert.equal(m.coverage.observedQueries[0].eligible,false);});
+
+function single(i) {
+  const ws=buildGrowthWorkspace(i);
+  ws.publishedCollection=publishedCollectionTargets(i,ws,[],[]);
+  return buildGrowthCollectionManifest(ws,"2026-12-15",{revision:18,connectionVersion:3},new Date("2026-12-22T03:00:00Z"));
+}
+const oldRank={site:'flatkey.ai',keyword:'gpu rental',country:'JP',language:'ja',rank:4,url,source:'serp',checkedAt:'2026-10-01T00:00:00Z',exact:true,complete:true,evidenceId:'original-serp-task'};
+test("December 15 retains the old multi-country observations without charging them",()=>{
+ const m=single(input({ranks:[oldRank,{...oldRank,source:"database",country:"BR",language:"pt-BR"}]}));
+ assert.deepEqual(m.queries.map(x=>x.country),["US"]);
+ assert.equal(m.maxCostMicros,6000);assert.equal(m.held.length,2);
+ assert(m.pageEvidence.some(x=>x.source.startsWith("historical-serp:")));
+ assertGrowthCollectionManifest(m);
+ const {collectionHash,assertGrowthCollectionLivePages}=require('../src/lib/growth-collection.ts');
+ assertGrowthCollectionLivePages(m);
+ const {hash,...orig}=m;assert(hash);
+ const changed={...orig,pageEvidence:m.pageEvidence.filter(x=>!x.primarySource)};
+ assert.throws(()=>assertGrowthCollectionManifest({...changed,hash:collectionHash(changed)}),e=>e.code==="primary_market_conflict");
+ assert.throws(()=>assertGrowthCollectionLivePages({...m,primaryMarketOnly:undefined}),e=>e.code==="primary_market_review_required");
+});
+test("historical-only and unapproved secondary targets stay held",()=>{
+ const m=single(input({memberships:[],ranks:[oldRank]}));assert.equal(m.queries.length,0);assert.equal(m.held.length,1);
+ const assigned={primaryCountry:'US',language:'en',evidence:'source',secondaryMarkets:[{country:'BR',reason:'earlier export'}]};
+ const s=single(input({memberships:[member({marketAssignment:assigned})]}));
+ assert.deepEqual(s.queries.map(x=>x.country),["US"]);
+});
+test("use the original verified task and its language, even if membership has expired",()=>{
+ const task={id:'t',keyword:'precio gpu',siteDomain:'flatkey.ai',language:'es',status:'verified',pageUrl:url};
+ for(const country of ["ES",null]){
+  const m=single(input({memberships:[],tasks:[{...task,country}]}));
+  assert.equal(m.queries.length,1);assert.equal(m.queries[0].country,"ES");assert.equal(m.queries[0].language,"es-ES");
+ }
+ for(const patch of [{kind:'translation'},{language:'zh-CN'},{deletedAt:"2026-10-01"}]){
+  assert.equal(single(input({memberships:[],tasks:[{...task,...patch}]})).queries.length,0);
+ }
+});
+test("contradictory publication cannot assign a different primary market",()=>{
+ const task={id:'t',keyword:'gpu rental',siteDomain:'flatkey.ai',country:'US',language:'en',status:'verified',pageUrl:url};
+ const pub={id:'p',taskId:task.id,keyword:task.keyword,country:'ES',language:'es',pageUrl:url,status:'verified',publishedAt:'2026-10-01T00:00:00Z'};
+ const m=single(input({memberships:[],tasks:[task],publications:[pub]}));
+ assert.deepEqual(m.queries.map(x=>x.country),['US']);assert.equal(m.coverage.unassignedPages.length,1);
+ const evidence={site:'flatkey.ai',keywordId:'k',keyword:task.keyword,language:'es-ES',source:'commissioned'};
+ assert.equal(single(input({wordLanguageEvidence:[evidence]})).queries.length,0);
+});
+test("ambiguous primary markets fail closed rather than assigning by order",()=>{
+ const other=member({keywordId:"two",marketAssignment:{primaryCountry:"ES",language:"es-ES",evidence:"conflicting primary"}});
+ for(const memberships of [[other,member()],[member(),other]]){
+  const m=single(input({memberships}));assert.equal(m.queries.length,0);assert.equal(m.held.length,2);
+ }
+});
+test("cross-site verified captures prevent duplicate paid submissions",()=>{
+ const satellite="https://rackrate.org/gpu";
+ const second=member({keywordId:"b",site:"rackrate.org",targetUrls:[satellite]});
+ const i=input({memberships:[member(),second],inventory:[{url},{url:satellite}]});
+ const m=single(i);
+ assert.equal(m.queries.length,1);assert.equal(m.queries[0].targetIds.length,2);
+ i.memberships=[second];
+ i.ranks=[{...oldRank,country:"US",language:"en",checkedAt:"2026-12-20T00:00:00Z",captureState:"ranked"}];
+ const captured=single(i);assert.equal(captured.queries.length,0);assert.equal(captured.maxCostMicros,0);
+});
+
+test("an alias with contradictory language does not win by input order",()=>{
+ const other=member({keywordId:"b"});
+ for(const memberships of [[member(),other],[other,member()]]){
+  const m=single(input({memberships,wordLanguageEvidence:[{site:"flatkey.ai",keywordId:"k",keyword:"gpu rental",language:"es-ES",source:"original"}]}));
+  assert.equal(m.targets[0].keywordId,"b");
+  assert.equal(m.queries.length,1);
+  assertGrowthCollectionManifest(m);
+ }
+});
+test("a publication can supply the original word and recover the market from its recorded language",()=>{
+ const task={id:"t",siteDomain:"flatkey.ai",keywordId:"x",status:"verified"};
+ const p={id:"p",taskId:"t",keyword:"gpu rental",language:"en",pageUrl:url,status:"published",publishedAt:"2026-12-01T02:00:00Z"};
+ for(const country of ["US",null]){
+  const m=single(input({memberships:[],tasks:[task],publications:[{...p,country}]}));
+  assert.deepEqual(m.queries.map(x=>x.country),["US"]);
+  assert.equal(m.targets[0].keywordId,"x");
+ }
+});

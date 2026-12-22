@@ -28,8 +28,11 @@ export function GrowthCollectionReview({ supplement = false }: { supplement?: bo
   useEffect(() => { void load(); }, [load]);
   useEffect(()=>{void loadControls();},[loadControls]);
   const state = view?.state, manifest = state?.manifest;
-  const restoringReviewedCap = Boolean(manifest?.reviewedCsvHash && view?.run?.status === "COMPLETED");
-  const newRunCap = restoringReviewedCap ? 6000 : manifest?.maxCostMicros;
+  const restoringReviewedCap = Boolean(view?.run?.status === "COMPLETED" &&
+    (manifest?.reviewedCsvHash || (manifest?.primaryMarketOnly && manifest.periodKey==="2026-12-15" &&
+      manifest.configRevision===19 && controls?.config?.revision===19 && controls.config.maxRunCostMicros===manifest.maxCostMicros)));
+  const newRunCap = restoringReviewedCap ? 6000
+    : manifest?.primaryMarketOnly && view?.run ? undefined : manifest?.maxCostMicros;
   const markets = useMemo(() => { const rows = new Map<string, { language: string; queries: number; cost: number }>(); for (const query of manifest?.queries ?? []) { const row = rows.get(query.country) ?? { language: query.language, queries: 0, cost: 0 }; row.queries++; row.cost += query.maxCostMicros; rows.set(query.country, row); } return [...rows]; }, [manifest]);
   const mutate = async (action: "prepare" | "approve") => {
     if (busy || action === "approve" && (!manifest || !confirmed)) return;
