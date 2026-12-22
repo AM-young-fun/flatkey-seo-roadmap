@@ -50,7 +50,7 @@ export type GrowthCollectionManifest = {
   provider: "dataforseo_serp"; device: "desktop"; depth: 100; hash: string;
   livePagePolicy?: typeof GROWTH_LIVE_PAGE_POLICY; pageLiveChecks?: GrowthLivePageCheck[]; pageLiveEvidenceComplete?: boolean;
 };
-export type GrowthCollectionState = { id: string; version: number; manifest: GrowthCollectionManifest; approval: { actor: "human"; approvedAt: string; manifestHash: string; maxCostMicros: number; reason: string } | null; runId: string | null };
+export type GrowthCollectionState = { costReview?:import("./growth-cost-review").FeeReview; id: string; version: number; manifest: GrowthCollectionManifest; approval: { actor: "human"; approvedAt: string; manifestHash: string; maxCostMicros: number; reason: string } | null; runId: string | null };
 const id = z.string().min(1).max(200), hash = z.string().regex(/^[a-f0-9]{64}$/), version = z.number().int().nonnegative();
 const reviewedSite = z.enum(["flatkey.ai", "modelfit.cc", "rackrate.org"]);
 const reviewedPage = z.tuple([reviewedSite, z.string().max(2048), id.nullable(), z.string().min(1).max(600)]);
@@ -354,5 +354,5 @@ export function assertGrowthCollectionApproval(state: GrowthCollectionState, now
 export function buildGrowthCollectionRequest(query: GrowthCollectionQuery, tag:string) {
   const market=GROWTH_COLLECTION_MARKETS[query.country];
   if (!market || market.language!==query.language || !query.keyword.trim() || query.keyword.length>700 || [...query.keyword].some(character=>character.charCodeAt(0)<32) || hasPaidSearchOperator(query.keyword) || query.key!==`${query.country}:${query.language}:${growthWordKey(query.keyword)}`) throw new GrowthCollectionError("invalid_query", "原词、国家、语言或收费参数不一致");
-  return {keyword:query.keyword.replace(/%/g,"%25").replace(/\+/g,"%2B"),location_code:market.locationCode,language_code:market.languageCode,se_domain:market.searchDomain,device:"desktop",os:"windows",depth:100,max_crawl_pages:10,priority:1,tag,calculate_rectangles:false,load_async_ai_overview:false};
+  return {keyword:query.keyword.replace(/%/g,"%25").replace(/\+/g,"%2B"),location_code:market.locationCode,language_code:market.languageCode,se_domain:market.searchDomain,device:"desktop",os:"windows",depth:100,max_crawl_pages:10,priority:1,tag,calculate_rectangles:false,load_async_ai_overview:false,resolve_poisoned_results:false};
 }

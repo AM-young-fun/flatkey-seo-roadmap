@@ -6,7 +6,8 @@ import { privateAnalyticsHeaders,authorizeAnalyticsRead } from "@/lib/seo-analyt
 import { authorizeSavedRankingCoverage } from "@/lib/services/ranking-coverage-access";
 import { readImportJson } from "@/lib/ranking-import";
 import { GROWTH_COLLECTION_KIND,GrowthCollectionError,growthCollectionCommandSchema } from "@/lib/growth-collection";
-import { loadGrowthCollection,loadGrowthCollectionScopeGaps,loadGrowthSupplementResults,saveGrowthCollection } from "@/lib/services/growth-collection";
+import { remainingApproval } from "@/lib/growth-cost-review";
+import { approveRemainingCost,loadGrowthCollection,loadGrowthCollectionScopeGaps,loadGrowthSupplementResults,saveGrowthCollection } from "@/lib/services/growth-collection";
 import { resumeGrowthCollectionRun } from "@/lib/services/serp-monitor";
 
 export const dynamic="force-dynamic";
@@ -27,11 +28,16 @@ export async function POST(request:Request){try{
   const collector=!cookie&&await authorizeSavedRankingCoverage(request);
   if(cookie?!sameOrigin:!collector||Boolean(origin))return response({message:"需要同源已登录用户或无Origin的有效采集凭据"},403);
   const body=await readImportJson(request),markets=growthMarketCompletionSchema.safeParse(body);if(markets.success)return response(await completeGrowthMarkets(markets.data,cookie?"human":"collector"));
+  const remaining=remainingApproval.safeParse(body);
+  if(remaining.success){
+    if(!cookie||!sameOrigin)return response({code:"human_approval_required"},403);
+    return response(await approveRemainingCost(remaining.data,"human"));
+  }
   const parsed=growthCollectionCommandSchema.safeParse(body);if(!parsed.success)return response({message:"操作参数无效"},400);
   if(parsed.data.action==="approve"&&(!cookie||!sameOrigin))return response({message:"只有真实同源登录用户可批准该确切清单和费用"},403);
   const saved=await saveGrowthCollection(parsed.data,cookie?"human":"collector");
   // The only paid-capable edge is an explicit consume of an already approved
   // exact manifest. prepare/approve/reserve never call the provider.
-  if(parsed.data.action==="resume"&&saved.state.runId)return response({...saved,run:await resumeGrowthCollectionRun(saved.state.runId,{allowSubmit:parsed.data.allowSubmit,deadline:Date.now()+225000})});
+  if(!saved.replay&&parsed.data.action==="resume"&&saved.state.runId)return response({...saved,run:await resumeGrowthCollectionRun(saved.state.runId,{allowSubmit:parsed.data.allowSubmit,deadline:Date.now()+225000})});
   return response(saved);
 }catch(error){return failure(error);}}
