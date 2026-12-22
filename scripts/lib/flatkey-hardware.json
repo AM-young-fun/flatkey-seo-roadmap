@@ -1,0 +1,3 @@
+{
+  "pattern": "\\b(?:gpus?|rtx|tesla v100|v100|a10g|a40|l4|h20|vram|nvlink|nvswitch|gpudirect|blackwell|vera rubin|h(?:100|200|800)|a(?:100|800)|l40s?|g?b(?:100|200|300)|gb(?:200|300)nv[lh][0-9]+|mi(?:250|300|325|350|355|400|450|455)[a-z]*|hbm[234]e?|nvl(?:36|72))\\b|显卡|显存|图形处理器|tarjetas? gráficas?|placas? de vídeo"
+}

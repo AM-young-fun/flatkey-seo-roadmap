@@ -1,6 +1,7 @@
 "use strict";
 const { isSeoWorkday }=require("./seo-workday.cjs");
 const {burstSlots,current}=require("./flatkey-signals.cjs");
+const {weeklyMix, classify}=require("./flatkey-editorial-mix.cjs");
 const START="2026-12-18";
 const POLICY="locale-workdays-v1";
 const EDITORIAL="flatkey-editorial-v2",CUTOVER="2026-12-21";
@@ -154,22 +155,39 @@ function editorialProjection(week,agenda,entries,existing,now) {
     s.order=records.find(o=>o.lane==="rapid"&&o.date===s.date&&o.country===s.country);
     slots.push(s);
   }
+  // A claimed draft from the old plan still uses capacity. Do not release
+  // that slot or rewrite the authoritative record when reading an old agenda.
+  const occupied=slots.flatMap(s=>{
+    const t=s.taskId && entries.get(s.taskId), o=s.order;
+    if(!t)return o?[o]:[];
+    return [{...t,...o,date:s.date,index:s.index,title:[o?.title,t.title].filter(Boolean).join(" ")}];
+  });
+  const mix=weeklyMix(occupied);
+  const topics={Token:0,API:0,GPU:0,Other:0};
+  for(const row of occupied)if(!mix.deferred.has(row.id))topics[classify(row)]++;
+  for(const s of slots){
+    if(!mix.deferred.has(s.order?.id||s.taskId))continue;
+    s.gpuDeferred=true;
+    const item=s.taskId && items.find(i=>i.taskId===s.taskId);
+    if(item&&!item.started&&item.reason!=="complete"){item.date=null;item.reason="gpu_limit";}
+  }
+  const active=slots.filter(s=>!s.gpuDeferred);
   const rapid=records.filter(o=>o.story?.kind==="rapid_hotspot");
-  const count=kind=>slots.filter(s=>s.kind===kind&&(s.order||s.taskId)).length;
-  const ready=kind=>slots.filter(s=>s.kind===kind&&(!s.order?.story||current(s.order,now))&&(s.taskId||["drafting","review","held"].includes(s.order?.state))).length;
+  const count=kind=>active.filter(s=>s.kind===kind&&(s.order||s.taskId)).length;
+  const ready=kind=>active.filter(s=>s.kind===kind&&(!s.order?.story||current(s.order,now))&&(s.taskId||["drafting","review","held"].includes(s.order?.state))).length;
   week.items=items;
   week.policy=EDITORIAL;
   week.agendaVersion=agenda?.version||0;
   week.slots=slots;
   week.dates=week.dates.filter(d=>d>=CUTOVER);
   week.summary={...week.summary,new:count("new"),refresh:count("refresh"),tool:items.filter(i=>i.kind==="tool"&&ids.has(i.taskId)).length,
-    perKind:0,newTarget:week.dates.length*9,refreshTarget:week.dates.length*6,
+    perKind:0,topics,gpuDeferred:mix.deferred.size,newTarget:week.dates.length*9,refreshTarget:week.dates.length*6,
     rapidEvents:new Set(rapid.map(o=>o.story.eventId)).size,rapid:rapid.length,
-    burst:rapid.filter(o=>o.lane==="rapid").length,fixedNew:count("new")-rapid.filter(o=>o.lane==="rapid").length,
-    regular:slots.filter(s=>s.lane==="regular"&&(s.taskId||s.order)).length,
-    extra:slots.filter(s=>s.lane==="extra"&&(s.taskId||s.order)).length,
+    burst:rapid.filter(o=>o.lane==="rapid").length,fixedNew:count("new")-rapid.filter(o=>o.lane==="rapid"&&!mix.deferred.has(o.id)).length,
+    regular:active.filter(s=>s.lane==="regular"&&(s.taskId||s.order)).length,
+    extra:active.filter(s=>s.lane==="extra"&&(s.taskId||s.order)).length,
     readyNew:ready("new"),readyRefresh:ready("refresh"),
-    research:slots.filter(s=>s.order?.state==="research"&&!s.taskId&&(!s.order.story||current(s.order,now))).length,
+    research:active.filter(s=>s.order?.state==="research"&&!s.taskId&&(!s.order.story||current(s.order,now))).length,
     superseded:items.filter(i=>i.reason==="superseded").length,reserve:0};
 }
 function buildWeeks({plans=[],tasks=[],publications=[],now=new Date(),agendas}={}) {
@@ -278,7 +296,9 @@ function allowedToday(t,weeks,now=new Date()) {
   const source=(weeks||[]).filter(w=>[POLICY,EDITORIAL].includes(w.policy)&&w.releaseAllowed===false&&
     w.start===friday(stamp.format(now))&&w.end===shift(w.start,6));
   if(source.length!==1||!Array.isArray(source[0].items))return false;
-  const order=source[0].slots?.find(slot=>slot.taskId===t.id)?.order;
+  const slot=source[0].slots?.find(s=>s.taskId===t.id);
+  if(slot?.gpuDeferred)return false;
+  const order=slot?.order;
   if(order?.story&&!current(order,now))return false;
   const row=executionMap(source).get(t.id);
   return !!row&&!row.reason&&row.date===stamp.format(now)&&Date.parse(t.dueAt)<=now.getTime()&&

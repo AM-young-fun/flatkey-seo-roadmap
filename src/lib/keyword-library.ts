@@ -219,11 +219,11 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
     if(!o||settled.has(w.start+":"+o.id)||o.taskId&&excluded.has(o.taskId))continue;
     const marker=displayOrder(o,checkedAt);
     if(o.taskId)assignedMarkers.set(o.taskId,marker);
-    if(marker.expired)expiredIds.add(o.taskId||o.id);
-    if(o.taskId&&!marker.expired||!o.keyword||!o.pageUrl||!owned(site,o.pageUrl))continue;
+    if(marker.expired||s.gpuDeferred)expiredIds.add(o.taskId||o.id);
+    if(o.taskId&&!marker.expired&&!s.gpuDeferred||!o.keyword||!o.pageUrl||!owned(site,o.pageUrl))continue;
     const entry=identity(get(o.country,o.keyword));
     setLanguage(entry,o.queryLanguage,"原词证据");
-    if(marker.expired) {
+    if(marker.expired||s.gpuDeferred) {
       // Only live assignments have a week key. Keep the original date and
       // order marker without treating a held draft as a historical publication.
       entry.evidence.push({basis:"history",marker,taskId:o.taskId||o.id,originalWeek:w.start,date:o.date,url:o.pageUrl,status:o.state});
@@ -235,7 +235,7 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
       if(o.lane!=="refresh")entry.pendingPages.add(baseUrl(o.pageUrl));
     }
     bind(entry,{taskId:o.id,url:o.pageUrl,language:s.language,date:o.date,version:o.draftHash||"",need:o.title,
-      state:o.state==="held"?"AI 已通过 · 待确认":o.state==="research"?copy.research:o.state==="blocked"?copy.recheck:"已排期"});
+      state:s.gpuDeferred?"GPU · 暂缓":o.state==="held"?"AI 已通过 · 待确认":o.state==="research"?copy.research:o.state==="blocked"?copy.recheck:"已排期"});
     if(o.draftHash)entry.drafts.set(draftKey(o.id,s.language),{at:Date.parse(o.updatedAt||"")||0,reviewed:o.state==="held",url:o.pageUrl});
   }
   const knownTasks = new Set((workflow?.tasks||[]).filter(t=>t.siteDomain===site && !excluded.has(t.id)).map(t=>t.id));

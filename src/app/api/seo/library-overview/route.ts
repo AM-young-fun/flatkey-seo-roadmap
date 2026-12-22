@@ -125,14 +125,14 @@ export async function GET(request: Request) {
         const week=snapshot.flatkeyWeeks?.find(w=>w.start===window.start);
         if(!week||!week.agendaVersion)return {published};
         const now=new Date();
-        const records=week.slots.flatMap(s=>s.order?[s.order]:[]);
+        const records=week.slots.flatMap(s=>!s.gpuDeferred&&s.order?[s.order]:[]);
         const orders=records.filter(o=>!o.story||current(o,now));
         const byChannel:Record<string,number>={};
         for(const o of orders)byChannel[channel(o)]=(byChannel[channel(o)]||0)+1;
         const {newTarget,refreshTarget}=week.summary;
         const target=newTarget!=null&&refreshTarget!=null?newTarget+refreshTarget:null;
         // Standalone rapid additions and tool work have separate capacity.
-        const reserved=week.slots.filter(s=>s.kind!=="tool" && s.lane!=="rapid" &&
+        const reserved=week.slots.filter(s=>!s.gpuDeferred && s.kind!=="tool" && s.lane!=="rapid" &&
           (s.order ? orders.includes(s.order) : !!s.taskId)).length;
         // A completed review remains held even when the event is no longer actionable.
         return {published,editorial:{byChannel,target,reserved,blocked:orders.filter(o=>o.state==="blocked").length,held:records.filter(o=>o.state==="held").length,

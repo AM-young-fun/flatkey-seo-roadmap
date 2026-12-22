@@ -4,6 +4,7 @@ import {loopLabels as loopCopy} from "./loop-labels";
 import {editorialLabels as copy} from "./editorial-labels";
 import {pendingNewPage} from "./flatkey-target";
 import {retiredBinding} from "../../scripts/lib/backlink-destination.cjs";
+import {rank as topicRank} from "../../scripts/lib/flatkey-editorial-mix.cjs";
 import {executionMap,managed,type FlatkeyWeek} from "../../scripts/lib/flatkey-weekly.cjs";
 import type { ReviewSnapshot } from "./flatkey-editorial";
 import { channels, followUpOutcomes, isArticleQuote, legacyOutcome, stages, stoppedContact, visitLabels,
@@ -161,6 +162,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
     });
   }
   const display=(s:string)=>Object.hasOwn(copy,s)?copy[s as keyof typeof copy]:s;
+  const priority=new Map<string,number>();
   const settled=new Set((snapshot.flatkeyWeeks||[]).flatMap(w=>w.slots.flatMap(s=>
     s.order?.carriedFrom?[s.order.carriedFrom+":"+s.order.id]:[])));
   for(const w of snapshot.flatkeyWeeks||[]){
@@ -172,19 +174,24 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
       const marker=displayOrder(o,now);
       const action=o.lane==="refresh"?copy.rewrite:loopCopy[marker.channel];
       const ordinary=slot.taskId&&rows.find(r=>r.id===slot.taskId);
-      if(ordinary){ordinary.articleType=articleType;ordinary.action=action;ordinary.marker=marker;continue;}
-      if(o.taskId)continue;
+      priority.set(o.taskId||o.id,slot.gpuDeferred?4:topicRank(o));
+      if(ordinary){
+        ordinary.articleType=articleType;ordinary.action=action;ordinary.marker=marker;
+        if(slot.gpuDeferred){ordinary.status="GPU · 暂缓";ordinary.plannedTarget=false;delete ordinary.executionWeek;}
+        continue;
+      }
+      if(o.taskId&&!slot.gpuDeferred)continue;
       const keyword=o.keyword||"";
       const labels=classify(keyword||o.title,undefined,undefined);
-      const status=marker.expired&&o.state!=="held"?loopCopy.expired:{research:copy.research,assigned:"已排期",drafting:"制稿中",review:"待独立审核",held:"AI 已通过 · 待确认",blocked:copy.recheck}[o.state];
-      rows.push({id:o.id,name:o.title,country:o.country,keyword,keywords:keyword?[keyword]:[],
+      const status=slot.gpuDeferred?"GPU · 暂缓":marker.expired&&o.state!=="held"?loopCopy.expired:{research:copy.research,assigned:"已排期",drafting:"制稿中",review:"待独立审核",held:"AI 已通过 · 待确认",blocked:copy.recheck}[o.state];
+      rows.push({id:o.taskId||o.id,name:o.title,country:o.country,keyword,keywords:keyword?[keyword]:[],
         topic:o.model||labels.topic,business:labels.category,intent:articleType,articleType,model:o.model,action,
         status,done:false,date:o.date,original:o.originalDate||o.date,carried:!!o.carriedFrom,href:"",url:o.pageUrl,
-        marker,archived:marker.expired,editorial:true,plannedTarget:o.lane!=="refresh",executionWeek:w.start,locale:slot.language,queryLanguage:o.queryLanguage});
+        marker,archived:marker.expired,editorial:true,plannedTarget:!slot.gpuDeferred&&o.lane!=="refresh",executionWeek:slot.gpuDeferred?undefined:w.start,locale:slot.language,queryLanguage:o.queryLanguage});
       dates.push(o.date);
     }
   }
-  rows.sort((a,b)=>Number(!!b.editorial)-Number(!!a.editorial)|| (a.editorial?a.date.localeCompare(b.date)||a.country.localeCompare(b.country):0));
+  rows.sort((a,b)=>Number(!!b.editorial)-Number(!!a.editorial)|| (a.editorial?a.date.localeCompare(b.date)||(priority.get(a.id)??2)-(priority.get(b.id)??2)||a.country.localeCompare(b.country):0));
   const schedule=selected&&{start:selected.start,end:selected.end,dates:selected.dates,slots:selected.slots,
     toolCap:selected.toolCap,summary:selected.summary,
     tools:selected.items.flatMap(item=>item.kind==="tool" && item.date && tasks.has(item.taskId)
