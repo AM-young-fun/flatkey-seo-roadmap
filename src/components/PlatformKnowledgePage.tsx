@@ -6,6 +6,7 @@ import { SeoAnchor } from "./SeoAnchor";
 import Link from "@/components/AppLink";
 import { PageHeader } from "./PageHeader";
 import { loopLabels as labels } from "@/lib/loop-labels";
+import type { MarketSearchDay, MarketSearchReport } from "../../scripts/lib/gsc-market-pages.cjs";
 import type { PlatformKind, PlatformPanel } from "@/lib/platform-snapshot";
 import s from "./PlatformKnowledgePage.module.css";
 
@@ -250,6 +251,50 @@ function RuleGaps({ rule }: {rule: Row}) {
   </div>;
 }
 
+type PagePair = "site" | "officialByPage" | "pageView";
+const marketColumns = ["市场","页面行数","站点图表点击/展示","归档按页面点击/展示","页面明细点击/展示","点击/展示均一致天数"];
+function MarketCells({ label, items, daily = false }: {label:string; items:MarketSearchDay[]; daily?:boolean}) {
+  const sums = (key:PagePair) => [0,1].map(i => number(items.reduce((sum,d) => sum+d[key][i],0))).join(" / ");
+  const covered = items.filter(d => d.pageView.every((v,i) => v === d.officialByPage[i])).length;
+  return <tr>
+    <td data-label={daily ? "日期" : marketColumns[0]}><b>{label}</b></td>
+    <td data-label={marketColumns[1]}>{number(items.reduce((n,d) => n+d.visibleRows,0))}</td>
+    <td data-label={marketColumns[2]}>{sums("site")}</td>
+    <td data-label={marketColumns[3]}>{sums("officialByPage")}</td>
+    <td data-label={marketColumns[4]}>{sums("pageView")}</td>
+    <td data-label={daily ? "处理状态" : marketColumns[5]}>
+      {daily ? statusLabel(covered ? "verified" : "partial") : covered + " / " + items.length}
+    </td>
+  </tr>;
+}
+function SearchMarkets({report}: {report:MarketSearchReport}) {
+  const list = ["US","ES","BR","JP"];
+  const [market,select] = useState("US");
+  const days = (country:string) => report.days.filter(day=>day.market===country).sort((a,b)=>a.date.localeCompare(b.date));
+  const style = s.linkTable + " " + s.marketSearch;
+  return <Card title="Flatkey GSC 七天数据">
+    <p className={s.note}>{report.start} 至 {report.end} · America/Los_Angeles · {report.type}</p>
+    <table className={style}>
+      <thead><tr>{marketColumns.map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
+      <tbody>{list.map(m=><MarketCells key={m} label={m} items={days(m)}/>)}</tbody>
+    </table>
+    <p className={s.note}>站点图表点击/展示与其余两列口径不同，不参与比较。页面覆盖仅比较归档按页面合计与页面明细合计，明细缺失不计为零。页面行数按天累计，同一网址两天记两行。</p>
+    <details className={s.details}>
+      <summary>展开每日数据</summary>
+      <div className={s.toolbar}>
+        <select aria-label="市场" value={market} onChange={event=>select(event.target.value)}>
+          {list.map(m=><option key={m} value={m}>{m}</option>)}
+        </select>
+      </div>
+      <table className={style}>
+        <thead><tr>{["日期",...marketColumns.slice(1,-1),"处理状态"].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
+        <tbody>{days(market).map(d=><MarketCells key={d.date} label={d.date} items={[d]} daily/>)}</tbody>
+      </table>
+      <small>数据来源 Google Search Console 当前显示数据与此前归档的按页面合计 · {report.verifiedAt}</small>
+    </details>
+  </Card>;
+}
+
 function RegistrationReport({ report }: {report: Row}) {
   const start = value(report.start, "");
   const markets = rows(report.markets), days = rows(report.days);
@@ -334,6 +379,7 @@ export function Knowledge({ data, initial }: {data: PlatformPanel; initial: Cont
       </Card>}
     </> : <>
       <RegistrationReport report={row(data.browserGa4)}/>
+      {data.browserGscPages && <SearchMarkets report={data.browserGscPages}/>}
       <Card title="现有定时任务">
         {rows(rules.jobs).map(job=><div key={value(job.id)} className={s.tableRow}>
           <b>{value(job.label)}</b><span>{value(job.frequency)}</span>

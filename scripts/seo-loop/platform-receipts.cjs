@@ -1,6 +1,7 @@
 "use strict";
 // Private dashboard projection only. Do not write to the analytics or CMS tables.
 const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
+const { validMarketPages } = require("../lib/gsc-market-pages.cjs");
 const { validRegistrations } = require("../lib/ga4-browser-registrations.cjs");
 const sha = bytes => crypto.createHash("sha256").update(bytes).digest("hex");
 const read = file => {
@@ -91,6 +92,41 @@ function enrichRegistrations(panel, root, day) {
     if (doc.end === panel.cutoff) break;
   }
 }
+function enrichMarketPages(panel, root, day) {
+  const folder = path.resolve(root,"../browser-gsc-markets");
+  if (!fs.existsSync(folder) || !/^\d{4}-\d\d-\d\d$/.test(panel.final)) return;
+  const candidates = fs.readdirSync(folder).filter(s=>/^\d{4}-\d\d-\d\d$/.test(s) && s<=day).sort().reverse();
+  for (const date of candidates) {
+    const dir = path.join(folder,date), file = path.join(dir,"matches.json");
+    const acceptance = path.join(dir,"accepted.json");
+    if (!fs.existsSync(acceptance)) continue;
+    const evidence = read(acceptance);
+    const doc = read(file), captured = path.join(dir,"visible.json"), screen = read(captured);
+    if (evidence.schema!=="browser-market-acceptance-v1" || evidence.approval!=="read-only" ||
+        evidence.matchesSha256!==sha(fs.readFileSync(file)) || evidence.sourceSha256!==doc.screenHash ||
+        evidence.archiveSha256!==doc.archiveHash || !/^[a-f0-9]{64}$/.test(doc.archiveHash) ||
+        doc.schema!=="verified-browser-market-pages-v1" || doc.releaseAllowed!==false || screen.releaseAllowed!==false ||
+        doc.screenHash!==sha(fs.readFileSync(captured)) || doc.listDigest!==screen.hashes?.rows ||
+        !/^[a-f0-9]{64}$/.test(doc.listDigest) || doc.summaryDigest!==screen.hashes?.indicators ||
+        !/^[a-f0-9]{64}$/.test(doc.summaryDigest) || doc.property!==screen.site || doc.source!==screen.source ||
+        doc.start!==screen.start || doc.end!==screen.end || doc.matched!==28 || !Array.isArray(doc.records))
+      throw Error("invalid_page_proof");
+    const days = doc.records.map(({market,date,observedAt,visibleRows,site,pageView,officialByPage,rowsHash})=>{
+      if (!/^[a-f0-9]{64}$/.test(rowsHash)) throw Error("invalid_page_row");
+      return {market,date,observedAt,visibleRows,site,pageView,officialByPage};
+    });
+    const report = {schema:"browser-gsc-market-v1",property:doc.property,source:doc.source,type:screen.type,
+      start:doc.start,end:doc.end,verifiedAt:doc.verifiedAt,days};
+    if (!validMarketPages(report) || days.reduce((sum,r)=>sum+r.visibleRows,0)!==doc.siteRows ||
+        new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"}).format(new Date(doc.verifiedAt))!==date)
+      throw Error("invalid_page_report");
+    if (doc.end>panel.final) continue;
+    const old = panel.browserGscPages;
+    if (!old || report.end>old.end || (report.end===old.end && report.verifiedAt>old.verifiedAt))
+      panel.browserGscPages=report;
+    if (doc.end===panel.final) break;
+  }
+}
 function enrich(panels, root, day) {
   const directory=path.resolve(root,"../lifecycle/production");
   if (panels.retirements?.rows && fs.existsSync(directory)) {
@@ -104,6 +140,7 @@ function enrich(panels, root, day) {
   }
   if (panels.knowledge && panels.knowledge.status!=="absent" && fs.existsSync(root)) {
     enrichRegistrations(panels.knowledge,root,day);
+    enrichMarketPages(panels.knowledge,root,day);
     const days=fs.readdirSync(root).filter(name=>/^\d{4}-\d\d-\d\d$/.test(name) && name<=day).sort().reverse();
     for (const source of days) {
       const file=path.join(root,source,"browser-gsc/overview/observations.json");
