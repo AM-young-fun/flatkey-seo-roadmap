@@ -170,13 +170,15 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
     </summary>
     <div>
       <p>{start} 至 {end} · 北京时间。{copy.daily} {copy.hold}</p><p>{l.sameDayNote}</p>
+      {summary.topics&&<p>Token {summary.topics.Token} · API {summary.topics.API} · GPU {summary.topics.GPU} / 3 · 其他 {summary.topics.Other}
+        {!!summary.gpuDeferred&&<> · GPU 暂缓 {summary.gpuDeferred}。Flatkey 每周最多 3 篇 GPU 文章，含改写，主要 GPU 内容由 ModelFit 承担。</>}</p>}
       <table className={d.calendar} aria-label="三语每日制稿排期">
         <thead><tr><th>工作日</th>{targets.map(([code,name])=><th key={code}>{name}</th>)}</tr></thead>
         <tbody>{dates.map(date=><tr key={date}><th scope="row">{dayLabel(date)}</th>
           {targets.map(([country,language])=><td key={country}>
             {slots.filter(i=>i.country===country&&i.date===date).map(i=>{
               const id=i.taskId||i.order?.id;
-              const kind=i.order?l[channel(i.order)]:i.lane==="regular"?"常规":i.lane==="extra"?"热点 "+i.index:"重写 "+((i.index||0)-2);
+              const kind=i.gpuDeferred?"GPU · 暂缓":i.order?l[channel(i.order)]:i.lane==="regular"?"常规":i.lane==="extra"?"热点 "+i.index:"重写 "+((i.index||0)-2);
               return id?<Link key={i.index} data-lane={i.order?channel(i.order):i.lane} prefetch={false} href={recordHref(id)}
                 title={i.order?.title} aria-label={[dayLabel(date),language,kind,i.order?.title].filter(Boolean).join(" ")}>
                 {kind} <ArrowUpRight size={11}/></Link>:<span key={i.index}>{kind} 待补</span>;

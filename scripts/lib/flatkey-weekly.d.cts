@@ -16,12 +16,12 @@ type Task={siteDomain:string;kind:string;dueAt:string;id:string;country?:string|
 type Plan={weekStart:string;status:string;taskIds:string[];id:string;targets?:unknown};
 type Publication={siteDomain:string;pageUrl:string;status:string};
 export function editorialSlots(start:string):Slot[];
-export type Slot={lane?:Order["lane"];index?:number;order?:Order;kind:Lane;date:string;language:string;country:string;taskId:string|null};
+export type Slot={gpuDeferred?:boolean;lane?:Order["lane"];index?:number;order?:Order;kind:Lane;date:string;language:string;country:string;taskId:string|null};
 export type Item={taskId:string;kind:Lane;country:string;language:string;date:string|null;original:string;
  week:string;reason:string;started:boolean;completed?:string};
 export type FlatkeyWeek=ReturnType<typeof weekTemplate>&{
  policy:typeof POLICY|typeof EDITORIAL;agendaVersion?:number;planIds:string[];items:Item[];releaseAllowed:false;
- summary:{rapidEvents?:number;rapid?:number;burst?:number;fixedNew?:number;newTarget?:number;refreshTarget?:number;regular?:number;extra?:number;readyNew?:number;readyRefresh?:number;research?:number;superseded?:number;new:number;refresh:number;tool:number;perKind:number;reserve:number;started:number;earlier:number};
+ summary:{topics?:Record<"Token"|"API"|"GPU"|"Other",number>;gpuDeferred?:number;rapidEvents?:number;rapid?:number;burst?:number;fixedNew?:number;newTarget?:number;refreshTarget?:number;regular?:number;extra?:number;readyNew?:number;readyRefresh?:number;research?:number;superseded?:number;new:number;refresh:number;tool:number;perKind:number;reserve:number;started:number;earlier:number};
 };
 export function weekTemplate(start:string):{start:string;end:string;dates:string[];slots:Slot[];toolCap:number};
 export function category(t:Task):Lane|undefined;

@@ -44,6 +44,35 @@ test("rebuilds working days including holiday and partial weeks without changing
  assert(!terms.some(t=>t.text.startsWith("question")));
  assert(!workflowSnapshot(input,{operational:true,agendas:[saved]},"database",mon).tasks.some(r=>r.id===t.id));
 });
+
+test("rejects overflow and a fourth GPU claim even when the hardware first appears at binding",()=>{
+ const hardware=[
+  {...order,id:"ed-one",title:"GPU rental H100"},
+  {...order,id:"ed-two",country:"ES",title:"NVLink en español"},
+  {...order,id:"ed-three",country:"BR",title:"Memória B300"},
+  {...order,id:"ed-four",date:"2026-12-22",title:"GPU allocation"}
+ ];
+ assert.throws(()=>prepare([],{...req,orders:hardware}),{code:"invalid_editorial_assignment"});
+ const claim={action:"claim",start,id:"ed-four",version:1,requestId:"first",runId:"author",
+  queryLanguage:"en",keyword:"MI455X memory",pageUrl:"https://flatkey.ai/blog/mi455x-memory",
+  evidenceHash:"b".repeat(64),sourceHash:order.sourceHash,checkedAt:"2026-12-22T10:15:00+08:00",
+  localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true};
+ const tuesday=new Date("2026-12-22T10:16:00+08:00");
+ const prior={start,version:1,orders:hardware};
+ assert.throws(()=>prepare([prior],claim,tuesday),{code:"invalid_editorial_assignment"});
+ const visible=workDirectory(workflowSnapshot([{kind:"plan",record:plan}],
+   {allHistory:true,agendas:[prior]},"database",mon),new Map(),start,mon);
+ const parked=visible.rows.find(r=>r.id==="ed-four");
+ assert.equal(parked.status,"GPU · 暂缓");
+ assert.equal(parked.plannedTarget,false);
+ assert.equal(parked.executionWeek,undefined);
+ const saved=prepare([],{...req,orders:[...hardware.slice(0,3),{...hardware[3],title:"Serving"}]});
+ assert.throws(()=>prepare([saved],claim,tuesday),{code:"invalid_editorial_assignment"});
+ const kept=prepare([saved],{...claim,keyword:"API routing",pageUrl:"https://flatkey.ai/blog/routing"},tuesday);
+ assert.equal(kept.orders.find(o=>o.id==="ed-four").state,"drafting");
+ const after=prepare([prior],{...req,version:1,orders:hardware.slice(0,3)});
+ assert.equal(after.orders.length,3);
+});
 test("scheduled original must match its stored country, verbatim query, URL and actual date",()=>{
  const bound={...order,taskId:t.id,state:"assigned",pageUrl:t.pageUrl,keyword:t.keyword};
  const saved=prepare([],{...req,orders:[bound]});
