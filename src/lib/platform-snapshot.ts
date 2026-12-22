@@ -1,3 +1,4 @@
+import { validMarketPages, type MarketSearchReport } from "../../scripts/lib/gsc-market-pages.cjs";
 import { validRange } from "./seo-date-range";
 import { validRegistrations } from "../../scripts/lib/ga4-browser-registrations.cjs";
 
@@ -10,6 +11,7 @@ export type PlatformPanel = {
   checkedAt?: string | null;
   sourceDay?: string | null;
   issues?: string[];
+  browserGscPages?: MarketSearchReport;
   [key: string]: unknown;
 };
 const allowed = new Set<PlatformKind>(["competitors", "retirements", "knowledge"]);
@@ -25,6 +27,9 @@ export function parsePlatformPanel(value: unknown, kind: PlatformKind, asOf = Da
   if (kind === "knowledge" && panel.browserGa4 !== undefined &&
       (!validRegistrations(panel.browserGa4, asOf) || typeof panel.cutoff !== "string" ||
        !validRange({start:panel.browserGa4.end, end:panel.cutoff}))) return null;
+  if (kind === "knowledge" && panel.browserGscPages !== undefined &&
+      (!validMarketPages(panel.browserGscPages, asOf) || typeof panel.final !== "string" ||
+       !validRange({start:panel.browserGscPages.end, end:panel.final}))) return null;
   const issues = panel.issues;
   if (issues !== undefined && (!Array.isArray(issues) || issues.some(item => typeof item !== "string"))) return null;
   return panel as PlatformPanel;
@@ -65,7 +70,9 @@ const fieldsV3: Record<string,string> = {
   "knowledge.browserGa4": "schema source property timeZone start end observedAt channel host event reportedEvent availablePercent events users markets days",
   "knowledge.browserGa4.markets[]": "market events users",
   "knowledge.browserGa4.days[]": "market date events users",
-  "knowledge": "browserGa4 browserGsc brand brands checkedAt cutoff final issues kind markets origin reform releaseAllowed rules sourceDay stats status version workflow",
+  "knowledge.browserGscPages": "schema property source type start end verifiedAt days",
+  "knowledge.browserGscPages.days[]": "market date observedAt visibleRows site pageView officialByPage",
+  "knowledge": "browserGscPages browserGa4 browserGsc brand brands checkedAt cutoff final issues kind markets origin reform releaseAllowed rules sourceDay stats status version workflow",
   "knowledge.brand": "facts pmf",
   "knowledge.brand.facts[]": "id label source value verifiedAt",
   "knowledge.brand.pmf": "doWhat how where who why",

@@ -57,7 +57,12 @@
 .gapList b{color:#874100;font-size:13px}
 .linkTable.registrations th:nth-child(n){width:auto}
 .linkTable.registrations th:first-child{width:32%}
-.registrations{font-variant-numeric:tabular-nums}
+.marketSearch,.registrations{font-variant-numeric:tabular-nums}
+.linkTable.marketSearch th:nth-child(n){width:auto}
+.linkTable.marketSearch th:nth-child(2){width:11%}
+.marketSearch :is(td,th){padding-block:9px;font-size:13px}
+.marketSearch+.note{margin:12px 0}
+@media(max-width:810px){.linkTable.marketSearch td{grid-template-columns:minmax(112px,1.2fr) minmax(0,1fr);padding-block:4px}}
 .registrations td,.registrations th{padding-block:9px}
 .registrations+details{border-top:0;padding-bottom:0}
 @media(max-width:810px){.linkTable.registrations td{grid-template-columns:94px minmax(0,1fr);padding-block:3px}.registrations td small{display:none}}
