@@ -8,27 +8,30 @@ import { readAnalyticsEvidence } from "@/lib/seo-analytics-files";
 import { analyticsStorageKind, analyticsObservationSchema, type AnalyticsObservation } from "@/lib/seo-analytics";
 import { readAcquisitionPeriods } from "@/lib/services/seo-acquisition-period";
 import { prisma } from "@/lib/prisma";
+import { mergeBrowserGscEvidence, readBrowserGscEvidence } from "@/lib/browser-gsc-evidence";
 
 export const dynamic = "force-dynamic";
 const kinds = ["ga4-site","gsc-site"] as const;
 async function observations(range:{start:string; end:string}, local:boolean) {
+  const browser = (await readBrowserGscEvidence()).filter(row => row.date >= range.start && row.date <= range.end);
   if (local) {
     const inputs = await Promise.allSettled(CLUSTER_SITES.map(site =>
       readAnalyticsEvidence(range, "all", site.domain, kinds)));
-    return inputs.flatMap(input => input.status === "fulfilled" ? input.value : []);
+    return mergeBrowserGscEvidence(inputs.flatMap(input => input.status === "fulfilled" ? input.value : []), browser);
   }
   const records = await prisma.seoAnalyticsDay.findMany({
     where:{date:{gte:range.start,lte:range.end},
       kind:{in:CLUSTER_SITES.flatMap(site => kinds.map(kind => analyticsStorageKind(kind, "all", site.domain)))}},
     select:{kind:true,date:true,payload:true}
   });
-  return records.flatMap((record):AnalyticsObservation[] => {
+  const database = records.flatMap((record):AnalyticsObservation[] => {
     const parsed = analyticsObservationSchema.safeParse(record.payload);
     if (!parsed.success || parsed.data.date !== record.date || parsed.data.country) return [];
     const site = clusterDomainForProperty(parsed.data.property);
     if (!site || analyticsStorageKind(parsed.data.kind, "all", site) !== record.kind) return [];
     return [parsed.data];
   });
+  return mergeBrowserGscEvidence(database, browser);
 }
 export async function GET(request: Request) {
   try {
