@@ -30,6 +30,7 @@ test('navigation includes backlink management and legacy analysis deep links rem
   ['opportunities','/library','总词库','Library'],
   ['backlinks','/backlinks','外链库','Link2'],
   ['clusters','/clusters','集群站点','Network'],
+  ['daily-seo-work-items','/daily-seo-work-items','每日SEO事项','ListChecks'],
   ['competitors','/competitors','竞品分析','Telescope'],
   ['retirements','/retirements','废弃页面','Archive'],
   ['knowledge','/knowledge','知识库','BookOpen'],

@@ -10,8 +10,8 @@ const kinds = ["competitors", "knowledge", "retirements"] as const;
 const sharedFields = ["kind","version","status","checkedAt","sourceDay","issues","stats","releaseAllowed"];
 const fields = {
   competitors:new Set([...sharedFields,"sourceHash","sources","opportunities","research"]),
-  knowledge:new Set([...sharedFields,"cutoff","final","brand","rules","markets","workflow","brands","reform"]),
-  retirements:new Set([...sharedFields,"window","rows","sourceHash","checks","candidates","batchPlan","batchPlans","modelPhases","observationDays","mergeObservations","protected"]),
+  knowledge:new Set([...sharedFields,"cutoff","final","brand","rules","markets","workflow","brands","reform","browserGsc"]),
+  retirements:new Set([...sharedFields,"window","rows","sourceHash","checks","candidates","batchPlan","batchPlans","modelPhases","observationDays","mergeObservations","protected","productionChecks"]),
 };
 const prefix = "seo-panels-v3:";
 const head = prefix + "active";

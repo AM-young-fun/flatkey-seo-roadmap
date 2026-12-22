@@ -76,7 +76,9 @@ afterEach(async () => {
 
 const local = "http://localhost:3104";
 const site = "https://workspace.invalid";
-test("collection accepts only proposals and due visits, hides internal data, requires token and CAS", async () => {
+test("collection accepts only proposals and due visits, hides internal data, requires token and CAS", async (t) => {
+  // Exercise first admission during an eligible Beijing workday, regardless of CI time.
+  t.mock.timers.enable({apis:["Date"],now:Date.parse("2026-12-22T11:45:00+08:00")});
   process.env.NODE_ENV = "production";
   process.env.DATABASE_URL = "test";
   process.env.RANKING_IMPORT_SECRET = "collector-credential-used-only-in-test";
@@ -316,7 +318,9 @@ test("only server receipts can be retained and exact landing failures suspend ne
   assert.equal(row.payload.items[0].expenses[0].state,"reserved");
 });
 
-test("only the collector can fill a missing ten, compare the exact page and send verified candidates for review", async () => {
+test("only the collector can fill a missing ten, compare the exact page and send verified candidates for review", async (t) => {
+  // Exercise first admission during an eligible Beijing workday, regardless of CI time.
+  t.mock.timers.enable({apis:["Date"],now:Date.parse("2026-12-22T11:45:00+08:00")});
   loggedIn = true;
   process.env.NODE_ENV = "production";
   process.env.DATABASE_URL = "test";
