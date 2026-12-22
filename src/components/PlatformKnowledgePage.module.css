@@ -1,6 +1,6 @@
 .root{min-height:100dvh;background:#f8f9fc;color:#20203b;font:14px/1.55 var(--fk-font-sans),system-ui,sans-serif}
 .canvas{max-width:1240px;margin:auto;padding:28px 28px 64px}
-.header,.row,.toolbar,.tabs,.subnav,.chips{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.header,.row,.toolbar,.tabs,.actionTabs,.subnav,.chips{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .header,.row{justify-content:space-between}
 .header,.toolbar,.subnav{margin:0 0 16px}
 .header h1{font-size:26px;letter-spacing:-.02em;margin:0}
@@ -53,5 +53,10 @@
 .details[open] summary,.sample[open] summary{margin-bottom:10px;color:#5126c6}
 .details p,.sample p{margin:5px 0}
 .toolbar>*{max-width:100%}
+.actionTabs{padding:6px;background:#f1edff;border:1px solid #e4defa;border-radius:12px;width:max-content;max-width:100%;}
+.actionTabs .tab,.actionTabs .tabActive{min-width:108px;border:0;border-radius:8px;}
+.detailGrid{display:grid;grid-template-columns:minmax(90px,.25fr) minmax(0,1fr);gap:8px 16px;margin:12px 0;align-items:start;}
+.detailGrid>span{color:#666880;}
+.detailGrid>b,.detailGrid>a{overflow-wrap:anywhere;}
 .toolbar button,.tabs button{min-height:40px}
 .root :is(a,button,summary,select,input):focus-visible{outline:2px solid #6542bf;outline-offset:3px}

@@ -324,7 +324,40 @@ function Batches({data}: {data: PlatformPanel}) {
   </Card>;
 }
 
-function Retirements({data}: {data: PlatformPanel}) {
+function DetailList({ title, list, action }: { title: string; list: Row[]; action: string }) {
+  const [query, setQuery] = useState("");
+  const visible = list.filter(item => JSON.stringify(item).toLowerCase().includes(query.toLowerCase()));
+  const latest = (item: Row) => {
+    const evidence = row(item.evidence);
+    const date = value(evidence.checkedAt || item.reviewedAt || item.updatedAt).slice(0, 10);
+    const metrics = [["浏览", item.views], ["点击", item.clicks], ["展示", item.impressions], ["转化", item.conversions], ["HTTP", evidence.http]]
+      .filter(([, count]) => count != null).map(([label, count]) => `${label} ${number(count)}`);
+    return [date && `核验 ${date}`, ...metrics].filter(Boolean).join(" · ") || "暂无最新数据";
+  };
+  return <Card title={title}>
+    <div className={s.toolbar}><input aria-label="搜索链接详情" placeholder="搜索链接、语言或处理状态" value={query} onChange={e => setQuery(e.target.value)} /></div>
+    <Records list={visible} render={(item, index) => {
+      const href = item.url || item.path;
+      const path = value(item.path || item.url);
+      const plan = item.action || item.recommendation || item.decision || action;
+      const state = item.status || (item.evidenceCurrent === true ? "verified" : "pending");
+      return <details className={s.details} key={path + index}>
+        <summary><External url={href}>{path}</External></summary>
+        <div className={s.detailGrid}>
+          <span>链接</span><External url={href}>{path}</External>
+          <span>语言</span><b>{value(item.language || item.locale)}</b>
+          <span>处理方案</span><b>{statusLabel(plan)}</b>
+          <span>处理状态</span><b>{statusLabel(state)}</b>
+          <span>最新数据</span><b>{latest(item)}</b>
+        </div>
+        {value(item.reason, "") !== "—" && <p>原因 · {value(item.reason)}</p>}
+        {value(item.target, "") !== "—" && <p>目标页 · <External url={item.target} /></p>}
+      </details>;
+    }} />
+  </Card>;
+}
+
+function RetirementsLegacy({data}: {data: PlatformPanel}) {
   const [kind,setKind]=useState(""), [state,setState]=useState(""), [query,setQuery]=useState("");
   const [language,setLanguage]=useState("");
   const list=rows(data.rows);
@@ -370,9 +403,36 @@ function Retirements({data}: {data: PlatformPanel}) {
     </Card>
   </div>;
 }
+
+function Retirements({data}: {data: PlatformPanel}) {
+  const [tab, setTab] = useState<"merge" | "retire" | "model">("retire");
+  const list = rows(data.rows);
+  const merges = row(row(data.mergeObservations).counts);
+  const plans = rows(data.batchPlans);
+  const plan = plans[0] || row(data.batchPlan);
+  const retirementItems = rows(plan.batches).flatMap(batch => rows(batch.items).map(item => ({ ...item, batchId: batch.batchId })));
+  const mergeItems = list.filter(item => ["301", "redirect", "merge"].includes(value(item.recommendation || item.decision)) || item.kind === "merge");
+  const modelItems = list.filter(item => item.kind === "model" || ["optimize", "protect", "protected"].includes(value(item.recommendation || item.decision)));
+  return <div className={s.stack}>
+    <div className={s.actionTabs} role="tablist" aria-label="页面处理类型">
+      {([["merge", "301合并"], ["retire", "410废弃"], ["model", "模型优化"]] as const).map(([id, label]) =>
+        <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? s.tabActive : s.tab} onClick={() => setTab(id)}>{label}</button>)}
+    </div>
+    {tab === "retire" ? <>
+      <Metrics data={plan} items={[["总量", "plannedCount"], ["已处理", "reviewedCount"]]} />
+      <DetailList title="410 废弃链接详情" list={retirementItems} action="410" />
+    </> : tab === "merge" ? <>
+      <Metrics data={merges} items={[["未到期", "notDue"], ["已读回", "read"], ["待补", "pending"], ["待核流量", "checkTraffic"]]} />
+      <DetailList title="301 合并链接详情" list={mergeItems} action="301" />
+    </> : <>
+      <Metrics data={row(data.modelPhases)} items={[["持续观察", "monitor"], ["改善可见性", "visibility"], ["核对覆盖", "verify_coverage"]]} />
+      <DetailList title="模型优化链接详情" list={modelItems} action="optimize" />
+    </>}
+  </div>;
+}
 export function PlatformKnowledgePage({ kind, initial }: { kind: PlatformKind; initial: Context }) {
   const [data, setData] = useState<PlatformPanel | null>(null), [error, setError] = useState(false);
   useEffect(() => { const controller = new AbortController(); fetch("/api/seo/platform/" + kind, { cache: "no-store", credentials: "same-origin", signal: controller.signal }).then(response => response.ok ? response.json() as Promise<PlatformPanel> : Promise.reject(new Error("read_failed"))).then(setData).catch(() => { if (!controller.signal.aborted) setError(true); }); return () => controller.abort(); }, [kind]);
   const title = kind === "competitors" ? labels.competitors : kind === "retirements" ? labels.retirements : labels.knowledge;
-  return <main className={s.root}><PageHeader active={kind}/><div className={s.canvas}><header className={s.header}><div><p className={s.eyebrow}>Flatkey SEO · {title}</p><h1>{title}</h1><p>{labels.readOnly} · {labels.timeNote} · {value(data?.sourceDay, "等待首个已核快照")}</p></div><span className={s.badge}>{data ? statusLabel(data.status) : error ? labels.failed : labels.loading}</span></header><nav className={s.subnav} aria-label="平台页面"><Link href="/competitors">竞品分析</Link><Link href="/knowledge">知识库</Link><Link href="/retirements">废弃页面</Link><Link href="/library">总词库</Link><Link href="/backlinks">外链库</Link></nav>{!data || data.status === "absent" ? <Card title="暂无可展示快照"><p>{strings(data?.issues).join(" · ") || (error ? labels.failed : labels.loading)}</p></Card> : kind === "competitors" ? <Competitors data={data} initial={initial}/> : kind === "knowledge" ? <Knowledge data={data} initial={initial}/> : <Retirements data={data}/>} </div></main>;
+  return <main className={s.root}><PageHeader active={kind}/><div className={s.canvas}><header className={s.header}><div><p className={s.eyebrow}>Flatkey SEO · {title}</p><h1>{title}</h1><p>{labels.readOnly} · {labels.timeNote} · {value(data?.sourceDay, "等待首个已核快照")}</p></div><span className={s.badge}>{data ? statusLabel(data.status) : error ? labels.failed : labels.loading}</span></header>{!data || data.status === "absent" ? <Card title="暂无可展示快照"><p>{strings(data?.issues).join(" · ") || (error ? labels.failed : labels.loading)}</p></Card> : kind === "competitors" ? <Competitors data={data} initial={initial}/> : kind === "knowledge" ? <Knowledge data={data} initial={initial}/> : <Retirements data={data}/>} </div></main>;
 }

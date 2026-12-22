@@ -4,7 +4,7 @@ import Link from "@/components/AppLink";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { LoopBell } from "./LoopBell";
-import { CircleCheck, Menu, X, KeyRound, LayoutDashboard, Link2, LogOut, Library, Telescope, Archive, BookOpen, Network } from "lucide-react";
+import { CircleCheck, Menu, X, KeyRound, LayoutDashboard, Link2, LogOut, Library, Telescope, Archive, BookOpen, Network, ListChecks } from "lucide-react";
 import { usePreviewMode } from "./PreviewMode";
 import { dashboardStore } from "@/lib/dashboard-client";
 import { clientReadCache } from "@/lib/client-read-cache";
@@ -15,13 +15,14 @@ const workspaceLinks = [
   ["opportunities", "/library", "总词库", Library],
   ["backlinks", "/backlinks", "外链库", Link2],
   ["clusters", "/clusters", "集群站点", Network],
+  ["daily-seo-work-items", "/daily-seo-work-items", "每日SEO事项", ListChecks],
   ["competitors", "/competitors", "竞品分析", Telescope],
   ["retirements", "/retirements", "废弃页面", Archive],
   ["knowledge", "/knowledge", "知识库", BookOpen],
 ] as const;
 export function PageHeader({ active, planWeek }: {
   planWeek?: string;
-  active: "loading" | "overview" | "keywords" | "manage" | "traffic" | "pages" | "records" | "clusters" | "work" | "approvals" | "opportunities" | "rankings" | "deliveries" | "optimizations" | "issues" | "runs" | "credentials" | "automations" | "optimization-effects" | "backlinks" | "competitors" | "retirements" | "knowledge" | "results";
+  active: "loading" | "overview" | "keywords" | "manage" | "traffic" | "pages" | "records" | "clusters" | "daily-seo-work-items" | "work" | "approvals" | "opportunities" | "rankings" | "deliveries" | "optimizations" | "issues" | "runs" | "credentials" | "automations" | "optimization-effects" | "backlinks" | "competitors" | "retirements" | "knowledge" | "results";
 }) {
   const preview = usePreviewMode();
   const [query, setQuery] = useState("");
