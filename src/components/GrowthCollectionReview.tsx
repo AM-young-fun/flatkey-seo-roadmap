@@ -63,7 +63,23 @@ export function GrowthCollectionReview({ supplement = false }: { supplement?: bo
   const finishedReview = originalRun && config?.revision === 20 && config.maxRunCostMicros === reviewedCap &&
     (run?.status === "COMPLETED" || run?.status === "PARTIAL") && terminal &&
     typeof run.completedAt === "string" && Number.isFinite(Date.parse(run.completedAt));
-  const restoringReviewedCap = Boolean(finishedReview || view?.run?.status === "COMPLETED" &&
+  // A pending free GET must not hold the temporary paid ceiling open.
+  // All paid work on the pinned ledger must already have been accepted.
+  const fee = state?.costReview;
+  const lastReceiptOnly = originalRun && state.version > 33 && config?.revision === 20 &&
+    config.maxRunCostMicros === reviewedCap && fee?.actor === "human" &&
+    fee.manifestHash === reviewedManifest && fee.previousVersion === 33 &&
+    fee.configRevision === 20 && fee.paidCount === 100 && fee.remainingCount === 1575 &&
+    fee.bookedMicros === 660000 && fee.maxCostMicros === reviewedCap &&
+    fee.resolvePoisonedResults === false && /^[a-f0-9]{64}$/.test(fee.receiptHash) &&
+    counts?.COMPLETE === 1674 && Object.keys(counts).length === 2 &&
+    run.actualCostMicros !== null && Number.isSafeInteger(run.actualCostMicros) &&
+    run.actualCostMicros >= 0 && run.actualCostMicros <= reviewedCap &&
+    ((run.status === "RUNNING" && run.completedAt === null && run.errorCode === null &&
+      (counts.QUEUED === 1 || counts.RECEIVED === 1)) ||
+      (run.status === "PARTIAL" && counts.FAILED === 1 && run.errorCode === "SOME_TASKS_NOT_VERIFIED" &&
+        typeof run.completedAt === "string" && Number.isFinite(Date.parse(run.completedAt))));
+  const restoringReviewedCap = Boolean(finishedReview || lastReceiptOnly || view?.run?.status === "COMPLETED" &&
     (manifest?.reviewedCsvHash || (manifest?.primaryMarketOnly && manifest.periodKey==="2026-12-15" &&
       manifest.configRevision===19 && controls?.config?.revision===19 && controls.config.maxRunCostMicros===manifest.maxCostMicros)));
   const newRunCap = restoringReviewedCap ? 6000
@@ -103,7 +119,7 @@ export function GrowthCollectionReview({ supplement = false }: { supplement?: bo
     <h2>连接、余额与原预算</h2><div className={styles.actions}><FeedbackButton pending={busy} pendingLabel="正在免费核实余额…" onClick={()=>void manage("balance")}>免费核实供应商余额</FeedbackButton><FeedbackButton pending={busy} pendingLabel="正在读取原预算…" onClick={()=>void loadControls()}>刷新预算与独立 Labs</FeedbackButton></div>
     {balance?<p role="status">供应商余额 {dollars(balance.balanceMicros)}；实际核验于 {balance.checkedAt}。</p>:null}
     {controls?.config?<><p>连接：{controls.connection.configured?"已配置":"未配置"}；环境允许付费请求：{controls.gate.environmentEnabled?"是":"否"}；常设付费开关：{controls.config.paidEnabled?"开启":"关闭"}。</p><p>配置版本 {controls.config.revision}；单轮上限 {dollars(controls.config.maxRunCostMicros)}；月度上限 {dollars(controls.config.maxMonthCostMicros)}；月度已预留 {dollars(controls.budget.monthReservedCostMicros)}。</p>
-    {manifest&&newRunCap!==undefined&&controls.config.maxRunCostMicros!==newRunCap?<><label className={styles.confirm}><input type="checkbox" checked={capConfirmed} onChange={event=>setCapConfirmed(event.target.checked)}/>{restoringReviewedCap ? "本期完成后恢复原单轮上限" : "按已获批准的同一完整清单更新单轮上限"}，从 {dollars(controls.config.maxRunCostMicros)} 调为 {dollars(newRunCap)}，保持付费计划关闭和原月度上限。</label><FeedbackButton pending={busy} pendingLabel="正在按原版本保存单轮上限…" disabled={!capConfirmed||controls.config.paidEnabled} onClick={()=>void manage("configure")}>仅更新单轮上限</FeedbackButton></>:null}
+    {manifest&&newRunCap!==undefined&&controls.config.maxRunCostMicros!==newRunCap?<><label className={styles.confirm}><input type="checkbox" checked={capConfirmed} onChange={event=>setCapConfirmed(event.target.checked)}/>{lastReceiptOnly ? "仅更新单轮上限" : restoringReviewedCap ? "本期完成后恢复原单轮上限" : "按已获批准的同一完整清单更新单轮上限"}，从 {dollars(controls.config.maxRunCostMicros)} 调为 {dollars(newRunCap)}，保持付费计划关闭和原月度上限。</label><FeedbackButton pending={busy} pendingLabel="正在按原版本保存单轮上限…" disabled={!capConfirmed||controls.config.paidEnabled} onClick={()=>void manage("configure")}>仅更新单轮上限</FeedbackButton></>:null}
     {manifest&&!view?.run&&controls.config.revision!==manifest.configRevision?<p role="status">预算配置版本已变化。请重新核对并生成待审版本，确认原词、国家、页面、查询及费用完全相同后再批准新 hash。</p>:null}</>:<p>原预算尚未读回，费用配置按钮保持不可用。</p>}
     <h2>Labs 英语和西班牙语新词发现</h2>
     <p>分别审核原版本、hash、首批条数和费用上限。本页仅保存批准记录，不直接提交采集或增加后续页。其他语言仅保留历史记录。</p>
