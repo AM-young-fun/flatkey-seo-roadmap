@@ -15,7 +15,7 @@ function originalMarket(country?:string|null, language?:string|null){
  return {country:c,language:languageFor(c,language)!};
 }
 type SourceRow={siteDomain:string;sourceId:string;rowKey:string;snapshot:unknown};
-export type PublishedCollectionEvidence={targetId:string;keywordId:string|null;site:string;keyword:string;country:string|null;language:string|null;url:string;source:string;checkedAt?:string|null;primarySource?:"assignment"|"publication"|"task"};
+export type PublishedCollectionEvidence={targetId:string;keywordId:string|null;site:string;keyword:string;country:string|null;language:string|null;url:string;source:string;checkedAt?:string|null;primaryConflict?:true;reviewedPrimaryHash?:string;primarySource?:"assignment"|"publication"|"task"|"reviewed"};
 /** Ranking coverage is independent of quarter membership, content-production
  * eligibility, search volume and the age of an existing page's QA receipt. */
 export function publishedCollectionTargets(input:GrowthWorkspaceInput,workspace:GrowthWorkspace,audits:SourceRow[],sources:SourceRow[]){
@@ -111,7 +111,7 @@ export function publishedCollectionTargets(input:GrowthWorkspaceInput,workspace:
     const primarySource=conflict?undefined:original
       ? primary&&!p.source.startsWith("historical-")?"assignment":undefined
       : p.source.startsWith("publication:")?"publication":p.source.startsWith("task:")?"task":undefined;
-    evidence.push({...(primarySource?{primarySource}:{}),targetId:id,keywordId:member.keywordId,site:member.site,keyword:member.keyword,country:scope.country,language:scope.language,url:p.url,source:p.source,...("checkedAt" in p?{checkedAt:p.checkedAt as string|null}: {})});
+    evidence.push({...(conflict||original&&!primary?{primaryConflict:true as const}:{}),...(primarySource?{primarySource}:{}),targetId:id,keywordId:member.keywordId,site:member.site,keyword:member.keyword,country:scope.country,language:scope.language,url:p.url,source:p.source,...("checkedAt" in p?{checkedAt:p.checkedAt as string|null}: {})});
    }
   }
  }

@@ -74,15 +74,61 @@ export function growthCollectionTargets(workspace: GrowthWorkspace) {
 export function growthCollectionSourceHash(workspace: GrowthWorkspace) {
   return collectionHash({scopePolicy:GROWTH_COLLECTION_POLICY,targets:growthCollectionTargets(workspace).map(target=>[target.id,target.keywordId,target.site,target.keyword,target.country,target.language,[...target.publishedUrls].sort()]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))});
 }
+// The reviewed primary worksheet is a private ledger record. It may only
+// corroborate a current target with the same original ID AND page. It never
+// creates a target, copies an approval, or turns a historical rank into proof.
+const originalManifestHash="453dafced8c62de5b385c8786a43a959e5f0a0237b041c97196fd7e6b72421eb";
+type Published=NonNullable<GrowthWorkspace["publishedCollection"]>;
+export function corroborateReviewedPages(current:Published,previous:GrowthCollectionState):Published {
+  const m=previous.manifest;
+  assertGrowthCollectionManifest(m);
+  if(previous.runId!==`serp-growth-${REVIEWED_DECEMBER_PERIOD}-${m.hash.slice(0,16)}`||previous.id!==REVIEWED_DECEMBER_PERIOD||m.hash!==originalManifestHash||
+    previous.approval?.actor!=="human"||previous.approval.manifestHash!==m.hash||
+    previous.approval.maxCostMicros!==m.maxCostMicros)
+    throw new GrowthCollectionError("invalid_reviewed_evidence","invalid_reviewed_evidence");
+  const key=(row:Published["evidence"][number])=>JSON.stringify([row.targetId,row.keywordId,row.keyword,row.url]);
+  const currentPages=new Set(current.evidence.map(key));
+  const blocked=new Set(current.evidence.filter(row=>row.primaryConflict).map(row=>JSON.stringify([row.targetId,row.keywordId])));
+  const disagreements=new Set<string>();
+  const eligible=new Set(current.evidence.filter(row=>row.primarySource).map(row=>row.targetId));
+  const originalMarkets=new Map(m.queries.map(q=>[growthWordKey(q.keyword),q.key]));
+  for(const row of current.evidence){
+    const word=growthWordKey(row.keyword),scope=originalMarkets.get(word);
+    if(row.primarySource&&scope&&scope!==[row.country,row.language,word].join(":"))disagreements.add(word);
+  }
+  const evidence=current.evidence.map(row=>{
+    if(!row.primarySource||!disagreements.has(growthWordKey(row.keyword)))return row;
+    const copy={...row};
+    delete copy.primarySource;
+    copy.primaryConflict=true;
+    return copy;
+  });
+  for(const row of m.pageEvidence??[]){
+    if(blocked.has(JSON.stringify([row.targetId,row.keywordId]))||disagreements.has(growthWordKey(row.keyword))||
+      eligible.has(row.targetId)||!row.keywordId||!currentPages.has(key(row))||
+      !/^(member-inventory|page-audit|source-sync|publication|task):/.test(row.source)||
+      originalMarkets.get(growthWordKey(row.keyword))!==[row.country,row.language,growthWordKey(row.keyword)].join(":"))continue;
+    evidence.push({...row,primarySource:"reviewed",reviewedPrimaryHash:m.hash});
+  }
+  return {...current,evidence};
+}
+function unverifiedLiteral(keyword:string,language:string|null){
+  // A market label cannot turn an embedded analytics note into a query.
+  // Keep the raw string for review, never strip or translate it for billing.
+  return /[（(][^()（）]*(?:展示|均位|搜索量|美国量|点击量)[^()（）]*[）)]/u.test(keyword)
+    || (language==="en" && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(keyword));
+}
 // Only the paid projection is restricted. Historical observations, pages and
 // secondary-market targets are retained in the source and held evidence.
 function primaryTargets(evidence:NonNullable<GrowthCollectionManifest["pageEvidence"]>) {
   const markets=new Map<string,Set<string>>();
   const sources=new Map<string,Set<string>>();
   for(const row of evidence){
-    if(!row.primarySource||!["assignment","task","publication"].includes(row.primarySource)||!row.country||!row.language||row.source.startsWith("historical-"))continue;
+    if(row.primaryConflict||!row.primarySource||!["assignment","task","publication","reviewed"].includes(row.primarySource)||!row.country||!row.language||row.source.startsWith("historical-"))continue;
     if(!["member-inventory:","publication:","task:","source-sync:","page-audit:"].some(p=>row.source.startsWith(p)))continue;
-    if(row.primarySource!=="assignment"&&!row.source.startsWith(row.primarySource+":"))continue;
+    if(row.primarySource==="reviewed"){
+      if(row.reviewedPrimaryHash!==originalManifestHash||!row.keywordId)continue;
+    }else if(row.primarySource!=="assignment"&&!row.source.startsWith(row.primarySource+":"))continue;
     if(row.targetId!==growthTargetId(row.site,row.keyword,row.country,row.language)||!growthPublicUrl(row.url,row.site))continue;
     const key=growthWordKey(row.keyword),scopes=markets.get(key)??new Set<string>();
     scopes.add(row.country+":"+row.language);
@@ -106,6 +152,14 @@ export function buildGrowthCollectionManifest(workspace: GrowthWorkspace, period
   const candidates = growthCollectionTargets(workspace);
   const single=period.key>REVIEWED_DECEMBER_PERIOD;
   const primary=primaryTargets(workspace.publishedCollection?.evidence??[]);
+  const literals=new Map<string,Set<string>>();
+  for(const e of workspace.publishedCollection?.evidence??[]){
+    if(!single||!e.primarySource)continue;
+    const id=JSON.stringify([e.targetId,e.keywordId]);
+    const values=literals.get(id)??new Set<string>();
+    values.add(e.keyword);
+    literals.set(id,values);
+  }
   const reusable=(target: GrowthTarget)=>{
     const checkedAt=target.checkedAt?Date.parse(target.checkedAt):NaN;
     return target.observationEligible && target.checkedAt && target.rankSource==="serp" &&
@@ -119,13 +173,19 @@ export function buildGrowthCollectionManifest(workspace: GrowthWorkspace, period
       .sort((a,b)=>(a??"").localeCompare(b??"")).filter(id=>primary({...raw,keywordId:id})):[];
     // Pick a deterministic ID with its own original evidence, never the first
     // conflicting membership encountered in the input.
-    const target=ids.length?{...raw,keywordId:ids[0]}:raw;
+    const variants=literals.get(JSON.stringify([raw.id,ids[0]]));
+    const literal=variants?.has(raw.keyword)?raw.keyword:variants?.size===1?[...variants][0]:undefined;
+    const target=ids.length?{...raw,keywordId:ids[0],keyword:literal??raw.keyword}:raw;
     const market = target.country ? GROWTH_COLLECTION_MARKETS[target.country as GrowthCollectionCountry] : null;
     const urls = target.publishedUrls.filter(url => growthPublicUrl(url, target.site));
     const reason = !["flatkey.ai", "rackrate.org", "modelfit.cc"].includes(target.site) ? "本站不在付费排名或内容执行范围" : !market || market.language !== target.language ? "原市场/语言尚不支持，禁止回落其他国家" : target.pageState !== "published" || !urls.length ? "没有真实已建页面证据，保留目标但不进入付费队列" : hasPaidSearchOperator(target.keyword) ? "真实搜索运算符需要供应商独立费率与预算；完整列为待核费用，不按普通查询盲收费" : null;
     if (reason) { held.push({ targetId: target.id, reason }); continue; }
     if (single&&!primary(target)) {
       held.push({targetId:target.id,reason:"primary_market_evidence_required"});
+      continue;
+    }
+    if(single&&(!literal||growthWordKey(literal)!==growthWordKey(raw.keyword)||unverifiedLiteral(literal,target.language))){
+      held.push({targetId:target.id,reason:"original_query_review_required"});
       continue;
     }
     if (target.checkedAt&&reusable(target)) {
