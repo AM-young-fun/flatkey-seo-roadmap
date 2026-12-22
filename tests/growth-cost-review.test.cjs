@@ -167,3 +167,35 @@ test("only a terminal run restores the prior cap through the existing manual con
     action: "configure", paidEnabled: false, expectedRevision: 20, maxRunCostMicros: 6000
   } }]);
 });
+
+test("one last saved receipt permits only the versioned cap decrease after all submissions", async t => {
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (url, options = {}) => {
+    if (options.method === "POST") writes.push({ url, body: JSON.parse(options.body) });
+    return Response.json(url.includes("/discovery?") ? { state: null } : controls);
+  });
+  const fee = { ...quote, manifestHash: hash, actor: "human", configRevision: 20, previousVersion: 33, resolvePoisonedResults: false };
+  const state = { ...original.state, version: 70, costReview: fee };
+  const run = { ...original.run, status: "RUNNING", errorCode: null, actualCostMicros: 8601000, completedAt: null, taskCounts: { COMPLETE: 1674, QUEUED: 1 } };
+  const show = (r = {}, s = {}, cfg = {}) => setup({ state: { ...state, ...s }, run: { ...run, ...r } }, { ...newConfig, ...cfg });
+  for (const key of ["PLANNED", "SUBMITTING", "UNKNOWN", "FAILED"]) {
+    assert.equal(restore(show({ taskCounts: { COMPLETE: 1674, [key]: 1 } })), undefined);
+  }
+  for (const patch of [{status:"UNKNOWN"}, {id:"other"}, {actualCostMicros:null}, {actualCostMicros:10110001},
+    {taskCounts:{COMPLETE:1674,QUEUED:1,PLANNED:1}}, {errorCode:"COST_LIMIT_EXCEEDED"}]) assert.equal(restore(show(patch)), undefined);
+  for (const patch of [{version:33},{costReview:null},{costReview:{...fee,manifestHash:"different"}},{costReview:{...fee,remainingCount:0}}])
+    assert.equal(restore(show({},patch)), undefined);
+  for (const patch of [{revision:21},{paidEnabled:true},{maxMonthCostMicros:1},{maxRunCostMicros:10050000}])
+    assert.equal(restore(show({},{},patch)), undefined);
+  assert.ok(restore(show({ status:"PARTIAL", errorCode:"SOME_TASKS_NOT_VERIFIED", completedAt:revised.run.completedAt, taskCounts:{COMPLETE:1674,FAILED:1} })));
+  assert.ok(restore(show({taskCounts:{COMPLETE:1674,RECEIVED:1}})));
+  const tree = show();
+  assert.equal(reprice(tree), undefined);
+  assert.equal(restore(tree).props.disabled, true);
+  assert.doesNotMatch(text(tree), /本期完成后/);
+  assert.equal(writes.length, 0);
+  check(tree);
+  restore(render()).props.onClick();
+  await tick();
+  assert.deepEqual(writes, [{url:"/api/serp-monitor",body:{action:"configure", paidEnabled:false, expectedRevision:20,maxRunCostMicros:6000}}]);
+});

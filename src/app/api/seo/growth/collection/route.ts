@@ -1,3 +1,5 @@
+import { reviewedResultsPage } from "@/lib/growth-reviewed-results";
+import { loadGrowthReviewedResults } from "@/lib/services/growth-reviewed-results";
 import { growthMarketCompletionSchema } from "@/lib/growth-market-completion";
 import { completeGrowthMarkets,readGrowthMarketCompletion } from "@/lib/services/growth-market-completion";
 import { cookies } from "next/headers";
@@ -16,7 +18,9 @@ export const maxDuration=300;
 const response=(value:unknown,status=200)=>Response.json(value,{status,headers:privateAnalyticsHeaders});
 async function humanCookie(){return isAuthEnabled()&&await isValidAuthToken((await cookies()).get(AUTH_COOKIE_NAME)?.value);}
 function failure(error:unknown){return error instanceof GrowthCollectionError?response({code:error.code,message:error.message},error.status):response({code:`${GROWTH_COLLECTION_KIND}-unavailable`,message:"采集清单操作未完成，请读取原版本/账本后重试；不要重复提交采集"},503);}
-export async function GET(request:Request){try{if(!await authorizeAnalyticsRead(request)&&!await authorizeSavedRankingCoverage(request))return response({message:"请先登录或使用只读采集凭据"},401);const params=new URL(request.url).searchParams;if(params.has("marketRequestId")){const id=params.get("marketRequestId")!;if(!/^[\w.:-]{1,160}$/.test(id))return response({message:"原请求号无效"},400);return response(await readGrowthMarketCompletion(id));}const period=params.get("periodKey")??undefined;
+export async function GET(request:Request){try{if(!await authorizeAnalyticsRead(request)&&!await authorizeSavedRankingCoverage(request))return response({message:"请先登录或使用只读采集凭据"},401);const params=new URL(request.url).searchParams;
+  if(params.has("reviewedResults"))return response(await loadGrowthReviewedResults(reviewedResultsPage(params)));
+  if(params.has("marketRequestId")){const id=params.get("marketRequestId")!;if(!/^[\w.:-]{1,160}$/.test(id))return response({message:"原请求号无效"},400);return response(await readGrowthMarketCompletion(id));}const period=params.get("periodKey")??undefined;
   const supplement=params.get("supplement")==="1";
   if(params.get("results")==="1"){
     if(!supplement||!period)return response({message:"需要指定补采期次"},400);
