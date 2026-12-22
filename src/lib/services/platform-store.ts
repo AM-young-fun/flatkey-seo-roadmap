@@ -10,7 +10,7 @@ const kinds = ["competitors", "knowledge", "retirements"] as const;
 const sharedFields = ["kind","version","status","checkedAt","sourceDay","issues","stats","releaseAllowed"];
 const fields = {
   competitors:new Set([...sharedFields,"sourceHash","sources","opportunities","research"]),
-  knowledge:new Set([...sharedFields,"cutoff","final","brand","rules","markets","workflow","brands","reform","browserGsc"]),
+  knowledge:new Set([...sharedFields,"cutoff","final","brand","rules","markets","workflow","brands","reform","browserGsc","browserGa4"]),
   retirements:new Set([...sharedFields,"window","rows","sourceHash","checks","candidates","batchPlan","batchPlans","modelPhases","observationDays","mergeObservations","protected","productionChecks"]),
 };
 const prefix = "seo-panels-v3:";
@@ -67,7 +67,7 @@ export function decodePanels(bytes:Uint8Array, now=new Date()):Packet {
   ensureSafe(raw);
   const panels={} as Packet["panels"];
   for (const kind of kinds) {
-    const p=parsePlatformPanel(raw.panels[kind],kind), d=m.panels[kind];
+    const p=parsePlatformPanel(raw.panels[kind],kind,Math.min(generated,now.getTime())), d=m.panels[kind];
     const checked=Date.parse(d.checkedAt);
     if (!p || Object.keys(p).some(key=>!fields[kind].has(key)) || p.version!==d.version || p.status!==d.status || p.sourceDay!==d.sourceDay ||
         p.checkedAt!==d.checkedAt || !Number.isFinite(checked) || checked>generated+60000 ||

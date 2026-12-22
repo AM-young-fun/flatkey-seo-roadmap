@@ -236,7 +236,64 @@ function Queue({ workflow }: { workflow: Row }) {
     </div>}/>
   </Card>;
 }
-function Knowledge({ data, initial }: {data: PlatformPanel; initial: Context}) {
+function RuleGaps({ rule }: {rule: Row}) {
+  const legacy = strings(rule.gaps);
+  const grouped = rows(rule.gaps).filter(g => typeof g.scope === "string" && strings(g.dates).length);
+  if (!legacy.length && !grouped.length) return null;
+  return <div className={s.gapList}>
+    <b>证据待补</b>
+    {legacy.map((gap,i) => <small key={"text-" + i}>{gap}</small>)}
+    {rule.id === "ga4-page-registrations" && !!grouped.length && <b>落地页主机名尚未核实</b>}
+    {grouped.map((gap,i) => <small key={i}>
+      <b>{value(gap.scope)}</b> · {strings(gap.dates).join(" / ")}
+    </small>)}
+  </div>;
+}
+
+function RegistrationReport({ report }: {report: Row}) {
+  const start = value(report.start, "");
+  const markets = rows(report.markets), days = rows(report.days);
+  if (!markets.length || !Number.isFinite(Date.parse(start))) return null;
+  const dates = Array.from({ length:7 }, (_,i) =>
+    new Date(Date.parse(start) + i * 86400000).toISOString().slice(0,10));
+  const daily = new Map(days.map(d => [value(d.date) + value(d.market), d]));
+  return <Card title="Flatkey · GA4 自然搜索注册统计口径">
+    <p className={s.note}>{start} 至 {value(report.end)} · {value(report.timeZone)} · {value(report.reportedEvent)}</p>
+    <table className={s.linkTable + " " + s.registrations}>
+      <thead><tr>{["市场","注册事件数","独立用户数","有数据天数"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+      <tbody>{markets.map(m => <tr key={value(m.market)}>
+        <td data-label="市场"><b>{value(m.market)}</b></td>
+        <td data-label="注册事件数">{number(m.events)}</td>
+        <td data-label="独立用户数">{number(m.users)}</td>
+        <td data-label="有数据天数">{days.filter(d => d.market === m.market).length} / 7</td>
+      </tr>)}
+        <tr>
+          <td data-label="市场"><b>整体合计（用户跨市场去重）</b></td>
+          <td data-label="注册事件数"><b>{number(report.events)}</b></td>
+          <td data-label="独立用户数"><b>{number(report.users)}</b></td>
+          <td data-label="市场 × 日期">{days.length} / {markets.length * dates.length} <small>市场 × 日期</small></td>
+        </tr>
+      </tbody>
+    </table>
+    <details className={s.details}>
+      <summary>所选全部市场 · 每日单元格显示注册事件数 / 独立用户数</summary>
+      <p className={s.note}>短横线表示该日缺少数据行，不代表计数为零</p>
+      <table className={s.linkTable + " " + s.registrations}>
+        <thead><tr><th scope="col">日期</th>{markets.map(m => <th scope="col" key={value(m.market)}>{value(m.market)}</th>)}</tr></thead>
+        <tbody>{dates.map(date => <tr key={date}>
+          <td data-label="日期"><b>{date}</b></td>
+          {markets.map(m => {
+            const name = value(m.market), entry = daily.get(date + name);
+            return <td data-label={name} key={name}>{entry ? number(entry.events) + " / " + number(entry.users) : "—"}</td>;
+          })}
+        </tr>)}</tbody>
+      </table>
+      <small>来源 · {value(report.source)} · {value(report.observedAt)}</small>
+    </details>
+  </Card>;
+}
+
+export function Knowledge({ data, initial }: {data: PlatformPanel; initial: Context}) {
   const [tab,setTab] = useState(initial.tab === "rules" ? "rules" : "brand");
   const [site,choose] = useState(rows(data.brands).some(item=>item.siteDomain===initial.site) ? initial.site : flatkey);
   const brand = row(data.brand), rules = row(data.rules);
@@ -276,6 +333,7 @@ function Knowledge({ data, initial }: {data: PlatformPanel; initial: Context}) {
         </div>)}
       </Card>}
     </> : <>
+      <RegistrationReport report={row(data.browserGa4)}/>
       <Card title="现有定时任务">
         {rows(rules.jobs).map(job=><div key={value(job.id)} className={s.tableRow}>
           <b>{value(job.label)}</b><span>{value(job.frequency)}</span>
@@ -285,7 +343,7 @@ function Knowledge({ data, initial }: {data: PlatformPanel; initial: Context}) {
       <Card title="规范字段与恢复规则">
         {rows(rules.rules).map(rule=><div key={value(rule.id)} className={s.tableRow}>
           <b>{value(rule.label)}</b><span>{statusLabel(rule.status)} · {value(rule.lastVerified)}</span>
-          <p>{value(rule.fields)}</p><div>{value(rule.repair)}<p><small>{value(rule.source)} · {strings(rule.gaps).join(" / ")}</small></p></div>
+          <p>{value(rule.fields)}</p><div>{value(rule.repair)}<p><small>{value(rule.source)}</small></p><RuleGaps rule={rule}/></div>
         </div>)}
       </Card>
       <WorkflowEvidence data={data}/>
@@ -409,5 +467,5 @@ export function PlatformKnowledgePage({ kind, initial }: { kind: PlatformKind; i
   const [data, setData] = useState<PlatformPanel | null>(null), [error, setError] = useState(false);
   useEffect(() => { const controller = new AbortController(); fetch("/api/seo/platform/" + kind, { cache: "no-store", credentials: "same-origin", signal: controller.signal }).then(response => response.ok ? response.json() as Promise<PlatformPanel> : Promise.reject(new Error("read_failed"))).then(setData).catch(() => { if (!controller.signal.aborted) setError(true); }); return () => controller.abort(); }, [kind]);
   const title = kind === "competitors" ? labels.competitors : kind === "retirements" ? labels.retirements : labels.knowledge;
-  return <main className={s.root}><PageHeader active={kind}/><div className={s.canvas}><header className={s.header}><div><p className={s.eyebrow}>Flatkey SEO · {title}</p><h1>{title}</h1><p>{labels.readOnly} · {labels.timeNote} · {value(data?.sourceDay, "等待首个已核快照")}</p></div><span className={s.badge}>{data ? statusLabel(data.status) : error ? labels.failed : labels.loading}</span></header>{!data || data.status === "absent" ? <Card title="暂无可展示快照"><p>{strings(data?.issues).join(" · ") || (error ? labels.failed : labels.loading)}</p></Card> : kind === "competitors" ? <Competitors data={data} initial={initial}/> : kind === "knowledge" ? <Knowledge data={data} initial={initial}/> : <Retirements data={data} initialTab={initial.tab}/>} </div></main>;
+  return <main className={s.root}><PageHeader active={kind}/><div className={s.canvas}><header className={s.header}><div><p className={s.eyebrow}>Flatkey SEO · {title}</p><h1>{title}</h1><p>{labels.readOnly} · {kind === "knowledge" ? labels.saved + " (Asia/Shanghai)" : labels.timeNote} · {value(data?.sourceDay, "等待首个已核快照")}</p></div><span className={s.badge}>{data ? statusLabel(data.status) : error ? labels.failed : labels.loading}</span></header>{!data || data.status === "absent" ? <Card title="暂无可展示快照"><p>{strings(data?.issues).join(" · ") || (error ? labels.failed : labels.loading)}</p></Card> : kind === "competitors" ? <Competitors data={data} initial={initial}/> : kind === "knowledge" ? <Knowledge data={data} initial={initial}/> : <Retirements data={data} initialTab={initial.tab}/>} </div></main>;
 }
