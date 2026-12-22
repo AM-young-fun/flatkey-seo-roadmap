@@ -31,7 +31,9 @@ function validate(r){
    hash([r.day,...kinds.map(k=>r.panels[k].hash)])===r.digest,"readback_mismatch");
  return r;
 }
-async function reconcile({api,folder,state,action="verify",expected,target}){
+async function reconcile(options){
+ const {api,folder,state,action="verify",expected,target,beforeWrite}=options;
+ check(!("beforeWrite" in options)||typeof beforeWrite==="function","invalid_before_write");
  const rollback=action==="rollback";
  check(["verify","import","rollback"].includes(action),"invalid_action");
  const bundle=rollback?null:prepare(folder);
@@ -60,12 +62,21 @@ async function reconcile({api,folder,state,action="verify",expected,target}){
   if(!fs.existsSync(dest))fs.writeFileSync(dest,JSON.stringify(record),{flag:"wx",mode:0o600});
   return record;
  }
- fs.mkdirSync(state,{recursive:true,mode:0o700});
- if(before.digest===digest)return complete(finish(before,false));
- if(action==="verify")return finish(before,false);
+ if(before.digest===digest||action==="verify"){
+  fs.mkdirSync(state,{recursive:true,mode:0o700});
+  return before.digest===digest?complete(finish(before,false)):finish(before,false);
+ }
  check(!fs.existsSync(pending),"unreconciled_write");
  check(Number.isSafeInteger(expected)&&before.revision===expected,"version_conflict");
  if(rollback)check(target===before.previous,"not_previous");
+ if(beforeWrite){
+  // Keep synchronous owner checks adjacent to the exclusive pending write.
+  // A promise must settle before recording intent or calling the importer.
+  const result=beforeWrite();
+  const allowed=result===undefined||result===true?result:await result;
+  check(allowed===undefined||allowed===true,"write_guard_denied");
+ }
+ fs.mkdirSync(state,{recursive:true,mode:0o700});
  const operationId=crypto.randomUUID();
  const command=rollback?{action,expected,target,operationId}:{action,expected,operationId,archive:bundle.archive};
  fs.writeFileSync(pending,JSON.stringify({operationId,action,expected,digest,previous:before.digest,at:new Date().toISOString()}),{flag:"wx",mode:0o600});

@@ -15,7 +15,7 @@ test('existing page coverage survives old QA, live failures, pool/topic review a
  const changed=workspace();changed.targets[0].membership='review';changed.targets[0].topicId=null;changed.targets[0].languageStatus='unknown';delete changed.quarter;assert.equal(prepare(changed).queries.length,1);
 });
 test('deprecated restricted manifests stay readable but cannot be approved or submitted; QA age is not a fee gate',()=>{
- const fresh=state(),legacy=structuredClone(fresh);delete legacy.manifest.scopePolicy;const{hash,...content}=legacy.manifest;legacy.manifest.hash=collectionHash(content);assertGrowthCollectionManifest(legacy.manifest);assert.throws(()=>approveGrowthCollection(legacy,command(legacy),'human',now),/旧清单/);
+ const fresh=state(),legacy=structuredClone(fresh);delete legacy.manifest.scopePolicy;const{hash:_hash,...content}=legacy.manifest;legacy.manifest.hash=collectionHash(content);assertGrowthCollectionManifest(legacy.manifest);assert.throws(()=>approveGrowthCollection(legacy,command(legacy),'human',now),/旧清单/);
  const approved=approveGrowthCollection(fresh,command(fresh),'human',now);approved.runId='original-already-started';const later=new Date(now.getTime()+25*3600000);assertGrowthCollectionApproval(approved,later,{newSubmission:true});
 });
 test('same original word in different real countries is queried separately; same country/language remains deduplicated',()=>{

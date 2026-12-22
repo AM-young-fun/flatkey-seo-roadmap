@@ -103,7 +103,7 @@ test("a fixed local search topic can be planned without a model; no dated event 
 
 test("expired assigned stories retain their original slot but lose task eligibility even on the same day",()=>{
  const {allowedToday,executionMap}=require("../scripts/lib/flatkey-weekly.cjs");
- const original=rapid(),{eventAt,eventId,...proof}=original.story;
+ const original=rapid(),{eventAt:_eventAt,eventId:_eventId,...proof}=original.story;
  const order={...original,state:"assigned",taskId:"original-launch",lane:"extra",index:1,
    story:{...proof,kind:"planned_hotspot",expiresAt:clock(date,"20:30").toISOString()}};
  const task={id:order.taskId,siteDomain:"flatkey.ai",kind:"blog",country:"US",language:"en",status:"ready",

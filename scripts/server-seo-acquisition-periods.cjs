@@ -40,7 +40,7 @@ async function main() {
   const token = process.env.SEO_IMPORT_TOKEN;
   const importing = process.argv.includes("--import");
   if (importing && !token) throw Error("missing_import_credential");
-  let prior = { results: [] }; try { prior = JSON.parse(await fs.readFile(process.env.SEO_ACQUISITION_PERIOD_CACHE ?? output, "utf8")); } catch {}
+  let prior = { results: [] }; try { prior = JSON.parse(await fs.readFile(process.env.SEO_ACQUISITION_PERIOD_CACHE ?? output, "utf8")); } catch { /* An absent or unreadable cache leaves the initial empty result. */ }
   const results = [];
   const acquisitionDayCache = new Map();
   const headers = { authorization: "Bearer " + token, "content-type": "application/json" };
