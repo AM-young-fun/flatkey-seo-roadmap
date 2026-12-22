@@ -1,4 +1,6 @@
 import "server-only";
+import { correctedRun, correctedPeriod, originalHash, initialBudget, requirePriceProof, type RemainingApproval, type FeeReview } from "@/lib/growth-cost-review";
+import { assertFirstBatch } from "@/lib/serp-first-batch";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -28,11 +30,100 @@ export async function readGrowthCollection(periodKey:string,db:Reader=prisma,sup
   if(state.id!==periodKey || Boolean(state.manifest.supplemental)!==supplement || !Number.isSafeInteger(state.version))throw new GrowthCollectionError("record_invalid","已存采集清单身份无效，请核对原记录");
   return state;
 }
+type CostDB=Pick<Prisma.TransactionClient,"serpMonitorRun"|"serpMonitorConfig"|"serpMonitorTask">;
+async function readOriginalPricing(db:CostDB,state:GrowthCollectionState){
+  const [run,config]=await Promise.all([
+    db.serpMonitorRun.findUniqueOrThrow({where:{id:correctedRun}}),
+    db.serpMonitorConfig.findUnique({where:{id:SERP_CONFIG_ID}})
+  ]);
+  initialBudget(state,run,config);
+  assertGrowthCollectionApproval(state,new Date(),{newSubmission:true});
+  const tasks=await db.serpMonitorTask.findMany({where:{runId:correctedRun},select:{
+    id:true,runId:true,region:true,queryKey:true,keyword:true,targetsJson:true,requestJson:true,state:true,
+    providerTaskId:true,submissionRaw:true,rawResponse:true,normalizedJson:true,checkedAt:true,
+    costMicros:true,errorCode:true,submittedAt:true,lastPolledAt:true
+  }});
+  const proof=assertFirstBatch(tasks,state.manifest,correctedRun);
+  return {run,proof,proposal:{receiptHash:proof.receiptHash,paidCount:100 as const,remainingCount:1575 as const,
+      bookedMicros:660000 as const,maxCostMicros:10110000 as const}};
+}
+// A single same-origin human action binds the provider's first receipt to
+// the original ledger. Neither the collector nor a cron can take this action.
+export async function approveRemainingCost(command:RemainingApproval,actor:"human"|"collector"){
+  requirePriceProof(actor==="human");
+  const key=growthCollectionRecordKey(correctedPeriod),now=new Date();
+  return prisma.$transaction(async tx=>{
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"serp-monitor:budget"}))`;
+    const state=await readGrowthCollection(correctedPeriod,tx);
+    requirePriceProof(state&&state.version===command.expectedVersion&&state.runId===correctedRun&&
+      state.manifest.hash===command.manifestHash&&command.maxCostMicros===10110000);
+    const {run,proof,proposal}=await readOriginalPricing(tx,state);
+    const config=record(run.configJson);
+    const meta=record(config.growthCollection);
+    requirePriceProof(!config.costReview&&proof.receiptHash===command.receiptHash&&meta.recordKey===key&&
+      meta.periodKey===correctedPeriod&&meta.manifestHash===originalHash&&!meta.supplement);
+    const connection=await tx.dataForSeoConnection.findUniqueOrThrow({where:{siteDomain:"flatkey.ai"}});
+    requirePriceProof(connection.connectionVersion===run.connectionVersion&&config.connectionHash===
+      createHash("sha256").update(connection.encryptedCredentials).digest("hex"));
+    const active=await tx.serpMonitorRun.findFirst({where:{
+      id:{not:correctedRun},status:{in:["PLANNED","RUNNING","UNKNOWN"]}},select:{id:true}});
+    const start=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1));
+    const other=await tx.serpMonitorRun.aggregate({where:{id:{not:correctedRun},OR:[
+      {createdAt:{gte:start}},{completedAt:{gte:start}},{status:{in:["PLANNED","RUNNING","UNKNOWN"]}}
+    ]},_sum:{reservedCostMicros:true}});
+    requirePriceProof(!active&&(other._sum.reservedCostMicros??0)+proposal.maxCostMicros<=33594000);
+    const costReview:FeeReview={
+      ...proposal,actor:"human",approvedAt:now.toISOString(),priorError:"COST_LIMIT_EXCEEDED",
+      previousVersion:state.version,priorConfigRevision:19,configRevision:20,manifestHash:originalHash,
+      paidIds:proof.paidIds.slice().sort(),remainingIdsHash:collectionHash(proof.plannedIds.slice().sort()),resolvePoisonedResults:false
+    };
+    const amended={...state,version:state.version+1,costReview};
+    const newLimit=await tx.serpMonitorConfig.updateMany({where:{id:SERP_CONFIG_ID,revision:19,
+      paidEnabled:false,maxRunCostMicros:10050000,maxMonthCostMicros:33594000},
+      data:{maxRunCostMicros:10110000,revision:{increment:1}}});
+    requirePriceProof(newLimit.count===1);
+    // Only unsubmitted requests change. Preserve every prior POST and GET.
+    const updated=await tx.$executeRaw`
+      UPDATE "SerpMonitorTask" SET "requestJson"="requestJson"::jsonb || '{"resolve_poisoned_results":false}'::jsonb,
+        "updatedAt"=CURRENT_TIMESTAMP
+      WHERE "runId"=${correctedRun} AND state='PLANNED' AND "submittedAt" IS NULL
+        AND "providerTaskId" IS NULL AND "submissionRaw" IS NULL AND "rawResponse" IS NULL
+        AND "costMicros" IS NULL AND "errorCode" IS NULL AND id IN (${Prisma.join(proof.plannedIds)})`;
+    requirePriceProof(updated===1575);
+    const update=await tx.serpMonitorRun.updateMany({where:{id:correctedRun,status:"UNKNOWN",errorCode:"COST_LIMIT_EXCEEDED",
+      actualCostMicros:660000,cohortHash:originalHash,completedAt:null,reservedCostMicros:10050000},
+      data:{status:"RUNNING",errorCode:null,configJson:json({...config,costReview}),
+        estimatedCostMicros:10110000,reservedCostMicros:10110000}});
+    requirePriceProof(update.count===1);
+    const rev=await tx.seoWorkflowRecord.updateMany({where:{key,version:state.version,status:"reserved"},
+      data:{version:amended.version,payload:json(amended)}});
+    requirePriceProof(rev.count===1);
+    await tx.seoWorkflowEvent.create({data:{
+      requestId:GROWTH_COLLECTION_KIND+":"+command.requestId,
+      requestHash:collectionHash({actor,command}),recordKey:key,kind:GROWTH_COLLECTION_KIND,
+      version:amended.version,payload:json(amended)}});
+    const result=await readGrowthCollection(correctedPeriod,tx);
+    requirePriceProof(result&&collectionHash(result)===collectionHash(amended));
+    return {state:result,paidRequests:0,replay:false};
+  },{maxWait:10000,timeout:60000});
+}
+
 export async function loadGrowthCollection(periodKey=serpPeriod().key,supplement=false){
   const state=await readGrowthCollection(periodKey,prisma,supplement);
-  const run=state?.runId?await prisma.serpMonitorRun.findUnique({where:{id:state.runId},select:{id:true,status:true,queryCount:true,targetCount:true,reservedCostMicros:true,actualCostMicros:true,startedAt:true,completedAt:true}}):null;
-  const counts=supplement&&run?await prisma.serpMonitorTask.groupBy({by:["state"],where:{runId:run.id},_count:{_all:true}}):null;
-  return{state,run:run&&counts?{...run,taskCounts:Object.fromEntries(counts.map(row=>[row.state,row._count._all]))}:run,paidRequests:0,message:"清单与批准保存在原SERP账本。本次读取没有发起采集。"};
+  const run=state?.runId?await prisma.serpMonitorRun.findUnique({where:{id:state.runId},select:{id:true,status:true,queryCount:true,targetCount:true,reservedCostMicros:true,actualCostMicros:true,startedAt:true,completedAt:true,errorCode:true}}):null;
+  const counts=(supplement||run?.id===correctedRun)&&run?await prisma.serpMonitorTask.groupBy({by:["state"],where:{runId:run.id},_count:{_all:true}}):null;
+  const totals=Object.fromEntries((counts??[]).map(row=>[row.state,row._count._all]));
+  let costReview,priceCheck;
+  if(run?.id===correctedRun&&run.status==="UNKNOWN"&&run.errorCode==="COST_LIMIT_EXCEEDED"&&
+    state&&!state.costReview&&totals.PLANNED===1575&&totals.COMPLETE===100){
+    try{costReview=(await readOriginalPricing(prisma,state)).proposal;}
+    catch(err){
+      const code=err instanceof Error?err.message:"";
+      priceCheck=/^SERP_FIRST_BATCH_[A-Z_]+$/.test(code)?code:"cost_review_unverified";
+      costReview=null;
+    }
+  }
+  return{state,costReview,priceCheck,run:run&&counts?{...run,taskCounts:Object.fromEntries(counts.map(row=>[row.state,row._count._all]))}:run,paidRequests:0,message:"清单与批准保存在原SERP账本。本次读取没有发起采集。"};
 }
 
 const record=(value: unknown): Record<string,unknown> =>

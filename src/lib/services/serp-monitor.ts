@@ -1,3 +1,4 @@
+import { checkRemainingBudget,checkUnsent,requirePriceProof,verifiedPriceReview,correctedRun } from "@/lib/growth-cost-review";
 import { createHash } from "node:crypto";
 import { Prisma, type SerpMonitorConfig, type SerpMonitorRun, type SerpMonitorTask } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -210,15 +211,23 @@ async function submitOneBatch(runId: string, sampleAuthorizationHash?: string, d
       const liveTargets=approval.manifest.targets;
       const audits=await tx.keywordSourceRow.findMany({where:{sourceId:"page_audit",OR:liveTargets.filter(target=>target.keywordId).map(target=>({siteDomain:target.site,rowKey:`keyword:${target.keywordId}`}))},select:{siteDomain:true,sourceId:true,rowKey:true,snapshotHash:true,snapshot:true}});
       assertGrowthCollectionApproval(approval,new Date(),{newSubmission:true,pageLiveChecks:[...(approval.manifest.pageLiveChecks??[]),...growthPageAuditChecks(audits,liveTargets)]});
-      const manifest=approval.manifest,allTasks=await tx.serpMonitorTask.findMany({where:{runId}});
+      const manifest=approval.manifest,allTasks=await tx.serpMonitorTask.findMany({where:{runId},select:{
+        id:true,keyword:true,queryKey:true,region:true,targetsJson:true,requestJson:true,state:true,providerTaskId:true,costMicros:true
+      }});
+      const corrected=checkRemainingBudget(approval,run,config,allTasks);
+      const booked=new Set(corrected?.paidIds??[]);
+      const ceiling=corrected?.maxCostMicros??manifest.maxCostMicros;
+      const revision=corrected?.configRevision??manifest.configRevision;
       growthQueries=new Map(manifest.queries.map(query=>[query.key,query]));
-      if(approval.runId!==runId||run.scope!==growthRunScope(supplement)||meta.recordKey!==growthCollectionRecordKey(periodKey,supplement)||meta.manifestHash!==manifest.hash||run.cohortHash!==manifest.hash||run.queryCount!==manifest.queries.length||run.reservedCostMicros!==manifest.maxCostMicros||run.estimatedCostMicros!==manifest.maxCostMicros||allTasks.length!==manifest.queries.length||config?.revision!==manifest.configRevision)throw new ImportRequestError("执行账本与已批清单、版本或费用不一致",409);
+      if(approval.runId!==runId||run.scope!==growthRunScope(supplement)||meta.recordKey!==growthCollectionRecordKey(periodKey,supplement)||meta.manifestHash!==manifest.hash||run.cohortHash!==manifest.hash||run.queryCount!==manifest.queries.length||run.reservedCostMicros!==ceiling||run.estimatedCostMicros!==ceiling||allTasks.length!==manifest.queries.length||config?.revision!==revision)throw new ImportRequestError("执行账本与已批清单、版本或费用不一致",409);
       for(const task of allTasks){
         const query=manifest.queries.find(query=>query.key===task.queryKey);
         if(!query||task.id!==serpTaskId(runId,query.key)||task.keyword!==query.keyword||task.region!==query.country)throw new ImportRequestError("任务国家或原词扩大了人工批准范围",409);
         const expectedTargets=query.targetIds.map(targetId=>{const target=manifest.targets.find(target=>target.id===targetId)!;return{siteDomain:target.site,keywordId:target.keywordId,keyword:target.keyword,targetUrls:target.publishedUrls};});
         if(collectionHash(task.targetsJson)!==collectionHash(expectedTargets))throw new ImportRequestError("任务页面或站点范围与批准清单不符",409);
-        const expected=buildGrowthCollectionRequest(query,task.id),saved=rawRecord(task.requestJson);
+        const expected:Record<string,unknown>=buildGrowthCollectionRequest(query,task.id),saved=rawRecord(task.requestJson);
+        // A completed pre-change request is immutable and can never be selected.
+        if(booked.has(task.id))delete expected.resolve_poisoned_results;
         if(Object.keys(saved).length!==Object.keys(expected).length||Object.entries(expected).some(([key,value])=>saved[key]!==value))throw new ImportRequestError("任务市场语言、深度或收费参数已变化",409);
       }
     } else if (manualPageId) {
@@ -238,6 +247,7 @@ async function submitOneBatch(runId: string, sampleAuthorizationHash?: string, d
     if (!growthApproved && !approvedReview && run.scope !== OPTIMIZED_PAGE_SCOPE && rawRecord(run.configJson).paidQueryPolicyVersion !== PAID_QUERY_POLICY_VERSION) throw new ImportRequestError("旧四国广播批次已停止新增付费提交；保留已提交结果，重新核对国家范围与费用", 409);
     const approvedOtherQueries = approvedReview === "other" ? new Map(getApprovedOtherKeywordReviewPlan().queries.map(query => [query.queryKey, query])) : null;
     for (const task of selected) {
+      if(runId===correctedRun)checkUnsent(task);
       const otherQuery = approvedOtherQueries?.get(task.queryKey);
       if (approvedReview === "other" && !otherQuery) throw new ImportRequestError("此词不在已批准的其他国家补采清单", 409);
       const growthQuery=growthQueries?.get(task.queryKey);
@@ -252,7 +262,11 @@ async function submitOneBatch(runId: string, sampleAuthorizationHash?: string, d
         if (!assigned.some(query => query.queryKey === task.queryKey && query.region === task.region)) throw new ImportRequestError("缺少此关键词国家的明确研究证据，未提交付费任务", 409);
       }
     }
-    await tx.serpMonitorTask.updateMany({ where: { id: { in: selected.map(task => task.id) }, state: "PLANNED" }, data: { state: "SUBMITTING", submittedAt: new Date() } });
+    const claimed=await tx.serpMonitorTask.updateMany({ where: { id: { in: selected.map(task => task.id) }, state: "PLANNED",
+      ...(runId===correctedRun?{runId,submittedAt:null,providerTaskId:null,submissionRaw:null,rawResponse:null,
+        normalizedJson:{equals:Prisma.DbNull},lastPolledAt:null,checkedAt:null,errorCode:null,costMicros:null}:{}) },
+      data: { state: "SUBMITTING", submittedAt: new Date() } });
+    if(runId===correctedRun)requirePriceProof(claimed.count===selected.length);
     await tx.serpMonitorRun.update({ where: { id: runId }, data: { status: "RUNNING" } });
     return selected;
   }, { maxWait: 10_000, timeout: 20_000 });
@@ -289,7 +303,11 @@ async function enforceCostBoundsInTransaction(tx: Prisma.TransactionClient, runI
     const total = (await tx.serpMonitorTask.aggregate({ where: { runId }, _sum: { costMicros: true } }))._sum.costMicros ?? 0;
     const batchTotal = batchIds ? (await tx.serpMonitorTask.aggregate({ where: { id: { in: batchIds } }, _sum: { costMicros: true } }))._sum.costMicros ?? 0 : 0;
     const observed = Math.max(total, run.actualCostMicros ?? 0, batchIds && batchReportedCost != null ? total - batchTotal + batchReportedCost : 0);
-    const excessiveTask = await tx.serpMonitorTask.findFirst({ where: { runId, costMicros: { gt: SERP_PRICE_PER_QUERY_MICROS } }, select: { id: true } });
+    const amendment=verifiedPriceReview(run);
+    const excessiveTask = await tx.serpMonitorTask.findFirst({ where: amendment ? {runId, OR:[
+      {id:{in:amendment.paidIds},costMicros:{gt:6600}},
+      {id:{notIn:amendment.paidIds},costMicros:{gt:SERP_PRICE_PER_QUERY_MICROS}}
+    ]}:{ runId, costMicros: { gt: SERP_PRICE_PER_QUERY_MICROS } }, select: { id: true } });
     if (excessiveTask || observed > run.reservedCostMicros || (batchIds && batchReportedCost != null && batchReportedCost > batchIds.length * SERP_PRICE_PER_QUERY_MICROS) || run.errorCode?.startsWith("COST_")) {
       // Keep every accepted provider ID available for free retrieval. Preserve
       // the original reservation, raising it if the already-paid receipt is
@@ -616,6 +634,15 @@ export async function resumeGrowthCollectionRun(runId:string,options:{allowSubmi
     paidRequests+=submitted;if(!submitted)break;
     // Keep durable provider receipts moving without repeating a paid POST.
     await resumeSerpMonitorRun(runId,{deadline:options.deadline,allowSubmit:false,pollLimit:40});
+  }
+  if(!options.allowSubmit&&runId===correctedRun&&options.deadline){
+    // Only free task_get calls. Never reserve work here or retry a paid POST.
+    for(let i=0;i<12&&hasTime(options.deadline,45000);i++){
+      const before=await prisma.serpMonitorTask.count({where:{runId,state:"QUEUED"}});
+      if(!before)break;
+      const next=await resumeSerpMonitorRun(runId,{deadline:options.deadline,allowSubmit:false,pollLimit:40});
+      if(next.errorCode?.startsWith("ACCOUNT_")||(next.taskCounts.QUEUED??0)>=before)break;
+    }
   }
   return {...await runDto(await finalizeRun(runId)),paidRequests};
 }
