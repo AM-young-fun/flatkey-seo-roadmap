@@ -2,6 +2,8 @@ import { keywordPageRankKey } from "@/lib/keyword-page-ranking";
 import { analyticsLocalPreview, authorizeAnalyticsRead, privateAnalyticsHeaders as headers } from "@/lib/seo-analytics-access";
 import { authorizeSavedRankingCoverage } from "@/lib/services/ranking-coverage-access";
 import { analyticsKinds, analyticsObservationSchema, analyticsStorageKind, analyticsView, landingTrafficDays, observedPageUrls, pageDailyView, pageQueryView, rangeDays, safeAnalyticsUrl } from "@/lib/seo-analytics";
+import { browserGscRows, mergeBrowserGscEvidence, readBrowserGscEvidence } from "@/lib/browser-gsc-evidence";
+import { loadPanel } from "@/lib/services/platform-panels";
 import { readAnalyticsEvidence } from "@/lib/seo-analytics-files";
 import { pageGroupChanges } from "@/lib/seo-page-group-changes";
 import { weeklyAcquisitionRanges } from "@/lib/seo-acquisition-period";
@@ -173,7 +175,14 @@ export async function GET(request: Request) {
         ...row, ranking: bindings[index] ? ranks.get(keywordPageRankKey(bindings[index]!)) ?? null : null,
       })), rankPartial: partial }, { headers });
     }
-    const rows = await readObservations();
+    let rows = await readObservations();
+    if (siteSummary && country === "all" && rows.filter(r=>r.kind==="gsc-site" && r.complete).length < rangeDays(range).length) {
+      const mounted = await loadPanel("knowledge",local).catch(()=>null);
+      const extra = mounted?.browserGsc ? browserGscRows(mounted.browserGsc) : await readBrowserGscEvidence();
+      const supplement = extra.filter(item => item.date >= range.start && item.date <= range.end &&
+        clusterDomainForProperty(item.property) === site?.domain);
+      rows = mergeBrowserGscEvidence(rows, supplement);
+    }
     if (requestedModule !== null) return Response.json({ ...overviewModuleAnalytics(range, module, rows), country, site: site?.domain ?? "flatkey.ai" }, { headers });
     if (site && !pageQueries && !urls.length && !allPages) {
       const view = analyticsView(range, [], rows);

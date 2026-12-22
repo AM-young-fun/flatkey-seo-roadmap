@@ -8,7 +8,7 @@ import { readAnalyticsEvidence } from "@/lib/seo-analytics-files";
 import { analyticsStorageKind, analyticsObservationSchema, type AnalyticsObservation } from "@/lib/seo-analytics";
 import { readAcquisitionPeriods } from "@/lib/services/seo-acquisition-period";
 import { prisma } from "@/lib/prisma";
-import { mergeBrowserGscEvidence, readBrowserGscEvidence } from "@/lib/browser-gsc-evidence";
+import { browserGscRows, mergeBrowserGscEvidence, readBrowserGscEvidence } from "@/lib/browser-gsc-evidence";
 
 export const dynamic = "force-dynamic";
 const kinds = ["ga4-site","gsc-site"] as const;
@@ -53,7 +53,10 @@ export async function GET(request: Request) {
       plans.value?.workflow as {weeks?:ClusterPlan[]; day?:string; planStatus?:string} | undefined : undefined;
     const plan = workflow?.day === period.today && workflow.planStatus === "verified"
       ? workflow.weeks?.find(w=>w.start===period.start) : undefined;
-    const report = clusterWeek(period,evidence.status === "fulfilled" ? evidence.value : [], plan,
+    const dashboard = plans.status === "fulfilled" ? plans.value : null;
+    const fromBrowser = interval ? browserGscRows(dashboard?.browserGsc).filter(r =>
+      r.date >= interval.previous.start && r.date <= interval.current.end && clusterDomainForProperty(r.property)) : [];
+    const report = clusterWeek(period,mergeBrowserGscEvidence(evidence.status === "fulfilled" ? evidence.value : [], fromBrowser), plan,
       acquisitions.status === "fulfilled" ? acquisitions.value.flat() : [],
       plans.status === "fulfilled" ? plans.value : null);
     return Response.json(report,{headers:workflowHeaders});

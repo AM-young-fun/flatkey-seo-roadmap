@@ -11,6 +11,9 @@ import argparse
 import csv
 import hashlib
 import json
+import math
+import os
+import re
 from datetime import date, datetime, timezone
 from pathlib import Path
 from zipfile import ZipFile
@@ -44,13 +47,21 @@ def report(path: Path, domain: str, finalized_through: date) -> tuple[list[dict]
     if filters.get("搜索类型", filters.get("Search type")) not in ("网页（基于文本）", "Web"):
         raise ValueError(f"non-Web search type in {path}")
     dates = [date.fromisoformat(row[0]) for row in chart[1:] if row and row[0]]
-    if not dates or filters.get("日期", filters.get("Date", "")).replace("年", "-") is None:
-        raise ValueError(f"empty chart in {path}")
+    period = filters.get("日期", filters.get("Date", "")).strip()
+    if not dates or len(dates) != len(set(dates)) or not period:
+        raise ValueError(f"empty or duplicate dates in {path}")
+    if set(filters) - {"搜索类型", "日期", "Search type", "Date"}:
+        raise ValueError(f"filtered reports cannot be used for site totals: {path}")
+    bounds = re.findall(r"(\d{4})[年-](\d{1,2})[月-](\d{1,2})日?", period)
+    if bounds and [date(*map(int, part)) for part in bounds] != [min(dates),max(dates)]:
+        raise ValueError(f"date filter does not match chart in {path}")
     observed = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     rows = []
     for raw in chart[1:]:
-        if len(raw) != 5 or not raw[0]:
-            continue
+        if len(raw) != 5 or not raw[0] or int(raw[1]) < 0 or int(raw[2]) < 0:
+            raise ValueError(f"invalid site metrics in {path}")
+        if raw[4] and (not math.isfinite(float(raw[4])) or float(raw[4]) < 0):
+            raise ValueError(f"invalid position in {path}")
         day = date.fromisoformat(raw[0])
         rows.append({
             "kind": "gsc-site", "date": day.isoformat(), "observedAt": observed,
@@ -84,7 +95,9 @@ def main() -> None:
                "finalizedThrough": args.finalized_through.isoformat(), "archives": archives,
                "observations": observations}
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    with open(os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as output:
+        json.dump(payload, output, ensure_ascii=False, indent=2)
+        output.write("\n")
     print(json.dumps({"sites": len(archives), "observations": len(observations), "output": str(args.output)}, ensure_ascii=False))
 
 

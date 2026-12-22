@@ -1,79 +1,47 @@
 import { PageHeader } from "@/components/PageHeader";
 import styles from "./DailySeoWorkItems.module.css";
 
-const workItems = [
-  {
-    title: "数据抓取",
-    label: "数据",
-    detail: "通过已登录的 Google Search Console 和 GA4 浏览器页面读取站点数据。保留属性、日期范围、来源时区、导出文件和完整性，缺失值保持未知。",
-  },
-  {
-    title: "平台数据核验",
-    label: "数据",
-    detail: "核对六站自然搜索、自然会话、展示、排名和注册口径。区分完整、部分、待核和真实零值，不能用缺失行补零。",
-  },
-  {
-    title: "SEO 自循环",
-    label: "循环",
-    detail: "运行关键词日检、博客热度、历史词、平台同步、周计划读取、回复证据和质量同步。发现部分退出时继续完成可独立处理的步骤并保存回执。",
-  },
-  {
-    title: "任务排期",
-    label: "计划",
-    detail: "读取当前排期、容量、原任务 ID、证据状态和重复候选。Token/API 文章优先，GPU 文章控制在 Flatkey 每周 3 篇，GPU 主力安排到 ModelFit。",
-  },
-  {
-    title: "博客制作",
-    label: "内容",
-    detail: "按原订单制作 en-US、es-ES 和 pt-BR 私稿。先用 Flatkey CLI 的可用模型，缺型号时用已核实的官方资料补齐事实。旧稿不计入新排期，发布保持独立审核和用户暂停状态。",
-  },
-  {
-    title: "模型详情优化",
-    label: "产品",
-    detail: "核对公开模型目录、官方文档、价格、能力和限制，优先复用现有模型详情 MCP。只修改原 URL 的已核版本，保留版本、事实来源和回读。",
-  },
-  {
-    title: "关键词与排名",
-    label: "搜索",
-    detail: "按站点、原词、国家、语种和落点核对 GSC 与已有排名证据。保留原始查询文本和证据日期，不把标题或翻译词当作搜索证据。",
-  },
-  {
-    title: "外链发现与复核",
-    label: "外链",
-    detail: "通过已登录 Ahrefs 网页核对精确 URL、来源上下文、发布方、链接属性、站方规则和历史状态。达到报表体量阈值的报告直接跳过，不新增付费查询或外联。",
-  },
-  {
-    title: "410 废弃复核",
-    label: "生命周期",
-    detail: "核对完整 60 天无流量条件、外链和站内链接。符合条件的精确地址返回 410，同时清理 sitemap、hreflang、RSS、导航和相关链接，不把内部入口当保护理由。",
-  },
-  {
-    title: "技术索引与页面验收",
-    label: "技术",
-    detail: "检查 canonical、sitemap、301、404/410、语言链接、桌面和移动端呈现。只在对应 staging 版本验证后进入生产流程，保留可复现的回归证据。",
-  },
-  {
-    title: "质量审查与回执",
-    label: "质量",
-    detail: "对准确版本做独立事实、意图、链接、图片和格式审查。低于质量门槛或证据不足就保留原版本，写入私有回执、哈希、阻塞原因和下一步。",
-  },
+export const metadata = { title: "每日SEO工作事项详细 · Flatkey SEO" };
+
+const groups = [
+  ["每日巡检", [
+    ["数据抓取","每天 11:00","从浏览器读取六个站点的 Search Console 和 GA4 报表，核对站点、页面、国家、时区和数据定稿日期。缺失值单独标记。"],
+    ["关键词与排名","每天 11:00","按搜索原词、语言、市场和落地页对比点击、展示和排名，检查历史词变化和热门博客。"],
+    ["SEO 自循环","每天 11:00","检查重复页面和待办，核对周计划与执行结果，更新平台后逐项读回。发现数据缺口时追查来源。"],
+    ["301合并与回查","每天 11:00","核实旧链接能否一次跳转到同语种目标页。合并后第 7、14、28 天回查收录和流量。"],
+    ["410废弃","每天 11:00","核对完整 60 天的数据。符合废弃条件的链接按精确路径处理，再检查生产状态、站点地图和内链。数据缺失时继续核查。"],
+  ]],
+  ["工作日制作与验收", [
+    ["文章选题与资料核验","工作日 10:15、14:15","优先写 Token，保留 API 选题。Flatkey 每周最多 3 篇 GPU 文章，含改写，主要 GPU 内容由 ModelFit 承担。GPU 只用官方资料，Flatkey CLI 缺少的型号也查官方资料。"],
+    ["博客制作","工作日 10:15、14:15","美国英语、西班牙西语和巴西葡语各安排 1 篇常规新稿、2 篇热点或模型新稿、2 篇原址改写。两轮共用当天名额，当前只制作私稿。"],
+    ["模型优化与工具研究","工作日 10:15、12:15、16:15、20:15","核对新模型、版本、官方价格、限制和可用性，评估工具需求。通过模型详情 MCP 读取原页面及版本，核验优化结果。"],
+    ["提示词素材验收","工作日 10:30","检查素材来源、授权、完整输入与输出版本。验收完成后保留记录，不自动导入。"],
+    ["外链发现","工作日 10:35","用浏览器核实 Ahrefs 精确网址报告和引用原文。单份报告达到 500 行即跳过，其余按来源和发布方去重。"],
+    ["外链跟进","工作日 10:50","核对已有联系的回复、链接去向和属性，记录待补材料，避免重复联系。"],
+    ["质量审查与链接验收","工作日 19:30","按准确稿件版本和依据独立审查，至少 90 分才通过。检查链接、桌面和手机展示。博客仍暂停发布。"],
+  ]],
+  ["选题、排期与复盘", [
+    ["关键词与缺口选题","周三 15:00","核查当地搜索原词、现有页面与独立意图。Ahrefs 热门页面或内容缺口报告单份达到 3,000 行即跳过。"],
+    ["增长复盘","周四 14:20","比较相同长度的统计周期，查看搜索表现、自然会话和注册变化，确认两期数据的覆盖范围。"],
+    ["任务排期","周四 16:30、17:30","按周五到次周四编排，只占用项目工作日。核对原单、剩余名额和已有网址，区分新稿与改写，避免重复排期。"],
+    ["月度规则复核","每月 10:45","复查数据来源、市场覆盖、选题规则和未补齐的证据，确认哪些结果可以用于下轮决策。"],
+  ]],
 ] as const;
 
 export default function DailySeoWorkItemsPage() {
   return <main className={styles.shell}>
-    <PageHeader active="daily-seo-work-items" />
+    <PageHeader active="daily-seo-work-items"/>
     <div className={styles.page}>
       <header className={styles.heading}>
-        <p className={styles.eyebrow}>FLATKEY SEO · WORK TYPES</p>
         <h1>每日SEO工作事项详细</h1>
-        <p>这里展示固定的任务类型和完成要求，不记录具体日期，也不替代任务回执。</p>
+        <p>以下均为北京时间。工作日按项目日历执行，每日巡检包含周末和节假日。</p>
       </header>
-      <section className={styles.grid} aria-label="SEO 工作事项列表">
-        {workItems.map(item => <details className={styles.item} key={item.title}>
-          <summary><span className={styles.label}>{item.label}</span><strong>{item.title}</strong><span className={styles.chevron}>+</span></summary>
-          <p>{item.detail}</p>
-        </details>)}
-      </section>
+      {groups.map(([group,tasks])=><section key={group} aria-label={group} className={styles.group}>
+        <h2>{group}</h2>
+        <ul>{tasks.map(([title,time,detail])=><li key={title}>
+          <h3>{title}</h3><span>{time}</span><p>{detail}</p>
+        </li>)}</ul>
+      </section>)}
     </div>
   </main>;
 }
