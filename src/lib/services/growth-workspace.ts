@@ -258,16 +258,20 @@ export function loadGrowthDashboardWorkspace(localPreview = false, now = new Dat
 export function loadGrowthCollectionWorkspace(localPreview = false, now = new Date()) {
   return readGrowthWorkspace(localPreview, now, undefined, { view: "collection" });
 }
-async function loadGrowthCollectionHistory(localPreview: boolean): Promise<DashboardHistory> {
+async function loadGrowthHistoricalInputs(localPreview: boolean, full: boolean): Promise<DashboardHistory> {
   if (localPreview) return loadWorkflowSnapshot({ allHistory: true }, true);
+  // The full workflow API builds agendas, approvals and run summaries too.
+  // Growth only uses the original task and publication records.
   const rows = await prisma.seoWorkflowRecord.findMany({
     where: { kind: { in: ["task", "publication"] } },
     select: { kind: true, payload: true }, orderBy: { updatedAt: "desc" },
   });
-  return {
-    tasks: rows.flatMap(row => row.kind === "task" && !object(row.payload).deletedAt ? [row.payload as unknown as DashboardHistory["tasks"][number]] : []),
-    publications: rows.flatMap(row => row.kind === "publication" && ["published", "verified"].includes(String(object(row.payload).status)) ? [row.payload as unknown as DashboardHistory["publications"][number]] : []),
-  };
+  const tasks = rows.flatMap(row => row.kind === "task" && !object(row.payload).deletedAt ? [row.payload as unknown as DashboardHistory["tasks"][number]] : []);
+  const publications = rows.flatMap(row => row.kind === "publication" && (full || ["published", "verified"].includes(String(object(row.payload).status))) ? [row.payload as unknown as DashboardHistory["publications"][number]] : []);
+  return full ? {
+    tasks: tasks.sort((a, b) => a.dueAt.localeCompare(b.dueAt)),
+    publications: publications.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)),
+  } : { tasks, publications };
 }
 
 /** Keep all saved rank sources and original page/task links for the catalog. */
@@ -351,18 +355,12 @@ async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSit
   const db = transaction?.db ?? prisma;
   const goalSites = GROWTH_SITES.filter(site => site.keywordGoals).map(site => site.domain);
   const dashboard = view === "dashboard", collection = view === "collection";
-  const keywordCore = view === "full"
-    ? Promise.all([
-        db.topic.findMany({ select: { id: true, text: true, active: true, parentId: true, childEdges: { select: { parentId: true } }, sites: { select: { siteDomain: true } } } }),
-        db.siteKeyword.findMany({ where: { siteDomain: { in: goalSites } }, select: { siteDomain: true, keywordId: true, active: true, topicId: true, pool: true, origin: true, targetUrls: true, mappingStatus: true, sourceUrl: true,
-          topicAssignments: { select: { topicId: true } }, keyword: { select: { text: true, active: true } } } }),
-      ]).then(([topics, members]) => ({ topics, members }))
-    : timedRead("keyword-core", () => readGrowthCore(db, goalSites));
+  const keywordCore = timedRead("keyword-core", () => readGrowthCore(db, goalSites));
   const [{ topics, members }, assignments, inventory, workflow, savedSites, planRows, quarterRow, membershipAudit, optional, humanLanguages] = await Promise.all([
     keywordCore,
     db.keywordSourceRow.findMany({ where: { siteDomain: { in: goalSites }, sourceId: MARKET_ASSIGNMENT_SOURCE_ID }, select: { siteDomain: true, rowKey: true, snapshot: true } }),
     db.seoPageInventory.findMany({ select: { url: true, lastSeen: true } }),
-    transaction?.workflow ?? timedRead("workflow", () => collection ? loadGrowthCollectionHistory(localPreview) : view === "full" ? loadWorkflowSnapshot({ allHistory: true }, localPreview) : loadGrowthDashboardHistory(localPreview)),
+    transaction?.workflow ?? timedRead("workflow", () => collection || view === "full" ? loadGrowthHistoricalInputs(localPreview, view === "full") : loadGrowthDashboardHistory(localPreview)),
     db.seoSite.findMany({ select: { domain: true, active: true, ga4PropertyId: true } }),
     db.seoWorkflowRecord.findMany({where:{kind:"plan",status:{in:["scheduled","reviewed"]}},select:{recordId:true,status:true,payload:true}}),
     db.seoWorkflowRecord.findUnique({ where: { key: "growth-strategy:2026-close" }, select: { payload: true } }),
@@ -383,8 +381,10 @@ async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSit
     if (dashboard && index > 0) return;
     sources.push({ name: dashboard ? "最近14天的已存SERP" : names[index], available: result.status === "fulfilled", reason: result.status === "rejected" ? "来源读取失败；未补采、未将缺项填0" : null });
     if (result.status !== "fulfilled") return;
-    if (index < 2) ranks.push(...result.value as GrowthRankEvidence[]);
-    else for (const row of result.value as { keywordId: string; keyword: { text: string }; siteDomain: string; region: string; source: string; rank: number | null; url: string; dataUpdatedAt: Date | null }[]) {
+    if (index < 2) {
+      // Complete archives can contain more rows than V8 accepts as function arguments.
+      for (const row of result.value as GrowthRankEvidence[]) ranks.push(row);
+    } else for (const row of result.value as { keywordId: string; keyword: { text: string }; siteDomain: string; region: string; source: string; rank: number | null; url: string; dataUpdatedAt: Date | null }[]) {
       if (!row.siteDomain || !growthPublicUrl(row.url, row.siteDomain)) continue;
       ranks.push({ site: row.siteDomain, keywordId: row.keywordId, keyword: row.keyword.text, country: row.region, language: languageFor(row.region), rank: row.rank, url: row.url,
         source: /gsc|google_search_console/i.test(row.source) ? "gsc" : "database", checkedAt: date(row.dataUpdatedAt), exact: true, complete: false });
