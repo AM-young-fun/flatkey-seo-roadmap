@@ -1,15 +1,10 @@
 // Read-only, finalized GSC Web evidence for pending post-publication checks.
 const fs = require('node:fs');
 const path = require('node:path');
-const { setTimeout: sleep } = require('node:timers/promises');
-
+const browser = require('../../scripts/seo-loop/browser-source.cjs');
 const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(new Date());
-const dayDirectory = path.join(__dirname,'data',today);
-const loopDirectory = path.resolve(dayDirectory, '../..');
-const localDirectory = path.dirname(loopDirectory);
-const runtime = path.join(localDirectory, 'seo-local-collector-runtime');
+const dayDirectory = path.resolve(__dirname,'../../.local/seo-rank-loop/data',today);
 const property = 'sc-domain:flatkey.ai';
-const endpoint = 'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(property) + '/searchAnalytics/query';
 const markets = { US: 'usa', ES: 'esp' };
 const output = path.join(dayDirectory, 'foundation', 'growth', 'release-gsc-targeted.json');
 
@@ -40,27 +35,11 @@ function select(gapReport) {
   return targets;
 }
 
-async function query(token, request) {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const response = await fetch(endpoint, { method: 'POST', redirect: 'error',
-        signal: AbortSignal.timeout(20000), headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-        body: JSON.stringify(request) });
-      if (!response.ok) {
-        await response.body?.cancel();
-        if (attempt < 2 && [429, 500, 502, 503, 504].includes(response.status)) {
-          await sleep(800 * 2 ** attempt);
-          continue;
-        }
-        return { request, status: 'http-error', code: response.status };
-      }
-      const result = await response.json();
-      return { request, status: 'ok', result };
-    } catch (error) {
-      const code = error.cause?.code ?? error.name;
-      if (attempt === 2) return { request, status: 'transport-error', code };
-      await sleep(800 * 2 ** attempt);
-    }
+async function query(request) {
+  try {
+    return {request,status:'ok',result:browser.gsc(property,request)};
+  } catch(error) {
+    return {request,status:'unavailable',code:error.message==='missing_browser_export'?error.message:'browser_scope_unverified'};
   }
 }
 
@@ -97,17 +76,13 @@ async function main() {
   if(gaps.length||site!==property||end>cutoff||cutoff>shift(la,-1)||cutoff<shift(la,-2))throw Error('invalid_gsc_dates');
   const targets = select(gapReport);
   const checkedAt = new Date().toISOString();
-  const receipt = { schemaVersion: 1, property, source: 'Google Search Console Search Analytics',
+  const receipt = { schemaVersion: 1, property, source: 'Google Search Console Search Analytics', collection:'browser-export',
     day: gapReport.day, checkedAt, timeZone: 'America/Los_Angeles', cutoff: gapReport.cutoff, status: 'started', targets: [] };
   try {
     if (targets.length) {
-      process.env.SEO_GOOGLE_SERVICE_ACCOUNT_JSON = fs.readFileSync(path.join(localDirectory, 'google/flatkey-seo-reader.json'), 'utf8');
-      require(path.join(runtime, 'scripts/server-seo-report-scalars.cjs')).bootstrap();
-      const { getGoogleReadAccessToken } = require(path.join(runtime, 'src/lib/google-read-auth.ts'));
-      const token = await getGoogleReadAccessToken('https://www.googleapis.com/auth/webmasters.readonly');
       const startDate = targets.map(target => target.start).sort()[0];
       const endDate = targets.map(target => target.end).sort().at(-1);
-      receipt.coverage = await query(token, { startDate, endDate, dimensions: ['date'], rowLimit: 1000,
+      receipt.coverage = await query({ startDate, endDate, dimensions: ['date'], rowLimit: 1000,
         type: 'web', dataState: 'final', aggregationType: 'byProperty' });
       const jobs = new Map();
       for (const target of targets) {
@@ -125,8 +100,8 @@ async function main() {
           const { scope, market, keyword, url, days, start, beforeEnd, afterStart, end } = target;
           const read = { scope, market, keyword, url, days, references };
           for (const [name, from, to] of [['before', start, beforeEnd], ['after', afterStart, end]]) {
-            read[name] = { daily: await query(token, requestFor(target, from, to, true)),
-              aggregate: await query(token, requestFor(target, from, to, false)) };
+            read[name] = { daily: await query(requestFor(target, from, to, true)),
+              aggregate: await query(requestFor(target, from, to, false)) };
           }
           readings[index] = read;
         }
@@ -140,7 +115,11 @@ async function main() {
     receipt.status = 'unavailable';
     receipt.code = error.code ?? error.name;
   }
-  save(receipt);
+  if(receipt.status!=='read' && fs.existsSync(output) &&
+      JSON.parse(fs.readFileSync(output)).status==='read') {
+    const hash=require('node:crypto').createHash('sha256').update(JSON.stringify(receipt)).digest('hex');
+    fs.writeFileSync(output.replace('.json','-partial-'+hash+'.json'),JSON.stringify(receipt),{flag:'wx',mode:0o600});
+  } else save(receipt);
   console.log(JSON.stringify({ status: receipt.status, code: receipt.code, targets: receipt.targets.length, checkedAt }));
   if (receipt.status !== 'read') process.exitCode = 1;
 }

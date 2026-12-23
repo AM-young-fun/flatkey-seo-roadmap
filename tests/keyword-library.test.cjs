@@ -318,6 +318,57 @@ const published=(id,extra={})=>({id:"pub-"+id,taskId:id,keyword:id,kind:"source_
  country:"US",language:"en",pageUrl:"https://flatkey.ai/blog/"+id,contentVersion:"v1",
  status:"verified",publishedAt:"2024-06-01T00:00:00Z",verifiedAt:"2024-06-01T00:01:00Z",...extra});
 
+test("explicit cancellation suppresses a planned task without suppressing verified publication or inventory",()=>{
+ const id="seo-20261210-flatkey-br-api-de-busca-do-google-dados-serp",keyword="api de busca do google";
+ const url="https://flatkey.ai/pt/tools/google-search-api";
+ const task=job(id,{title:"【用户已取消】巴西葡语产品页：获取谷歌搜索结果并完成首次调用",keyword,kind:"landing",pageType:"tool",
+   source:"human",status:"review_pending",country:"BR",language:"pt-BR",pageUrl:url,contentVersion:"v10",dueAt:"2026-12-04T11:45:00+08:00"});
+ const catalog={...target,keyword,taskIds:[id],plannedUrls:[url],pageState:"planned"};
+ const inputs={targets:[catalog],asOf:date,plans:[schedule("2026-12-04",[id])]};
+ const before=JSON.stringify(task);
+ const data=buildLibrary([],inputs,{tasks:[task]});
+ assert.equal(active(data,"planWeek=2026-12-04&stage=pending").matched,0);
+ assert.equal(active(data,"collection=overdue").matched,0);
+ const detail=active(data,"collection=history&entry="+data.terms[0].id).detail;
+ assert.equal(active(data,"collection=candidates").matched,0);
+ assert.equal(active(data,"collection=history").stageCounts.pending,0);
+ assert.equal(detail.stage,"cancelled");
+ assert.deepEqual(detail.boundPages,[]);
+ assert.equal(detail.bindings[0].taskId,id);
+ assert.equal(detail.bindings[0].date,"2026-12-04");
+ assert.equal(detail.bindings[0].state,"用户已取消");
+ const live=published(id,{keyword,kind:"landing",country:"BR",language:"pt-BR",pageUrl:url});
+ const made=buildLibrary([],inputs,{tasks:[task],publications:[live]});
+ assert.equal(active(made,"stage=made").rows[0].delivery,"published");
+ const inventory={...catalog,membership:"formal",keywordId:"known",pageState:"published",maintenancePublishedUrls:[url],publishedUrls:[url]};
+ assert.equal(active(buildLibrary([],{...inputs,targets:[inventory]},{tasks:[task]}),"stage=made").matched,1);
+ assert.equal(active(buildLibrary([],inputs,{tasks:[{...task,title:"用户已取消？待核"}]}),"collection=overdue").matched,1);
+ assert.equal(JSON.stringify(task),before);
+});
+
+test("a carried bound order resolves to its task and actual week, including from the overdue collection",()=>{
+ const id="seo-20261221-flatkey-us-uncensored-llm-api-pricing-comparison", keyword="uncensored llm api";
+ const task=job(id,{keyword,dueAt:"2026-12-22T14:15:00+08:00"}), orderId="ed-3bb81e75df53d9d2d85a1b30";
+ const week="2026-12-18", carried="2026-12-25";
+ const order={id:orderId,taskId:id,date:"2026-12-22",keyword,pageUrl:task.pageUrl,country:"US",lane:"regular",state:"assigned"};
+ const build=(moved,stopped=false)=>{
+   const weeks=[{start:week,slots:[{order,taskId:id}],items:[{taskId:id,week,date:order.date,kind:"new",reason:""}]}];
+   if(moved)weeks.push({start:carried,slots:[{order:{...order,date:carried,carriedFrom:week},taskId:id}],
+     items:[{taskId:id,week:carried,date:carried,kind:"new",reason:""}]});
+   return buildLibrary([],{targets:[],asOf:date,plans:[schedule(week,[id])]},
+     {tasks:[stopped?{...task,title:"【用户已取消】原单"}:task],flatkeyWeeks:weeks});
+ };
+ for(const moved of [false,true]){
+   const data=build(moved), actual=moved?carried:week;
+   for(const query of ["planWeek="+actual+"&stage=pending","collection=overdue&planWeek=2027-01-01"]){
+     const detail=active(data,query+"&entry="+data.terms[0].id,"2027-01-04T03:00:00Z").detail;
+     assert.equal(detail.marker.orderId,orderId);
+     assert.deepEqual(detail.planRecord,{week:actual,id});
+   }
+ }
+ assert.equal(active(build(true,true),"planWeek="+carried).matched,0);
+});
+
 test("expired standalone and assigned stories stay in history, never in the active, overdue or candidate queues",t=>{
  const later="2026-12-23T03:00:00Z",start="2026-12-18",day="2026-12-21";
  t.mock.timers.enable({apis:["Date"],now:Date.parse(later)});
@@ -339,6 +390,7 @@ test("expired standalone and assigned stories stay in history, never in the acti
    assert.equal(detail.marker.expired,true);assert.equal(detail.marker.orderId,"ed-"+row.text);
    assert.equal(detail.evidence.length,1);assert.equal(detail.evidence[0].basis,"history");
    assert.equal(detail.evidence[0].taskId,row.text==="original"?task.id:"ed-"+row.text);
+   assert.deepEqual(detail.planRecord,{week:start,id:detail.evidence[0].taskId});
    assert.equal(detail.evidence[0].date,day);assert.equal(detail.evidence[0].originalWeek,start);
    assert.equal(detail.boundPages[0].planned,false);
    if(row.text==="held") {

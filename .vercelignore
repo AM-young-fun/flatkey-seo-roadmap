@@ -5,6 +5,7 @@
 .env.preview
 .env.development
 .vercel
+.local
 .next
 node_modules
 tsconfig.tsbuildinfo

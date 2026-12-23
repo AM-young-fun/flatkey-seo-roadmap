@@ -5,6 +5,7 @@ import { DailySeoWorkItems } from "./DailySeoWorkItems";
 import { useSeoRead } from "./useSeoAnalytics";
 import { lifecycleLists } from "@/lib/retirement-view";
 import { SeoAnchor } from "./SeoAnchor";
+import { ResearchTaskLink } from "./ResearchTaskLink";
 import Link from "@/components/AppLink";
 import { PageHeader } from "./PageHeader";
 import { UiSelect } from "./UiSelect";
@@ -83,7 +84,7 @@ function MarketNetwork({market}: {market?: Row}) {
     const t=byId.get(id);
     if(!t)return null;
     const params=new URLSearchParams({site:value(market?.siteDomain),q:value(t.query),country:value(t.country),mode:"research",exact:"1"});
-    return <p key={id}><Link href={"/library?"+params}><bdi>{value(t.query)}</bdi> · {value(t.country)}</Link> · {id}</p>;
+    return <p key={id}><Link href={"/library?"+params}><bdi>{value(t.query)}</bdi> · {value(t.country)}</Link> · <ResearchTaskLink id={id}/></p>;
   });
   const kinds: Record<string,string> = {"related-example":"相关示例","hub-article":"主题聚合页与文章","related-article":"相关文章","article-feature":"文章与功能页","repeat-record":"重复记录","multiple-gsc-pages":"同词多页","distinct-constraints":"需求条件不同","serp-overlap":"搜索结果重合","likely-duplicate-intent":"意图疑似重复","shared-target":"同一目标页"};
   if (!network.asOf) return <p className={s.empty}>缺少当日站点的关联分析。</p>;
@@ -196,7 +197,7 @@ export function Competitors({ data, initial, update }: { data: PlatformPanel; in
             <span>{value(item.metricDate).slice(0,10)}<small>{incomplete(item)?"有缺项":"指标齐全"}</small></span>
           </span></summary>
 
-          <p>指标日期 {value(item.metricDate)} · 复核日期 {value(item.reviewedAt).slice(0,10)} · {value(item.id)}</p>
+          <p>指标日期 {value(item.metricDate)} · 复核日期 {value(item.reviewedAt).slice(0,10)} · <ResearchTaskLink id={value(item.id)}/></p>
           <p>目标页 <External url={item.pageUrl}/> · {item.inSitemap===true?"站点地图已收录":item.inSitemap===false?"站点地图未列出":"缺少站点地图记录"}</p>
           <p>话题 {value(item.topicId)} · 冲突记录 {number(item.conflictCount)}</p>
           <div className={s.tabs}><Link href={"/library?" + library}>总词库原词</Link>

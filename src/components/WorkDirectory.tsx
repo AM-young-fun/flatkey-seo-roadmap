@@ -6,7 +6,7 @@ import {useEffect, useMemo, useState} from "react";
 import {useSearchParams} from "next/navigation";
 import {ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Filter, Search, X} from "lucide-react";
 import type {DirectoryData, DirectoryRow} from "@/lib/work-directory";
-import {directoryView, market, stageLabels, stageOf, targetLabel} from "@/lib/directory-view";
+import {directoryRecord, directoryView, market, stageLabels, stageOf, targetLabel} from "@/lib/directory-view";
 import {firstWeek} from "@/lib/weekly-board";
 import {shiftDay} from "@/lib/seo-date-range";
 import {PageHeader} from "./PageHeader";
@@ -96,8 +96,8 @@ function Detail({r,work}:{r:DirectoryRow;work:boolean}){
           <Link href={keywordHref(r.country,k)} prefetch={false}>查词库 <ArrowUpRight size={13}/></Link></>}
     </div>):<p>未绑定原词</p>}
     {links.map(([title,url])=>url&&<div className={s.binding} key={title}>
-      <small>{title!=="目标页面"?title:r.historicalTarget?"历史目标页 · 暂停新增":r.plannedTarget?"计划页 · 尚未验收":title}</small>
-      {title==="目标页面"&&r.plannedTarget?<code>{url}</code>:
+      <small>{title!=="目标页面"?title:r.cancelledTarget?"原定目标页":r.historicalTarget?"历史目标页 · 暂停新增":r.plannedTarget?"计划页 · 尚未验收":title}</small>
+      {title==="目标页面"&&(r.plannedTarget||r.cancelledTarget)?<code>{url}</code>:
         <SeoAnchor href={url} target="_blank" rel="noreferrer">{url} <ArrowUpRight size={13}/></SeoAnchor>}
     </div>)}
     <div className={s.actions}><Link href={"/competitors?"+new URLSearchParams({q:r.keyword||r.model||r.business})}>{l.competitors} ↗</Link></div>
@@ -165,11 +165,11 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
       <span>重写 <strong>{summary.refresh}</strong> / {summary.refreshTarget}</span>
       <span>{copy.research} <strong>{summary.research}</strong></span>
       <span>新工具 <strong>{summary.tool}</strong> / {toolCap}</span>
-      <span className={d.draft}>仅制稿</span>
+      <span className={d.draft}>{copy.release}</span>
       <span className={d.expand}>每日安排 <ChevronRight size={15}/></span>
     </summary>
     <div>
-      <p>{start} 至 {end} · 北京时间。{copy.daily} {copy.hold}</p><p>{l.sameDayNote}</p>
+      <p>{start} 至 {end} · 北京时间。{copy.daily} {copy.releaseScope}</p><p>{l.sameDayNote}</p>
       <p>全站每周最多新增 2 个独立工具。每个项目工作日各轮合计最多制作 1 个工具的 1 种语言页面，其他语种分批完成。多语种研究和监测照常进行。</p>
       {summary.topics&&<p>Token {summary.topics.Token} · API {summary.topics.API} · GPU {summary.topics.GPU} / 3 · 其他 {summary.topics.Other}
         {!!summary.gpuDeferred&&<> · GPU 暂缓 {summary.gpuDeferred}。Flatkey 每周最多 3 篇 GPU 文章，含改写，主要 GPU 内容由 ModelFit 承担。</>}</p>}
@@ -178,7 +178,8 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
         <tbody>{dates.map(date=><tr key={date}><th scope="row">{dayLabel(date)}</th>
           {targets.map(([country,language])=><td key={country}>
             {slots.filter(i=>i.country===country&&i.date===date).map(i=>{
-              const id=i.taskId||i.order?.id;
+              const id=i.order?.taskId||i.taskId||i.order?.id;
+              if(id&&plan.cancelledIds?.includes(id))return <span key={i.index}>用户已取消</span>;
               const kind=i.gpuDeferred?"GPU · 暂缓":i.order?l[channel(i.order)]:i.lane==="regular"?"常规":i.lane==="extra"?"热点 "+i.index:"重写 "+((i.index||0)-2);
               return id?<Link key={i.index} data-lane={i.order?channel(i.order):i.lane} prefetch={false} href={recordHref(id)}
                 title={i.order?.title} aria-label={[dayLabel(date),language,kind,i.order?.title].filter(Boolean).join(" ")}>
@@ -197,7 +198,7 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
       <span>新稿 <strong>{summary.new}</strong> / {summary.perKind}</span>
       <span>重写 <strong>{summary.refresh}</strong> / {summary.perKind}</span>
       <span>新工具 <strong>{summary.tool}</strong> / {toolCap}</span>
-      <span className={d.draft}>仅制稿</span>
+      <span className={d.draft}>历史排期</span>
       <span className={d.expand}>每日安排 <ChevronRight size={15}/></span>
     </summary>
     <div>
@@ -206,6 +207,7 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
         <tbody>{dates.map(date=><tr key={date}><th scope="row">{dayLabel(date)}</th>
           {targets.map(([country,language])=><td key={country}>{slots.filter(i=>i.country===country&&i.date===date).map(i=>{
             const kind=i.kind==="new"?"新稿":"重写";
+            if(i.taskId&&plan.cancelledIds?.includes(i.taskId))return <span key={kind}>用户已取消</span>;
             return i.taskId?<Link key={kind} prefetch={false} href={recordHref(i.taskId)}
               aria-label={dayLabel(date)+" "+language+" "+kind}>
               {kind} <ArrowUpRight size={12}/></Link>:<span key={kind}>{kind}待补</span>;
@@ -228,7 +230,7 @@ function Content({data,query}:{data:DirectoryData;query:string}) {
   const {path,tree,counts,active,rows,total}=useMemo(()=>directoryView(data,new URLSearchParams(query)),[data,query]);
   const pages=Math.max(1,Math.ceil(rows.length/pageSize));
   const page=Math.min(pages,Math.max(1,Math.floor(Number(p.get("index")))||1));
-  const selected=rows.find(r=>r.id===p.get("record"));
+  const selected=directoryRecord(rows,p.get("record"),work);
   const root=work?"全部工作":"全部外链";
   const label=work?"工作目录":"外链目录";
   const term=!work&&p.get("term");
@@ -275,6 +277,7 @@ function Content({data,query}:{data:DirectoryData;query:string}) {
             value={p.get("search")||""} onChange={event=>update({search:event.target.value},true)}/></label>
         </div>
       </div>
+      {work&&p.get("record")&&!selected&&<p role="status" className={s.warning}>当前周次和筛选条件下，无法唯一匹配这条原单。</p>}
       {!rows.length?<div className={s.loader}>没有符合条件的记录。<button className={s.textLink} onClick={()=>update(reset)}>重置筛选</button></div>:
         <Rows work={work} rows={rows.slice((page-1)*pageSize,page*pageSize)}/>}
       <div className={s.footer}><span>{fmt(rows.length)} 条记录</span>

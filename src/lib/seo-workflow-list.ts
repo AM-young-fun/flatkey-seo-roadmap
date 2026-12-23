@@ -1,4 +1,5 @@
 import { planningKeyword, isSeoKeywordWork } from "./seo-keyword-scope";
+import { userCancelled } from "./flatkey-target";
 import { groupApprovalPages, pendingTaskApproval } from "./seo-approval-display";
 import { dateInListRange, listDateRange, seoToday, validRange, type ListDatePreset } from "./seo-date-range";
 import { GROWTH_COUNTRIES, GROWTH_LANGUAGES } from "./seo-growth-markets";
@@ -46,6 +47,7 @@ export const workTaskStatusOptions = [
   { value: "rejected", label: "已拒绝" },
   { value: "failed", label: "失败" },
   { value: "completed", label: "已验收" },
+  { value: "cancelled", label: "用户已取消" },
 ];
 
 export function editorialTaskType(task: Pick<WorkflowTask, "kind" | "workClass" | "pageType" | "pageUrl" | "loopWork"> & {loopGroup?: LoopWork["group"]}) {
@@ -87,6 +89,12 @@ export function parseWorkflowWorkPageQuery(params: URLSearchParams) {
 // Original task-list rules run against the canonical snapshot. Their output is
 // presentation data and is never an input to an approval or write transaction.
 export function workTaskStatus(task: WorkflowTask, data?: Pick<WorkflowSnapshot, "approvals" | "publications" | "workWeek"> | null) {
+  if (userCancelled(task)) {
+    const completed = ["verified", "observing"].includes(task.status) || data?.publications.some(row =>
+      row.siteDomain === task.siteDomain && row.taskId === task.id && row.contentVersion === task.contentVersion &&
+      row.status === "verified" && !["translation", "backfill_translation"].includes(row.kind));
+    return completed ? "completed" : "cancelled";
+  }
   if (task.loopWork) return task.status === "verified" ? "completed" : task.status === "planned" ? "scheduled" : "accepted";
   const approvals = data?.approvals ?? [];
   const pending = pendingTaskApproval(task, approvals);
@@ -115,7 +123,7 @@ export function multilingualReviews(data: WorkflowSnapshot | null) {
     const pending = approval.items.filter(item => {
       const task = tasks.get(item.taskId);
       return data.workWeek?.activeApprovalItems[approval.id]?.includes(item.id)
-        && task?.siteDomain === approval.siteDomain && task.pageUrl === item.pageUrl && task.contentVersion === item.contentVersion
+        && task?.siteDomain === approval.siteDomain && !userCancelled(task) && task.pageUrl === item.pageUrl && task.contentVersion === item.contentVersion
         && approvalItemNeedsHuman(item, [task]) && approvalReviewReadiness(item).ready
         && workflowApprovalEffectiveItemStatus(approval, item.id, data.approvals) === "pending";
     });
@@ -150,6 +158,7 @@ export function workflowWorkPage(snapshot: WorkflowSnapshot, filter: NonNullable
   const list = workflowWorkList(snapshot);
   const range = listDateRange(filter.preset, seoToday(new Date(list.generatedAt)), filter.customRange, "work");
   const overdue = new Set(list.workWeek?.overdueTaskIds);
+  for (const task of list.tasks) if (userCancelled(task)) overdue.delete(task.id);
   const pendingRollback = new Set(list.workWeek?.pendingRollbackTaskIds);
   const outOfScope = new Set(snapshot.tasks.filter(t => isSeoKeywordWork(t, snapshot.publications)
     && !planningKeyword(t)).map(t => t.id));
@@ -165,7 +174,7 @@ export function workflowWorkPage(snapshot: WorkflowSnapshot, filter: NonNullable
   const rows = scoped.filter(task => {
     if ((filter.taskType !== "all" && editorialTaskType(task) !== filter.taskType)
       || !(filter.preset === "week" && overdue.has(task.id) || dateInListRange(task.dueAt, range))
-      || (filter.status !== "all" && (filter.status === "active" ? task.displayStatus === "completed" : task.displayStatus !== filter.status))
+      || (filter.status !== "all" && (filter.status === "active" ? task.displayStatus === "completed" || task.displayStatus === "cancelled" : task.displayStatus !== filter.status))
       || !signalMatches.has(task.id) && ![task.title, task.keyword, task.pageUrl, task.owner, task.review?.title].some(value => value?.toLowerCase().includes(query))) return false;
     if (!task.review) return true;
     if (seen.has(task.review.key)) return false;

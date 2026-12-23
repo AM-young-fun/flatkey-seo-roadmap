@@ -117,7 +117,7 @@ function readGa(data, request, zone) {
   if (!rows.length) return issue("no-row");
   const metrics = request.metrics.map(m => m.name);
   const dimension = request.dimensions[0]?.name;
-  if (data.kind !== "analyticsData#runReport" || !same(data.dimensionHeaders ?? [], request.dimensions) ||
+  if (!["analyticsData#runReport","ga4-browser-table"].includes(data.kind) || !same(data.dimensionHeaders ?? [], request.dimensions) ||
       !same(data.metricHeaders, metrics.map(name => ({ name, type: "TYPE_INTEGER" })))) return issue("schema");
   const allowed = dimension && request.dimensionFilter.andGroup.expressions
     .find(x => x.filter.fieldName === dimension).filter.inListFilter.values;
@@ -139,7 +139,7 @@ function aggregateOnly(data, request) {
   const fields = ["kind", "metadata", "dimensionHeaders", "metricHeaders", "rowCount", "rows"];
   const fieldsOnly = (value, keys) => value && typeof value === "object" && !Array.isArray(value) &&
     Object.keys(value).every(key => keys.includes(key));
-  if (!fieldsOnly(data, fields) || data.kind !== "analyticsData#runReport" ||
+  if (!fieldsOnly(data, fields) || !["analyticsData#runReport","ga4-browser-table"].includes(data.kind) ||
       !fieldsOnly(data.metadata, ["currencyCode", "timeZone", "subjectToThresholding", "dataLossFromOtherRow"]) ||
       ["subjectToThresholding", "dataLossFromOtherRow"].some(key => data.metadata[key] !== undefined && data.metadata[key] !== false) ||
       (data.metadata.currencyCode !== undefined && !/^[A-Z]{3}$/.test(data.metadata.currencyCode)) ||
@@ -295,7 +295,9 @@ function buildClusterAttribution(input = {}) {
     let status;
     if (!row) status = "missing";
     else if (row.kind !== def.kind || row.property !== def.property || !same(def.request, row.request)) status = "scope";
-    else if (row.status !== 200) status = "unavailable";
+    else if (row.data?.kind==="ga4-browser-table" ?
+        (def.kind!=="ga4" || row.status!=="browser-observed" || !/^[a-f0-9]{64}$/.test(row.sourceHash) ||
+          !aggregateOnly(row.data,def.request)) : row.status !== 200) status = "unavailable";
     else if (!isoTime(row.observedAt) || day(row.observedAt, BJ) > asOf ||
         (def.kind !== "inspection" && day(row.observedAt, zone) <= end)) status = "date";
     if (status) { coverage[key] = status; continue; }

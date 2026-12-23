@@ -152,7 +152,7 @@ function detail(t: Term,active:boolean) {
   const ranks = [...source?.ranks||[]].sort((a,b)=>Date.parse(b.checkedAt)-Date.parse(a.checkedAt));
   const related=new Set([...(source?.planned||[]),...(source?.delivered||[])]);
   for (const url of bound) related.delete(url);
-  return { ...visibleSeries(t), pages, boundPages:[...bound].map(targetInfo), related:[...related].map(targetInfo),
+  return { ...visibleSeries(t), planRecord:t.planRecord, pages, boundPages:[...bound].map(targetInfo), related:[...related].map(targetInfo),
     research:t.research?.map(({pageUrl,relatedPages,...item})=>({...item,
       page:pageUrl?urlInfo(pageUrl):null,related:relatedPages.map(urlInfo)}))||[],
     evidence:active?(source?.evidence||[]).map(p=>({...p,url:urlInfo(p.url).url})):[],
@@ -181,7 +181,7 @@ function destinations(t: Term, rows: DirectoryRow[]) {
 // A suggestion is backed by an observed query in the same site, market,
 // topic and intent. Never copy its metrics into the candidate or assign a slot.
 function researchCandidates(data:Library, now:Date) {
-  const candidates=data.terms.filter(t=>t.source?.catalog && !t.source.evidence.length || progress(t)==="research");
+  const candidates=data.terms.filter(t=>t.stage!=="cancelled" && t.source?.catalog && !t.source.evidence.length || progress(t)==="research");
   const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"}).format(now);
   if (!data.end || data.end<shiftDay(today,-3) || data.end>=today || data.missing.length) return candidates;
   const strongest=new Map<string,NonNullable<Term["priority"]>>();
@@ -276,14 +276,14 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
       for(const state of states)linkCounts[state]++;
     return states.has(linkFilter);
   }):searched;
-  const stageCounts={all:0,pending:0,made:0,discovered:0};
+  const stageCounts:{all:number;pending:number;made:number;discovered:number;cancelled?:number}={all:0,pending:0,made:0,discovered:0};
   const counts = Object.fromEntries(statusKeys.map(k=>[k,0])) as Record<Filter,number>;
   let selected=0;
   const filtered=terms.filter(t=>{
     if (!inPath(t)) return false;
     const fs=flags(t);
     const match=f.status==="all" || fs[f.status];
-    if (match) { stageCounts.all++; stageCounts[t.stage]++; }
+    if (match) { stageCounts.all++; stageCounts[t.stage]=(stageCounts[t.stage]||0)+1; }
     if (!atStage(t)) return false;
     selected++;
     for (const key of statusKeys) if (fs[key]) counts[key]++;

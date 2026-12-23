@@ -62,6 +62,22 @@ test("platform snapshot API never fabricates records",()=>{
  assert.match(route,/status: ?"absent"/);assert.match(route,/localPreview/);
 });
 
+test("competitor rows and related findings link only validated original task identifiers",()=>{
+ require("./register-ui-modules.cjs");
+ require.extensions[".css"]=m=>{m.exports={};};
+ const {Competitors}=require("../src/components/PlatformKnowledgePage.tsx");
+ const {renderToStaticMarkup}=require("react-dom/server"),{createElement}=require("react");
+ const id="seo-20261202-flatkey-us-llm-fine-tuning-release-checklist",query="llm fine tuning best practices";
+ const items=[id,"a:b","..","external/page","—"].map(id=>({id,query,country:"US"}));
+ const initial={site:"flatkey.ai",country:"US",q:query,tab:""};
+ const network={asOf:"2026-12-23",cases:[{ids:[id]}],suggestions:[{ids:[id]}]};
+ const data={research:[{siteDomain:initial.site,network,items}]};
+ const html=renderToStaticMarkup(createElement(Competitors,{initial,data}));
+ assert.equal(html.split('href="/work/'+id+'"').length-1,3);
+ assert.match(html,/href="\/work\/a%3Ab"/);
+ assert.equal(html.split('href="/work/').length-1,4);
+});
+
 test("weekly peer changes distinguish absence, partial scope and real zeroes",()=>{
  require("./register-ui-modules.cjs");
  require.extensions[".css"] = m => { m.exports={}; };

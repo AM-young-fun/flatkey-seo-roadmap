@@ -5,7 +5,7 @@ const fs=require("node:fs"), path=require("node:path"),crypto=require("node:cryp
 const {spawnSync}=require("node:child_process");
 const {isDeepStrictEqual}=require("node:util");
 const {validateDay,validDay,shift,KIND,PROPERTY}=require("../lib/keyword-day.cjs");
-const {reportedRegistration,landingSessions,reusablePage}=require("./coverage-recovery.cjs");
+const {reportedRegistration,landingSessions,reusablePage,verifiedSource}=require("./coverage-recovery.cjs");
 const root=path.resolve(__dirname,"../.."),loop=path.join(root,".local/seo-rank-loop");
 const sha=b=>crypto.createHash("sha256").update(b).digest("hex");
 const read=p=>JSON.parse(fs.readFileSync(p));
@@ -163,7 +163,7 @@ function gaSiteStatus(rows,end,market){
  return dates(end,7).map(date=>{
   const found=rows.filter(r=>r.date===date&&r.kind===kind);
   const row=found[0],p=row?.payload;
-  if(found.length!==1||p?.date!==date||p.kind!=="ga4-site"||p.source!=="google-api"||
+  if(found.length!==1||p?.date!==date||p.kind!=="ga4-site"||!verifiedSource(p)||
      p.property!=="541304395"||(p.country||"all")!==market||p.scope!=="session-organic-search"||
      p.hostScope!=="production-hosts-v1")return {market,date,reason:"scope-unconfirmed",sessions:null,registrations:null};
   const registered=reportedRegistration(row);
@@ -274,7 +274,11 @@ async function run({now=new Date(),base=loop,write=false,api,command,dashboard=b
   // The source window is fixed. Repair only truly absent dates. Existing partial records
   // require the original workday review, never a blanket overwrite or a zero.
   const ledger=path.join(base,"quality","collector-operations.json");
-  const invoke=collector(ledger,command,day);
+  // Browser recovery only prepares local evidence. Do not consume a write
+  // key for a local read or clear any outstanding remote operation.
+  const invoke=command===undefined || command===productionCommand ?
+    (kind,key,args)=>require("./browser-traffic.cjs").prepare(kind,args,folder,path.join(base,"browser-sources")) :
+    collector(ledger,command,day);
   if(meta&&write) {
    for(const [d,scopes] of needsAnalytics(result.sources)){
     // Independently fence each country and data source. A timeout cannot be replayed
@@ -391,22 +395,9 @@ async function run({now=new Date(),base=loop,write=false,api,command,dashboard=b
   return result;
  }finally{fs.unlinkSync(lock);}
 }
-function command(type,args){
- if(type==="core"){
-  const dir=path.join(root,".local/seo-core-collection-20261214");
-  const run=script=>{
-   const r=spawnSync(process.execPath,[path.join(dir,script+".cjs"),"--current"],{cwd:root,encoding:"utf8",timeout:300000});
-   ensure(!r.error&&r.status===0,"core_unconfirmed");
-  };
-  const file=path.join(dir,"core-gsc-live-source-current.json");
-  const current=()=>fs.existsSync(file)&&read(file).rows?.length===11&&read(file).rows.every(r=>r.range?.end===args[0]&&r.result?.status===200);
-  if(!current())run("read-core-gsc");
-  ensure(current(),"core_date");
-  run("check-gsc-target-pages");
-  run("apply-core-gsc");
-  return {status:"returned",receipt:sha(fs.readFileSync(file))};
- }
- const file=type==="analytics"?path.join(root,".local/seo-local-collector-runtime/local-collector.py"):path.join(__dirname,"traffic_reconcile.py");
+function productionCommand(type,args){
+ ensure(type==="traffic"&&args[0]==="--dashboard","unsupported_collector");
+ const file=path.join(__dirname,"traffic_reconcile.py");
  const r=spawnSync("python3",["-B",file,...args],{cwd:root,encoding:"utf8",timeout:1800000});
  ensure(!r.error&&r.status===0,r.status===75?"existing_lock":"collector_unconfirmed");
  return {status:"returned",receipt:sha(r.stdout),...(args[0]==="--dashboard"?{dashboard:r.stdout.trim().split("\n").at(-1)}:{})};
@@ -415,7 +406,7 @@ module.exports={collector,gaSiteStatus,readPeriods,readRolling,calendar,checkTra
 if(require.main===module){
  if(process.argv.length!==3||!["--verify","--sync"].includes(process.argv[2]))throw Error("explicit_mode_required");
  const {api}=require(path.join(root,".local/seo-thursday-20261126/runtime.cjs"));
- run({write:process.argv[2]==="--sync",api,command}).then(r=>{
+ run({write:process.argv[2]==="--sync",api,command:productionCommand}).then(r=>{
   console.log(JSON.stringify({day:r.day,cutoff:r.cutoff,final:r.final,status:r.status,issues:r.issues,steps:Object.keys(r.steps||{}),keywords:r.steps?.keywords}));
   if(r.status!=="verified")process.exitCode=2;
  }).catch(e=>{console.error(safe(e));process.exitCode=1});

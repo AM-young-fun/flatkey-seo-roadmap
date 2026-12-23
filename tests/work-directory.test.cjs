@@ -218,6 +218,36 @@ test("human-only endpoint isolates reads, tolerates unavailable topic metadata a
 });
 
 const {directoryView} = require("../src/lib/directory-view.ts");
+test("a legacy order link resolves one bound task only within the selected week",()=>{
+  const {directoryRecord}=require("../src/lib/directory-view.ts");
+  const orderId="ed-3bb81e75df53d9d2d85a1b30", id="seo-20261221-flatkey-us-uncensored-llm-api-pricing-comparison";
+  const row={id,marker:{orderId}};
+  assert.equal(directoryRecord([row],orderId,true),row);
+  assert.equal(directoryRecord([row],id,true),row);
+  assert.equal(directoryRecord([row],orderId,false),undefined);
+  assert.equal(directoryRecord([row,{...row,id:"other"}],orderId,true),undefined);
+  assert.equal(directoryRecord([row,{id:orderId}],orderId,true).id,orderId);
+  assert.equal(directoryRecord([],id,true),undefined);
+});
+test("a cancelled task remains archived at its original date and cannot return via an active slot",()=>{
+  const stopped={...task,title:"【用户已取消】巴西葡语产品页",status:"review_pending",kind:"landing",pageType:"tool"};
+  const start="2026-12-25";
+  const flatkeyWeeks=[{start,items:[{taskId:stopped.id,week:start,date:start,kind:"tool",reason:""}],
+    slots:[{taskId:stopped.id,order:{id:"ed-order",taskId:stopped.id,pageUrl:stopped.pageUrl}}]}];
+  const data=snapshot([stopped],{flatkeyWeeks});
+  const before=JSON.stringify(data);
+  const all=workDirectory(data,new Map(),"all",now);
+  assert.equal(all.rows[0].status,"用户已取消");
+  assert.equal(all.rows[0].date,"2026-12-18");
+  assert.equal(all.rows[0].archived,true);
+  assert.equal(directoryView(all,new URLSearchParams("stage=pending")).total,0);
+  const next=workDirectory(data,new Map(),start,now);
+  assert.deepEqual(next.rows,[]);
+  assert.deepEqual(next.schedule.tools,[]);
+  assert.deepEqual(next.schedule.cancelledIds,[stopped.id]);
+  assert.equal(JSON.stringify(data),before);
+  assert.ok(read([{...stopped,status:"verified"}]).rows[0].done);
+});
 test("directory selections retain the exact keyword association and never duplicate a source", () => {
   const data=backlinkDirectory([link], "all", now);
   const choose=filter=>directoryView(data,new URLSearchParams(filter));

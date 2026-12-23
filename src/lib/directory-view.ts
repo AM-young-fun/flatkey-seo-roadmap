@@ -45,6 +45,15 @@ export function linkSummary(rows:DirectoryRow[]){
   return Array.from(counts,([label,count])=>({label,count})).sort((a,b)=>b.count-a.count);
 }
 export const stageOf=(r:DirectoryRow)=>r.done?"made":r.archived?"archived":r.verification?"check":"pending";
+// Legacy schedule URLs carry the editorial order ID. Resolve only inside
+// the selected week's visible results, with exact row IDs taking priority.
+export function directoryRecord(rows:DirectoryRow[], id:string|null, work:boolean) {
+  if(!id)return;
+  const exact=rows.find(row=>row.id===id);
+  if(exact||!work)return exact;
+  const matches=rows.filter(row=>row.marker?.orderId===id);
+  return matches.length===1?matches[0]:undefined;
+}
 export const market=(code:string)=>code==="GLOBAL"?"全球":countryLabel(code);
 type Level = {key:string; title:string; total:number};
 export type FolderPath = {key:string; title:string}[];
