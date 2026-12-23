@@ -5,6 +5,7 @@ const {isDeepStrictEqual:same} = require("node:util");
 const hash = obj=>crypto.createHash("sha256").update(JSON.stringify(obj)).digest("hex");
 const canonical = obj=>Array.isArray(obj)?obj.map(canonical):obj && typeof obj==="object"?
   Object.fromEntries(Object.entries(obj).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,canonical(v)])):obj;
+const {verifyDays,matchesPayload}=require("./analytics-readback.cjs");
 const markets=["US","ES","BR","JP"];
 function check(ok,code="invalid_source"){if(!ok)throw Error(code);}
 function metrics(r,dims){
@@ -38,6 +39,7 @@ function canUpgrade(old,record){
   if(record.kind==="ga4-site")return old.registrationEvidence==="missing_daily_row" && old.registrations===null &&
     old.sessions===record.sessions && old.hostScope===record.hostScope && old.registrationMetric===record.registrationMetric &&
     record.registrationEvidence==="single_day_scalar";
+  if(record.kind==="gsc-site")return old.clicks===record.clicks && old.impressions===record.impressions && old.position===record.position;
   if(!["gsc-page-queries","gsc-pages"].includes(record.kind))return false;
   const rows=new Set(record.rows.map(r=>hash(canonical(r))));
   return (!old.pageControl || same(old.pageControl,record.pageControl)) && old.rows.every(r=>rows.has(hash(canonical(r))));
@@ -76,7 +78,8 @@ async function collect({runtime,folder,end,start,dates,sites,api,endpoint,insert
     if(before && !record.complete){
       check(before.payload.source===record.source && before.payload.property===record.property && before.payload.country===record.country &&
         before.payload.date===date && before.payload.kind===record.kind && (!before.payload.pageControl || same(before.payload.pageControl,record.pageControl)) &&
-        same(before.payload.rows.map(canonical).map(hash).sort(),record.rows.map(canonical).map(hash).sort()),"partial_conflict");
+        matchesPayload({kind:record.kind,rows:[...before.payload.rows].sort((a,b)=>a.url.localeCompare(b.url))},
+          {kind:record.kind,rows:[...record.rows].sort((a,b)=>a.url.localeCompare(b.url))}),"partial_conflict");
       return;
     }
     if(before && record.kind==="ga4-site" && before.payload.sessions!==record.sessions){
@@ -94,7 +97,7 @@ async function collect({runtime,folder,end,start,dates,sites,api,endpoint,insert
     if(plan)return;
     await insert(endpoint,before?[kind,date,"complete",before.observedAt]:[kind,date],body,async()=>{
       const after=await read();
-      return after?.complete===record.complete && same(after.payload,record);
+      return after?.complete===record.complete && matchesPayload(after.payload,record);
     });
   }
   const recent=shift(end,-6);
@@ -209,11 +212,11 @@ async function collect({runtime,folder,end,start,dates,sites,api,endpoint,insert
       ()=>fetchGscDateCoverage(start,end,{...opts,aggregation}));
     const byPage=await coverage("byPage");
     const base={...opts,source:"google-api"};
-    if(dates.some(d=>!archive.has(total+"/"+d)))await step(total,async()=>{
+    if(dates.some(d=>!archive.get(total+"/"+d)?.complete))await step(total,async()=>{
       const bySite=await coverage("byProperty");
-      await pool(dates.filter(d=>!archive.has(total+"/"+d)),date=>step(total+date,async()=>{
+      await pool(dates.filter(d=>!archive.get(total+"/"+d)?.complete),date=>step(total+date,async()=>{
         check(bySite[date],"property_missing");const {clicks,impressions,position}=bySite[date];
-        await save(total,{...base,date,kind:"gsc-site",complete:true,observedAt:new Date().toISOString(),clicks,impressions,position:impressions?position:null},bySite);
+        await save(total,{...base,date,kind:"gsc-site",complete:true,observedAt:new Date().toISOString(),clicks,impressions,position:impressions || archive.has(total+"/"+date)?position:null},bySite);
       }));
     });
     await pool(dates,date=>step(page+":"+date,async()=>{
@@ -243,7 +246,8 @@ async function collect({runtime,folder,end,start,dates,sites,api,endpoint,insert
       const values=batch;batch=[];bytes=2;
       await batchInsert(kind,values,async()=>{
         const after=await read();
-        return values.every(r=>matches(r,after));
+        const proof=await verifyDays(kind,values,after,async date=>(await api(endpoint,{kind,start:date,end:date})).rows);
+        return proof.every(day=>day.status!=="conflict");
       });
     }
     for(const record of missing){

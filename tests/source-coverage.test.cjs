@@ -66,3 +66,25 @@ test("the display requires each site, market and date, matched event totals and 
  for(const edit of [{pages:[pages[1],...pages.slice(1)]},{paths:[]},{paths:[{...paths[0],path:"/?key=hidden"},...paths.slice(1)]}])
   assert.equal(sourceCoverageSchema.safeParse({...input,...edit}).success,false);
 });
+
+test("an incomplete site control can only be confirmed with identical metrics",()=>{
+ const before={...old,kind:"gsc-site",property:"https://rackrate.org/",clicks:3,impressions:15,position:3.2};
+ const after={...before,complete:true,observedAt:at};
+ assert.deepEqual(correction(before,after).payload,after);
+ assert.equal(canUpgrade(before,after),true);
+ for(const edit of [{clicks:4},{impressions:16},{position:3.1}]){
+   assert.throws(()=>correction(before,{...after,...edit}));
+   assert.equal(canUpgrade(before,{...after,...edit}),false);
+ }
+});
+test("JSON roundtrip compares full records after hash disagreement, only bounded average position noise is accepted",async()=>{
+ const {matchesPayload,verifyDays}=require("../scripts/seo-loop/analytics-readback.cjs");
+ const a={...old,kind:"gsc-site",property:"https://rackrate.org/",clicks:3,impressions:34,position:10.441176470588236};
+ const b={...a,position:10.44117647058824},kind="gsc-site:US:rackrate.org";
+ assert.ok(matchesPayload(b,a));
+ for(const edit of [{clicks:4},{country:"BR"},{position:10.4411764705885},{position:null}])assert.ok(!matchesPayload({...b,...edit},a));
+ const row={date:a.date,kind,complete:false,hash:analyticsHash(b)};
+ const run=payload=>verifyDays(kind,[a],[row],async()=>[{...row,payload}]);
+ assert.equal((await run(b))[0].status,"position_precision");
+ assert.equal((await run({...b,clicks:4}))[0].status,"conflict");
+});

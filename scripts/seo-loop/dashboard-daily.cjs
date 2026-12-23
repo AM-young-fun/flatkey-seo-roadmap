@@ -94,7 +94,7 @@ async function main(){
     await insert(endpoint,[kind,record.date],record,async()=>{
       const {rows}=await api(endpoint,params);
       return rows.length===1&&rows[0].kind===kind&&rows[0].date===record.date&&
-        require("node:util").isDeepStrictEqual(rows[0].payload,record);
+        require("./analytics-readback.cjs").matchesPayload(rows[0].payload,record);
     });
   }
   process.env.SEO_ACQUISITION_SOURCE_DIR=out+"/raw";
