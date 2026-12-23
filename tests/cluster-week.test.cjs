@@ -123,7 +123,10 @@ test("registrations require exact distinct organic evidence for property, dates 
   assert.equal(count(acquisition({start:sat}),acquisition({end:fri}),acquisition({property:"541304395"}),
     acquisition({site:"flatkey.ai"}),acquisition({sourceTimezone:"Asia/Shanghai"})),null);
   const shanghai = acquisition({site:"rackrate.org",property:"558899190",sourceTimezone:"Asia/Shanghai",method:"source_hour_filter_scalar"});
-  assert.equal(site(clusterWeek(period,rows,undefined,[shanghai]),"rackrate.org").current.registrations,null);
+  const rack = r=>site(clusterWeek(period,rows,undefined,[r]),"rackrate.org").current.registrations;
+  assert.equal(rack(shanghai),4);
+  assert.equal(rack({...shanghai,method:"native_scalar"}),null);
+  assert.equal(rack({...shanghai,intervalEnd:sun+"T00:00:00Z"}),null);
   assert.equal(site(clusterWeek(oneDay,[ga(fri,{registrationEvidence:undefined})])).current.registrations,null);
 });
 
@@ -373,7 +376,7 @@ test("five accessible selectors drill into the chosen site's pre-readback measur
   assert.match(rack,/保留原单 7（超额 4）/);assert.doesNotMatch(rack,/专项安全审核|到站会话 32/);
   for(const domain of ["jev-llm.com","mochichatbot.com"]) {
     const html=view(domain);
-    assert.doesNotMatch(html,/调整建议|来源归因|冷启动基线|本周内容|href=/);
+    assert.doesNotMatch(html,/调整建议|来源归因|冷启动基线|本周内容|href="(?!\/library\?collection=global)/);
     assert.match(html,/自然搜索会话/);
   }
 });

@@ -131,7 +131,7 @@ export default function CollectorPage() {
   }
   return <main className={workspace.shell}>
     <PageHeader active="manage" />
-    <div className={workspace.titleRow}><h1 className={workspace.title}>采集数据导入</h1><Link className="ui-button" href="/credentials">返回接入凭证</Link></div>
+    <div className={workspace.titleRow}><h1 className={workspace.title}>采集数据导入</h1><Link className="ui-button" href="/">返回总览</Link></div>
     <div className={styles.content}>
     <section className="dailyPanel" aria-labelledby="collector-heading">
       <h2 id="collector-heading">采集记录</h2>

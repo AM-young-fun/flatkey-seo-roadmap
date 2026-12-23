@@ -1,3 +1,4 @@
+import { exactRegistration } from "./dashboard-registration";
 import { CLUSTER_SITES } from "./seo-cluster-sites";
 import { coldStartWeek } from "./cluster-cold-start";
 import { rangeDays, type AnalyticsObservation } from "./seo-analytics";
@@ -108,7 +109,7 @@ export function clusterWeek(period: OverviewPeriod, observations: AnalyticsObser
         const a = ga.length === 1 && ga[0].kind === "ga4-site" ? ga[0] : null;
         const b = search.length === 1 && search[0].kind === "gsc-site" ? search[0] : null;
         return { date, sessions:a?.sessions ?? null, clicks:b?.clicks ?? null,
-          impressions:b?.impressions ?? null, position:b?.position ?? null,
+          impressions:b?.impressions ?? null, position:b?.impressions ? b.position : null,
           registrations:a?.registrationEvidence === "reported_daily_row" ? a.registrations : null };
       });
       function sum(key:"sessions"|"clicks"|"impressions") {
@@ -118,12 +119,11 @@ export function clusterWeek(period: OverviewPeriod, observations: AnalyticsObser
       const impressions = sum("impressions");
       const position = impressions && daily.every(d => !d.impressions || d.position != null)
         ? daily.reduce((n,d) => n + (d.position ?? 0) * (d.impressions ?? 0), 0) / impressions : null;
-      // A registration count must cover the exact interval in the property's own clock.
-      const sameWindow = acquisition.filter(a => a.site === domain && a.property === ga4 &&
-        a.start === range?.start && a.end === range?.end && a.sourceTimezone === ga4TimeZone &&
-        a.timezone === ga4TimeZone && a.complete);
-      const registrations = sameWindow.length === 1 ? sameWindow[0].organicRegistrations :
-        daily.length === 1 ? daily[0].registrations : null;
+      // First-user registration cohorts use a common LA boundary. For
+      // Shanghai properties require the collector's explicit hour filter.
+      const matched=range && exactRegistration(acquisition,range,site);
+      const registrations=matched ? matched.organicRegistrations :
+        daily.length===1 && ga4TimeZone==="America/Los_Angeles" ? daily[0].registrations : null;
       return {daily, sessions:sum("sessions"), clicks:sum("clicks"), impressions, position, registrations,
         gaDays:daily.filter(d=>d.sessions!==null).length, gscDays:daily.filter(d=>d.clicks!==null).length};
     };

@@ -1,14 +1,16 @@
+import { exactRegistration } from "./dashboard-registration";
+import type { AcquisitionPeriod } from "./seo-acquisition-period";
 import type { PropertyLine } from "../../scripts/lib/keyword-day.cjs";
 import { countryCode, countryLabel } from "./keyword-topics";
-import { seoToday, shiftDay, validRange, workWeekDateRange, type DateRange } from "./seo-date-range";
-import { closedTrafficSummaryDay, type TrafficSummaryPeriod } from "./seo-traffic-summary";
+import { dashboardRange, seoToday, shiftDay, validRange, workWeekDateRange, type DateRange } from "./seo-date-range";
+import type { TrafficSummaryPeriod } from "./seo-traffic-summary";
 
 // Planning uses Beijing Fridays; traffic closes at LA midnight. An archive
 // week is an ordinary date range, independent of the planning board cutover.
 export function overviewPeriod(week?: string | null, now = new Date()) {
   const today = seoToday(now);
   const current = workWeekDateRange(today).start;
-  const closed = closedTrafficSummaryDay(now);
+  const closed = dashboardRange(1,now).end;
   const start = week === "past" ? shiftDay(current, -7) : week || current;
   if (!validRange({ start, end: start }) || start < "2000-01-01" || start > shiftDay(current, 730)
     || new Date(start).getUTCDay() !== 5) throw Error("invalid_week");
@@ -25,6 +27,7 @@ export type Metric = keyof DailyMetrics;
 export type Evidence = {
   daily: Map<string, DailyMetrics>;
   periods: TrafficSummaryPeriod[];
+  acquisitions?: AcquisitionPeriod[];
   keywords: Map<string, PropertyLine[]>;
   positions?: Map<string, number | null>;
 };
@@ -101,11 +104,20 @@ function traffic(window: OverviewPeriod, source: Evidence) {
     const dates = available.filter(date => read(date)[name] !== null ||
       periods.some(p => p.start >= window.start && p.end <= window.closed && p.end <= window.end &&
         p.start <= date && date <= p.end));
+    const registration=name==="organicRegistrations"||name==="totalRegistrations";
+    const exactUsers=(r:DateRange)=>{
+      if(!registration)return null;
+      const row=exactRegistration(source.acquisitions??[],r,{domain:"flatkey.ai",ga4:"541304395",ga4TimeZone:"America/Los_Angeles"});
+      return (name==="organicRegistrations"?row?.organicRegistrations:row?.registrations)??null;
+    };
+    if(available.length && exactUsers({start:available[0],end:available.at(-1)!})!==null)dates.splice(0,dates.length,...available);
     if (!dates.length) return { current: null, previous: null, range: null };
     const range = { start: dates[0], end: dates.at(-1)! };
     function total(r: DateRange) {
       const exact = periods.find(p => p.start === r.start && p.end === r.end);
-      if (exact) return exact.value;
+      const users=exactUsers(r);
+      if (exact) return users!==null && users!==exact.value ? null : exact.value;
+      if(users!==null)return users;
       // A user registered on two different days may be one period user.
       if (r.start !== r.end && (name === "organicRegistrations" || name === "totalRegistrations")) return null;
       let value = 0;

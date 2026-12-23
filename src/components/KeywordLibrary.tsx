@@ -1,6 +1,7 @@
 "use client";
 import {useCallback, useEffect, useState} from "react";
 import {ArrowUpRight, CalendarDays, SlidersHorizontal, ChevronLeft, ChevronRight, CircleHelp, Filter, Search, Sparkles, TrendingUp, X} from "lucide-react";
+import {useSeoRead} from "./useSeoAnalytics";
 import type {LibraryPage} from "@/lib/keyword-library-view";
 import { librarySites, librarySite, type LibrarySite } from "@/lib/keyword-library-sites";
 import type {Dimension, Measure} from "@/lib/keyword-library";
@@ -33,12 +34,12 @@ const linkOptions={all:"全部外链状态",any:"本页有记录",none:"本页�
 const scopeTitle=(v:string)=>v==="all"?"全部市场":v==="history"?"其他市场与待核":"美国、西班牙、巴西";
 const queryKeys=["site","collection","mode","channel","planWeek","links","scope","stage","q","exact","page","lang","filter","sort","group","entry",...keys];
 const reset=Object.fromEntries(queryKeys.filter(k=>!["site","collection","planWeek"].includes(k)).map(k=>[k,""]));
-const collections={assigned:loopLabels.words,candidates:"研究候选词",overdue:"延期记录",history:"历史原词"};
+const collections={assigned:loopLabels.words,observed:"按国家查看原词",global:"全球搜索原词",candidates:"研究候选词",overdue:"延期记录",history:"历史原词"};
 
 function SitePicker({value,change}:{value:LibrarySite|null;change:Change}){
   return <div className={s.sites} role="group" aria-label="站点">
     {Object.entries(librarySites).map(([site,label])=><button key={site} type="button" aria-pressed={site===value}
-      onClick={()=>change({...reset,site,collection:""})}>
+      onClick={()=>change({...reset,site,collection:site==="flatkey.ai"?"observed":"global"})}>
       {label}<ChevronRight size={14} aria-hidden="true"/>
     </button>)}
   </div>;
@@ -69,9 +70,9 @@ function Directory({data,p,change,done}:{data:Result;p:URLSearchParams;change:Ch
     })}</ul>;
   }
   return <div className={s.tree}>
-    <div className={s.treeHead}><b>站点</b><button onClick={()=>{change(reset);done?.()}}>重置</button></div>
-    <SitePicker value={data.site} change={change}/>
-    <div className={s.treeHead}><b>国家和话题</b></div>
+    <div className={s.treeHead}><b>国家和话题</b><button onClick={()=>{change(reset);done?.()}}>重置</button></div>
+
+
     {data.site==="flatkey.ai"&&<DirectorySelect className={s.market} label="市场范围" value={p.get("scope")||"all"}
       options={["all","priority","history"].map(value=>({value,label:scopeTitle(value)}))}
       onChange={scope=>change({...clear(0),scope,filter:"",lang:"",q:"",exact:""})}/>}
@@ -149,8 +150,8 @@ function RawTable({rows,open,research,primary}:{rows:Raw[];open:(id:string)=>voi
         <td><button dir="auto" onClick={e=>{e.stopPropagation();open(r.id)}}>{r.text}</button>
           <small className={s.termNote} title={r.topic}>{r.language||(r.conflict?"语种冲突":"语种待核")} · {r.name} · {r.topic}</small><EditorialMarker item={r.marker}/><Badge r={r}/>{r.priority&&<small className={s.orange}>选题优先级</small>}</td>
         <td>{research?<span className={s.status}>{r.researchCount?loopLabels.keywords:r.stats || r.shown?"GSC":r.recorded?loopLabels.words:"历史记录"}</span>:<Delivery r={r}/>}</td>
-        <td data-name="展示">{fmt(r.stats?.impressions)}</td><td data-name="点击">{fmt(r.stats?.clicks)}</td>
-        <td data-name="平均位置">{pos(r.stats?.position)}</td>
+        <td data-name="展示">{fmt((r.stats??r.pageSample)?.impressions)}{r.pageSample&&<small>单页 · {r.pageSample.days} 天</small>}</td><td data-name="点击">{fmt((r.stats??r.pageSample)?.clicks)}</td>
+        <td data-name="平均位置">{pos((r.stats??r.pageSample)?.position)}</td>
         <td data-name="位置周变化"><Movement row={r}/></td>
         <td data-name={primary?"外链进度":loopLabels.intent}>{primary?<Progress r={r}/>:r.intent}</td>
         <td><span>{r.shown?"命中 "+r.shown+" 页":"未见落点"}</span><small className={r.mismatch?s.down:undefined}>{r.mismatch?"核对目标页":r.bound?"关联 "+r.bound+" 页":"未绑定"} <ChevronRight size={12}/></small></td>
@@ -280,12 +281,28 @@ function Rules({data}:{data:Result}){
     </div>
   </div>;
 }
+function SiteTraffic({data,change}:{data:Result;change:Change}){
+  const traffic=data.traffic;
+  if(!traffic)return null;
+  return <section className={s.traffic} aria-label="站点自然流量">
+    <div><strong>站点自然流量</strong><small>{traffic.start} 至 {traffic.end}</small>
+      <small>GA4 按站点时区 · GSC 按洛杉矶时间</small></div>
+    {(["sessions","clicks","impressions"] as const).map((key,i)=>{
+      const rows=traffic.daily.filter(d=>d[key]!=null);
+      const missing=traffic.daily.filter(d=>d[key]==null).map(d=>date(d.date));
+      return <div key={key}><small>{["GA4 自然搜索会话","GSC 点击","GSC 展示"][i]}</small>
+        <strong>{rows.length?fmt(rows.reduce((n,d)=>n+d[key]!,0)):"—"}</strong>
+        {!!missing.length&&<details><summary>已覆盖 {rows.length} / 28 天</summary>缺少 {missing.join("、")}</details>}</div>;
+    })}
+    <button className={s.control} onClick={()=>change({...reset,collection:data.site==="flatkey.ai"?"observed":"global",sort:"clicks"})}>全部搜索原词 <ArrowUpRight size={14}/></button>
+    <small>GA4 会话按全站统计，无法分配到单个搜索词。下表显示 GSC 数据，标注“单页”的数字仅来自点击最多的命中页。</small>
+  </section>;
+}
 function Body({initial,week}:{initial:string;week:string}){
   const [params,setParams]=useState(initial),[text,setText]=useState(()=>new URLSearchParams(initial).get("q")||"");
-  const [result,setResult]=useState<{key:string;data:Result}|null>(null);
-  const [failed,setFailed]=useState(""),[reload,refresh]=useState(0);
-  const [dialog,setDialog]=useState<"directory"|"rules"|null>(null);
   const p=new URLSearchParams(params), key="/api/seo/keyword-library?"+params;
+  const {data:currentData,previousData,error,retry,pending}=useSeoRead<Result>(key,{keepPreviousData:true,showFeedback:false,ttlMs:30000});
+  const [dialog,setDialog]=useState<"directory"|"rules"|null>(null);
   const change=useCallback<Change>((delta,replace=false)=>{
     const url=new URL(location.href);
     const next=new URLSearchParams(url.search);
@@ -317,22 +334,14 @@ function Body({initial,week}:{initial:string;week:string}){
     const timer=setTimeout(()=>change({q:text,exact:""},true),260);
     return ()=>clearTimeout(timer);
   },[text,q,change]);
-  useEffect(()=>{
-    const controller=new AbortController();
-    fetch(key,{cache:"no-store",credentials:"same-origin",signal:controller.signal}).then(async res=>{
-      if(!res.ok)throw Error();
-      const data=await res.json() as Result;
-      if(!controller.signal.aborted){setResult({key,data});setFailed("");}
-    }).catch(()=>{if(!controller.signal.aborted)setFailed(key);});
-    return ()=>controller.abort();
-  },[key,reload]);
   const site=librarySite(p.get("site"));
   const primary=site==="flatkey.ai";
   // Clear stale rows synchronously when switching sites, including on back/forward.
-  const data=result?.data.site===site?result.data:undefined;
+  const latest=currentData??previousData;
+  const data=latest?.site===site?latest:undefined;
   const research=p.get("mode")==="research";
   const assigned=!research && !p.has("collection");
-  const waiting=result?.key!==key;
+  const waiting=pending&&!currentData;
   const filter=p.get("filter")||"all";
   const candidates=p.get("collection")==="candidates";
   const labels={working:loopLabels.inProgress,review:loopLabels.needsReview,blocked:loopLabels.waiting,heat:"热门原词",hot:"展示升温",growth:"点击增长",steady:"持续贡献",opportunity:"零点击机会",multi:"命中多页",mismatch:"核对目标页",
@@ -358,7 +367,7 @@ function Body({initial,week}:{initial:string;week:string}){
         </div>
         <div className={s.headingTools}>
           {!research&&<DirectorySelect label="词库目录" value={p.get("collection")||"assigned"}
-            options={Object.entries(collections).map(([value,label])=>({value,label}))}
+            options={Object.entries(collections).filter(([v])=>!(primary&&v==="global")&&!(v==="assigned"&&["mochichatbot.com","jev-llm.com"].includes(site||""))).map(([value,label])=>({value,label}))}
             onChange={value=>change({...reset,collection:value==="assigned"?"":value})}/>}
           {research?<Link prefetch={false} href={primary?"/library":"/library?site="+site}>返回总词库</Link>:assigned&&data&&<DirectorySelect className={s.weekPicker} label="选择计划周" icon={<CalendarDays size={16}/>}
             value={data.planWeek} onChange={planWeek=>change({planWeek,stage:"pending"})}
@@ -366,11 +375,13 @@ function Body({initial,week}:{initial:string;week:string}){
           <div className={s.actions}>
           <button onClick={()=>setDialog("rules")} disabled={!data}><CircleHelp size={15}/>数据口径</button></div></div>
       </header>
-      {failed===key?<div className={s.warning} role="alert">词库读取失败，请检查登录状态。<button onClick={()=>{setFailed("");refresh(v=>v+1)}}>重试</button><SitePicker value={site} change={change}/></div>:
+      {!research&&<SitePicker value={site} change={change}/>}
+      {error?<div className={s.warning} role="alert">词库读取失败，请检查登录状态。<button onClick={retry}>重试</button></div>:
         !data?<div className={s.loader} role="status">正在读取原词和最近四周的表现…</div>:<>
+          <SiteTraffic data={data} change={change}/>
           {(data.warnings.length>0||data.missing.length>0)&&<p className={s.warning} role="status">
             {data.warnings.join(" · ")}{data.missing.length>0?" 近 28 天缺 "+data.missing.length+" 天，暂不汇总全期。":""}</p>}
-          {primary&&!data.linksAvailable&&<p className={s.warning}>外链状态暂时无法读取。<button className={s.textLink} onClick={()=>refresh(v=>v+1)}>重试</button></p>}
+          {primary&&!data.linksAvailable&&<p className={s.warning}>外链状态暂时无法读取。<button className={s.textLink} onClick={retry}>重试</button></p>}
           <div className={research?undefined:s.layout}>
             {!research&&<aside className={s.side} aria-label="词库目录"><Directory data={data} p={p} change={change}/></aside>}
             <section className={s.panel} aria-busy={waiting}>
@@ -443,7 +454,9 @@ function queryString(value:URLSearchParams){
   const research=value.get("mode")==="research"&&value.get("exact")==="1"&&!!value.get("q");
   for(const k of research?["site","q","exact","country","entry","page"]:queryKeys)if(value.get(k))out.set(k,value.get(k)!);
   out.set("mode",research?"research":"active");
-  if(!["candidates","overdue","history"].includes(out.get("collection")||""))out.delete("collection");
+  if(out.get("collection")==="global"&&librarySite(out.get("site"))==="flatkey.ai")out.set("collection","observed");
+  if(!["candidates","overdue","history","observed","global"].includes(out.get("collection")||""))out.delete("collection");
+  if(!research&&!out.has("collection")&&["mochichatbot.com","jev-llm.com"].includes(out.get("site")||""))out.set("collection","global");
   if(out.has("collection")){out.delete("stage");out.delete("channel");}
   if(librarySite(out.get("site"))!=="flatkey.ai"){
     out.delete("links");out.delete("channel");out.set("scope","all");

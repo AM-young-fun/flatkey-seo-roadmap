@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useOverviewRead } from "./useSeoAnalytics";
+import { useState } from "react";
 import { Weeks } from "./OverviewWeeks";
 import { ClusterSummary } from "./ClusterDashboard";
 import { ArrowRight } from "lucide-react";
@@ -117,7 +118,7 @@ function Traffic({ data }: { data: OverviewReport }) {
         </button>)}
     </div>
     <p className={s.note}>{selected.range && <>本期 {rangeText(selected.range)} · 上期 {rangeText({start:shiftDay(selected.range.start, -7),end:shiftDay(selected.range.end, -7)})} </>}
-      缺少完整数据时显示 —。</p>
+      注册人数按所示区间去重，不能逐日相加。缺少完整数据时显示 —。</p>
   </section>;
 }
 
@@ -128,7 +129,7 @@ function Queries({ data }: { data: OverviewReport }) {
   return <section className={s.panel}>
     <div className={s.heading}>
       <h2>关键词变化</h2>
-      <Link href={"/library?planWeek="+data.window.start} className={s.more}>总词库 <ArrowRight size={14} aria-hidden="true" /></Link>
+      <Link href={"/library?collection=observed&sort=clicks&planWeek="+data.window.start} className={s.more}>总词库 <ArrowRight size={14} aria-hidden="true" /></Link>
     </div>
     {!keywords ? <p className={s.blank}>GSC Web · 本期暂无定稿数据</p> : <>
       <p className={s.range}>{rangeText(keywords.range)}{" · "}对比 {rangeText(keywords.previous)} · GSC Web</p>
@@ -167,48 +168,40 @@ function Summary({ data }: { data: OverviewReport }) {
   return <>
     {data.unavailable.length > 0 && <p role="alert">{data.unavailable.join(" · ")} 读取失败，请重试。</p>}
     {p.closed < p.start && <p role="status">该周还没有完整统计日。</p>}
-    {data.editorial&&<section className={s.channels}>
+    <section className={s.channels}>
+    {data.editorial?<>
       <div className={s.heading}><h2>{l.plan}</h2><Link className={s.more} href={planHref(p.start)}>总词库 <ArrowRight size={14} aria-hidden="true"/></Link></div>
       <div className={s.lanes}>{channels.map(key=><Link key={key} prefetch={false} href={planHref(p.start,{channel:key,stage:"all"})}>
         <EditorialMarker item={{channel:key,orderId:"",sourceHash:"",proofMissing:false,expired:false,burst:false}}/>
         <strong>{fmt(data.editorial?.byChannel[key]??0)}</strong></Link>)}</div>
-      <p className={s.note}>{l.research} {data.editorial.research} · {l.inProgress} {data.editorial.ready} · {l.held} {data.editorial.held} · {l.event} {data.editorial.rapidEvents} / 3 · {l.burst} +{data.editorial.burst} · {copy.hold}</p>
-    </section>}
-    <ClusterSummary week={p.start} primary={data}/>
-    {(p.closed>=p.start||data.priorTraffic)&&<div className={s.layout}><Traffic data={data} /><Queries data={data} /></div>}
-    {p.start<=p.today&&<section className={s.footer}>
+      <p className={s.note}>{l.research} {data.editorial.research} · {l.inProgress} {data.editorial.ready} · {l.held} {data.editorial.held} · {l.event} {data.editorial.rapidEvents} / 3 · {l.burst} +{data.editorial.burst}</p>
+    </>:<div className={s.heading}><h2>{l.plan}</h2><Link href={planHref(p.start)}>查看排期</Link></div>}
+    {p.start<=p.today&&<div className={s.footer}>
       <div className={s.heading}>
         <h2>实际上线</h2>
         <Link className={s.more} href={"/work?planWeek=" + p.start}>{l.other} <ArrowRight size={14} aria-hidden="true" /></Link>
       </div>
       <dl>{([["新博客",published?.blogs],["落地页",published?.landings],["原页优化",published?.refresh],["语言版本",published?.languages]] as const)
         .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{fmt(value)}</dd></div>)}</dl>
-      <p className={s.note}>按平台发布回执和网址去重。语言版本单列，草稿、重复回写与补链不算新博客。</p>
-    </section>}
+      <p className={s.note}>按平台发布回执和网址去重，排期数量单独统计。语言版本单列，草稿、重复回写与补链不算新博客。</p>
+    </div>}
+    </section>
+    <ClusterSummary week={p.start} primary={data}/>
+    {(p.closed>=p.start||data.priorTraffic)&&<div className={s.layout}><Traffic data={data} /><Queries data={data} /></div>}
+
   </>;
 }
 
 export function LibraryOverview({ initialWeek }: { initialWeek?: string }) {
   const url = "/api/seo/library-overview" + (initialWeek ? "?planWeek=" + encodeURIComponent(initialWeek) : "");
-  const [result, setResult] = useState<{url: string; data?: OverviewReport}>();
-  const [version, retry] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch(url, {signal:controller.signal, cache:"no-store", credentials:"same-origin"})
-      .then(async response => {
-        if (!response.ok) throw Error("read_failed");
-        const data = await response.json() as OverviewReport;
-        if (!controller.signal.aborted) setResult({url, data});
-      })
-      .catch(() => { if (!controller.signal.aborted) setResult({url}); });
-    return () => controller.abort();
-  }, [url, version]);
-  const data = result?.url === url ? result.data : undefined;
+  const {data,error,retry}=useOverviewRead<OverviewReport>(url);
+  // Begin the independent cluster request while the workflow is loading.
+  useOverviewRead("/api/seo/cluster-week"+(initialWeek?"?planWeek="+encodeURIComponent(initialWeek):""));
   return <main className={s.root}>
     <PageHeader active="overview" planWeek={data?.window.start || initialWeek} />
     <div className={s.title}><h1>总览</h1>{data && <Weeks period={data.window} />}</div>
-    {data ? <Summary key={data.window.start} data={data} /> : result?.url === url ?
-      <p role="alert">读取失败，请重试。 <button type="button" onClick={() => { setResult(undefined); retry(n => n + 1); }}>重试</button>
+    {data ? <Summary key={data.window.start} data={data} /> : error ?
+      <p role="alert">读取失败，请重试。 <button type="button" onClick={retry}>重试</button>
         {initialWeek && <Link className={s.more} href="/">返回当前周</Link>}</p> :
       <p className={s.blank} role="status">正在读取…</p>}
   </main>;

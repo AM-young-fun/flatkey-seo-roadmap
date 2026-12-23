@@ -501,9 +501,9 @@ test("planned URLs, approved drafts, live pages and updates retain independent l
 
 test("site directory validates exact ownership, preserves legacy Flatkey IDs and never borrows sibling records",()=>{
  const {librarySites,librarySite}=require("../src/lib/keyword-library-sites.ts");
- assert.deepEqual(Object.values(librarySites),["Flatkey","RackRate","ModelFit","RougeCue"]);
+ assert.deepEqual(Object.values(librarySites),["Flatkey","RackRate","ModelFit","RougeCue","Mochain","JEV"]);
  assert.equal(librarySite(null),"flatkey.ai");
- for(const site of ["jev-llm.com","mochichatbot.com","__proto__","", "rackrate.org.example.com"])assert.equal(librarySite(site),null);
+ for(const site of ["other.example","__proto__","", "rackrate.org.example.com"])assert.equal(librarySite(site),null);
  const targets=Object.keys(librarySites).map(site=>({...target,site,wordLanguage:site==="flatkey.ai"?"pt-BR":null,
    topicName:site,plannedUrls:["https://"+site+"/item","https://outside.example/a"]}));
  const d=days();d[4].byProperty.rows.push(["bra",name,5,55,5],["usa","Flatkey only",1,1,1]);
@@ -519,7 +519,7 @@ test("site directory validates exact ownership, preserves legacy Flatkey IDs and
    assert.equal(libraryPage(data,new URLSearchParams("entry="+legacy),new Date(),[]).detail,null);
    assert.equal(libraryPage(data,new URLSearchParams(),new Date(),[]).linksAvailable,false);
  }
- assert.equal(ids.size,4);
+ assert.equal(ids.size,6);
 });
 
 test("cluster projection preserves original market, task and evidence without resurrecting withdrawals or counting speculative pages",()=>{
@@ -621,7 +621,7 @@ test("site selection rejects unsupported or ambiguous parameters before loading 
   "@/lib/work-directory":{backlinkDirectory:()=>({rows:[]})},"@/lib/keyword-library-view":{libraryPage}
  });
  const get=params=>GET(new Request("https://example.org/api/seo/keyword-library?mode=active&"+params));
- for(const value of ["site=","site=mochichatbot.com","site=rackrate.org&site=flatkey.ai"])assert.equal((await get(value)).status,400);
+ for(const value of ["site=","site=mochichatbot.com.invalid","site=rackrate.org&site=flatkey.ai"])assert.equal((await get(value)).status,400);
  assert.deepEqual(calls,[]);
  const page=await (await get("site=modelfit.cc&links=any")).json();
  assert.equal(page.site,"modelfit.cc");assert.equal(page.linksAvailable,false);assert.deepEqual(calls,["modelfit.cc"]);

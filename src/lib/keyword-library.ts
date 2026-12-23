@@ -70,6 +70,7 @@ type Initial = Pick<Term,"text"|"country"|"weeks"|"pages"|"source">;
 export type Library = {
   site: LibrarySite;
   terms: Term[]; end: string | null; start: string | null; dates: string[]; missing: string[];
+  traffic?: {start:string;end:string;timezone:string;daily:{date:string;sessions:number|null;clicks:number|null;impressions:number|null}[]};
   planWeeks:string[];
   observed: string | null; catalogAt: string | null; warnings: string[]; local: boolean;
 };
@@ -398,7 +399,7 @@ export function buildLibrary(days: KeywordDay[], source: Source, workflow?: Work
   // byProperty total. Only one exact bound page can contribute to its trend.
   const pageDays = new Map<string, NonNullable<Source["pageDays"]>[number]>();
   for (const report of source.pageDays || []) {
-    if (site === "flatkey.ai" || !report.complete || !report.country || clusterDomainForProperty(report.property) !== site) continue;
+    if (site === "flatkey.ai" || !report.complete || report.country===null || clusterDomainForProperty(report.property) !== site) continue;
     const id=report.date + ":" + report.country;
     if ((pageDays.get(id)?.observedAt || "") < report.observedAt) pageDays.set(id,report);
   }
@@ -431,15 +432,16 @@ export function buildLibrary(days: KeywordDay[], source: Source, workflow?: Work
   }
   const coverage = new Map<string, number[]>();
   for (const day of pageDays.values()) {
-    if (!start || day.date < start || !day.country) continue;
+    if (!start || day.date < start) continue;
+    const market=day.country??"global";
     if (!observed || day.observedAt > observed) observed=day.observedAt;
     const week=Math.floor((Date.parse(day.date)-Date.parse(start))/604800000);
-    const counts=coverage.get(day.country) || [0,0,0,0];
+    const counts=coverage.get(market) || [0,0,0,0];
     counts[week]++;
-    coverage.set(day.country,counts);
+    coverage.set(market,counts);
     for (const {url,query,clicks,impressions,position} of day.rows) {
       if (!owned(site,url) || position === null || !impressions) continue;
-      const row=get(day.country,query);
+      const row=get(market,query);
       const metric={clicks,impressions,position,days:1};
       recordPage(row,url,metric);
       const bound=primaryUrls(row.source);
@@ -463,7 +465,7 @@ export function buildLibrary(days: KeywordDay[], source: Source, workflow?: Work
     const weeks = row.weeks.map((w,i)=>covered[i]?w:null);
     const stats = covered.every(Boolean) ? sum(weeks) : null;
     const bound = primaryUrls(src);
-    const mismatch = !missing.length && Boolean(bound.size && pages.size && ![...bound].some(url=>pages.has(url)));
+    const mismatch = covered.every(Boolean) && Boolean(bound.size && pages.size && ![...bound].some(url=>pages.has(url)));
     const recorded=Boolean(src?.catalog || src?.bindings.size), delivery=deliveryOf(src);
     const stage=delivery==="published" || delivery==="reviewed" ? "made" : recorded ? "pending" : "discovered";
     const marker=src?.evidence.find(p=>p.marker?.expired)?.marker;

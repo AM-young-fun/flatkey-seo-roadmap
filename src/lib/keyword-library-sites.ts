@@ -5,6 +5,8 @@ export const librarySites = {
   "rackrate.org": "RackRate",
   "modelfit.cc": "ModelFit",
   "rougecue.org": "RougeCue",
+  "mochichatbot.com": "Mochain",
+  "jev-llm.com": "JEV",
 } as const;
 
 export type LibrarySite = keyof typeof librarySites;

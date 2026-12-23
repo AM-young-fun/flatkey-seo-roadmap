@@ -59,11 +59,11 @@ test("the signed snapshot decoder permits exact safe daily cold start and covera
  assert.deepEqual(decodePanels(gzipSync(JSON.stringify({panels,manifest}))).panels,panels);
 });
 test("daily catalog covers all named workflows and the platform uses one global dropdown",()=>{
- const src=fs.readFileSync("src/app/daily-seo-work-items/page.tsx","utf8");
+ const src=fs.readFileSync("src/components/DailySeoWorkItems.tsx","utf8");
  for(const keyword of ["DataForSEO","Prompt 导入预检","Prompt 导入后复查","集群站点免费冷启动","任务排期","60 个完整日","外部入链","清理内链","生产页实际返回 410"]) assert.ok(src.includes(keyword),keyword);
  const filters=fs.readFileSync("src/components/PlatformKnowledgePage.tsx","utf8");
  assert.doesNotMatch(filters,/<select[\s>]/i);
- assert.equal(filters.match(/<UiSelect /g).length,5);
+ assert.equal(filters.match(/<UiSelect /g).length,6);
  for(const page of [src,fs.readFileSync("src/components/WorkDirectory.tsx","utf8")]){
    for(const text of ["1 个工具的 1 种语言页面","其他语种分批完成","全站每周最多新增 2 个独立工具","多语种研究和监测照常进行"]) assert.ok(page.includes(text),text);
  }

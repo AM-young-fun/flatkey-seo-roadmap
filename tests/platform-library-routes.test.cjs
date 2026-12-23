@@ -30,7 +30,7 @@ test("overview and directories are default routes, including an archived Friday"
   for (const params of [{}, {planWeek}]) {
     const dashboard = await open(overview, params);
     assert.equal(dashboard.type, "LibraryOverview");
-    assert.equal(dashboard.props.initialWeek, params.planWeek);
+    assert.equal(dashboard.props.initialWeek, params.planWeek ?? require("../src/lib/library-overview.ts").overviewPeriod().start);
     const keywords = await open(library, params);
     assert.equal(keywords.type, "KeywordLibrary");
     assert.equal(keywords.props.planWeek, params.planWeek);

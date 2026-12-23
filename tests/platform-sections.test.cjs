@@ -1,7 +1,7 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs");
-test("platform has the eight approved visible sections and lifecycle routes",()=>{
+test("platform has the unified navigation and lifecycle routes",()=>{
  const header=fs.readFileSync(require.resolve("../src/components/PageHeader.tsx"),"utf8");
- for(const [key,path,label] of [["overview","/","总览"],["opportunities","/library","总词库"],["backlinks","/backlinks","外链库"],["clusters","/clusters","集群站点"],["daily-seo-work-items","/daily-seo-work-items","每日SEO事项"],["competitors","/competitors","竞品分析"],["retirements","/retirements","废弃页面"],["knowledge","/knowledge","知识库"]]){
+ for(const [key,path,label] of [["overview","/","总览"],["opportunities","/library","总词库"],["backlinks","/backlinks","外链库"],["clusters","/clusters","集群站点"],["retirements","/retirements","废弃页面"],["knowledge","/knowledge","SEO 研究与运营"]]){
   assert.match(header,new RegExp('"'+key+'"[,\\s]+"'+path+'"'));assert.match(header,new RegExp(label));
  }
  for(const file of ["competitors","retirements","knowledge","daily-seo-work-items"])assert.ok(fs.existsSync("src/app/"+file+"/page.tsx"));
@@ -47,8 +47,8 @@ test("details are visible immediately in exactly one lifecycle tab, with disjoin
 });
 
 test("the daily list includes the work schedule without a calendar or a second navigation",()=>{
- const daily=fs.readFileSync("src/app/daily-seo-work-items/page.tsx","utf8");
- for (const text of ["每日SEO工作事项详细","11:00","10:15","14:15","10:35","10:50","19:30","提示词","任务排期","博客制作","3 篇 GPU","Token","API"]) assert.ok(daily.includes(text));
+ const daily=fs.readFileSync("src/components/DailySeoWorkItems.tsx","utf8");
+ for (const text of ["每日 SEO 事项","11:00","10:15","14:15","10:35","10:50","19:30","提示词","任务排期","博客制作","3 篇 GPU","Token","API"]) assert.ok(daily.includes(text));
  assert.doesNotMatch(daily,/new Date\(|<details/);
  assert.doesNotMatch(fs.readFileSync("src/components/PlatformKnowledgePage.tsx","utf8"),/s\.subnav|RetirementsLegacy/);
 });

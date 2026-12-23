@@ -147,6 +147,7 @@ function enrichMarketPages(panel, root, day) {
       panel.browserGscPages=report;
     if (doc.end===panel.final) break;
   }
+  require("./market-page-day.cjs").extend(panel,folder,day);
 }
 function enrich(panels, root, day) {
   const directory=path.resolve(root,"../lifecycle/production");
