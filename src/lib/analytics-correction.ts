@@ -9,6 +9,8 @@ export function analyticsHash(value: unknown): string {
 }
 const common = { requestId: z.string().regex(/^analytics-correction:[a-zA-Z0-9:_-]{8,160}$/), reason: z.string().min(10).max(1000), evidenceHash: z.string().regex(/^[a-f0-9]{64}$/) };
 export const analyticsCorrectionSchema = z.discriminatedUnion("action", [
+  z.strictObject({ ...common, action: z.literal("complete_observation"), observation: analyticsObservationSchema,
+    expectedObservedAt: z.iso.datetime(), expectedPayloadHash: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ ...common, action: z.literal("create_missing_ga4"), observation: analyticsObservationSchema }).strict(),
   z.object({ ...common, action: z.literal("revise_gsc_quality"), kind: z.string().regex(/^gsc-pages(?::(?:US|JP|ES|BR))?(?::(?:rackrate\.org|modelfit\.cc))?$/), date: z.iso.date(), expectedObservedAt: z.iso.datetime(), expectedPayloadHash: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
 ]);
@@ -24,6 +26,26 @@ export function prepareAnalyticsCorrection(input: unknown, saved: { payload: unk
   }
   if (!saved || saved.observedAt.toISOString() !== new Date(command.expectedObservedAt).toISOString() || analyticsHash(saved.payload) !== command.expectedPayloadHash)
     throw new AnalyticsCorrectionConflict("archive_changed");
+  if (command.action === "complete_observation") {
+    const before = analyticsObservationSchema.parse(saved.payload), after = command.observation;
+    const conflict = () => new AnalyticsCorrectionConflict("source_conflict");
+    if (saved.complete || before.complete || !after.complete || before.source !== "google-api" || after.source !== before.source ||
+        before.date !== after.date || before.kind !== after.kind || before.country !== after.country || before.property !== after.property ||
+        Date.parse(after.observedAt) <= saved.observedAt.getTime()) throw conflict();
+    if (before.kind === "ga4-site" && after.kind === "ga4-site") {
+      if (before.registrationEvidence !== "missing_daily_row" || before.registrations !== null ||
+          after.registrationEvidence !== "single_day_scalar" || after.registrationProof !== command.evidenceHash ||
+          before.sessions !== after.sessions || before.hostScope !== after.hostScope || before.registrationMetric !== after.registrationMetric) throw conflict();
+    } else if ((before.kind === "gsc-page-queries" && after.kind === "gsc-page-queries") ||
+               (before.kind === "gsc-pages" && after.kind === "gsc-pages" && after.pageControl)) {
+      const fresh = new Set(after.rows.map(analyticsHash));
+      if (!before.rows.every(r=>fresh.has(analyticsHash(r))) ||
+          (before.kind === "gsc-pages" && before.pageControl && after.kind === "gsc-pages" &&
+           analyticsHash(before.pageControl)!==analyticsHash(after.pageControl))) throw conflict();
+    } else throw conflict();
+    return { kind: analyticsStorageKind(after.kind, after.country, clusterDomainForProperty(after.property)), date: after.date,
+      payload: after, observedAt: new Date(after.observedAt), complete: true };
+  }
   const raw = saved.payload as Record<string, unknown>;
   const before = analyticsObservationSchema.parse({ ...raw, complete: false });
   if (before.kind !== "gsc-pages" || !saved.complete || raw.complete !== true) throw new AnalyticsCorrectionConflict("quality_not_complete");

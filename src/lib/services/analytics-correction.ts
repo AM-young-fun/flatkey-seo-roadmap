@@ -14,7 +14,7 @@ export async function correctAnalytics(input: unknown) {
     }
     const kind = command.action === "revise_gsc_quality" ? command.kind : analyticsStorageKind(command.observation.kind, command.observation.country, clusterDomainForProperty(command.observation.property));
     const date = command.action === "revise_gsc_quality" ? command.date : command.observation.date;
-    if (date >= propertyToday() || command.action === "create_missing_ga4" && Date.parse(command.observation.observedAt) > Date.now() + 300000) throw new Error("Invalid correction date");
+    if (date >= propertyToday() || command.action !== "revise_gsc_quality" && Date.parse(command.observation.observedAt) > Date.now() + 300000) throw new Error("Invalid correction date");
     // Serialize corrections with ordinary SQL imports against the same archive row.
     await tx.$queryRaw`SELECT "kind" FROM "SeoAnalyticsDay" WHERE "kind"=${kind} AND "date"=${date} FOR UPDATE`;
     const before = await tx.seoAnalyticsDay.findUnique({ where: { kind_date: { kind, date } } });
@@ -23,7 +23,7 @@ export async function correctAnalytics(input: unknown) {
       const result = await tx.seoAnalyticsDay.createMany({ data: [{ ...after, payload: after.payload as Prisma.InputJsonValue }], skipDuplicates: true });
       if (result.count !== 1) throw new AnalyticsCorrectionConflict("archive_already_exists");
     } else {
-      await tx.seoAnalyticsDay.update({ where: { kind_date: { kind, date } }, data: { complete: false, payload: after.payload as Prisma.InputJsonValue } });
+      await tx.seoAnalyticsDay.update({ where: { kind_date: { kind, date } }, data: { complete: after.complete, observedAt: after.observedAt, payload: after.payload as Prisma.InputJsonValue } });
     }
     const recordKey = `analytics-correction:${kind}:${date}`;
     const previous = await tx.seoWorkflowEvent.findFirst({ where: { recordKey }, orderBy: { version: "desc" } });

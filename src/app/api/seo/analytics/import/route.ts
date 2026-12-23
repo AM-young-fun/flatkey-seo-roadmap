@@ -1,5 +1,5 @@
 import { correctAnalytics } from "@/lib/services/analytics-correction";
-import { AnalyticsCorrectionConflict, assertAnalyticsImportQuality } from "@/lib/analytics-correction";
+import { analyticsHash, AnalyticsCorrectionConflict, assertAnalyticsImportQuality } from "@/lib/analytics-correction";
 import { authenticateImportToken } from "@/lib/services/import-tokens";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
@@ -60,6 +60,10 @@ export async function POST(request: Request) {
     const records = [...latest.values()].map(({ kind, row }) => ({
       kind, date: row.date, observedAt: new Date(row.observedAt), complete: row.complete, payload: row,
     }));
+    if (request.headers.get("if-none-match") === "*") {
+      const {count} = await prisma.seoAnalyticsDay.createMany({ data: records.map(r=>({...r,payload:r.payload as Prisma.InputJsonValue})), skipDuplicates:true });
+      return Response.json({stored:count,received:records.length},{headers});
+    }
     const stored = await prisma.$executeRaw`
       INSERT INTO "SeoAnalyticsDay" ("kind", "date", "observedAt", "complete", "payload")
       SELECT item."kind", item."date", item."observedAt" AT TIME ZONE 'UTC', item."complete", item."payload"
@@ -68,7 +72,9 @@ export async function POST(request: Request) {
       ORDER BY item."kind", item."date"
       ON CONFLICT ("kind", "date") DO UPDATE SET
         "observedAt" = EXCLUDED."observedAt", "complete" = EXCLUDED."complete", "payload" = EXCLUDED."payload"
-      WHERE ("SeoAnalyticsDay"."payload"->>'registrationEvidence' IS NULL
+      WHERE NOT ("SeoAnalyticsDay"."payload"->>'registrationEvidence' IS NOT DISTINCT FROM 'single_day_scalar'
+          AND EXCLUDED."payload"->>'registrationEvidence' IS DISTINCT FROM 'single_day_scalar')
+        AND ("SeoAnalyticsDay"."payload"->>'registrationEvidence' IS NULL
           OR EXCLUDED."payload"->>'registrationEvidence' IS NOT NULL)
         AND ((EXCLUDED."payload"->>'hostScope' = 'production-hosts-v1'
           AND "SeoAnalyticsDay"."payload"->>'hostScope' IS DISTINCT FROM 'production-hosts-v1'
@@ -115,6 +121,14 @@ export async function GET(request: Request) {
     return Response.json({ message: "日期范围无效" }, { status: 400, headers });
   }
   const kind = params.get("kind");
+  if (params.get("projection")==="evidence-hashes") {
+    if (!kind || !/^(ga4-site|ga4-pages|gsc-site|gsc-pages|gsc-page-queries)(:[A-Z]{2})?(:[a-z0-9.-]+)?$/.test(kind) || days>27)
+      return Response.json({error:"invalid_scope"},{status:400,headers});
+    const records=await prisma.seoAnalyticsDay.findMany({
+      where:{kind,date:{gte:start,lte:end}},select:{date:true,complete:true,payload:true},
+    });
+    return Response.json({rows:records.map(r=>({kind,date:r.date,complete:r.complete,hash:analyticsHash(r.payload)}))},{headers});
+  }
   const siteMetrics = params.get("projection") === "site-metrics";
   const allowedSiteMetricKinds = new Set([undefined, ...CLUSTER_SITES.map(site => site.domain)].flatMap(site =>
     (["ga4-site", "gsc-site"] as const).flatMap(metric => (["all", ...GROWTH_COUNTRIES] as const).map(country => analyticsStorageKind(metric, country, site)))));

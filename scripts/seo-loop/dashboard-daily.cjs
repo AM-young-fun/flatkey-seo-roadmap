@@ -53,7 +53,7 @@ async function main(){
   const api=async(route,params,body)=>{
     const res=await fetch("https://flatkey-seo-roadmap.vercel.app"+route+(params?"?"+new URLSearchParams(params):""),{
       method:body?"POST":"GET",redirect:"error",signal:AbortSignal.timeout(45000),
-      headers:{authorization:"Bearer "+process.env.SEO_IMPORT_TOKEN,"content-type":"application/json"},
+      headers:{...(body && route===endpoint && !body.action?{"if-none-match":"*"}:{}),authorization:"Bearer "+process.env.SEO_IMPORT_TOKEN,"content-type":"application/json"},
       body:body?JSON.stringify(body):undefined});
     if(!res.ok)throw Error("platform_"+res.status);
     return res.json();
@@ -71,6 +71,20 @@ async function main(){
     try{await api(route,null,record);}catch{ /* GET is authoritative even on timeout. */ }
     if(!await verify())throw Error("readback_mismatch");
     state.writes.push(receipt);
+  }
+  async function batchInsert(kind,records,verify){
+    const receipts=records.map(record=>{
+      const key=[kind,record.date];
+      return {file:path.join(ledger,digest([endpoint,key])+".json"),key,started:new Date().toISOString(),hash:digest(record)};
+    });
+    if(!write||receipts.some(r=>fs.existsSync(r.file)))throw Error("reconcile_original_write");
+    for(const [i,{file,...receipt}] of receipts.entries()){
+      fs.writeFileSync(file,JSON.stringify(receipt),{flag:"wx",mode:0o600});
+      fs.writeFileSync(out+"/"+receipt.hash+".json",JSON.stringify(records[i]),{flag:"wx",mode:0o600});
+    }
+    try{await api(endpoint,null,records);}catch{ /* Only reconcile by GET. */ }
+    if(!await verify())throw Error("batch_readback_mismatch");
+    for(const {key,started,hash} of receipts)state.writes.push({key,started,hash});
   }
   async function putDay(input,site){
     const record=analyticsObservationSchema.parse(input);
@@ -169,7 +183,14 @@ async function main(){
     state.browserDay=digest(proof);
   });
   const meta=(await api(endpoint,{start,end})).rows;
-  const archived=new Map(meta.map(r=>[r.kind+"/"+r.date,r]));
+  if(write)await step("source-coverage",async()=>{
+    const folder=path.join(root,".local/seo-rank-loop/data",day,"dashboard-sources",end);
+    state.coverage=await require("./source-coverage.cjs").collect({runtime,folder,end,start,dates,sites,api,endpoint,insert,step,pool,meta,batchInsert});
+    if(state.coverage.pages.length!==sites.length*4*dates.length || state.coverage.registrations.length!==35)
+      issue("source-coverage","incomplete");
+  });
+  const current=write?(await api(endpoint,{start,end})).rows:meta;
+  const archived=new Map(current.map(r=>[r.kind+"/"+r.date,r]));
   for(const site of CLUSTER_SITES)for(const country of [undefined,"US","ES","BR","JP"]){
     const id=site.domain+":"+(country||"all");
     await step(id,async()=>{
@@ -177,7 +198,7 @@ async function main(){
       const kinds=["gsc-page-queries","gsc-pages"];
       const key=k=>[k,country,site.domain].filter(Boolean).join(":");
       const wanted=dates.filter(date=>kinds.some(k=>!archived.has(key(k)+"/"+date)));
-      if(write&&wanted.length){
+      if(write&&!country&&wanted.length){
         const coverage=await fetchGscDateCoverage(start,end,opts);
         await pool(wanted.reverse(),async date=>{
           if(!coverage[date])return;
@@ -206,7 +227,7 @@ async function main(){
         });
       }
       for(const kind of kinds){
-        const rows=write&&wanted.length?(await api(endpoint,{start,end,kind:key(kind)})).rows:meta;
+        const rows=write&&!country&&wanted.length?(await api(endpoint,{start,end,kind:key(kind)})).rows:current;
         const same=rows.filter(r=>r.kind===key(kind));
         const missing=dates.filter(date=>!same.some(r=>r.date===date&&r.complete));
         const partial=missing.filter(date=>same.some(r=>r.date===date));
