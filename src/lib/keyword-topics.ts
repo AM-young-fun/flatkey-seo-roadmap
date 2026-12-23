@@ -6,7 +6,7 @@ const names = new Intl.DisplayNames(["zh-CN"], { type: "region" });
 const labels = new Map<string, string>();
 export function countryLabel(country: string) {
   if (labels.has(country)) return labels.get(country)!;
-  const label = country === "?" ? "市场待核" : country === "zzz" ? "GSC 未知地区" :
+  const label = country === "global" ? "全球" : country === "?" ? "市场待核" : country === "zzz" ? "GSC 未知地区" :
     /^[A-Z]{2}$/.test(country) ? names.of(country) || country : country;
   labels.set(country, label);
   return label;

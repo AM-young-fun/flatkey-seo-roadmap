@@ -20,7 +20,8 @@ try {
 async function render(params) {
   const html = renderToStaticMarkup(await library({searchParams: Promise.resolve(params)}));
   assert.doesNotMatch(html, /<nav[^>]*aria-label="总词库"/);
-  assert.equal(html.match(/href="\/competitors"/g)?.length, 1);
+  assert.equal(html.match(/href="\/knowledge(?:\?[^"]*)?"/g)?.length, 1);
+  assert.doesNotMatch(html,/接入凭证|href="\/(credentials|competitors|daily-seo-work-items)"/);
   return html;
 }
 

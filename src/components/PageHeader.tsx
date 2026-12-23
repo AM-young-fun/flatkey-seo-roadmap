@@ -4,7 +4,7 @@ import Link from "@/components/AppLink";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { LoopBell } from "./LoopBell";
-import { CircleCheck, Menu, X, KeyRound, LayoutDashboard, Link2, LogOut, Library, Telescope, Archive, BookOpen, Network, ListChecks } from "lucide-react";
+import { CircleCheck, Menu, X, LayoutDashboard, Link2, LogOut, Library, Archive, BookOpen, Network } from "lucide-react";
 import { usePreviewMode } from "./PreviewMode";
 import { dashboardStore } from "@/lib/dashboard-client";
 import { clientReadCache } from "@/lib/client-read-cache";
@@ -15,10 +15,8 @@ const workspaceLinks = [
   ["opportunities", "/library", "总词库", Library],
   ["backlinks", "/backlinks", "外链库", Link2],
   ["clusters", "/clusters", "集群站点", Network],
-  ["competitors", "/competitors", "竞品分析", Telescope],
   ["retirements", "/retirements", "废弃页面", Archive],
-  ["knowledge", "/knowledge", "知识库", BookOpen],
-  ["daily-seo-work-items", "/daily-seo-work-items", "每日SEO事项", ListChecks],
+  ["knowledge", "/knowledge", "SEO 研究与运营", BookOpen],
 ] as const;
 export function PageHeader({ active, planWeek }: {
   planWeek?: string;
@@ -44,7 +42,7 @@ export function PageHeader({ active, planWeek }: {
   }, [menuOpen]);
   const activeWork = ["work", "optimization-effects", "traffic", "records", "deliveries", "runs", "manage", "pages", "optimizations", "issues", "approvals"].includes(active) ? "opportunities"
     : ["keywords", "rankings"].includes(active) ? "opportunities"
-    : active;
+    : active==="competitors" || active==="daily-seo-work-items" ? "knowledge" : active;
   useEffect(() => {
     const read = () => {
       setQuery(location.search);
@@ -77,13 +75,6 @@ export function PageHeader({ active, planWeek }: {
         </Link>)}
       </nav>
       <div className={styles.utilities}>
-        <div className={styles.tools} role="group" aria-label="工具与设置">
-          <Link href="/credentials" className={styles.navLink} aria-current={active === "credentials" ? "page" : undefined}
-            title="接入凭证" onClick={() => setMenuOpen(false)}>
-            <KeyRound size={18} aria-hidden="true" /><span>接入凭证</span>
-          </Link>
-        </div>
-
         <LoopBell active={active === "results"} onOpen={() => setMenuOpen(false)} />
         {preview ? <span className={styles.preview}><CircleCheck size={13} aria-hidden="true" />本地预览</span>
           : <form className={styles.logout} action="/api/auth/logout" method="post"

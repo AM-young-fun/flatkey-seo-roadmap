@@ -70,9 +70,22 @@ export function groupRows(terms: Term[], field: Dimension) {
       compared:compare.length,comparable,signals:{hot:comparable&&changes.hot,growth:comparable&&changes.growth} };
   });
 }
+const samples = new WeakMap<Term,Term["stats"]>();
+function displayMeasure(t: Term) {
+  if(t.stats)return t.stats;
+  if(!samples.has(t)){
+    let best: Term["stats"]=null;
+    for(const group of t.pages.values()) for(const m of group.values())
+      if(!best||m.clicks>best.clicks||m.clicks===best.clicks&&m.impressions>best.impressions)best=m;
+    samples.set(t,best);
+  }
+  return samples.get(t);
+}
 function visibleSeries(t: Term) {
   const {id,text,country,category,topic,intent,language,conflict,savedTopic,savedCategory,stats,weeks,signals,recorded,mismatch}=t;
-  return {id,text,country,name:countryLabel(country),category,topic,intent,language,conflict,savedTopic,savedCategory,
+  // The leading page is a separate byPage observation, never a property total.
+  const leadingPage=displayMeasure(t)??undefined;
+  return {pageSample:stats?undefined:leadingPage,id,text,country,name:countryLabel(country),category,topic,intent,language,conflict,savedTopic,savedCategory,
     stats,weeks,signals,recorded,mismatch,researchCount:t.research?.length||0,priority:t.priority,progress:progress(t),marker:t.marker,stage:t.stage,delivery:t.delivery,plannedWeek:t.plannedWeek,plannedDate:t.plannedDate,
     shown:t.pages.size,bound:primaryUrls(t.source).size};
 }
@@ -85,10 +98,11 @@ function sortValue(r:Term | Group, sort:string) {
     const after = "weeks" in r ? r.weeks[3] : r.after;
     return before && after ? after.impressions - before.impressions : -Infinity;
   }
-  if (!r.stats) return -Infinity;
-  if (sort==="position") return -r.stats.position;
-  if (sort==="ctr") return r.stats.clicks / r.stats.impressions;
-  return sort==="clicks"?r.stats.clicks:r.stats.impressions;
+  const m="pages" in r?displayMeasure(r):r.stats;
+  if (!m) return -Infinity;
+  if (sort==="position") return -m.position;
+  if (sort==="ctr") return m.clicks / m.impressions;
+  return sort==="clicks"?m.clicks:m.impressions;
 }
 const order = (sort:string) => (a:Term|Group,b:Term|Group) => sortValue(b,sort)-sortValue(a,sort) ||
   (b.stats?.impressions||0)-(a.stats?.impressions||0) || ("id" in a ? a.id : a.key).localeCompare("id" in b?b.id:b.key);
@@ -96,7 +110,15 @@ function tree(terms:Term[],path:Path) {
   const levels: { field: Dimension; rows: Pick<Group,"key"|"label"|"total"|"hot">[] }[] = [];
   let current = terms;
   for (const field of dimensionKeys) {
-    const list = groupRows(current,field).sort((a,b)=>{
+    const counts=new Map<string,{key:string;label:string;total:number;hot:number}>();
+    for(const t of current){
+      const key=t[field];
+      const item=counts.get(key)??{key,label:termLabel(t,field),total:0,hot:0};
+      item.total++;
+      if(hasHeat(t))item.hot++;
+      counts.set(key,item);
+    }
+    const list = [...counts.values()].sort((a,b)=>{
       const priority = (k:string) => field==="country" && markets.includes(k)?markets.indexOf(k):3;
       return priority(a.key)-priority(b.key) || b.hot-a.hot || b.total-a.total || a.label.localeCompare(b.label);
     });
@@ -190,7 +212,7 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
   const f=readFilters(params);
   const links=data.site==="flatkey.ai" && linkRows ? backlinkIndex(linkRows) : null;
   const matchesFor=(r:Term)=>links?.get(linkKey(r.country,r.text))||[];
-  const collection=fixed(params.get("collection"),["assigned","candidates","overdue","history"]);
+  const collection=fixed(params.get("collection"),["assigned","candidates","overdue","history","observed","global"]);
   const active=params.get("mode")==="active" && collection==="assigned";
   const attributed=(r:Term,rows:DirectoryRow[])=>{
     if(!rows.length)return rows;
@@ -225,7 +247,9 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
   const weeks=active?[...choices.keys()].sort().map(start=>({start,end:shiftDay(start,6),pending:choices.get(start)!})):[];
   // Research-only catalog entries and raw search evidence remain available
   // without making either a weekly assignment. Preserve exact research links.
-  const universe=active ? activeRows : collection==="candidates"
+  const universe=active ? activeRows : collection==="observed" || collection==="global"
+    ? data.terms.filter(t=>t.pages.size || t.stats || t.weeks.some(Boolean))
+    : collection==="candidates"
     ? researchCandidates(data,now)
     : collection==="overdue" ? overdue(data.terms,currentWeek)
     : collection==="history"
@@ -274,7 +298,7 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
   const chosen=f.entry?filtered.find(r=>r.id===f.entry):undefined;
   const {end,start,dates,missing,observed,catalogAt,warnings,local}=data;
   return {
-    site:data.site,collection,end,start,dates,missing,observed,catalogAt,warnings,local,plan:scoped.filter(t=>t.recorded).length,
+    site:data.site,traffic:data.traffic,collection,end,start,dates,missing,observed,catalogAt,warnings,local,plan:scoped.filter(t=>t.recorded).length,
     universe:universe.length,scopeTotal:scoped.length,selected,matched:filtered.length,counts,stage:f.stage,stageCounts,
     currentWeek,planWeek,weeks,linkFilter,linkCounts,linksAvailable:!!links,
     languages:[...langCounts.entries()].sort((a,b)=>b[1]-a[1]),

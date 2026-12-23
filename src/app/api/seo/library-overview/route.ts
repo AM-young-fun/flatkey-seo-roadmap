@@ -1,3 +1,4 @@
+import {dashboardPeriods} from "@/lib/services/dashboard-periods";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { KIND, validateDay } from "../../../../../scripts/lib/keyword-day.cjs";
@@ -62,7 +63,7 @@ async function readTraffic(range: DateRange, local: boolean, source: Evidence) {
   const kinds = [TRAFFIC_SUMMARY_KIND, "ga4-site", "gsc-site",
     ...Array.from({length: 7}, (_, i) => TRAFFIC_SUMMARY_PERIOD + ":" + (i + 1))];
   const rows = local ? await previewTraffic(range) : await prisma.seoAnalyticsDay.findMany({
-    where: { date: { gte: range.start, lte: range.end }, kind: { in: kinds }, complete: true },
+    where: { date: { gte: range.start, lte: range.end }, kind: { in: kinds } },
     select: { kind: true, date: true, payload: true },
   });
   for (const row of rows) {
@@ -79,11 +80,11 @@ async function readTraffic(range: DateRange, local: boolean, source: Evidence) {
       const result = trafficSummaryDaySchema.safeParse(row.payload);
       if (!result.success || result.data.date !== date) continue;
       const site = result.data.site;
-      if (!site.organicSessions || !site.totalSessions || !site.organicRegistrations || !site.totalRegistrations) continue;
-      daily.organicSessions = site.organicSessions.value;
-      daily.totalSessions = site.totalSessions.value;
-      daily.organicRegistrations = site.organicRegistrations.value;
-      daily.totalRegistrations = site.totalRegistrations.value;
+      // Keep each proven metric even if an unrelated field is incomplete.
+      daily.organicSessions = site.organicSessions?.value ?? daily.organicSessions;
+      daily.totalSessions = site.totalSessions?.value ?? null;
+      daily.organicRegistrations = site.organicRegistrations?.value ?? null;
+      daily.totalRegistrations = site.totalRegistrations?.value ?? null;
     } else {
       const result = analyticsObservationSchema.safeParse(row.payload);
       if (!result.success || result.data.date !== date || result.data.kind !== row.kind ||
@@ -91,7 +92,7 @@ async function readTraffic(range: DateRange, local: boolean, source: Evidence) {
       const [entry] = scopedAnalytics([result.data]);
       // Only verified site-wide sessions can fill legacy days. Registration
       // attribution is different, and query exports cannot replace site totals.
-      if (entry?.kind === "ga4-site" && entry.property === "541304395" && entry.complete) daily.organicSessions ??= entry.sessions;
+      if (entry?.kind === "ga4-site" && entry.property === "541304395" && entry.sessions !== null) daily.organicSessions ??= entry.sessions;
       if (entry?.kind === "gsc-site" && entry.property === "sc-domain:flatkey.ai" && entry.complete) {
         daily.clicks = entry.clicks;
         daily.impressions = entry.impressions;
@@ -117,7 +118,7 @@ export async function GET(request: Request) {
     const range = { start: shiftDay(window.start, -7), end: window.end < window.closed ? window.end : window.closed };
     const trafficRange = window.start === window.current ? { ...range, start: shiftDay(window.start, -14) } : range;
     const source: Evidence = { daily: new Map(), periods: [], keywords: new Map(), positions: new Map() };
-    const [traffic, keywords, workflow] = await Promise.allSettled([
+    const [traffic, keywords, workflow, registrations] = await Promise.allSettled([
       window.start <= window.current && trafficRange.start <= trafficRange.end && readTraffic(trafficRange, localPreview, source),
       window.start <= window.closed && range.start <= range.end && readQueries(range, localPreview, source),
       loadWorkflowSnapshot({ allHistory: true }, localPreview).then(snapshot => {
@@ -141,7 +142,10 @@ export async function GET(request: Request) {
           missing:orders.filter(o=>o.lane==="extra"&&!o.story).length,
           burst:week.summary.burst??0,rapidEvents:week.summary.rapidEvents??0}};
       }),
+      dashboardPeriods(localPreview,window.start<=range.end ? [0,-7].map(offset=>
+        ({start:shiftDay(window.start,offset),end:shiftDay(range.end,offset)})) : []),
     ]);
+    if(registrations.status==="fulfilled")source.acquisitions=registrations.value;
     if (traffic.status === "rejected" && keywords.status === "rejected") throw traffic.reason;
     const unavailable = [
       ...(traffic.status === "rejected" ? ["GA4 / GSC"] : []),

@@ -134,6 +134,7 @@ test("private GET enforces human access, dates, complete site data and exact dom
         return {flatkeyWeeks:[{start:base.date,agendaVersion:2,summary:{newTarget:3,refreshTarget:2},
           slots:["held","research","assigned"].map(state=>({kind:"new",lane:"extra",order:{date:base.date,state,story}}))}]};
       }};
+      if (name === "@/lib/services/seo-acquisition-period") return {readAcquisitionPeriods:async()=>[]};
       if (name === "@/lib/weekly-board") return {searchRows:()=>({published:null})};
       return original.call(this, name, parent, ...rest);
     };
@@ -151,9 +152,9 @@ test("private GET enforces human access, dates, complete site data and exact dom
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   const report = await response.json();
   assert.equal(reads, 3);
-  assert.equal(where.complete, true);
+  assert.equal(where.complete, undefined);
   assert.deepEqual(where.date, {gte:"2025-12-19", lte:"2026-01-01"});
-  assert.equal(report.metrics.organicSessions.current, 17);
+  assert.equal(report.metrics.organicSessions.current, 34);
   assert.equal(report.metrics.organicRegistrations.current, null);
   assert.equal(report.metrics.clicks.current, 8);
   assert.equal(report.metrics.impressions.current, 20);
@@ -162,7 +163,8 @@ test("private GET enforces human access, dates, complete site data and exact dom
   assert.equal(report.editorial.ready,0);
   assert.equal(report.editorial.research,0);
   assert.equal(report.editorial.reserved,0);
-  assert(report.daily.slice(1).every(d => d.current.organicSessions === null && d.current.clicks === null));
+  assert.equal(report.daily[1].current.organicSessions,17);
+  assert(report.daily.slice(2).every(d => d.current.organicSessions === null && d.current.clicks === null));
 });
 
 test("an empty current week can show the preceding matched days when Thursday is missing", () => {
@@ -269,7 +271,7 @@ test("overview renders six domains, evidence gaps, monitoring-only and week navi
     assert.ok(html.includes(domain),domain);
   assert.equal((html.match(/仅观察/g)||[]).length,2);
   assert.match(html,/六站 SEO 成果/);assert.match(html,/超额 2/);assert.match(html,/等待依据 3/);
-  assert.match(html,/60 \/ 75/);assert.match(html,/GSC 0\/1/);
+  assert.match(html,/60 \/ 75/);assert.match(html,/GSC 缺 12-18/);
   assert.match(html,/2026-12-18 至 2026-12-18 对比上周同期 2026-12-11 至 2026-12-11/);
   const expanded=render(React.createElement(ClusterSummary,{expanded:true,week:period.start,initialSite:"rackrate.org"}));
   assert.doesNotMatch(expanded,/flatkey\.ai/);assert.match(expanded,/五站表现/);

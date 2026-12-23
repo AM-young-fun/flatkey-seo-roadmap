@@ -32,6 +32,7 @@ type SiteMetric="sessions"|"clicks"|"impressions"|"position"|"registrations";
 function MetricValue({site,metric}:{site:Site;metric:SiteMetric}) {
   const {current,previous}=site;
   const value=current[metric];
+  if(metric==="position"&&current.impressions===0)return <small>无展示</small>;
   if (value!==null) return <>{fmt(value)}<Delta position={metric==="position"} value={value} prior={previous[metric]}/></>;
   const rows=current.daily;
   const search=metric!=="sessions"&&metric!=="registrations";
@@ -65,9 +66,9 @@ function Issues({site,blocked}:{site:Site;blocked?:number}) {
   const issues:string[]=[];
   if (current.daily.length) {
     if (current.sessions===null) issues.push("GA4 "+current.gaDays+"/"+current.daily.length);
-    if (current.impressions===null) issues.push("GSC "+current.gscDays+"/"+current.daily.length);
+    if (current.impressions===null) issues.push("GSC 缺 "+current.daily.filter(d=>d.clicks===null).map(d=>d.date.slice(5)).join("、"));
     else if (current.impressions>0 && current.position===null) issues.push("平均位置 · "+labels.review);
-    if (current.registrations===null) issues.push("自然注册 · "+labels.review);
+    if (current.registrations===null) issues.push("缺少区间去重注册");
     if ((["sessions","clicks","impressions","position","registrations"] as const).some(k=>
       current[k]!==null && previous[k]===null)) issues.push("上期待核");
   }
@@ -126,11 +127,14 @@ function Detail({ site, week }: {site:Site; week:string}) {
   const query = new URLSearchParams({site:site.domain,planWeek:week});
   return <section id="cluster-detail" className={s.detail} aria-label={site.name}>
     <header><div><h2>{site.name}</h2><small>{site.domain} · GA4 {site.timezone} · GSC America/Los_Angeles</small></div>
-      {!site.monitor && <div className={s.actions}>
+      <div className={s.actions}>
+        <Link href={"/library?collection=global&"+query}>全部搜索原词 <ArrowRight size={14}/></Link>
+        {!site.monitor && <>
         <Link href={"/library?" + query}>总词库 <ArrowRight size={14}/></Link>
-        <Link href={"/competitors?" + query}>竞品分析</Link>
+        <Link href={"/knowledge?tab=competitors&" + query}>竞品分析</Link>
         <Link href={"/knowledge?" + query}>品牌知识库</Link>
-      </div>}
+        </>}
+      </div>
     </header>
     {site.current.daily.length > 0 && <div className={s.days}>
       {site.current.daily.map((row, i) => <div key={row.date}>
@@ -138,7 +142,7 @@ function Detail({ site, week }: {site:Site; week:string}) {
         <strong>{fmt(row.sessions)} <Delta value={row.sessions} prior={site.previous.daily[i]?.sessions ?? null}/></strong>
         <small>自然搜索会话</small>
         <p>点击 {fmt(row.clicks)} · 展示 {fmt(row.impressions)}</p>
-        <small>平均位置 {fmt(row.position)} · 注册 {fmt(row.registrations)}</small>
+        <small>平均位置 {fmt(row.position)}{row.registrations!==null&&<> · 注册 {fmt(row.registrations)}</>}</small>
       </div>)}
     </div>}
     {!site.monitor && <ColdStart site={site}/>}
@@ -209,9 +213,9 @@ export function ClusterSummary({week, expanded=false, initialSite, primary, onSe
             <Link className={s.line} key={site.domain} href={main?"/library?view=plan&planWeek="+week:"/clusters?planWeek="+week+"&site="+site.domain}>{content}</Link>;
         })}
       </div>
-      <p className={s.note}>按来源时区统计。注册采用整段去重数据，缺项显示 —。内容进度按已占名额和当周配额计算。</p>
-      {expanded && data && <ClusterColdStart review={data.channelReview}/>}
+      <p className={s.note}>会话按各站 GA4 时区统计。GSC 和整段去重注册按洛杉矶时间统计，缺项显示 —。内容进度按已占名额和当周配额计算。</p>
       {expanded && focus && <Detail site={focus} week={week}/>}
+      {expanded && data && <ClusterColdStart review={data.channelReview}/>}
     </>}
   </section>;
 }

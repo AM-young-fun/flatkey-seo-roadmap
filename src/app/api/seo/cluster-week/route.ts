@@ -6,7 +6,7 @@ import { loadPanel } from "@/lib/services/platform-panels";
 import { CLUSTER_SITES, clusterDomainForProperty } from "@/lib/seo-cluster-sites";
 import { readAnalyticsEvidence } from "@/lib/seo-analytics-files";
 import { analyticsStorageKind, analyticsObservationSchema, type AnalyticsObservation } from "@/lib/seo-analytics";
-import { readAcquisitionPeriods } from "@/lib/services/seo-acquisition-period";
+import { dashboardPeriods } from "@/lib/services/dashboard-periods";
 import { prisma } from "@/lib/prisma";
 import { browserGscRows, mergeBrowserGscEvidence, readBrowserGscEvidence } from "@/lib/browser-gsc-evidence";
 
@@ -47,7 +47,7 @@ export async function GET(request: Request) {
     const [evidence, plans, acquisitions] = await Promise.allSettled([
       interval ? observations({start:interval.previous.start,end:interval.current.end},localPreview) : [],
       loadPanel("knowledge",localPreview),
-      interval && !localPreview ? Promise.all([readAcquisitionPeriods(interval.current),readAcquisitionPeriods(interval.previous)]) : [],
+      dashboardPeriods(localPreview,interval?[interval.current,interval.previous]:[]),
     ]);
     const workflow = plans.status === "fulfilled" ?
       plans.value?.workflow as {weeks?:ClusterPlan[]; day?:string; planStatus?:string} | undefined : undefined;
@@ -57,7 +57,7 @@ export async function GET(request: Request) {
     const fromBrowser = interval ? browserGscRows(dashboard?.browserGsc).filter(r =>
       r.date >= interval.previous.start && r.date <= interval.current.end && clusterDomainForProperty(r.property)) : [];
     const report = clusterWeek(period,mergeBrowserGscEvidence(evidence.status === "fulfilled" ? evidence.value : [], fromBrowser), plan,
-      acquisitions.status === "fulfilled" ? acquisitions.value.flat() : [],
+      acquisitions.status === "fulfilled" ? acquisitions.value : [],
       plans.status === "fulfilled" ? plans.value : null);
     return Response.json(report,{headers:workflowHeaders});
   } catch (error) { return workflowErrorResponse(error); }

@@ -177,3 +177,5 @@
 .lanes strong{font-size:21px;line-height:1.2}
 @media(max-width:920px){.lanes{grid-template-columns:repeat(auto-fit,minmax(156px,1fr));gap:6px}}
 @media(max-width:470px){.lanes{grid-template-columns:1fr 1fr}.lanes>a{padding:6px}.lanes>a:last-child{grid-column:1 / -1}}
+
+.channels .footer{border:0;border-top:1px solid var(--line);padding:16px 0 0;border-radius:0;box-shadow:none}

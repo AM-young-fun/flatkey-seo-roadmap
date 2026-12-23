@@ -65,3 +65,17 @@ test("market table sums daily visible rows only and keeps the byPage control sep
   delete data.browserGscPages;
   assert.doesNotMatch(render(),/点击\/展示均一致天数/);
 });
+
+test("a rolling report keeps the six overlapping days verbatim and rejects gaps or duplicates",()=>{
+  const {roll}=require("../scripts/seo-loop/market-page-day.cjs");
+  const before=report(),date="2025-09-08";
+  const proof={day:"2025-09-10",date,verifiedAt:stamp,releaseAllowed:false,
+    days:before.days.filter(d=>d.date===end).map(d=>({...d,date}))};
+  const after=roll(before,proof);
+  assert.equal(after.end,date);
+  assert.equal(after.start,"2025-09-02");
+  assert.deepEqual(after.days.slice(0,24),before.days.filter(d=>d.date!==start));
+  assert.throws(()=>roll(before,{...proof,days:proof.days.slice(1)}));
+  assert.throws(()=>roll(before,{...proof,days:proof.days.map(()=>proof.days[0])}));
+  assert.throws(()=>roll(before,{...proof,date:"2025-09-09"}));
+});

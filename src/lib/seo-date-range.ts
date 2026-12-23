@@ -33,6 +33,14 @@ export function latestClosedLa7DayRange(now = new Date(), endLimit?: string): Da
   return { start: shiftDay(end, -6), end };
 }
 
+// Use the same LA close as the most recent scheduled collection. A browser
+// open after LA midnight must not advance into a day the job has not read.
+export function dashboardRange(days:number, now = new Date()):DateRange {
+  const slot = new Date(seoToday(now)+"T11:00:00+08:00");
+  if (slot > now) slot.setUTCDate(slot.getUTCDate()-1);
+  return collectionDateRange(days,slot);
+}
+
 export function collectionDateRange(days: number, now: Date, sourceTimeZone = "America/Los_Angeles"): DateRange {
     const requestedEnd = shiftDay(seoToday(now), -1);
     const sourceToday = new Intl.DateTimeFormat("en-CA", { timeZone: sourceTimeZone }).format(now);

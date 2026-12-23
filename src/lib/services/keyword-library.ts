@@ -3,11 +3,11 @@ import { readFile, readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join,isAbsolute } from "node:path";
 import { KIND, shift, validateDay, validDay, type KeywordDay } from "../../../scripts/lib/keyword-day.cjs";
-import { analyticsObservationSchema, analyticsStorageKind } from "../seo-analytics";
+import { analyticsObservationSchema, analyticsStorageKind, rangeDays, scopedAnalytics } from "../seo-analytics";
 import { readAnalyticsEvidence, analyticsDirectory } from "../seo-analytics-files";
-import { clusterDomainForProperty } from "../seo-cluster-sites";
+import { CLUSTER_SITES, clusterDomainForProperty } from "../seo-cluster-sites";
 import { GROWTH_COUNTRIES } from "../seo-growth-markets";
-import { collectionDateRange } from "../seo-date-range";
+import { dashboardRange } from "../seo-date-range";
 import type { LibrarySite } from "../keyword-library-sites";
 import { prisma } from "../prisma";
 import { buildLibrary, type Source, type Library, type KeywordPlan } from "../keyword-library";
@@ -89,7 +89,7 @@ async function readCatalog(site:LibrarySite, local:boolean, warnings:string[]): 
     const [catalog,drafts]=await Promise.all([savedCatalog(dir,warnings),readDrafts(join(dir,"drafts"),warnings)]);
     return {...catalog,drafts:[...drafts,...(catalog.drafts||[])]};
   }
-  if (site==="rougecue.org") {
+  if (site==="rougecue.org" || site==="mochichatbot.com" || site==="jev-llm.com") {
     // The former growth dashboard deliberately excludes this site from
     // paid goals. Read existing memberships without opting it into capture.
     const members=await prisma.siteKeyword.findMany({
@@ -160,7 +160,7 @@ async function readPlans(local:boolean,site:LibrarySite):Promise<Pick<Source,"pl
   return {plans:rows,projection:extra};
 }
 async function readDays(local:boolean, warnings:string[]):Promise<KeywordDay[]> {
-  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"}).format(new Date());
+  const today=shift(dashboardRange(1).end,1);
   let rows: {date:string;payload:unknown}[];
   if (local) {
     const dir=join(previewDir(),"days");
@@ -188,26 +188,27 @@ async function readDays(local:boolean, warnings:string[]):Promise<KeywordDay[]> 
   else if (end<shift(today,-3)) warnings.push("近期 GSC 数据待更新");
   return usable;
 }
-async function readPageDays(site:Exclude<LibrarySite,"flatkey.ai">,local:boolean,warnings:string[]) {
-  const range=collectionDateRange(35,new Date());
+async function readPageDays(site:Exclude<LibrarySite,"flatkey.ai">,local:boolean,warnings:string[],global:boolean) {
+  const countries=global?["all"] as const:GROWTH_COUNTRIES;
+  const range=dashboardRange(28);
   const pageDays: NonNullable<Source["pageDays"]>=[];
   const kind="gsc-page-queries";
   if(local) {
-    const markets=await Promise.allSettled(GROWTH_COUNTRIES.map(country=>readAnalyticsEvidence(range,country,site,[kind])));
+    const markets=await Promise.allSettled(countries.map(country=>readAnalyticsEvidence(range,country,site,[kind])));
     for(const market of markets) {
       if(market.status==="rejected") { warnings.push("有日期未通过 GSC 校验"); continue; }
-      for(const row of market.value)if(row.kind===kind && row.complete && row.country)pageDays.push(row);
+      for(const row of market.value)if(row.kind===kind && row.complete && (global ? !row.country : row.country))pageDays.push(row);
     }
   } else {
     const rows=await prisma.seoAnalyticsDay.findMany({
-      where:{kind:{in:GROWTH_COUNTRIES.map(country=>analyticsStorageKind(kind,country,site))},
+      where:{kind:{in:countries.map(country=>analyticsStorageKind(kind,country,site))},
         date:{gte:range.start,lte:range.end},complete:true},select:{kind:true,date:true,payload:true},
     });
     for(const record of rows) {
       const result=analyticsObservationSchema.safeParse(record.payload);
       const row=result.data;
-      if(!row || row.kind!==kind || !row.country || !row.complete || record.date!==row.date ||
-          clusterDomainForProperty(row.property)!==site || analyticsStorageKind(kind,row.country,site)!==record.kind) {
+      if(!row || row.kind!==kind || (global ? !!row.country : !row.country) || !row.complete || record.date!==row.date ||
+          clusterDomainForProperty(row.property)!==site || analyticsStorageKind(kind,row.country??"all",site)!==record.kind) {
         warnings.push("有日期未通过 GSC 校验");
         continue;
       }
@@ -218,13 +219,35 @@ async function readPageDays(site:Exclude<LibrarySite,"flatkey.ai">,local:boolean
   else if(!pageDays.some(row=>row.date>=shift(range.end,-2)))warnings.push("近期 GSC 数据待更新");
   return pageDays;
 }
-async function readLibrary(local:boolean,site:LibrarySite) {
+async function readSiteTraffic(site:LibrarySite,local:boolean) {
+  const cluster=CLUSTER_SITES.find(s=>s.domain===site);
+  const range=dashboardRange(28);
+  const kinds=["ga4-site","gsc-site"] as const;
+  const rows=local ? await readAnalyticsEvidence(range,"all",cluster?.domain,kinds) :
+    (await prisma.seoAnalyticsDay.findMany({
+      where:{date:{gte:range.start,lte:range.end},kind:{in:kinds.map(k=>analyticsStorageKind(k,"all",cluster?.domain))}},
+      select:{date:true,kind:true,payload:true},
+    })).flatMap(record=>{
+      const p=analyticsObservationSchema.safeParse(record.payload).data;
+      return p && p.date===record.date && record.kind===analyticsStorageKind(p.kind,"all",cluster?.domain)?[p]:[];
+    });
+  const observations=scopedAnalytics(rows).filter(r=>!r.country);
+  const daily=rangeDays(range).map(date=>{
+    const ga=observations.filter(r=>r.date===date&&r.kind==="ga4-site"&&r.property===(cluster?.ga4??"541304395"));
+    const sc=observations.filter(r=>r.date===date&&r.kind==="gsc-site"&&r.complete&&r.property===(cluster?.gsc??"sc-domain:flatkey.ai"));
+    return {date,sessions:ga.length===1&&ga[0].kind==="ga4-site"?ga[0].sessions:null,
+      clicks:sc.length===1&&sc[0].kind==="gsc-site"?sc[0].clicks:null,
+      impressions:sc.length===1&&sc[0].kind==="gsc-site"?sc[0].impressions:null};
+  });
+  return {...range,daily,timezone:cluster?.ga4TimeZone??"America/Los_Angeles"};
+}
+async function readLibrary(local:boolean,site:LibrarySite,global:boolean) {
   const warnings:string[]=[];
-  const [catalog,workflow,days,plans]=await Promise.allSettled([
+  const [catalog,workflow,days,plans,traffic]=await Promise.allSettled([
     readCatalog(site,local,warnings),loadWorkflowSnapshot({allHistory:true},local),
     site==="flatkey.ai" ? readDays(local,warnings).then(propertyDays=>({propertyDays,pageDays:[]}))
-      : readPageDays(site,local,warnings).then(pageDays=>({propertyDays:[],pageDays})),
-    readPlans(local,site),
+      : readPageDays(site,local,warnings,global).then(pageDays=>({propertyDays:[],pageDays})),
+    readPlans(local,site),readSiteTraffic(site,local),
   ]);
   if (catalog.status==="rejected") warnings.push("目标词库未读到");
   if (workflow.status==="rejected") warnings.push("任务与交付记录未读到");
@@ -235,17 +258,20 @@ async function readLibrary(local:boolean,site:LibrarySite) {
   source.site=site;
   if(plans.status==="fulfilled" && plans.value.plans?.length)Object.assign(source,plans.value);
   if(days.status==="fulfilled")source.pageDays=days.value.pageDays;
-  return buildLibrary(days.status==="fulfilled"?days.value.propertyDays:[],source,
+  const library:Library=buildLibrary(days.status==="fulfilled"?days.value.propertyDays:[],source,
     workflow.status==="fulfilled"?workflow.value:undefined,[...new Set(warnings)],local);
+  if(traffic.status==="fulfilled")library.traffic=traffic.value;
+  else library.warnings.push("站点流量读取失败");
+  return library;
 }
 // Internal process cache is keyed by the storage context and never bypasses the
 // per-request login check. No user request triggers GSC, SERP or external writes.
 const cache = new Map<string,{ at:number; value:Promise<Library> }>();
-export function loadKeywordLibrary(local:boolean,site:LibrarySite="flatkey.ai") {
-  const key=JSON.stringify(local ? [site,previewDir(),process.env.SEO_WORKFLOW_PREVIEW_DIR,analyticsDirectory()] : [site,"database"]);
+export function loadKeywordLibrary(local:boolean,site:LibrarySite="flatkey.ai",global=false) {
+  const key=String(global)+JSON.stringify(local ? [site,previewDir(),process.env.SEO_WORKFLOW_PREVIEW_DIR,analyticsDirectory()] : [site,"database"]);
   const now=Date.now(), saved=cache.get(key);
   if (saved && now-saved.at<60_000) return saved.value;
-  const value=readLibrary(local,site);
+  const value=readLibrary(local,site,global);
   cache.set(key,{at:now,value});
   void value.catch(()=>{if(cache.get(key)?.value===value)cache.delete(key);});
   return value;
