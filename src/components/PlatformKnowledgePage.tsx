@@ -19,7 +19,7 @@ const rows = (value: unknown): Row[] => Array.isArray(value) ? value.map(row) : 
 const value = (item: unknown, fallback = "—") => typeof item === "string" && item ? item : fallback;
 const number = (item: unknown) => typeof item === "number" && Number.isFinite(item) ? item.toLocaleString("en-US") : "—";
 const strings = (item: unknown) => Array.isArray(item) ? item.filter((x): x is string => typeof x === "string") : [];
-const statusLabel = (item: unknown) => ({ protected: "已保护", protect: "保留", rewrite: "重写", merge: "合并", "301": "301 跳转", "410": "410 退役", optimize: "优化", redirect: "301 跳转", pending: "待核", hold: "暂缓", planned: "已规划", eligible: "符合条件", verified: "已核验", complete: "已完成", collecting: "采集中", partial: "部分完成", blocked: "已阻塞", missing: "缺失", unknown: "未知", upcoming: "待开始" } as Record<string, string>)[typeof item === "string" ? item : ""] || value(item);
+const statusLabel = (item: unknown) => ({ paused:"已暂停", drift:"配置待核", protected: "已保护", protect: "保留", rewrite: "重写", merge: "合并", "301": "301 跳转", "410": "410 退役", optimize: "优化", redirect: "301 跳转", pending: "待核", hold: "暂缓", planned: "已规划", eligible: "符合条件", verified: "已核验", complete: "已完成", collecting: "采集中", partial: "部分完成", blocked: "已阻塞", missing: "缺失", unknown: "未知", upcoming: "待开始" } as Record<string, string>)[typeof item === "string" ? item : ""] || value(item);
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return <section className={s.card}><h2>{title}</h2>{children}</section>;
@@ -162,7 +162,7 @@ export function Competitors({ data, initial, update }: { data: PlatformPanel; in
     [item.id, item.query, item.pageUrl, ...rows(item.organic10).map(page => page.url)]
       .some(x => value(x, "").toLowerCase().includes(term))));
   const sources = [...new Map([...rows(selection?.competitors), ...(site===flatkey ? rows(data.sources) : [])]
-    .map(item=>[item.home || item.name,item])).values()];
+    .map(item=>[item.name || item.home,item])).values()];
   const [sample, setSample] = useState("");
   const visible = !sample ? sources : sources.filter(item => JSON.stringify(item).toLowerCase().includes(sample.toLowerCase()));
   const query = new URLSearchParams({ site, country, q, mode:"research" });
@@ -207,7 +207,7 @@ export function Competitors({ data, initial, update }: { data: PlatformPanel; in
         </details>;
       }}/>
     </Card>
-    {site === flatkey && <Metrics data={row(data.stats)} items={[["竞品站点", "sites"], ["站点地图页面", "sitemapUrls"], ["已读公开样本", "sampleCount"]]} />}
+    {site === flatkey && <Metrics data={row(data.stats)} items={[["竞品站点", "sites"], ["已读公开样本", "sampleCount"]]} />}
     {site===flatkey && !!rows(data.opportunities).length && <Card title="竞品页面类型与示例">
       <div className={s.competitorGrid}>{rows(data.opportunities).map(item=><details className={s.details} key={value(item.topic)}>
         <summary>{value(item.topic)} · {number(strings(item.examples).length)} 页</summary>
@@ -220,7 +220,7 @@ export function Competitors({ data, initial, update }: { data: PlatformPanel; in
       {!visible.length && <p className={s.empty}>当前范围暂无匹配样本。</p>}
       <div className={s.competitorGrid}>{visible.map(source => <article key={value(source.name)} className={s.competitor}>
         <div className={s.row}><h3>{value(source.name)}</h3><span>样本 {number(source.sampleCount)}</span></div>
-        {site === flatkey && <p>站点地图 {number(source.sitemapUrls)} · {source.delta == null ? "暂无可比上周" : "变动 " + number(source.delta)}</p>}
+        {site === flatkey && <p>{source.sitemapUrls==null?"公开导航抽样":"历史样本"} · {value(data.sourceDay,"日期待核")}</p>}
         <div className={s.chips}>{Object.entries(row(source.counts)).map(([type,n]) => <span key={type}>{type} {number(n)}</span>)}</div>
         {rows(source.samples).map((p,i) => <details key={i} className={s.sample}>
           <summary>{value(p.title, value(p.url))}</summary>
@@ -312,6 +312,82 @@ function SearchMarkets({report}: {report:MarketSearchReport}) {
   </Card>;
 }
 
+const ctrStages = {
+  discovered:"待查前十正文",optimize_original:"沿原网址优化",revise:"退回修改",
+  passed:"独立审稿通过",ready_for_original_release:"待原单发布前核验",
+} as const;
+function CtrDetails({report:r}:{report:NonNullable<PlatformPanel["ctr"]>}) {
+  const [filter,choose]=useState(""), [term,search]=useState("");
+  const visible=r.rows.filter(x=>(!filter || x.country===filter) &&
+    [x.url,x.query,x.id,...x.tasks].some(v=>v.toLowerCase().includes(term.trim().toLowerCase())));
+  const labels=["原词与落点","市场与语种","点击 / 展示","点击率与均位","处理状态与原单"];
+  return <Card title="高展示低点击 · 优先优化">
+    <p className={s.note}>{r.day} · {r.mode==="manual"?"手动复核":"日常采集"} · {r.start} 至 {r.end} · 美国太平洋时间</p>
+    <div className={s.metrics}>{[
+      ["发现网址",number(r.pages)],["发现原词",number(r.queries)],["可研究网址",number(r.eligible)],
+      ["已交付 / 日目标",number(r.delivered)+" / "+r.target],["还需交付",number(Math.max(0,r.target-r.delivered))],
+    ].map(([label,value])=><div key={label} className={s.metric}><b>{value}</b><span>{label}</span></div>)}</div>
+    <p className={s.note}>以下为优先核查的原词与页面组合。点击、展示和平均排名仅统计该市场的可见行。候选、审稿通过和正式交付分别计数。原网址发布并读回后才计入增量，不占常规名额。</p>
+    {r.rows.length>0 && <div className={s.toolbar}>
+      <input aria-label="搜索优先优化" placeholder="原词、网址或复查单号" value={term} onChange={e=>search(e.target.value)}/>
+      <UiSelect aria-label="优化市场" value={filter} onChange={choose}
+        options={[{label:"全部市场",value:""},...Array.from(new Set(r.rows.map(x=>x.country))).map(value=>({value,label:value}))]}/>
+      <span>显示 {visible.length} / {r.rows.length}</span>
+    </div>}
+    {!visible.length?<p className={s.empty}>{r.rows.length?"未找到匹配的优先项。":r.delivered>=r.target?"本日增量目标已核验。":"暂无证据充分的候选，保留交付缺口。"}</p>:
+    <table className={s.linkTable+" "+s.ctr}>
+      <thead><tr>{labels.map(v=><th key={v} scope="col">{v}</th>)}</tr></thead>
+      <tbody>{visible.map(x=><tr key={x.id}>
+        <td data-label={labels[0]}><div><b>{x.query}</b><small><External url={x.url}/></small>
+          {x.otherPages>0 && <small>另有 {x.otherPages} 个落点，核对同站竞争</small>}</div></td>
+        <td data-label={labels[1]}><div>{x.country} · 页面 {x.language}<small>原词 {x.queryLanguage==="unknown"?"待核":x.queryLanguage}</small></div></td>
+        <td data-label={labels[2]}><div>{number(x.clicks)} / {number(x.impressions)}<small>可见 {x.days} / 28 天</small></div></td>
+        <td data-label={labels[3]}><div>{(100*x.clicks/x.impressions).toFixed(2)}%<small>均位 {x.position.toFixed(2)}</small></div></td>
+        <td data-label={labels[4]}><div>{ctrStages[x.state]}{x.score!==null && <small>独审 {x.score} / 100</small>}
+          {!x.tasks.length?<small>未关联，先查重</small>:<details><summary>{x.tasks.length} 张复查单</summary>
+            {x.tasks.map(id=><small key={id}>{id}</small>)}</details>}</div></td>
+      </tr>)}</tbody>
+    </table>}
+  </Card>;
+}
+
+const perfActions = {
+  retry:"重新采集", lcp:"加快主内容加载", fcp:"提前首屏绘制", inp:"缩短交互延迟", cls:"固定内容尺寸",
+  tbt:"减少主线程阻塞", images:"压缩并适配图片", blocking:"减少阻塞渲染的资源", scripts:"减少脚本开销",
+  cache:"核查缓存策略", response:"缩短首字节时间", review:"复测性能变化",
+} as const;
+function WebVitals({report}:{report:NonNullable<PlatformPanel["performance"]>}) {
+  const headings=["首页与设备","实验室评分","较前一天","真实用户体验 · P75","排查项"];
+  const duration=(n:number|null)=>n===null?"—":n<1000?number(n)+" ms":number(n/1000)+" s";
+  const labs=report.rows.filter(r=>r.lab).length,fields=report.rows.filter(r=>r.field).length;
+  return <Card title="首页性能与真实用户体验">
+    <p className={s.note}>{report.day} · 4 个站点 · Lighthouse {labs} / 8 · Chrome 用户体验报告 {fields} / 8</p>
+    <table className={s.linkTable+" "+s.vitals}>
+      <thead><tr>{headings.map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
+      <tbody>{report.rows.map(r=>{
+        const {lab,field:f}=r;
+        const label=!f || f.lcp===null || f.inp===null || f.cls===null ? "指标待补" :
+          f.lcp<=2500 && f.inp<=200 && f.cls<=.1 ? "通过" : "需改善";
+        return <tr key={r.site+r.device}>
+          <td data-label={headings[0]}><div><External url={"https://"+r.site+"/"}>{r.site}</External>
+            <small>{r.device==="mobile"?"手机":"桌面"}</small></div></td>
+          <td data-label={headings[1]}>{lab?<div><b>{number(lab.score)}</b>
+            <small>{lab.source==="local"?"本机":"PageSpeed"} · {lab.version}</small></div>:"待采集"}</td>
+          <td data-label={headings[2]}>{r.delta===null?"无可比数据":(r.delta>0?"+":"")+number(r.delta)}</td>
+          <td data-label={headings[3]}>{f?<div><b>{f.scope==="url"?"当前网址":"整个来源站"} · {label}</b>
+            <small>LCP {duration(f.lcp)} · INP {duration(f.inp)} · CLS {number(f.cls)}</small>
+            <small>FCP {duration(f.fcp)} · TTFB {duration(f.ttfb)}</small></div>:"暂无可核实样本"}</td>
+          <td data-label={headings[4]}>{r.actions.length?<details>
+            <summary>{r.actions.length} 项{r.recurring.length?" · 连续两天 "+r.recurring.length+" 项":""}</summary>
+            <ul>{r.actions.map(a=><li key={a}>{perfActions[a]}{r.recurring.includes(a)?"（连续两天）":""}</li>)}</ul>
+          </details>:"暂无异常项"}</td>
+        </tr>;
+      })}</tbody>
+    </table>
+    <p className={s.note}>评分来自单次实验室测试，只对比前一天同来源、同版本的结果。真实体验取最近 28 天第 75 百分位，LCP、INP 和 CLS 分别不超过 2.5 秒、200 毫秒和 0.1 时通过。</p>
+  </Card>;
+}
+
 function SourceDetails({report}:{report:NonNullable<PlatformPanel["sourceCoverage"]>}) {
   const [market, setMarket]=useState("US"), [domain, setDomain]=useState(flatkey);
   const sites=Array.from(new Set(report.pages.map(p=>p.site)));
@@ -321,6 +397,7 @@ function SourceDetails({report}:{report:NonNullable<PlatformPanel["sourceCoverag
   const [region, setRegion]=useState("all");
   const list=report.paths.filter(p=>p.market===region).sort((a,b)=>b.date.localeCompare(a.date));
   const days=report.registrations.filter(r=>r.market===region).sort((a,b)=>b.date.localeCompare(a.date));
+  const total=report.totals?.find(r=>r.market===region);
   const options=(a:string[])=>a.map(value=>({value,label:value==="all"?"全球":value}));
   return <>
     <Card title="GA4 自然搜索注册量（按着陆页路径，7 天）">
@@ -328,7 +405,8 @@ function SourceDetails({report}:{report:NonNullable<PlatformPanel["sourceCoverag
         <UiSelect aria-label="市场" value={region} onChange={setRegion} options={options(["all",...markets])}/>
         <span>{days.at(-1)?.date} 至 {report.end} · America/Los_Angeles</span>
       </div>
-      <p className={s.note}>注册事件主机名无法识别着陆页主机名，各行独立用户数不可相加。无维度行的日期由另一组 GA4 每日总计独立核实。</p>
+      {total && <p>{region==="all"?"全球":region} 7 天共 <b>{number(total.events)}</b> 次注册事件，去重后 <b>{number(total.users)}</b> 名用户。</p>}
+      <p className={s.note}>着陆页主机名待核实。各行独立用户数不可相加。无维度行的日期由另一组 GA4 每日总计独立核实。</p>
       {days.map(d=><details className={s.details} key={d.date}>
         <summary>{d.date} · 注册事件数 {number(d.events)} · 独立用户数 {number(d.users)} · {d.scalar?"GA4 每日总计":"GA4"}</summary>
         {list.filter(p=>p.date===d.date).map((p,i)=><div className={s.sample} key={i}>
@@ -336,6 +414,16 @@ function SourceDetails({report}:{report:NonNullable<PlatformPanel["sourceCoverag
         </div>)}
       </details>)}
     </Card>
+    {!!report.revisions?.length && <Card title="GA4 自然搜索会话复核">
+      <p className={s.note}>以下 {number(report.revisions.length)} 项与归档值不同。保留原记录，单列复核值。会话数与注册人数分开统计。</p>
+      <table className={s.linkTable+" "+s.registrations}>
+        <thead><tr>{["日期","市场","归档会话数","复核会话数"].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
+        <tbody>{report.revisions.map(r=><tr key={r.market+r.date}>
+          <td data-label="日期">{r.date}</td><td data-label="市场">{r.market==="all"?"全球":r.market}</td>
+          <td data-label="归档会话数">{number(r.archived)}</td><td data-label="复核会话数">{number(r.current)}</td>
+        </tr>)}</tbody>
+      </table>
+    </Card>}
     <Card title="GSC 页面明细覆盖情况（按站点与国家/地区）">
       <div className={s.toolbar}>
         <UiSelect aria-label="站点" value={domain} onChange={setDomain} options={options(sites)}/>
@@ -372,7 +460,7 @@ function RegistrationReport({ report }: {report: Row}) {
         <td data-label="有数据天数">{days.filter(d => d.market === m.market).length} / 7</td>
       </tr>)}
         <tr>
-          <td data-label="市场"><b>整体合计（用户跨市场去重）</b></td>
+          <td data-label="市场"><b>所列市场合计（用户跨市场去重）</b></td>
           <td data-label="注册事件数"><b>{number(report.events)}</b></td>
           <td data-label="独立用户数"><b>{number(report.users)}</b></td>
           <td data-label="市场 × 日期">{days.length} / {markets.length * dates.length} <small>市场 × 日期</small></td>
@@ -433,6 +521,8 @@ export function Knowledge({ data, initial, update }: {data: PlatformPanel; initi
         </div>)}
       </Card>}
     </> : <>
+      {data.ctr && <CtrDetails report={data.ctr}/>}
+      {data.performance && <WebVitals report={data.performance}/>}
       <RegistrationReport report={row(data.browserGa4)}/>
       {data.sourceCoverage && <SourceDetails report={data.sourceCoverage}/>}
       {data.browserGscPages && <SearchMarkets report={data.browserGscPages}/>}
@@ -590,7 +680,7 @@ export function PlatformKnowledgePage({ kind, initial }: { kind: PlatformKind; i
   const tab = kind==="competitors" ? "competitors" : ["daily","competitors","rules"].includes(context.tab) ? context.tab : "brand";
   const daily = !retirement && tab==="daily";
   const panel = retirement?"retirements":tab==="competitors"?"competitors":"knowledge";
-  const {data,error,retry,pending} = useSeoRead<PlatformPanel>(daily?null:"/api/seo/platform/"+panel,{showFeedback:false});
+  const {data,error,retry,pending} = useSeoRead<PlatformPanel>("/api/seo/platform/"+panel,{showFeedback:false});
   const title = retirement ? labels.retirements : "SEO 研究与运营";
   const timing = retirement ? "快照日期按北京时间，流量与上线天数按洛杉矶日期" : panel==="knowledge"?labels.saved+" (Asia/Shanghai)":labels.timeNote;
   return <main className={s.root}>
@@ -607,7 +697,8 @@ export function PlatformKnowledgePage({ kind, initial }: { kind: PlatformKind; i
           return <Link key={id} href={"/knowledge?"+params} aria-current={tab===id?"page":undefined}>{label}</Link>;
         })}
       </nav>}
-      {daily ? <DailySeoWorkItems/> : !data || data.status==="absent" ?
+      {daily ? <DailySeoWorkItems checkedDay={value(data?.sourceDay,"")}
+        jobs={rows(row(data?.rules).jobs).map(j=>({label:value(j.label),status:value(j.status)}))}/> : !data || data.status==="absent" ?
         <Card title={pending?labels.loading:"暂无可展示快照"}>
           <p>{strings(data?.issues).join(" · ")}</p>
           {error&&<button onClick={retry} className={s.button}>重新加载</button>}

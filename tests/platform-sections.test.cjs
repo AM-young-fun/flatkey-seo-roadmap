@@ -52,6 +52,11 @@ test("the daily list includes the work schedule without a calendar or a second n
  assert.doesNotMatch(daily,/new Date\(|<details/);
  assert.doesNotMatch(fs.readFileSync("src/components/PlatformKnowledgePage.tsx","utf8"),/s\.subnav|RetirementsLegacy/);
 });
+test("CTR, performance and media checks remain separate from scheduled content and never imply a live release",()=>{
+ const daily=fs.readFileSync("src/components/DailySeoWorkItems.tsx","utf8");
+ for(const text of ["高展示低点击","CTR","每天至少 15","自然搜索前 10","90 分","PageSpeed","LCP","INP","CLS","CDN","206","暂停","原任务","不占用"])assert.ok(daily.includes(text),text);
+ assert.ok(!daily.includes("自动导入已开启"));
+});
 test("platform snapshot API never fabricates records",()=>{
  const route=fs.readFileSync(require.resolve("../src/app/api/seo/platform/[kind]/route.ts"),"utf8");
  assert.match(route,/status: ?"absent"/);assert.match(route,/localPreview/);

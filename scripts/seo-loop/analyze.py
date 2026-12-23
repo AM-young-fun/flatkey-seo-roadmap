@@ -76,6 +76,11 @@ def rows_csv(file,rows):
 def allowed(tag):
     return isinstance(tag,str) and bool(re.fullmatch(r"(?:en|es)(?:[-_](?:[A-Z]{2}|[0-9]{3}))?",tag,re.I))
 
+def observed_language(tag):
+    # An observation links an existing page only. Never widen older planning or paid scopes.
+    return allowed(tag) or isinstance(tag,str) and tag.lower().replace("_","-") in ("pt","pt-br")
+
+
 def planned(ts):
     return [t for t in ts if allowed(t.get("language")) and compatible(t.get("keyword") or "")]
 
@@ -148,8 +153,8 @@ def sources(base,day):
     for t in cat["targets"]:
         c=t["country"]
         if t["site"]!="flatkey.ai" or not c or not safe(t["keyword"]):continue
-        if not allowed(t.get("language")) or not compatible(t["keyword"]) or t.get("languageStatus")=="mismatch":continue
-        if t.get("wordLanguage") and (not allowed(t["wordLanguage"]) or t["wordLanguage"][:2].lower()!=t["language"][:2].lower()):continue
+        if not observed_language(t.get("language")) or not compatible(t["keyword"]) or t.get("languageStatus")=="mismatch":continue
+        if t.get("wordLanguage") and (not observed_language(t["wordLanguage"]) or t["wordLanguage"][:2].lower()!=t["language"][:2].lower()):continue
         key=(c,clean(t["keyword"]))
         original[key]=t["keyword"]
         if t["pageState"]=="published":
@@ -178,7 +183,7 @@ def sources(base,day):
             seen.add(raw)
             iso,url,word=raw
             market=MARKETS.get(iso.lower())
-            if not market or not proper(url) or not safe(word) or not allowed(locale(url)) or not compatible(word):excluded["other"]+=1;continue
+            if not market or not proper(url) or not safe(word) or not observed_language(locale(url)) or not compatible(word):excluded["other"]+=1;continue
             k=(market,clean(word),url)
             if url not in pages and url not in verified and rank.get(k[:2],{}).get("rankUrl")!=url:
                 excluded["unknownPage"]+=1;continue
@@ -214,8 +219,8 @@ def link_verified_pages(actions, plans, final_day):
         pub = rows[0]
         market = pub.get("country")
         lang = pub.get("language")
-        if (market not in ("US","ES") or not item["title"].endswith(" · "+market)
-                or not allowed(lang) or lang[:2].lower() != LOCALE[market] or locale(item["url"]) != LOCALE[market]
+        if (market not in ("US","ES","BR") or not item["title"].endswith(" · "+market)
+                or not observed_language(lang) or lang[:2].lower() != LOCALE[market] or locale(item["url"]) != LOCALE[market]
                 or pub["status"] != "verified" or not pub.get("contentVersion") or not pub.get("taskId")
                 or not pub.get("publishedAt")):
             continue
@@ -257,7 +262,7 @@ def generate(base,day):
     for directory in sorted((base/"data").glob("20??-??-??"), reverse=True):
         if directory.name>=day or not (directory/"rank-history.json").exists():continue
         for rec in value(directory/"rank-history.json"):
-            if rec["market"] in {"US","ES"}:
+            if rec["market"] in {"US","ES","BR"}:
                 old[rec["market"],clean(rec["keyword"])]=rec
         break
     table=[]
@@ -291,7 +296,7 @@ def generate(base,day):
     rows_csv(root/"observations.csv",table)
     discoveries=[r for r in table if r["source"]=="GSC" and (r["market"],clean(r["keyword"])) not in rank]
     fresh=[r for r in discoveries if r["clicks"] or r["impressions"]>=10]
-    missing=[r for r in live if r["url"] not in pages or not allowed(locale(r["url"]))]
+    missing=[r for r in live if r["url"] not in pages or locale(r["url"])!=LOCALE.get(r["market"])]
     changed=[r for r in live if r["prior"] is not None and r["rank"]-r["prior"]>=5]
     grouped=collections.defaultdict(list)
     for r in live:grouped[r["market"],r["url"]].append(r)
@@ -307,11 +312,11 @@ def generate(base,day):
                 "保留原任务及上期判断。等原期次新回执，不额外发起查词。",url,link(url)))
             continue
         issues.append(action("技术检查" if omitted else "排名下降",r["keyword"]+" · "+c,
-            (f"英语原词实查第 {r['rank']} 名，实际命中其他语言页。核对英语承接页，保留历史命中地址。" if not allowed(locale(url)) else f"实查第 {r['rank']} 名，实际命中页未出现在本次网站地图。" if omitted else f"原词从第 {r['prior']} 名移至第 {r['rank']} 名。"),
+            (f"原词实查第 {r['rank']} 名，实际命中其他语言页。核对目标市场承接页，保留历史命中地址。" if locale(url)!=LOCALE.get(c) else f"实查第 {r['rank']} 名，实际命中页未出现在本次网站地图。" if omitted else f"原词从第 {r['prior']} 名移至第 {r['rank']} 名。"),
             "核对原地址、真实可用性、跳转及收录。模型列表隐藏与控制台支持分开核验。" if omitted else "核对同市场排名页、内容版本和竞争页，沿原任务验证原因。",url,link(url)))
-    for (_,url),terms in sorted(grouped.items(),key=lambda x:(-len(x[1]),x[0])):
+    for (target_market,url),terms in sorted(grouped.items(),key=lambda x:(-len(x[1]),x[0])):
         shortlist=[r for r in terms if 11<=r["rank"]<=20]
-        if not shortlist or not allowed(locale(url)) or url not in pages or any(a["url"]==url for a in issues):continue
+        if not shortlist or locale(url)!=LOCALE.get(target_market) or url not in pages or any(a["url"]==url for a in issues):continue
         r=shortlist[0]
         issues.append(action("冲击前十",r["keyword"]+" · "+r["market"],
             f"同页 {len(terms)} 个排名词，其中 {len(shortlist)} 个在第 11–20 名。原词第 {r['rank']} 名。",
@@ -355,7 +360,7 @@ def generate(base,day):
         visible.append(row)
     count=lambda test:sum(test(r) for r in live)
     entry=report(day,"","关键词与已建页巡检",f"{len(live)} 个实查排名词 · {len(set(r['url'] for r in live))} 个排名网址 · {len(issues)} 项跟进",window,[
-        section("英语和西语排名",f"美国和西班牙共 {count(lambda r:r['market'] in ('US','ES'))} 个实查排名词。全部市场前十 {count(lambda r:r['rank']<=10)} 个，第 11–20 名 {count(lambda r:11<=r['rank']<=20)} 个。{len(hold)} 个历史词本期缺回执，保留追踪，缺行不作跌出。"),
+        section("英语、西语和葡语排名",f"美国、西班牙和巴西共 {count(lambda r:r['market'] in ('US','ES','BR'))} 个实查排名词。全部市场前十 {count(lambda r:r['rank']<=10)} 个，第 11–20 名 {count(lambda r:11<=r['rank']<=20)} 个。{len(hold)} 个历史词本期缺回执，保留追踪，缺行不作跌出。"),
         section("按词与页面核对",f"网站地图 {len(pages)} 个网址。GSC 有 {len(metrics)} 组主市场、查询和页面记录，其中 {sum(r['source']=='SERP + GSC' for r in live)} 组与自然排名的词、市场、实际页面一致。{len(fresh)} 组仅有 GSC 且有点击或至少 10 次展示，先查意图。"),
         section("观察范围",f"当前列表展示 {len(visible)} / {len(table)} 组，先列自然名次，再按点击和展示列 GSC 观察。已保留完整本地明细。URL 含参数、未核实网页及跨语种非目标记录不作为新增任务。GSC 未返回的查询不计零，页面总量另查。"),
         section("工作周",f"本周 {week['start']} 至 {week['end']}，Flatkey 可执行 {execution_label(week)}，下周 {execution_label(nxt)}。同一网址先查在途任务，系统不会修改已确认排期。")

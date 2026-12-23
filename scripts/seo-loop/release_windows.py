@@ -14,7 +14,7 @@ import unicodedata
 LA = ZoneInfo("America/Los_Angeles")
 PROP = "sc-domain:flatkey.ai"
 STAGES = (7, 14, 28)
-MARKETS = {"US": "usa", "ES": "esp"}
+MARKETS = {"US": "usa", "ES": "esp", "BR": "bra"}
 TITLES = ("原发布窗口复查", "译文页级观察")
 
 
@@ -72,8 +72,11 @@ def check_release(row, pubs, market, keyword, url):
             and p["status"] in ("published", "verified") and p["siteDomain"] == "flatkey.ai"
             and p["pageUrl"] == url and p["language"] == language
             and re.fullmatch(r"https://flatkey\.ai/[^?#\s\\]*", url)
-            and {"en":"US","es":"ES"}.get(language.split("-")[0]) == market
-            and (market == "ES") == url.startswith("https://flatkey.ai/es/"), "release mismatch")
+            and {"en":"US","es":"ES","pt":"BR"}.get(language.split("-")[0]) == market
+            and (market == "ES") == url.startswith("https://flatkey.ai/es/")
+            and (market == "BR") == url.startswith("https://flatkey.ai/pt/")
+            and (market!="BR" or language in ("pt","pt-BR"))
+            and (market!="US" or not re.match(r"https://flatkey\.ai/(?:ja|ru|zh|fr|de|vi|id|ko|it|ar)/",url)), "release mismatch")
     require(p["keyword"] == keyword and p["country"] == (market if keyword else None), "original identity mismatch")
     return key
 

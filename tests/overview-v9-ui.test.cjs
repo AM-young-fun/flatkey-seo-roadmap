@@ -60,7 +60,7 @@ const { PageHeader } = require("../src/components/PageHeader.tsx");
 const { PreviewModeProvider } = require("../src/components/PreviewMode.tsx");
 
 test("each primary destination highlights one item in the shared navigation",()=>{
-  const entries=[["overview","/","总览"],["opportunities","/library","总词库"],["backlinks","/backlinks","外链库"],["clusters","/clusters","集群站点"],["competitors","/competitors","竞品分析"],["retirements","/retirements","废弃页面"],["knowledge","/knowledge","知识库"],["daily-seo-work-items","/daily-seo-work-items","每日SEO事项"]];
+  const entries=[["overview","/","总览"],["opportunities","/library","总词库"],["backlinks","/backlinks","外链库"],["clusters","/clusters","集群站点"],["retirements","/retirements","废弃页面"],["knowledge","/knowledge","SEO 研究与运营"]];
   for (const [active,path] of entries) {
     const html=render(React.createElement(PageHeader,{active}));
     const nav=html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
@@ -72,10 +72,18 @@ test("each primary destination highlights one item in the shared navigation",()=
   }
 });
 
-test("result notifications are separate from the eight main links and the credentials utility",()=>{
+test("legacy competitor and daily routes highlight the unified research destination",()=>{
+  for(const active of ["competitors","daily-seo-work-items"]){
+    const html=render(React.createElement(PageHeader,{active}));
+    assert.match(html, /href="\/knowledge"[^>]*aria-current="page"/);
+    assert.doesNotMatch(html, /href="\/(?:competitors|daily-seo-work-items)"/);
+  }
+});
+
+test("result notifications are separate from the six main links",()=>{
   const html = render(React.createElement(PageHeader, { active: "results" }));
   const nav = html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
-  assert.equal(nav.split('aria-label="工具与设置"')[0].match(/<a /g)?.length, 8);
+  assert.equal(nav.match(/<a /g)?.length, 6);
   assert.doesNotMatch(nav, /href="\/results"|aria-current/);
   assert.match(html, /href="\/results"[^>]*aria-current="page"[^>]*aria-label="消息中心"/);
   assert.match(html, /src="\/flatkey-mark.svg"/);
@@ -83,11 +91,11 @@ test("result notifications are separate from the eight main links and the creden
   assert.match(html, /aria-controls="workspace-navigation" aria-expanded="false"/);
 });
 
-test("credentials are available outside of the main menu and logout is an independent action",()=>{
+test("retired credential controls remain hidden and logout is an independent action",()=>{
   const html=render(React.createElement(PageHeader,{active:"credentials"}));
   const nav=html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
   assert.doesNotMatch(nav,/定时任务|接入凭证/);
-  assert.match(html,/aria-label="工具与设置"[\s\S]*?href="\/credentials"[\s\S]*?接入凭证/);
+  assert.doesNotMatch(html,/href="\/credentials"|接入凭证/);
   assert.doesNotMatch(nav,/退出登录/);
   assert.match(html,/<form[^>]+action="\/api\/auth\/logout"[^>]*>[\s\S]*?退出登录/);
   assert.doesNotMatch(html,/GA4 全渠道实时报告|数据基础|<details/);

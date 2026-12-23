@@ -73,9 +73,9 @@ def summarize(data, start, end):
 def confirm(item, record, start, end):
     t=record["target"]
     if (t["id"]!=item["id"] or t["scope"]!="query-page-market" or t["url"]!=item["url"]
-            or t["keyword"]+" · "+t["market"]!=item["title"] or t["market"] not in ("US","ES")):
+            or t["keyword"]+" · "+t["market"]!=item["title"] or t["market"] not in ("US","ES","BR")):
         return False
-    filters=[("page",t["url"]),("country",{"US":"usa","ES":"esp"}[t["market"]]),("query",t["keyword"])]
+    filters=[("page",t["url"]),("country",{"US":"usa","ES":"esp","BR":"bra"}[t["market"]]),("query",t["keyword"])]
     b=search_result(record["before"],start,shift(end,-7),filters)
     a=search_result(record["after"],shift(end,-6),end,filters)
     if not a or not b or not a["impressions"] or not b["impressions"]:

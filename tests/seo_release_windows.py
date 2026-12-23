@@ -44,6 +44,15 @@ class ReleaseTests(unittest.TestCase):
         rw.dump(self.o/"movement-batches.json",dict(day=self.day,parts=self.parts,
                 sha256={p:rw.sha(self.o/(p+".json")) for p in self.parts}))
 
+    def test_pt_br_windows_bind_to_the_exact_language_and_path(self):
+        url="https://flatkey.ai/pt/blog/model"
+        row=dict(self.row,language="pt-BR")
+        pub=dict(self.pub,language="pt-BR",country="BR",pageUrl=url)
+        self.assertEqual(rw.check_release(row,{self.key:pub},"BR","Model",url),self.key)
+        for wrong in [self.url,"https://flatkey.ai/es/blog/model","https://flatkey.ai/pt-other/blog/model"]:
+            with self.assertRaises(ValueError):
+                rw.check_release(row,{self.key:dict(pub,pageUrl=wrong)},"BR","Model",wrong)
+
     def enrich(self):
         rw.dump(self.g/"findings.json",self.findings)
         rw.dump(self.d/"plans.json",self.plans)

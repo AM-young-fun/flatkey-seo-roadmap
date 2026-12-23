@@ -153,6 +153,19 @@ class MovementTests(unittest.TestCase):
                                      ("ES","consulta","/blog/en"), ("ES","consulta","/es?a=b")]:
             self.assertIsNone(m.identity(country,query,"https://flatkey.ai"+path))
         self.assertEqual(m.identity("ES","CÓMO  usar","https://flatkey.ai/es/path")[1],"cómo usar")
+        self.assertEqual(m.identity("BR","Preço  API","https://flatkey.ai/pt/blog/preco")[1],"preço api")
+        self.assertIsNone(m.identity("US","price","https://flatkey.ai/pt/blog/preco"))
+        self.assertIsNone(m.identity("BR","preço","https://flatkey.ai/blog/price"))
+
+    def test_observe_brazilian_original_without_a_new_claim(self):
+        url="https://flatkey.ai/pt/blog/custo"
+        pub=dict(siteDomain="flatkey.ai",pageUrl=url,status="verified",kind="optimization",
+                 country="BR",language="pt-BR",keyword="custo API",contentVersion="exact",taskId="br-original",
+                 publishedAt="2026-12-11T10:32:17+08:00")
+        for language,expected in [("pt-BR","br-original"),("es-ES",None),("pt-PT",None)]:
+            item=dict(title="custo API · BR",next="核实",url=url,taskId=None)
+            analyze.link_verified_pages([item],dict(publications=[dict(pub,language=language)],asOf="2026-12-16",weeks=[]),"2026-12-14")
+            self.assertEqual(item["taskId"],expected)
 
     def test_version_and_finalization_are_required(self):
         key=("US","term","https://flatkey.ai/blog/something")

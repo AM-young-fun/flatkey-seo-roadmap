@@ -21,23 +21,16 @@ const collect = require("../src/app/collect/page.tsx").default;
 const login = require("../src/app/login/page.tsx").default;
 Module._load = originalLoad;
 
-test("API keys and import credentials share one workspace and navigation", () => {
-  const html = render(React.createElement(credentials));
-  assert.equal(html.match(/<main\b/g)?.length, 1);
-  assert.match(html, /<main[^>]*><header data-seo-workspace="credentials"/);
-  const main = html.split("</main>")[0];
-  assert.match(main, /id="create-credential-title"/);
-  assert.match(main, /id="api-key-heading"/);
-  assert.match(main, /href="\/collect"/);
-  assert.match(main, /<button[^>]*disabled=""[^>]*>生成凭据/);
-  assert.doesNotMatch(main, /id="new-credential-value"/);
+test("the retired credentials workspace redirects home without rendering key controls", () => {
+  assert.throws(()=>render(React.createElement(credentials)),
+    e=>e.message==="NEXT_REDIRECT" && /^NEXT_REDIRECT;replace;\/;307;/.test(e.digest));
 });
 
 test("the collection screen keeps the workspace header and separates import actions", () => {
   const html = render(React.createElement(collect));
   assert.match(html, /<main[^>]*><header data-seo-workspace="manage"/);
   assert.equal(html.match(/<h1\b/g)?.length, 1);
-  assert.match(html, /href="\/credentials"/);
+  assert.doesNotMatch(html, /href="\/credentials"|id="new-credential-value"/);
   assert.match(html, /aria-label="选择采集JSON文件"/);
   assert.match(html, /<button[^>]*disabled=""[^>]*>预览数据/);
   assert.match(html, /导入待审执行记录[\s\S]*正式词页面关联与原页复核[\s\S]*登记 Flatkey 主话题/);

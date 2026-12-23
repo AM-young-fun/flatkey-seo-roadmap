@@ -147,6 +147,34 @@ test("same-page signals merge, independent locale and destination remain separat
   assert.throws(()=>prepareWorkflowMutation(work.mutation,[],"collector",friday), {code:"loop_work_managed"});
 });
 
+test("Brazilian CTR review follows its own target, without attaching a production allowance",async()=>{
+  const br={...loss,kind:"点击率",id:"ctr-br",url:"https://flatkey.ai/pt/blog/gemini-api-pricing",title:"custo api gemini · BR"};
+  const data=payload(issue([br,{...br,id:"ctr-br-second",title:"preço gemini · BR"}]));
+  assert.equal(workScopes(data).length,1);
+  const {work}=prepareLoopWork(workScopes(data)[0],data,undefined,now);
+  const task=work.record;
+  assert.deepEqual([task.country,task.language,task.kind,task.keyword,task.contentVersion],["BR","pt-BR","review",null,null]);
+  assert.deepEqual(task.loopWork.signals.map(s=>s.title),[br.title,"preço gemini · BR"]);
+  assert.ok(task.acceptanceCriteria.join(" ").includes("90"));
+  assert.ok(task.nextAction.includes("10"));
+  assert.equal((await publish(data.report)).changed,true);
+  await publish(data.report);
+  assert.equal(tasks().length,1);
+  assert.equal(tasks()[0].pageUrl,br.url);
+  assert.equal(workScopes(payload(issue([{...br,title:"日本語 · BR"}]))).length,0);
+  assert.equal(workScopes(payload(issue([{...br,url:"https://flatkey.ai/ja/blog/gemini"}]))).length,0);
+});
+
+test("an explicit market on a language mismatch remains a technical review",()=>{
+  const item={...loss,kind:"技术检查",title:"preço · BR",reason:"实际命中其他语言页",url:"https://flatkey.ai/ru/blog/gemini"};
+  const data=payload(issue([item]));
+  const {work}=prepareLoopWork(workScopes(data)[0],data,undefined,now);
+  assert.equal(work.record.country,"BR");
+  assert.equal(work.record.language,"pt-BR");
+  assert.equal(work.record.kind,"review");
+  assert.equal(work.record.keyword,null);
+});
+
 test("daily research, paid activity, outreach, external links and non-target languages never enter review",()=>{
   for (const suffix of ["-weekly","-weekly-part-2","-backlinks","-outreach","-promotion","-paid"])
     assert.deepEqual(workScopes(payload(issue([loss],day,suffix))),[],suffix);
