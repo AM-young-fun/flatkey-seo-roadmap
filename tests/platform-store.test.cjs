@@ -215,6 +215,33 @@ test("a dashboard refresh cannot regress browser controls or drop production che
  assert.deepEqual(await snapshotReceipt(db),base);
  assert.equal(db.rows.size,2);
 });
+test("same-day CTR refresh keeps reviewed segments, manual attribution and delivered count",async()=>{
+ const db=storage(),base=await changeSnapshot(db,cmd(fixture("parent"))),key=base.revision+"-"+base.digest;
+ const end=shiftDay(day,-2),url="https://flatkey.ai/blog/guide";
+ const research={id:"ctr-"+sha(["flatkey.ai",url]).slice(0,28),url,country:"US",language:"en",queryLanguage:"en",
+   query:"a local question",leadingQuery:"primary term",impressions:17,clicks:0,position:9.2,days:5,
+   mode:"manual",decision:"preserve",relatedId:null,checkedAt:now,searchedAt:now,device:"desktop",
+   finding:"A verified assessment",next:"Preserve the original page",domains:Array(10).fill("example.com")};
+ const ctr={day,mode:"daily",start:shiftDay(end,-27),end,pages:2,queries:2,eligible:0,delivered:1,target:15,
+   rows:[],reviews:[research],releaseAllowed:false};
+ const packet=r=>{
+   const b=fixture("current");
+   Object.assign(b.panels.knowledge,{cutoff:end,final:end});
+   if(r)b.panels.knowledge.ctr=r;
+   b.manifest.panels.knowledge.hash=sha(b.panels.knowledge);
+   return b;
+ };
+ const current=await changeSnapshot(db,cmd(packet(ctr)),key);
+ const changed=edit=>({...ctr,reviews:[{...research,...edit}]});
+ for(const edit of [undefined,{...ctr,reviews:undefined},{...ctr,delivered:0},changed({mode:"daily"}),
+   changed({impressions:99}),changed({query:"swapped query"}),changed({finding:undefined,next:undefined})])
+   await assert.rejects(changeSnapshot(db,cmd(packet(edit),1),key),/observation_source_regression/);
+ assert.deepEqual(await snapshotReceipt(db,key),current);
+ const summary=changed({finding:"Clarified assessment"});
+ await changeSnapshot(db,cmd(packet(summary),1),key);
+ assert.deepEqual((await displayPanels(db)).panels.knowledge.ctr,summary);
+ assert.deepEqual(await snapshotReceipt(db),base);
+});
 test("a current public blog observation cannot be dropped or rebound by a stale display refresh",async()=>{
  const db=storage(),base=await changeSnapshot(db,cmd(fixture("parent")));
  const key=base.revision+"-"+base.digest;

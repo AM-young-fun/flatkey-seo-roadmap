@@ -44,6 +44,87 @@ function example(t) {
   seal(report);
   return {read:()=>ctrProjection(root,day,"manual"),folder,report,seal};
 }
+function reviewed(t,decision="same",alter=()=>{}){
+  const x=example(t),root=path.resolve(x.folder,"../.."),source=x.report.queue[0];
+  const pathAt=(...p)=>path.join(root,...p);
+  const put=(file,value)=>{
+    const b=typeof value==="string"?value:JSON.stringify(value);
+    fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,b);return hash(b);
+  };
+  const item=JSON.parse(fs.readFileSync(pathAt("snapshots",x.report.snapshot+".json"))).candidates[0];
+  const segment={...source.primary,rawQuery:"Preço por imagem",queryLanguage:"pt-BR",impressions:7,observedDays:2};
+  item.localQueries=[source.primary,segment];
+  const snapshot=JSON.parse(fs.readFileSync(pathAt("snapshots",x.report.snapshot+".json")));
+  snapshot.candidates=[item];x.report.snapshot=hash(JSON.stringify(snapshot));
+  put(pathAt("snapshots",x.report.snapshot+".json"),snapshot);
+  const dir=pathAt("cases",id,"research-20261223"),receipts=pathAt("receipts",id);
+  const results=Array.from({length:10},(_,i)=>{
+    const excerpt="Verified local result with an exact passage "+i;
+    return {rank:i+1,organic:true,opened:true,openedAt:stamp,excerpt,bodyHash:hash(excerpt),url:"https://page"+i+".example.com/path?tag=private"};
+  });
+  const original=path.join(dir,"original.md"),sourceHash=put(original,"original text");
+  const serp={engine:"Google",source:"browser",device:"desktop",observedAt:stamp,validThrough:day+"T12:00:00.000Z",
+    exact:true,rawQuery:segment.rawQuery,country:"BR",language:"pt",results};
+  const e={id,url,status:200,targetIndexable:true,duplicateChecked:true,incomingChecked:true,canonical:url,
+    country:"BR",language:"pt",queryLanguage:"pt",rawQuery:segment.rawQuery,sourceHash,segment:{...segment},serp,decision};
+  if(decision==="different")e.existingTask="seo-20261201-flatkey-br-original";
+  alter(e);
+  const evidenceHash=put(path.join(dir,"evidence.json"),e);
+  const doc={id,itemHash:hash(JSON.stringify(item)),original:{path:"original.md",sha256:sourceHash},
+    research:{path:"evidence.json",sha256:evidenceHash}};
+  const request=put(path.join(dir,"research.json"),doc);
+  const state=decision==="different"?"linked_different_intent":decision==="protect"?"preserve":"optimize_original";
+  const head={id:e.existingTask||id,parentId:id,state,url,sourceHash,evidenceHash,releaseAllowed:false};
+  const intents={};
+  if(decision==="different"){
+    head.rawQuery=segment.rawQuery;
+    intents[head.id]={releaseAllowed:false,origins:[{parent:id,country:"BR",url,language:"pt",queryLanguage:"pt",rawQuery:segment.rawQuery}]};
+  }
+  put(path.join(receipts,request+".json"),{manual:true,checkedAt:stamp,request,result:head});
+  put(pathAt("state.json"),{heads:{[id]:head},intents,deliveries:{},seenVersions:{}});
+  source.status=state;source.evidence=doc.itemHash;
+  if(decision!=="same"){x.report.queue=[];x.report.focus=[];x.report.blocked=[source];}
+  x.seal(x.report);
+  const finding="Observed local difference",next="Check the owner before editing";
+  const summary=pathAt("summaries",day,id+".json");
+  put(summary,{id,request,evidence:evidenceHash,locale:"zh-CN",decision:state,releaseAllowed:false,
+    finding,next,copyHash:hash(JSON.stringify([finding,next]))});
+  return {...x,original,summary};
+}
+test("retain exact alternate query, observed dates and 10 hosts without excerpts or draft data",t=>{
+  const ctr=reviewed(t).read(),v=ctr.reviews[0];
+  assert.equal(v.query,"Preço por imagem");assert.equal(v.leadingQuery,"Preços de API");
+  assert.equal(v.impressions,7);assert.equal(ctr.rows[0].impressions,203);assert.equal(v.domains.length,10);
+  const html=render(panel({ctr}));
+  for(const s of ["前十结果分析","Preço por imagem","Preços de API","page9.example.com",v.finding,"0 / 15"])assert.ok(html.includes(s),s);
+  assert.doesNotMatch(JSON.stringify(ctr),/tag=private|exact passage|original text|evidenceHash|original.md/);
+});
+test("preserved and different-intent cases stay visible outside the active queue without claiming delivery",t=>{
+  for(const d of ["protect","different"]){
+    const ctr=reviewed(t,d).read();
+    assert.equal(ctr.delivered,0);assert.deepEqual(ctr.rows,[]);
+    const html=render(panel({ctr}));
+    assert.ok(html.includes(d==="different"?"seo-20261201-flatkey-br-original":"保留原页"));
+  }
+});
+test("discard invalid CTR evidence instead of substituting the leading query or a preview",t=>{
+  for(const patch of [e=>e.serp.results.pop(),e=>e.serp.results[0].opened=false,
+    e=>e.serp.results[1].excerpt="Changed",e=>e.serp.exact=false,e=>e.status=301,
+    e=>e.serp.results[2]=e.serp.results[0],e=>e.segment.impressions=203,e=>e.serp.country="US"]){
+    const x=reviewed(t,"same",patch);assert.throws(x.read);
+  }
+  const changed=reviewed(t);fs.appendFileSync(changed.original,".");assert.throws(changed.read);
+  const copy=reviewed(t);fs.writeFileSync(copy.summary,"{}");assert.throws(copy.read);
+});
+test("reviewed rows reject unsafe fields, mixed targets and invalid delivery metadata",t=>{
+ const ctr=reviewed(t).read(),v=ctr.reviews[0];
+ for(const patch of [{domains:v.domains.slice(1)},{domains:Array(10).fill("example.com/path")},{finding:"file:///Users/private/home"},
+   {summary:"secret"},{checkedAt:day+"T10:05:00Z"},{relatedId:"seo-20261201-flatkey-br-already"},
+   {next:undefined},{url:"https://flatkey.ai/es/blog/example"},{queryLanguage:"en"},
+   {leadingQuery:"Another query"},{query:v.leadingQuery},{score:99},{releaseAllowed:true}])
+   assert.equal(parse(panel({ctr:{...ctr,reviews:[{...v,...patch}]}})),null,JSON.stringify(patch));
+ assert.equal(parse(panel({ctr:{...ctr,reviews:[v,v]}})),null);
+});
 test("read-only CTR view retains the verbatim word, unknown language, original link, counts and task",t=>{
   const {read}=example(t),ctr=read();
   const data=panel({ctr});assert.ok(parse(data));

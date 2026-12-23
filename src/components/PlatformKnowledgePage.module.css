@@ -86,6 +86,21 @@
 .ctr{font-variant-numeric:tabular-nums}
 .ctr small{display:block;margin-top:4px;color:#545774;overflow-wrap:anywhere}
 .ctr summary{cursor:pointer;color:#4636aa}
+.ctrReview{margin-top:28px;min-width:0}
+.ctrReview h3{font-size:17px;margin:0 0 8px}
+.ctrReview .toolbar{margin:14px 0 0}
+.ctrReview .toolbar>:global(.uiSelect){width:226px;max-width:100%}
+.linkTable.reviewTable th:nth-child(1){width:23%}
+.linkTable.reviewTable th:nth-child(2){width:15%}
+.linkTable.reviewTable th:nth-child(3){width:30%}
+.linkTable.reviewTable th:nth-child(4){width:32%}
+.reviewTable{font-variant-numeric:tabular-nums}
+.reviewTable small,.reviewTable a{display:block;font-size:13px;margin-top:5px}
+.reviewTable summary{margin-top:6px;color:#4c35a1}
+.reviewTable ol{padding-left:24px;margin:8px 0;font-size:13px}
+.reviewTable p{margin:5px 0}
+.reviewTable td>div{min-width:0}
+@media(max-width:810px){.linkTable.reviewTable td{grid-template-columns:minmax(78px,26%) minmax(0,1fr);gap:12px;padding-block:7px}.ctrReview .toolbar>:global(.uiSelect){max-width:100%}}
 @media(max-width:810px){.linkTable.ctr td{grid-template-columns:90px minmax(0,1fr);gap:10px}}
 @media(max-width:810px){.linkTable.vitals td{grid-template-columns:minmax(88px,32%) minmax(0,1fr);column-gap:10px}}
 .done{color:#08654a;background:#def6ef;border-radius:6px;font-size:12px;padding:4px 9px}
