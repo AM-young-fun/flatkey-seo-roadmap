@@ -5,6 +5,7 @@ import { lifecycleLists } from "@/lib/retirement-view";
 import { SeoAnchor } from "./SeoAnchor";
 import Link from "@/components/AppLink";
 import { PageHeader } from "./PageHeader";
+import { UiSelect } from "./UiSelect";
 import { loopLabels as labels } from "@/lib/loop-labels";
 import type { MarketSearchDay, MarketSearchReport } from "../../scripts/lib/gsc-market-pages.cjs";
 import type { PlatformKind, PlatformPanel } from "@/lib/platform-snapshot";
@@ -168,10 +169,9 @@ function Competitors({ data, initial }: { data: PlatformPanel; initial: Context 
     <Card title="关键词与竞争页面">
       <div className={s.toolbar}>
         <input aria-label="搜索关键词或网址" placeholder="原词、网址或任务编号" value={q} onChange={e => setQ(e.target.value)}/>
-        <select aria-label="国家" value={country} onChange={e => setCountry(e.target.value)}>
-          <option value="">所有国家</option>
-          {[...new Set([country,...items.map(item => value(item.country, ""))])].filter(Boolean).sort().map(name => <option key={name}>{name}</option>)}
-        </select>
+        <UiSelect aria-label="国家" value={country} onChange={setCountry}
+          options={[{value:"",label:"所有国家"}, ...[...new Set([country,...items.map(item => value(item.country, ""))])]
+            .filter(Boolean).sort().map(name=>({value:name,label:name}))]}/>
         <button onClick={() => {setQ("");setCountry("");}}>重置</button>
       </div>
       <Records key={JSON.stringify([site,country,q])} list={results} render={(item,i) => {
@@ -224,10 +224,9 @@ function Queue({ workflow }: { workflow: Row }) {
     <p>预编排 {value(meeting.preparationDate)} · 更新 {value(meeting.refreshDate)} · 版本 {number(meeting.version)} · {meeting.lock === "unconfirmed" ? "尚未确认锁版" : statusLabel(meeting.lock)}</p>
     <div className={s.toolbar}>
       <input aria-label="搜索内部任务" placeholder="原单、任务编号或目标页" value={q} onChange={e=>setQ(e.target.value)}/>
-      <select aria-label="所属模块" value={group} onChange={e=>choose(e.target.value)}>
-        <option value="">全部模块</option>
-        {Object.entries(modules).map(([id,name])=><option key={id} value={id}>{name} · {tasks.filter(t=>t.module===id).length}</option>)}
-      </select>
+      <UiSelect aria-label="所属模块" value={group} onChange={choose}
+        options={[{value:"",label:"全部模块"},...Object.entries(modules).map(([id,name])=>
+          ({value:id,label:name+" · "+tasks.filter(t=>t.module===id).length}))]}/>
     </div>
     <Records list={visible} key={JSON.stringify([q,group])} render={t=><div key={value(t.taskId)} className={s.tableRow}>
       <Link href={"/work/" + encodeURIComponent(value(t.taskId))}>{value(t.taskId)}</Link>
@@ -282,9 +281,7 @@ function SearchMarkets({report}: {report:MarketSearchReport}) {
     <details className={s.details}>
       <summary>展开每日数据</summary>
       <div className={s.toolbar}>
-        <select aria-label="市场" value={market} onChange={event=>select(event.target.value)}>
-          {list.map(m=><option key={m} value={m}>{m}</option>)}
-        </select>
+        <UiSelect aria-label="市场" value={market} onChange={select} options={list.map(m=>({value:m,label:m}))}/>
       </div>
       <table className={style}>
         <thead><tr>{["日期",...marketColumns.slice(1,-1),"处理状态"].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
@@ -403,53 +400,59 @@ type ActionTab = typeof actionTabs[number][0];
 const languages: Record<string,string> = {en:"英语",es:"西班牙语",pt:"葡萄牙语",zh:"中文",ja:"日语",de:"德语",fr:"法语",ru:"俄语",id:"印尼语",vi:"越南语"};
 const states: Record<string,string> = {
   monitor:"持续观察", visibility:"改善可见性", verify_coverage:"核对覆盖", registered:"已登记 301",
-  effective:"已处理", pending:"待核查", hold:"暂缓", protect:"保留", eligible:"待执行", review:"待复核",
+  effective:"已处理", pending:"待核查", hold:"暂缓", protect:"保留", eligible:"待验收", review:"待复核",
+  observing:"未满 60 天", readonly:"只读监测", cleanup:"待清内链",
 };
-const reasons: Record<string,string> = {age:"核对上线时间及 60 天数据",gsc:"补核搜索数据",product:"核对产品用途",traffic:"核对流量",internal:"检查站内链接"};
 const languageName = (item: unknown) => languages[value(item)] ? languages[value(item)] + " · " + value(item) : value(item);
 const stateName = (item: unknown) => states[value(item)] || statusLabel(item);
 const actionName = (item: Row) => {
   switch (item.action) {
     case "301": return "301合并";
-    case "410": return "410废弃";
     case "optimize": return "优化模型详情";
-    case "protect": return "保留原页";
-    default: return reasons[value(item.reason)] || "核查废弃条件";
+    default: return value(item.title,"核查废弃条件");
   }
 };
+
+const evidenceDate = (stamp:unknown) => typeof stamp==="string" && Number.isFinite(Date.parse(stamp)) ?
+  new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"}).format(new Date(stamp)) : "未知";
+const measured = (v:unknown) => typeof v==="number" ? number(v) : "未知";
 
 function LatestData({ item }: {item: Row}) {
   const proof = row(item.evidence);
   const measures = [["浏览",item.views],["点击",item.clicks],["展示",item.impressions]] as const;
   return <div className={s.latest}>
-    {typeof proof.http === "number" && <small>HTTP {number(proof.http)} · {value(proof.checkedAt).slice(0,10)}</small>}
+    {typeof proof.http === "number" && <small>{item.evidenceType==="production"?"生产核验":"历史抽查"} · HTTP {number(proof.http)} · {evidenceDate(proof.checkedAt)}</small>}
+    {proof.conflict===true && <small>生产核验记录不一致，需复查</small>}
     <div>{measures.map(([label,n]) => <span key={label}>{label} <b>{number(n)}</b></span>)}</div>
-    {typeof item.conversions === "number" && <small>转化 {number(item.conversions)}</small>}
+    {(!!item.next || typeof item.conversions === "number") && <small>转化 {measured(item.conversions)}</small>}
+    {!!item.next && <>
+      <small>首发 {value(item.first,"未知")} · {typeof item.age==="number"?"上线 "+number(item.age)+" 天":"上线天数未知"}</small>
+      <small>外部入链 {item.reported && item.inbound===0?"报表未检出":measured(item.inbound)} · 站内来源页 {measured(item.internal)}</small>
+      {!proof.http && <small>数据核对 {evidenceDate(item.snapshot)}</small>}
+    </>}
   </div>;
 }
 
-function DetailList({ title, list, period }: { title: string; list: Row[]; period: Row }) {
+function DetailList({ title, list, period, retirement }: { title: string; list: Row[]; period: Row; retirement:boolean }) {
   const [query,setQuery] = useState(""), [language,setLanguage] = useState(""), [state,setState] = useState("");
   const [page,change] = useState(0);
   const options = (key: string) => [...new Set(list.map(item=>value(item[key],"")).filter(Boolean))].sort();
   const term = query.trim().toLowerCase();
   const filtered = list.filter(item => (!language || item.language === language) && (!state || item.state === state) &&
-    (!term || [item.path,item.target,languageName(item.language),stateName(item.state),actionName(item)].some(part=>value(part,"").toLowerCase().includes(term))));
+    (!term || [item.path,item.target,languageName(item.language),stateName(item.state),actionName(item),item.next].some(part=>value(part,"").toLowerCase().includes(term))));
   const pages = Math.ceil(filtered.length / 20);
   const current = Math.max(0,Math.min(pages-1,page));
   return <Card title={title}>
     <div className={s.toolbar}>
       <input aria-label="搜索链接详情" type="search" placeholder="搜索链接、目标页或处理方案" value={query} onChange={e=>{setQuery(e.target.value);change(0);}}/>
-      <select aria-label="语言" value={language} onChange={e=>{setLanguage(e.target.value);change(0);}}>
-        <option value="">全部语言</option>{options("language").map(id=><option key={id} value={id}>{languageName(id)}</option>)}
-      </select>
-      <select aria-label="处理状态" value={state} onChange={e=>{setState(e.target.value);change(0);}}>
-        <option value="">全部状态</option>{options("state").map(id=><option key={id} value={id}>{stateName(id)}</option>)}
-      </select>
+      <UiSelect aria-label="语言" value={language} onChange={id=>{setLanguage(id);change(0);}}
+        options={[{value:"",label:"全部语言"},...options("language").map(id=>({value:id,label:languageName(id)}))]}/>
+      <UiSelect aria-label="处理状态" value={state} onChange={id=>{setState(id);change(0);}}
+        options={[{value:"",label:"全部状态"},...options("state").map(id=>({value:id,label:stateName(id)}))]}/>
       <button onClick={()=>{setQuery("");setLanguage("");setState("");change(0);}}>重置</button>
     </div>
     <div className={s.row}>
-      <span className={s.note}>{period.start && period.end ? value(period.start) + " 至 " + value(period.end) + " · " : ""}— 表示缺少数据，0 表示已核实为零。</span>
+      <span className={s.note}>{period.start && period.end ? value(period.start) + " 至 " + value(period.end) + (retirement?"（洛杉矶）":"") + " · " : ""}— 表示缺少数据，0 表示已核实为零。</span>
       <div className={s.tabs}>
         <span className={s.note} aria-live="polite">共 {number(filtered.length)} 条{pages > 0 && " · 第 " + (current + 1) + " / " + pages + " 页"}</span>
         {pages>1 && <><button className={s.button} disabled={current===0} onClick={()=>change(current-1)}>上一页</button>
@@ -464,6 +467,7 @@ function DetailList({ title, list, period }: { title: string; list: Row[]; perio
           <td data-label="链接"><External url={"https://flatkey.ai"+value(item.path)}>{value(item.path)}</External></td>
           <td data-label="语言">{languageName(item.language)}</td>
           <td data-label="处理方案"><div>{actionName(item)}
+            {!!item.next && <small className={s.reason}>下一步 · {value(item.next)}</small>}
             {!!item.target && <div className={s.target}>→ <External url={"https://flatkey.ai"+value(item.target)}>{value(item.target)}</External></div>}
           </div></td>
           <td data-label="处理状态"><span className={item.state==="effective" ? s.done : s.badge}>{stateName(item.state)}</span></td>
@@ -503,7 +507,10 @@ export function Retirements({data, initialTab}: {data: PlatformPanel; initialTab
           id==="301" ? <Card title="301 合并观察 · 7 / 14 / 28 天"><Metrics data={row(row(data.mergeObservations).counts)}
             items={[["未到期","notDue"],["已读回","read"],["待补","pending"],["待核流量","checkTraffic"]]}/></Card> :
           <Card title="模型页优化阶段"><Metrics data={row(data.modelPhases)} items={[["持续观察","monitor"],["改善可见性","visibility"],["核对覆盖","verify_coverage"]]}/></Card>}
-        <DetailList title={label+"链接详情"} list={items} period={row(data.window)}/>
+        {id==="410" && <p className={s.note}>按网址去重，仅生产核验返回 HTTP 410 才计入已处理。核验日期使用北京时间。
+          {!!data.externalCoverage && " 外链根据 Ahrefs 和 GSC 报表核对，未检出仍需确认。"}
+        </p>}
+        <DetailList title={label+"链接详情"} list={items} period={row(data.window)} retirement={id==="410"}/>
       </div>}
     </div>)}
   </div>;
@@ -513,5 +520,6 @@ export function PlatformKnowledgePage({ kind, initial }: { kind: PlatformKind; i
   const [data, setData] = useState<PlatformPanel | null>(null), [error, setError] = useState(false);
   useEffect(() => { const controller = new AbortController(); fetch("/api/seo/platform/" + kind, { cache: "no-store", credentials: "same-origin", signal: controller.signal }).then(response => response.ok ? response.json() as Promise<PlatformPanel> : Promise.reject(new Error("read_failed"))).then(setData).catch(() => { if (!controller.signal.aborted) setError(true); }); return () => controller.abort(); }, [kind]);
   const title = kind === "competitors" ? labels.competitors : kind === "retirements" ? labels.retirements : labels.knowledge;
-  return <main className={s.root}><PageHeader active={kind}/><div className={s.canvas}><header className={s.header}><div><p className={s.eyebrow}>Flatkey SEO · {title}</p><h1>{title}</h1><p>{labels.readOnly} · {kind === "knowledge" ? labels.saved + " (Asia/Shanghai)" : labels.timeNote} · {value(data?.sourceDay, "等待首个已核快照")}</p></div><span className={s.badge}>{data ? statusLabel(data.status) : error ? labels.failed : labels.loading}</span></header>{!data || data.status === "absent" ? <Card title="暂无可展示快照"><p>{strings(data?.issues).join(" · ") || (error ? labels.failed : labels.loading)}</p></Card> : kind === "competitors" ? <Competitors data={data} initial={initial}/> : kind === "knowledge" ? <Knowledge data={data} initial={initial}/> : <Retirements data={data} initialTab={initial.tab}/>} </div></main>;
+  const timing=kind==="knowledge"?labels.saved+" (Asia/Shanghai)":kind==="retirements"?"快照日期按北京时间，流量与上线天数按洛杉矶日期":labels.timeNote;
+  return <main className={s.root}><PageHeader active={kind}/><div className={s.canvas}><header className={s.header}><div><p className={s.eyebrow}>Flatkey SEO · {title}</p><h1>{title}</h1><p>{labels.readOnly} · {timing} · {value(data?.sourceDay, "等待首个已核快照")}</p></div><span className={s.badge}>{data ? statusLabel(data.status) : error ? labels.failed : labels.loading}</span></header>{!data || data.status === "absent" ? <Card title="暂无可展示快照"><p>{strings(data?.issues).join(" · ") || (error ? labels.failed : labels.loading)}</p></Card> : kind === "competitors" ? <Competitors data={data} initial={initial}/> : kind === "knowledge" ? <Knowledge data={data} initial={initial}/> : <Retirements data={data} initialTab={initial.tab}/>} </div></main>;
 }

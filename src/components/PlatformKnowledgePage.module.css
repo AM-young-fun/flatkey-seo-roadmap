@@ -4,12 +4,17 @@
 .header,.row{justify-content:space-between}
 .header,.toolbar{margin:0 0 16px}
 .header h1{font-size:26px;letter-spacing:-.02em;margin:0}
-.header p,.note,.card small,.sample span,.fact span,.metric span,.pmfGrid span,.toolbar span{color:#666880;margin:0;font-size:13px}
+.header p,.note,.card small,.sample span,.fact span,.metric span,.pmfGrid span,.toolbar>span{color:#666880;margin:0;font-size:13px}
 .eyebrow{font-weight:600}
 .badge,.chips span{border-radius:6px;padding:4px 9px;color:#5f40ad;background:#f0ecff;font-size:12px}
-.tab,.tabActive,.toolbar input,.toolbar select,.toolbar button,.button{font:inherit;background:#fff;padding:8px 12px;line-height:1.4;border:1px solid #dcdfe9;border-radius:9px;color:#384054}
-.toolbar input{width:min(350px,100%)}
-.root button,.root select,.root summary{cursor:pointer}
+.tab,.tabActive,.button{font:inherit;background:#fff;padding:8px 12px;line-height:1.4;border:1px solid #dcdfe9;border-radius:9px;color:#384054}
+.toolbar{gap:8px}
+.toolbar>input,.toolbar>button{box-sizing:border-box;height:var(--ui-control-height);padding:0 12px;font:inherit;font-size:var(--ui-font-size);color:var(--ui-text);border-radius:var(--ui-radius);border:1px solid var(--ui-border);background:white}
+.toolbar>input{width:min(350px,100%)}
+.toolbar>:global(.uiSelect){width:158px;min-width:0}
+.toolbar>button:hover,.toolbar>input:hover{border-color:var(--ui-hover-border)}
+.toolbar>input:focus,.toolbar>button:focus-visible{border-color:var(--ui-primary);box-shadow:var(--ui-focus-ring);outline:none}
+.root button,.root summary{cursor:pointer}
 .tabActive,.tab:hover,.button:hover,.toolbar button[aria-pressed=true]{background:#f1edff;border-color:#ad98f1;color:#5126c6}
 .stack,.metrics,.competitorGrid,.factGrid,.protection,.pmfGrid{display:grid;gap:14px;min-width:0}
 .card,.metric{padding:20px;background:#fff;border:1px solid #e2e4ee;border-radius:14px;min-width:0;box-shadow:0 2px 10px #20204003}
@@ -37,8 +42,8 @@
 .details[open] summary,.sample[open] summary{margin-bottom:10px;color:#5126c6}
 .details p,.sample p{margin:5px 0}
 .toolbar>*{max-width:100%}
-.toolbar button,.tabs button{min-height:40px}
-.root :is(a,button,summary,select,input):focus-visible{outline:2px solid #6542bf;outline-offset:3px}
+.tabs button{min-height:var(--ui-control-height)}
+.root :is(a,button,summary):focus-visible{outline:2px solid #6542bf;outline-offset:3px}
 
 .actionTabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:min(100%,414px);padding:4px;gap:4px;background:#edeef6;border:1px solid #e1e3ef;border-radius:12px}
 .actionTabs button{min-height:40px;padding:7px 3px;border:0;font-weight:600;white-space:nowrap}
@@ -71,8 +76,10 @@
 .done{color:#08654a;background:#def6ef;border-radius:6px;font-size:12px;padding:4px 9px}
 .latest{font-size:13px;color:#5e617e;font-variant-numeric:tabular-nums}
 .latest div{display:flex;gap:4px 12px;flex-wrap:wrap}
+.latest small{display:block}
 .latest b{color:#282940;white-space:nowrap}
 .target{margin-top:4px;font-size:13px}
+.reason{display:block;color:#666880;margin-top:3px}
 @media(max-width:810px){
  .linkTable,.linkTable tbody,.linkTable tr{display:block}
  .linkTable thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
@@ -80,5 +87,7 @@
  .linkTable td{display:grid;grid-template-columns:72px minmax(0,1fr);align-items:start;padding:4px 0;border:0}
  .linkTable td::before{content:attr(data-label);color:#666880;font-size:13px}
  .linkTable td>span{justify-self:start}
- .toolbar input{width:100%}
+ .toolbar>input{width:100%}
+ .toolbar>:global(.uiSelect){flex:1 1 110px;max-width:100%}
+ .toolbar>button{flex-shrink:0}
 }

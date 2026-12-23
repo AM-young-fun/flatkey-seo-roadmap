@@ -1,4 +1,5 @@
 import { CLUSTER_SITES } from "./seo-cluster-sites";
+import { coldStartWeek } from "./cluster-cold-start";
 import { rangeDays, type AnalyticsObservation } from "./seo-analytics";
 import { shiftDay, validRange } from "./seo-date-range";
 import type { PlatformPanel } from "./platform-snapshot";
@@ -137,6 +138,9 @@ export function clusterWeek(period: OverviewPeriod, observations: AnalyticsObser
       },
     };
   });
-  return {period,interval,sites};
+  const channelReview=panel?.kind==="knowledge" && panel.releaseAllowed===false &&
+    ["complete","partial"].includes(panel.status??"")
+    ? coldStartWeek(panel.clusterColdStart,panel.sourceDay,period) : null;
+  return {period,interval,sites,channelReview};
 }
 export type ClusterWeek = ReturnType<typeof clusterWeek>;

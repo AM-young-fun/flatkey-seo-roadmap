@@ -1,3 +1,4 @@
+import {FROM as toolFrom} from "../../scripts/lib/flatkey-tool-day.cjs";
 import { z } from "zod";
 import { CUTOVER, editorialSlots, type Agenda, type Order, buildWeeks, category, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
 import { permitsUpdate } from "../../scripts/lib/flatkey-editorial-mix.cjs";
@@ -136,7 +137,9 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
           o.lane==="regular"&&t.capacityClass?.startsWith("authorized_"))reject();
       }
     }
-    if(result.orders.filter(o=>o.lane==="tool").length>2)reject();
+    const tools=result.orders.filter(o=>o.lane==="tool");
+    if(tools.length>2 || op.orders.some(o=>o.lane==="tool" && o.date>=toolFrom &&
+      tools.some(other=>other!==o && other.date===o.date)))reject();
     }
   }else{
     const o=result.orders.find(row=>row.id===op.id);

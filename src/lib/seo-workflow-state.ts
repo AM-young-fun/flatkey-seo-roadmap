@@ -1,3 +1,4 @@
+import { FROM as toolFrom, isToolPage, toolDayAllowed } from "../../scripts/lib/flatkey-tool-day.cjs";
 import { allowedToday, buildWeeks, executionMap, managed, START, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
 import { flatkeyPlanningLanguage, isSeoKeywordLanguage, isSeoKeywordWork, keywordScopePublications, planningKeyword, seoKeywordLanguageMessage } from "./seo-keyword-scope";
 import { weeklyHotspotAdmissionProblem } from "./seo-weekly-hotspot";
@@ -94,6 +95,15 @@ function flatkeySchedule(all: WorkflowStoredRow[], now:Date, agendas?:EditorialW
 
 function assertTask(task: WorkflowTask, previous: WorkflowTask | undefined, all: WorkflowStoredRow[], actor: WorkflowActor, now: Date, articleLeaseTaskId?: string,agendas?:EditorialWeeks) {
   const changingExecution = !previous || task.status !== previous.status;
+  if(!task.deletedAt && seoToday(now)>=toolFrom && (isToolPage(task) || previous && isToolPage(previous))){
+    const starting=changingExecution && task.status==="drafting";
+    const changed=previous && (starting || previous.draftStartedAt) &&
+      (previous.siteDomain!==task.siteDomain || previous.pageUrl!==task.pageUrl ||
+       previous.language!==task.language || previous.dueAt!==task.dueAt || isToolPage(previous)!==isToolPage(task));
+    if(changed || starting && (!previous || !toolDayAllowed(task,
+       all.filter(r=>r.kind==="task").map(r=>r.record as WorkflowTask),now)))
+      reject("flatkey_daily_slot","请按当天已排定的原词、语言和页面领稿。");
+  }
   if(!task.deletedAt && seoToday(now)>=START && (managed(task) || previous && managed(previous))) {
     const starting=changingExecution && task.status==="drafting";
     const locked=previous && (starting || previous.draftStartedAt || previous.status==="drafting");
@@ -712,7 +722,7 @@ export function prepareWorkflowMutation(input: unknown, all: WorkflowStoredRow[]
       task.wordLanguage=oldTask.wordLanguage;
     delete task.draftStartedAt;
     if(oldTask?.draftStartedAt)task.draftStartedAt=oldTask.draftStartedAt;
-    else if(managed(task) && task.status==="drafting" && oldTask?.status!=="drafting")task.draftStartedAt=stamp;
+    else if((managed(task) || seoToday(now)>=toolFrom && isToolPage(task)) && task.status==="drafting" && oldTask?.status!=="drafting")task.draftStartedAt=stamp;
     assertTask(task, oldTask, all, actor, now, articleLeaseTaskId,agendas);
   }
   if (kind === "plan") {
