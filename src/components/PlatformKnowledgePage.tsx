@@ -312,6 +312,48 @@ function SearchMarkets({report}: {report:MarketSearchReport}) {
   </Card>;
 }
 
+function SourceDetails({report}:{report:NonNullable<PlatformPanel["sourceCoverage"]>}) {
+  const [market, setMarket]=useState("US"), [domain, setDomain]=useState(flatkey);
+  const sites=Array.from(new Set(report.pages.map(p=>p.site)));
+  const markets=["US","ES","BR","JP"];
+  const controls=report.pages.filter(r=>r.site===domain && r.market===market).sort((a,b)=>b.date.localeCompare(a.date));
+  const sums=controls.reduce((s,r)=>[s[0]+r.clicks,s[1]+r.impressions,s[2]+r.visibleClicks,s[3]+r.visibleImpressions],[0,0,0,0]);
+  const [region, setRegion]=useState("all");
+  const list=report.paths.filter(p=>p.market===region).sort((a,b)=>b.date.localeCompare(a.date));
+  const days=report.registrations.filter(r=>r.market===region).sort((a,b)=>b.date.localeCompare(a.date));
+  const options=(a:string[])=>a.map(value=>({value,label:value==="all"?"全球":value}));
+  return <>
+    <Card title="GA4 自然搜索注册量（按着陆页路径，7 天）">
+      <div className={s.toolbar}>
+        <UiSelect aria-label="市场" value={region} onChange={setRegion} options={options(["all",...markets])}/>
+        <span>{days.at(-1)?.date} 至 {report.end} · America/Los_Angeles</span>
+      </div>
+      <p className={s.note}>注册事件主机名无法识别着陆页主机名，各行独立用户数不可相加。无维度行的日期由另一组 GA4 每日总计独立核实。</p>
+      {days.map(d=><details className={s.details} key={d.date}>
+        <summary>{d.date} · 注册事件数 {number(d.events)} · 独立用户数 {number(d.users)} · {d.scalar?"GA4 每日总计":"GA4"}</summary>
+        {list.filter(p=>p.date===d.date).map((p,i)=><div className={s.sample} key={i}>
+          <b>{p.path??"—"}</b><span>注册事件数 {number(p.events)} · 独立用户数 {number(p.users)}</span>
+        </div>)}
+      </details>)}
+    </Card>
+    <Card title="GSC 页面明细覆盖情况（按站点与国家/地区）">
+      <div className={s.toolbar}>
+        <UiSelect aria-label="站点" value={domain} onChange={setDomain} options={options(sites)}/>
+        <UiSelect aria-label="市场" value={market} onChange={setMarket} options={options(markets)}/>
+        <span>{report.start} 至 {report.end}</span>
+      </div>
+      <div className={s.metrics}>{[["byPage",sums[0],sums[1]],["已披露明细",sums[2],sums[3]],["未分配的点击与展示次数",sums[0]-sums[2],sums[1]-sums[3]]].map(([label,c,i])=>
+        <div className={s.metric} key={label}><b>{number(c)} / {number(i)}</b><span>{label}</span></div>)}</div>
+      <p className={s.note}>数据为官方 byPage 总计与已披露的 URL 行，差值不要分配到任何 URL。</p>
+      <details className={s.details}><summary>展开每日数据</summary>
+        {controls.map(d=><div key={d.date} className={s.sample}><b>{d.date} · {number(d.visibleRows)} URL</b>
+          <span>byPage {number(d.clicks)} / {number(d.impressions)} · 已披露明细 {number(d.visibleClicks)} / {number(d.visibleImpressions)}</span>
+        </div>)}
+      </details>
+    </Card>
+  </>;
+}
+
 function RegistrationReport({ report }: {report: Row}) {
   const start = value(report.start, "");
   const markets = rows(report.markets), days = rows(report.days);
@@ -392,6 +434,7 @@ export function Knowledge({ data, initial, update }: {data: PlatformPanel; initi
       </Card>}
     </> : <>
       <RegistrationReport report={row(data.browserGa4)}/>
+      {data.sourceCoverage && <SourceDetails report={data.sourceCoverage}/>}
       {data.browserGscPages && <SearchMarkets report={data.browserGscPages}/>}
       <Card title="现有定时任务">
         {rows(rules.jobs).map(job=><div key={value(job.id)} className={s.tableRow}>

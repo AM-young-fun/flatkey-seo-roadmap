@@ -6,7 +6,9 @@ const count=v=>Number.isSafeInteger(v)&&v>=0;
 function reportedRegistration(row){
   const p=row.payload;
   return row.complete===true && p.complete===true &&
-    p.registrationEvidence==="reported_daily_row" &&
+    (p.registrationEvidence==="reported_daily_row" ||
+      (p.registrationEvidence==="single_day_scalar" && /^[a-f0-9]{64}$/.test(p.registrationProof) &&
+        p.source==="google-api" && p.property==="541304395" && p.hostScope==="production-hosts-v1")) &&
     p.registrationMetric==="sign_up_or_legacy_distinct_users" &&
     count(p.sessions) && count(p.registrations);
 }

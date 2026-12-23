@@ -34,17 +34,30 @@ const gscPage = z.string().url().max(2048).refine(value => {
   } catch { return false; }
 }, "页面必须属于已登记站点属性");
 export const analyticsObservationSchema = z.discriminatedUnion("kind", [
-  z.object({ ...ga4, ...sessions, registrationMetric: z.enum(["sign_up_success", "sign_up_or_legacy_distinct_users"]).optional(), registrationEvidence: z.enum(["reported_daily_row", "missing_daily_row"]).optional(), property: z.union([ga4.property, clusterGa4Property]), kind: z.literal("ga4-site") }).strict(),
+  z.object({ ...ga4, ...sessions, registrationMetric: z.enum(["sign_up_success", "sign_up_or_legacy_distinct_users"]).optional(), registrationEvidence: z.enum(["reported_daily_row", "missing_daily_row", "single_day_scalar"]).optional(), registrationProof: z.string().regex(/^[a-f0-9]{64}$/).optional(), property: z.union([ga4.property, clusterGa4Property]), kind: z.literal("ga4-site") }).strict(),
   z.object({ ...base, ...gscMetrics, kind: z.literal("gsc-site"), property: anyGscProperty }).strict(),
-  z.object({ ...ga4, property: ga4Property, kind: z.literal("ga4-pages"), sessionsComplete: z.boolean().optional(), hostnameDimension: z.literal("hostName").optional(),
+  z.object({ ...ga4, property: ga4Property, kind: z.literal("ga4-pages"), unassignedSessions: count.optional(), sessionsComplete: z.boolean().optional(), hostnameDimension: z.literal("hostName").optional(),
     registrationMissingReason: z.string().max(300).optional(),
     rows: z.array(z.object({ ...sessions, hostname: hostname.nullable().optional(), path: z.string().startsWith("/").max(2048) }).strict()).max(50000) }).strict(),
-  z.object({ ...base, kind: z.literal("gsc-pages"), property: anyGscProperty, rows: z.array(z.object({ ...gscMetrics, url: gscPage }).strict()).max(50000) }).strict(),
+  z.object({ ...base, kind: z.literal("gsc-pages"), pageControl: z.strictObject({ clicks: count, impressions: count, aggregation: z.literal("byPage") }).optional(), property: anyGscProperty, rows: z.array(z.object({ ...gscMetrics, url: gscPage }).strict()).max(50000) }).strict(),
   z.object({ ...base, kind: z.literal("gsc-page-queries"), property: anyGscProperty,
     // Search Console can return queries longer than a URL. The import endpoint
     // bounds the entire request; preserve the source text without truncating it.
     rows: z.array(z.object({ ...gscMetrics, url: gscPage, query: z.string().min(1) }).strict()).max(50000) }).strict(),
 ]).superRefine((record, ctx) => {
+  if (record.kind === "ga4-site" && (record.registrationEvidence === "single_day_scalar"
+    ? !record.registrationProof || !record.complete || record.property !== "541304395" || record.source !== "google-api"
+      || record.hostScope !== GA4_HOST_SCOPE || record.registrationMetric !== "sign_up_or_legacy_distinct_users"
+    : record.registrationProof !== undefined)) {
+    ctx.addIssue({ code: "custom", message: "invalid_registration_proof" });
+  }
+  if (record.kind === "gsc-pages" && record.pageControl) {
+    const sums = record.rows.reduce((a,r) => [a[0]+r.clicks,a[1]+r.impressions], [0,0]);
+    const {clicks,impressions}=record.pageControl;
+    if (record.source !== "google-api" || sums[0]>clicks || sums[1]>impressions ||
+        record.complete !== (sums[0]===clicks && sums[1]===impressions))
+      ctx.addIssue({code:"custom",message:"invalid_page_control"});
+  }
   if (record.kind === "ga4-site" && (record.complete !== (record.sessions !== null && record.registrations !== null) || record.sessions === null && record.registrations === null)) {
     ctx.addIssue({ code: "custom", message: "站点日数据的完成标记与指标不一致" });
   }
@@ -62,6 +75,10 @@ export const analyticsObservationSchema = z.discriminatedUnion("kind", [
       const host = "url" in row ? new URL(row.url).hostname : row.hostname;
       return host && (!site || !belongsToSite(host, site)) || "url" in row && record.property.startsWith("https://") && !row.url.startsWith(record.property);
     })) ctx.addIssue({ code: "custom", message: "页面主机与采集属性不一致" });
+  }
+  if (record.kind === "ga4-pages" && record.unassignedSessions !== undefined &&
+      (record.complete || record.sessionsComplete || !record.unassignedSessions || record.source!=="google-api")) {
+    ctx.addIssue({code:"custom",message:"unassigned_landing"});
   }
   if (record.kind === "ga4-pages" && record.sessionsComplete && record.rows.some(row => row.sessions === null)) {
     ctx.addIssue({ code: "custom", message: "已核对的着陆页会话报表含缺失值" });
