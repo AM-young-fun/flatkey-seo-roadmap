@@ -42,9 +42,10 @@ function explain(item:Row, panel:PlatformPanel, done:boolean) {
 
   const route=/^\/(?:(es|pt|de|fr|ja|id|ru|vi|zh)\/)?(blog|tools)\/[a-z0-9][a-z0-9_-]*(\/[a-z0-9][a-z0-9_-]*)?$/.exec(str(item.path));
   if (!route || (route[1] || "en")!==item.language || item.kind !== (route[2]==="tools"?"tool":"blog") ||
-      (route[2]==="blog" && (!["en","es","pt"].includes(str(item.language)) || route[3])) ||
+      (route[2]==="blog" && route[3]) ||
       !["pending","eligible"].includes(str(item.status)) || item.locked!==false || item.redirectTarget!==false ||
-      ["archived","redirect","inProgress","traffic","age"].includes(str(item.reason))) return null;
+      (item.reason==="archived" && item.kind!=="blog") ||
+      ["redirect","inProgress","traffic","age"].includes(str(item.reason))) return null;
   // Both boundaries are Los Angeles dates supplied by the finalized scan.
   // The publication day is partial and must precede the entire rolling window.
   if (!validRange({start,end}) || Date.parse(end)-Date.parse(start)!==59*86400000 ||

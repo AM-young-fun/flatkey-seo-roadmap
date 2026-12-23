@@ -5,19 +5,21 @@ const {lifecycleLists}=require("../src/lib/retirement-view.ts");
 const {parsePlatformPanel}=require("../src/lib/platform-snapshot.ts");
 const {Retirements}=require("../src/components/PlatformKnowledgePage.tsx");
 const {renderToStaticMarkup}=require("react-dom/server"); const {createElement}=require("react");
-test("410 rejects young tools, archived blogs and historical batches before rendering and counting",()=>{
+test("410 admits mature archived blogs for evidence checks but drops young tools and old batches",()=>{
  const data={kind:"retirements",window:{start:"2026-10-22",end:"2026-12-20"},
   rows:[
    {path:"/de/tools/amazon/product-search",language:"de",kind:"tool",views:0,age:5,inbound:0,internal:null,first:"2026-12-15",status:"protected",reason:"product"},
    {path:"/de/tools/amazon",language:"de",kind:"tool",views:0,age:5,inbound:0,internal:null,first:"2026-12-15",status:"pending",reason:"age"},
-   {path:"/de/blog/glm-4-7-vs-claude-sonnet",language:"de",kind:"blog",views:0,age:90,inbound:0,internal:null,first:"2026-09-21",status:"pending",reason:"archived"},
-   {path:"/de/blog/llm-gateway-beginner-guide",language:"de",kind:"blog",views:0,age:139,inbound:0,internal:2,first:"2026-08-03",status:"pending",reason:"archived"},
+   {path:"/de/blog/glm-4-7-vs-claude-sonnet",language:"de",kind:"blog",views:0,age:90,inbound:0,internal:null,first:"2026-09-21",status:"pending",reason:"archived",locked:false,redirectTarget:false},
+   {path:"/de/blog/llm-gateway-beginner-guide",language:"de",kind:"blog",views:0,age:139,inbound:0,internal:2,first:"2026-08-03",status:"pending",reason:"archived",locked:false,redirectTarget:false},
    {path:"/pt/tools/apollo",language:"pt",kind:"tool",views:1,age:5,inbound:0,internal:null,first:"2026-12-15",status:"protected",reason:"traffic"},
   ],candidates:[],productionChecks:[],batchPlans:[],batchPlan:{batches:[{items:[{path:"/pt/tools/apollo"}]}]},modelPhases:{},mergeObservations:{counts:{}}};
  const html=renderToStaticMarkup(createElement(Retirements,{data,initialTab:"410"}));
- assert.deepEqual(lifecycleLists(data)["410"],[]);
- assert.doesNotMatch(html,/amazon|apollo|glm-4-7|llm-gateway|未满 60 天|再观察/);
- assert.match(html,/共 0 条/);
+ assert.deepEqual(lifecycleLists(data)["410"].map(r=>[r.state,r.reason]),[["pending","inbound"],["pending","inbound"]]);
+ assert.doesNotMatch(html,/amazon|apollo|未满 60 天|再观察/);
+ assert.match(html,/glm-4-7/);
+ assert.match(html,/llm-gateway/);
+ assert.match(html,/共 2 条/);
  assert.equal(data.rows.length,5);
  assert.equal(data.batchPlan.batches[0].items.length,1);
 });
@@ -36,7 +38,7 @@ test("only admits mature zero-view URLs and keeps incomplete evidence separate f
  for(const delta of [{inbound:1},{views:null},{views:1},{clicks:1},{conversions:2},{locked:true},
   {redirectTarget:true},{age:59},{age:61},{first:null},{age:null},{first:"2026-10-22",age:59},
   {first:"2026-10-22",age:60},{reason:"redirect"},{reason:"inProgress"},{reason:"archived"},
-  {path:"/de/blog/legacy",language:"de",kind:"blog"},{path:"/de/blog/legacy",language:"en",kind:"blog"},
+  {path:"/it/blog/legacy",language:"it",kind:"blog"},{path:"/de/blog/legacy",language:"en",kind:"blog"},
   {status:"protected"},{status:"retired"}])assert.equal(check(delta),undefined,JSON.stringify(delta));
  assert.equal(check({}, {sourceDay:"2026-12-22",externalCoverage:report}).state,"eligible");
  assert.equal(check({}, {sourceDay:"2026-12-21"}),undefined);
@@ -86,4 +88,17 @@ test("a stale candidate or batch cannot fill current gaps or revive excluded row
  assert.equal(lifecycleLists(data)["410"].length,1);
  data.rows[0].conversions=undefined;
  assert.equal(lifecycleLists(data)["410"][0].state,"pending");
+});
+
+test("retirement admits each archived locale independently with the same traffic, link and redirect checks",()=>{
+ for (const language of ["zh","ja","de","fr","ru","vi","id"]) {
+  const base={...seed,kind:"blog",language,path:"/"+language+"/blog/legacy"};
+  const list=patch=>lifecycleLists({kind:"retirements",window:windowLA,rows:[{...base,...patch}]})["410"];
+  assert.equal(list({})[0].state,"eligible");
+  assert.equal(list({status:"pending",reason:"archived",inboundVerified:false})[0].state,"pending");
+  assert.equal(list({status:"pending",reason:"removeInternal",internal:2})[0].state,"cleanup");
+  for (const patch of [{first:"2026-10-22",age:59},{redirectTarget:true},{locked:true},{inbound:1},
+    {clicks:1},{views:1},{conversions:1},{path:base.path+"/another"}])
+   assert.deepEqual(list({reason:"archived",status:"pending",...patch}),[]);
+ }
 });
