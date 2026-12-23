@@ -3,9 +3,13 @@
 // Match the current collector's daily evidence requirement even for zero.
 const hosts=new Set(["flatkey.ai","www.flatkey.ai","console.flatkey.ai"]);
 const count=v=>Number.isSafeInteger(v)&&v>=0;
+function verifiedSource(p) {
+  return p.source==="google-api" || p.source==="browser-export" &&
+    require("./browser-analytics.cjs").create().verified(p);
+}
 function reportedRegistration(row){
   const p=row.payload;
-  return row.complete===true && p.complete===true &&
+  return verifiedSource(p) && row.complete===true && p.complete===true &&
     (p.registrationEvidence==="reported_daily_row" ||
       (p.registrationEvidence==="single_day_scalar" && /^[a-f0-9]{64}$/.test(p.registrationProof) &&
         p.source==="google-api" && p.property==="541304395" && p.hostScope==="production-hosts-v1")) &&
@@ -13,7 +17,7 @@ function reportedRegistration(row){
     count(p.sessions) && count(p.registrations);
 }
 function landingSessions(p){
-  if(p.source!=="google-api" || (p.sessionsComplete!==true && p.complete!==true)) return false;
+  if(!verifiedSource(p) || (p.sessionsComplete!==true && p.complete!==true)) return false;
   const seen=new Set();
   for(const r of p.rows){
     if(!hosts.has(r?.hostname) || typeof r.path!=="string" || !r.path.startsWith("/") ||
@@ -30,4 +34,4 @@ function reusablePage(v,observedAt,date,market){
     typeof v.hash==="string" && /^[a-f0-9]{64}$/.test(v.hash) && v.sessions===true &&
     v.registrations===false && v.reason==="unverified-landing-host";
 }
-module.exports={reportedRegistration,landingSessions,reusablePage};
+module.exports={reportedRegistration,landingSessions,reusablePage,verifiedSource};

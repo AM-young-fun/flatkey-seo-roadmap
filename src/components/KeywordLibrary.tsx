@@ -1,5 +1,7 @@
 "use client";
 import {useCallback, useEffect, useState} from "react";
+import {useSearchParams} from "next/navigation";
+import {ResearchTaskLink} from "./ResearchTaskLink";
 import {ArrowUpRight, CalendarDays, SlidersHorizontal, ChevronLeft, ChevronRight, CircleHelp, Filter, Search, Sparkles, TrendingUp, X} from "lucide-react";
 import {useSeoRead} from "./useSeoAnalytics";
 import type {LibraryPage} from "@/lib/keyword-library-view";
@@ -138,7 +140,7 @@ function Delivery({r}:{r:Raw}){
   const state={planned:"已排期",review:loopLabels.needsReview,working:loopLabels.inProgress,
     research:loopLabels.research,blocked:loopLabels.waiting};
   return <><span className={s.status} data-stage={r.stage}>
-    {r.delivery==="published"?"已上线":r.delivery==="reviewed"?"审核通过":r.delivery==="draft"?"草稿待审":state[r.progress]}
+    {r.stage==="cancelled"?"用户已取消":r.delivery==="published"?"已上线":r.delivery==="reviewed"?"审核通过":r.delivery==="draft"?"草稿待审":state[r.progress]}
   </span>{r.plannedDate&&<small>{r.plannedDate}</small>}</>;
 }
 function RawTable({rows,open,research,primary}:{rows:Raw[];open:(id:string)=>void;research:boolean;primary:boolean}){
@@ -198,7 +200,7 @@ function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Chan
       <p>展示 {fmt(r.priority.before.impressions)} → {fmt(r.priority.after.impressions)} · 点击 {fmt(r.priority.before.clicks)} → {fmt(r.priority.after.clicks)}</p>
     </section>}
     <EditorialMarker item={r.marker} detail/>
-    <div className={s.actions}>{r.marker&&<Link href={planHref(week,{stage:"all",record:r.marker.orderId})}>{loopLabels.plan} ↗</Link>}<Link href={"/competitors?"+new URLSearchParams({site:data.site,country:r.country,q:r.text})}>{loopLabels.competitors} ↗</Link></div>
+    <div className={s.actions}>{r.planRecord&&<Link prefetch={false} href={planHref(r.planRecord.week,{stage:"all",record:r.planRecord.id})}>{loopLabels.plan} ↗</Link>}<Link href={"/competitors?"+new URLSearchParams({site:data.site,country:r.country,q:r.text})}>{loopLabels.competitors} ↗</Link></div>
     {primary&&<Placements r={r}/>}
     <h3>关键词信息</h3>
     <p>{r.savedCategory?"原单分类":"分类建议"} · {r.savedTopic?"已有 TopicMap 话题":"话题待核"} · 意图建议</p>
@@ -218,7 +220,7 @@ function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Chan
     <p>{r.stats?"28 天中有 "+r.stats.days+" 天返回该原词。":""}缺行显示为 —，无法据此判断展示为零。</p>
     {!!r.research.length&&<h3>{loopLabels.keywords} · {loopLabels.competitors}</h3>}
     {r.research.map((item,i)=><section className={s.binding} key={item.id+i}>
-      <b>{item.id}</b>
+      <b><ResearchTaskLink id={item.id}/></b>
       <p>{r.country} · {item.queryLanguage||"语种待核"} · {loopLabels.sourceDate} {item.metricDate?.slice(0,10)||"—"}</p>
       <p>{loopLabels.volume} {fmt(item.volume)} · KD {fmt(item.difficulty)}</p>
       <p>自然结果 {fmt(item.organic)} / 10 · 分析 {fmt(item.analysis)} / 5 · {item.reviewedAt?.slice(0,10)||"—"}</p>
@@ -238,7 +240,7 @@ function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Chan
       {b.review&&<p>Top 10 · {b.review.topTen}/10 · 前五 {b.review.openedFirstFive}/5 · 重复任务 {b.review.duplicateCount} · {b.review.reviewedAt.slice(0,10)}</p>}
       {b.taskId&&(!b.taskLink?<p>{b.taskId}</p>:
         <Link prefetch={false} href={"/work/"+encodeURIComponent(b.taskId)+(week?"?planWeek="+encodeURIComponent(week):"")}>{b.taskId} <ArrowUpRight size={13}/></Link>)}
-      {b.url&&!r.boundPages.some(u=>u.url===b.url&&u.planned)&&<div><PageLink item={b}/></div>}
+      {b.url&&!r.boundPages.some(u=>u.url===b.url&&u.planned)&&<div>{b.cancelled?<code>{b.url}</code>:<PageLink item={b}/>}</div>}
       {b.version&&<small>版本 {b.version}</small>}
     </section>)}
     {r.taskIds.filter(id=>!linked.has(id)).map(id=><p key={id}>{id}</p>)}
@@ -299,7 +301,9 @@ function SiteTraffic({data,change}:{data:Result;change:Change}){
   </section>;
 }
 function Body({initial,week}:{initial:string;week:string}){
-  const [params,setParams]=useState(initial),[text,setText]=useState(()=>new URLSearchParams(initial).get("q")||"");
+  const search=useSearchParams()?.toString()??initial;
+  const params=queryString(new URLSearchParams(search));
+  const [draft,setDraft]=useState<{search:string;text:string}|null>(null);
   const p=new URLSearchParams(params), key="/api/seo/keyword-library?"+params;
   const {data:currentData,previousData,error,retry,pending}=useSeoRead<Result>(key,{keepPreviousData:true,showFeedback:false,ttlMs:30000});
   const [dialog,setDialog]=useState<"directory"|"rules"|null>(null);
@@ -315,25 +319,24 @@ function Body({initial,week}:{initial:string;week:string}){
     }
 
     if(!("stage" in delta))next.set("stage",current);
-    if("q" in delta)setText(delta.q);
+    setDraft(null);
     url.search=next.toString();
     if(location.href!==url.href)history[replace?"replaceState":"pushState"](null,"",url);
-    setParams(queryString(next));
   },[]);
   useEffect(()=>{
-    const back=()=>{
-      const next=new URLSearchParams(location.search);
-      if(location.pathname!=="/library")return;
-      setDialog(null);setParams(queryString(next));setText(next.get("q")||"");
-    };
+    const back=()=>{setDialog(null);setDraft(null);};
     addEventListener("popstate",back);return ()=>removeEventListener("popstate",back);
   },[]);
   const q=p.get("q")||"";
+  const text=draft?.search===search?draft.text:q;
   useEffect(()=>{
     if(text===q)return;
-    const timer=setTimeout(()=>change({q:text,exact:""},true),260);
+    const timer=setTimeout(()=>{
+      if(location.pathname==="/library"&&new URLSearchParams(location.search).toString()===search)
+        change({q:text,exact:""},true);
+    },260);
     return ()=>clearTimeout(timer);
-  },[text,q,change]);
+  },[text,q,search,change]);
   const site=librarySite(p.get("site"));
   const primary=site==="flatkey.ai";
   // Clear stale rows synchronously when switching sites, including on back/forward.
@@ -396,7 +399,7 @@ function Body({initial,week}:{initial:string;week:string}){
                     <button key={k} onClick={()=>change(Object.fromEntries(keys.slice(keys.indexOf(k)).map(x=>[x,""])))}>{rowLabel(k)}<X size={12}/></button>)}
                 </div>
                 <div className={s.filters}>
-                  <label><Search size={16}/><input aria-label="搜索词库" value={text} onChange={e=>setText(e.target.value)} type="search" maxLength={500} placeholder="搜索原词、话题或网址"/></label>
+                  <label><Search size={16}/><input aria-label="搜索词库" value={text} onChange={e=>setDraft({search,text:e.target.value})} type="search" maxLength={500} placeholder="搜索原词、话题或网址"/></label>
                   {primary&&<DirectorySelect label="外链状态" value={data.linkFilter} className={s.linkSelect}
                     options={Object.entries(linkOptions)
                       .filter(([k])=>["all","any","none",data.linkFilter].includes(k)||data.linkCounts[k])
@@ -467,5 +470,5 @@ function queryString(value:URLSearchParams){
   return out.toString();
 }
 export function KeywordLibrary({initial,planWeek}:{initial:string;planWeek?:string}){
-  return <Body key={initial} initial={queryString(new URLSearchParams(initial))} week={planWeek||""}/>;
+  return <Body initial={initial} week={planWeek||""}/>;
 }

@@ -1,14 +1,14 @@
 // Read-only catalog, sitemap and GSC final observations. No paid API endpoint.
 const fs=require('node:fs'), path=require('node:path'), {parseEnv}=require('node:util'), {setTimeout:sleep}=require('node:timers/promises')
-const home=path.dirname(__dirname), runtime=path.join(home,'seo-local-collector-runtime')
+const home=path.resolve(__dirname,'../../.local'),privateLoop=path.join(home,'seo-rank-loop')
 const day=tz=>new Intl.DateTimeFormat('en-CA',{timeZone:tz}).format(new Date())
 const shift=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+86400000*n).toISOString().slice(0,10)
 const stamp=()=>new Date().toISOString(), today=day('Asia/Shanghai'), cutoff=shift(day('America/Los_Angeles'),-1)
-const dir=path.join(__dirname,'data',today),cache=path.join(__dirname,'gsc-final')
+const dir=path.join(privateLoop,'data',today),cache=path.join(privateLoop,'gsc-final')
 for(const x of [dir,cache])fs.mkdirSync(x,{recursive:true,mode:0o700})
 const read=file=>JSON.parse(fs.readFileSync(file,'utf8'))
 function save(file,data){const tmp=file+'.'+process.pid;fs.writeFileSync(tmp,JSON.stringify(data),{mode:0o600});fs.renameSync(tmp,file)}
-const known=new Set(['flatkey.ai','flatkey-seo-roadmap.vercel.app','www.googleapis.com'])
+const known=new Set(['flatkey.ai','flatkey-seo-roadmap.vercel.app'])
 async function get(url,params={}){
  if(!known.has(new URL(url).hostname)||!url.startsWith('https://'))throw Error('origin')
  for(let i=0;i<3;i++){
@@ -46,15 +46,13 @@ async function sitemaps(){
  console.log('Sitemap',children.length,urls.size)
 }
 async function gsc(){
- process.env.SEO_GOOGLE_SERVICE_ACCOUNT_JSON=fs.readFileSync(path.join(home,'google/flatkey-seo-reader.json'),'utf8')
- require(path.join(runtime,'scripts/server-seo-report-scalars.cjs')).bootstrap()
- const {getGoogleReadAccessToken}=require(path.join(runtime,'src/lib/google-read-auth.ts'))
- const {fetchGscDateCoverage}=require(path.join(runtime,'src/lib/gsc-source.ts'))
- const property='sc-domain:flatkey.ai', token=await getGoogleReadAccessToken('https://www.googleapis.com/auth/webmasters.readonly')
- const dates=await fetchGscDateCoverage(shift(cutoff,-60),cutoff,{accessToken:token,property,aggregation:'byProperty'})
+ const browser=require('../../scripts/seo-loop/browser-source.cjs')
+ const property='sc-domain:flatkey.ai'
+ const {fetchGscDateCoverage}=require('../../scripts/seo-loop/browser-analytics.cjs').create()
+ const dates=await fetchGscDateCoverage(shift(cutoff,-60),cutoff,{property,aggregation:'byProperty'})
  const end=Object.keys(dates).sort().at(-1)
  if(!end||!dates[shift(end,-27)])throw Error('incomplete_window')
- const start=shift(end,-27),url='https://www.googleapis.com/webmasters/v3/sites/'+encodeURIComponent(property)+'/searchAnalytics/query'
+ const start=shift(end,-27)
  const days=[],gaps=[]
  // Retain the original 28-day ledger and an independent, equally long comparison period.
  const historyOnly=process.argv.includes('--history-only')
@@ -69,9 +67,10 @@ async function gsc(){
     if(v.date===d&&v.startDate===d&&v.endDate===d&&v.aggregationType==='byPage'&&v.complete===true&&v.property===property&&v.type==='web'&&v.dataState==='final'&&v.dimensions.join(',')==='country,page,query'){days.push(d);continue}
    }
    const req={startDate:d,endDate:d,type:'web',dataState:'final',aggregationType:'byPage',dimensions:['country','page','query'],rowLimit:25000}
-   const rows=[],seen=new Set();let complete=false
+   const rows=[],seen=new Set();let complete=false,sourceHash,observedAt
    for(let i=0;i<50000;i+=25000){
-    const v=await(await get(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...req,startRow:i})})).json()
+    const v=browser.gsc(property,{...req,startRow:i})
+    sourceHash=v.sourceHash;observedAt=v.observedAt
     if(v.responseAggregationType!=='byPage')throw Error('wrong_aggregation')
     for(const r of v.rows||[]){
      const k=JSON.stringify(r.keys)
@@ -82,7 +81,10 @@ async function gsc(){
    }
    if(!complete)gaps.push(d)
    else days.push(d)
-   save(file,{date:d,observedAt:stamp(),property,...req,complete,rows})
+   if(fs.existsSync(file)){
+     const old=read(file)
+     if(!old.complete||!require('node:util').isDeepStrictEqual(old.rows,rows))throw Error('browser_archive_conflict')
+   }else save(file,{date:d,observedAt,source:'browser-export',sourceHash,property,...req,complete,rows})
  }
  }
  if(!historyOnly){
@@ -106,10 +108,11 @@ async function gsc(){
        dimensionFilterGroups:[{filters:[{dimension:'country',operator:'equals',expression:country}]}]}
      const saved=prior?.ranges?.find(r=>r.period===period&&r.country===country&&r.property===property&&r.complete&&r.status==='ok'&&
         !r.sourceRowsSha256&&r.rows?.length===r.sourceRowCount&&JSON.stringify(r.request)===JSON.stringify(request))
-     if(!fresh&&saved&&prior.day===today&&prior.property===property){ranges.push(saved);continue}
+     if(saved&&prior.day===today&&prior.property===property){ranges.push(saved);continue}
      const meta={country,period,property,request,observedAt:stamp()}
      try {
-       const v=await(await get(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(request)})).json()
+       const v=browser.gsc(property,request)
+       Object.assign(meta,{source:'browser-export',sourceHash:v.sourceHash,observedAt:v.observedAt})
        const rows=v.rows??[]
        if(v.responseAggregationType!=='byPage'||!Array.isArray(rows)||rows.length>=request.rowLimit)throw Error('partial_range')
        ranges.push({...meta,status:'ok',complete:true,rows,sourceRowCount:rows.length})
@@ -118,7 +121,8 @@ async function gsc(){
      }
     }
    }
-   save(file,{schemaVersion:1,day:today,property,timeZone:'America/Los_Angeles',ranges})
+   if (!prior||ranges.every(r=>r.complete))save(file,{schemaVersion:1,day:today,property,timeZone:'America/Los_Angeles',ranges})
+   else save(path.join(dir,'gsc-ranges-partial-'+Date.now()+'.json'),{schemaVersion:1,day:today,property,timeZone:'America/Los_Angeles',ranges})
    console.log('Final market periods',ranges.filter(r=>r.complete).length,'/4')
  }
  if(historyOnly&&missing.length)throw Error('missing_comparison_dates')

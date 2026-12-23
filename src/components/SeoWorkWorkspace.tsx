@@ -1,6 +1,7 @@
 "use client";
-import { category, managed } from "../../scripts/lib/flatkey-weekly.cjs";
-import { currentPublication, pendingNewPage, samePage } from "@/lib/flatkey-target";
+import { category, managed, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
+import { currentPublication, pendingNewPage, samePage, userCancelled } from "@/lib/flatkey-target";
+import { editorialLabels as copy } from "@/lib/editorial-labels";
 import { WORKFLOW_LANGUAGE_LABELS } from "@/lib/seo-workflow";
 import { GROWTH_COUNTRY_LABELS, GROWTH_LANGUAGES } from "@/lib/seo-growth-markets";
 
@@ -233,8 +234,11 @@ function TaskDetail({ task, tasks, approvals, publications, optimizations, onSav
   const progress = task.progress?.at(-1);
   const weekly = managed(task);
   const published = ["published", "verified", "observing"].includes(task.status) || currentPublication(task, publications);
-  const planned = pendingNewPage(task) && !published;
-  const draftOnly = weekly && category(task)!=="tool" && !published;
+  const cancelled = userCancelled(task);
+  const planned = !published && (pendingNewPage(task) || cancelled && !!task.pageUrl);
+  const weeklyBlog = weekly && category(task)!=="tool" && !published;
+  const historicalPlan = cancelled || weeklyBlog;
+  const archivedLanguage = task.language && !["en","es","pt"].includes(task.language.split(/[-_]/)[0].toLowerCase());
   const isPendingUrl = (url?: string | null) => planned && samePage(url, task.pageUrl);
   const pageDelivery = task.kind === "technical" ? task.channel !== "github" && task.channel !== "product"
     : ["landing", "optimization", "cluster"].includes(task.kind) && (task.changeScope === "search_intent" || task.pageType !== "blog" && !/\/blog(?:\/|$)/.test(task.pageUrl ?? ""));
@@ -254,10 +258,13 @@ function TaskDetail({ task, tasks, approvals, publications, optimizations, onSav
     </dl>
     <section className={styles.taskContent} aria-label="任务内容">
       <h3>任务内容</h3>
-      {planned ? <p className={styles.plannedPage}><strong>计划页 · 尚未验收</strong><code>{task.pageUrl}</code></p>
+      {planned ? <p className={styles.plannedPage}><strong>{cancelled?"原定目标页":"计划页 · 尚未验收"}</strong><code>{task.pageUrl}</code></p>
         : task.pageUrl ? <p>目标页面：<SeoAnchor href={task.pageUrl} target="_blank" rel="noreferrer">{task.pageUrl} ↗</SeoAnchor></p> : null}
-      {draftOnly && <p className={styles.currentRules}><strong>仅制稿</strong> · 独立 AI 审核通过后，等待发布指令。热点和加推共用当天对应语言的名额。</p>}
-      {planned && !draftOnly && <p className={styles.currentRules}>先提交测试预览，确认版本后再上线。</p>}
+      {cancelled ? <p className={styles.currentRules}>用户已取消，原单和交付记录保留供查阅。</p>
+        : weeklyBlog ? <p className={styles.currentRules}>{archivedLanguage ? "归档语种博客只读，保留原有版本。"
+          : qualification(task) ? "请核对原单的排期、语言、市场、搜索词和目标网址。核实前暂停发布。"
+          : <><strong>{copy.release}</strong> · {copy.releaseChecks}</>}</p>
+        : planned && <p className={styles.currentRules}>先提交测试预览，在官网预发布环境核验并取得用户对该版本的批准后再上线。</p>}
       <h4>为什么做</h4>
       <p className={styles.taskDescription}>{task.brief?.reason ?? "中文任务说明待补充：请结合证据说明具体问题、影响及处理理由；搜索量和 KD 仅用于判断需求，不能代替页面问题诊断。"}</p>
       {relatedOptimizations.map(({ id, baseline }) => <div key={id}>
@@ -271,26 +278,26 @@ function TaskDetail({ task, tasks, approvals, publications, optimizations, onSav
       <WorkflowEvidence evidence={evidence.filter(item=>!isPendingUrl(item.url))} />
       {evidence.filter(item => !item.url || isPendingUrl(item.url)).map((item, index) => <p className={styles.muted} key={index}>{item.label} · {displayTime(item.observedAt)}</p>)}
       </details>
-      {!draftOnly && <><h4>怎么做</h4>{plan}</>}
+      {!historicalPlan && <><h4>怎么做</h4>{plan}</>}
       {task.maintenance?.refresh ? <div><p><strong>旧文翻新：</strong>保留首发日 {displayTime(task.maintenance.refresh.originalPublishedAt)}，在原URL更新版本 {task.maintenance.refresh.baseContentVersion}。</p><ul>{task.maintenance.refresh.changes.map(change => <li key={change}>{change}</li>)}</ul><p className={styles.muted}>独立翻新额度，沿原任务进行7 / 14 / 28日效果复查。</p></div> : null}
       {task.maintenance?.links?.length ? <div><h4>模型与文章双向关联</h4><ul>{task.maintenance.links.map(link => <li key={`${link.modelUrl}:${link.articleUrl}`}><SeoAnchor href={link.modelUrl} target="_blank" rel="noreferrer">{link.entityId}</SeoAnchor> ↔ {isPendingUrl(link.articleUrl) ? link.articleToModelAnchor : <SeoAnchor href={link.articleUrl} target="_blank" rel="noreferrer">{link.articleToModelAnchor}</SeoAnchor>} · {link.language}<p>{link.relevance}</p></li>)}</ul></div> : null}
       {task.maintenance?.technical?.length ? <div><h4>技术检查与修复</h4><ul>{task.maintenance.technical.map((check, index) => <li key={`${check.area}:${index}`}><strong>{check.area} · {check.method}</strong><p>{check.before}</p><p>{check.change}</p><p>验证：{check.verify}</p></li>)}</ul></div> : null}
-      {draftOnly ? <details className={styles.originalPlan}><summary>原单方案与验收要求（历史记录）</summary>
+      {historicalPlan ? <details className={styles.originalPlan}><summary>原单方案与验收要求（历史记录）</summary>
         {plan}{criteria}
       </details> : criteria ? <><p><strong>完成标准</strong></p>{criteria}</> : null}
-      {progress ? <p className={styles.taskDescription}><strong>当前进展：</strong>{progress.summary}{!draftOnly && progress.nextAction && progress.nextAction !== action ? `\n接下来：${progress.nextAction}` : ""}</p> : null}
+      {progress ? <p className={styles.taskDescription}><strong>当前进展：</strong>{progress.summary}{!historicalPlan && progress.nextAction && progress.nextAction !== action ? `\n接下来：${progress.nextAction}` : ""}</p> : null}
       {task.failureReason ? <p className={styles.warning}><CircleAlert size={15} />{task.failureReason}</p> : null}
       {task.fallbackReason ? <p className={styles.muted}>{task.fallbackReason}</p> : null}
     </section>
     <details className={styles.taskSupporting}><summary>执行记录与交付</summary>
-      <details><summary>{draftOnly?"原始执行指令（历史记录）":"原始执行指令"}</summary><p className={styles.taskDescription}>{task.nextAction}</p>
-        {draftOnly && progress?.nextAction && <p className={styles.taskDescription}>{progress.nextAction}</p>}</details>
+      <details><summary>{historicalPlan?"原始执行指令（历史记录）":"原始执行指令"}</summary><p className={styles.taskDescription}>{task.nextAction}</p>
+        {historicalPlan && progress?.nextAction && <p className={styles.taskDescription}>{progress.nextAction}</p>}</details>
       <p className={styles.muted}>负责人 {task.owner} · 内容版本 {task.contentVersion ?? "尚未制作"} · 最近记录 {displayTime(task.updatedAt)}</p>
       {task.pageUrl && !planned ? <p><Link href={pageHref(task.pageUrl)}>查看已上线页面数据 →</Link></p> : null}
       {task.dependencies.length ? <><h4>前置任务</h4><ul>{task.dependencies.map(id => { const dependency = tasks.find(item => item.id === id); return <li key={id}>{dependency ? <Link href={workTaskHref(dependency)}>{dependency.title}</Link> : id} · {dependency ? stateLabel(dependency.status) : "待核实"}</li>; })}</ul></> : null}
       {task.approval ? <p className={styles.muted}>历史任务审核：{task.approval.approvedBy} · {displayTime(task.approval.approvedAt)} · 版本 {task.approval.contentVersion}。此记录不作为当前页面发布授权。</p> : null}
       {approvals.filter(approval => approval.items.some(item => item.taskId === task.id)).map(approval => <p key={approval.id}><Link href={`/approvals?approvalId=${encodeURIComponent(approval.id)}`}>{approval.title} →</Link></p>)}
-      {pageDelivery ? <PageDeliveryActions key={`${task.id}:${task.version}`} task={task} approvals={approvals} publications={publications} mutate={mutateWorkflow} onSaved={onSaved} /> : null}
+      {pageDelivery && !cancelled ? <PageDeliveryActions key={`${task.id}:${task.version}`} task={task} approvals={approvals} publications={publications} mutate={mutateWorkflow} onSaved={onSaved} /> : null}
       {relatedOptimizations.map(row => <OptimizationHistory key={row.id} optimization={row} />)}
     </details>
   </div>;
@@ -743,7 +750,7 @@ export function WorkTaskPage({ taskId, listHref }: { taskId: string; listHref: s
   const result = useSeoRead<WorkflowTaskDetail>(`/api/seo/workflow?taskId=${encodeURIComponent(taskId)}`);
   const task = result.data?.task;
   const backlinkHref = task?.id === taskId ? backlinkTaskHref(task) : null;
-  const pending = task && !task.loopWork ? pendingTaskApproval(task, result.data?.approvals ?? []) : null;
+  const pending = task && !task.loopWork && !userCancelled(task) ? pendingTaskApproval(task, result.data?.approvals ?? []) : null;
   const pendingReview = pending && approvalReviewReadiness(pending.item).ready ? pending : null;
   return <main className={workspace.shell}>
     <PageHeader active="work" />

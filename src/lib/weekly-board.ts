@@ -1,4 +1,5 @@
 import { executionMap } from "../../scripts/lib/flatkey-weekly.cjs";
+import { userCancelled } from "./flatkey-target";
 import type { ReviewSnapshot as WorkflowSnapshot } from "./flatkey-editorial";
 import { blogPage, editorialState, validBlogMarket } from "./flatkey-editorial";
 import { currentStatus, statusLabels } from "./backlink-status";
@@ -207,30 +208,32 @@ export function searchRows(snapshot:WorkflowSnapshot,p:Period){
     const blog=blogPage(t)&&!["technical","review"].includes(t.kind);
     const old=Boolean(blog&&t.language&&!["en","es","pt"].includes(t.language.split(/[-_]/)[0]));
     const missing=blog&&!old&&!validBlogMarket(t);
+    const cancelled=userCancelled(t);
     const item=effective.get(t.id);
-    const closed=item?.completed||(["verified","observing"].includes(t.status)?done.get(t.id)||day(t.updatedAt):"");
+    const verified=["verified","observing"].includes(t.status);
+    const closed=item?.completed||((verified||cancelled)&&done.get(t.id))||(verified?day(t.updatedAt):"");
     const original=day(t.dueAt);
-    const slot=placement(item?.completed||item?.date||original,closed,p,old);
+    const slot=placement(cancelled?closed||original:item?.completed||item?.date||original,closed,p,old||cancelled);
     if(!slot)continue;
     slot.original=original;
-    if(item?.date&&!item.completed)slot.carried=item.date!==original;
+    if(!cancelled&&item?.date&&!item.completed)slot.carried=item.date!==original;
     const review=editorialState(t);
     const r=review==="invalid"||review==="stale"?undefined:t.editorialReview;
     const rawLanguage=r?.queryLanguage||(t as {wordLanguage?:string}).wordLanguage||undefined;
     const reviewLabel={held:"AI 已通过 · 待确认",pending:"待独立审核",invalid:"审核记录无效",stale:"内容变更 · 待复审",revise:"退回修改"}[review];
     const blocked=missing||["failed","blocked"].includes(t.status)||["invalid","stale","revise"].includes(review);
-    const status=slot.finished?"已完成":old?"仅保留历史":missing?"核对语言与市场":closed&&closed>p.end?"已顺延":review!=="pending"?reviewLabel:labels[t.status]||t.status;
-    const level:Level=old&&p.start!=="past"?"archived":slot.finished?"done":old?"archived":blocked?"blocked":review==="held"||["approved","review_pending"].includes(t.status)?"review":["drafting","researching","published"].includes(t.status)?"active":"open";
+    const status=slot.finished?"已完成":cancelled?"用户已取消":old?"仅保留历史":missing?"核对语言与市场":closed&&closed>p.end?"已顺延":review!=="pending"?reviewLabel:labels[t.status]||t.status;
+    const level:Level=old&&p.start!=="past"?"archived":slot.finished?"done":old||cancelled?"archived":blocked?"blocked":review==="held"||["approved","review_pending"].includes(t.status)?"review":["drafting","researching","published"].includes(t.status)?"active":"open";
     const detail=[entry("原任务",t.id),entry("原定日期",slot.original),entry("原词语言",rawLanguage),entry("页面语言",t.language),entry("市场",t.country),entry("任务",t.title)];
     if(t.topicId)detail.push(entry("选题",t.topicId));
     if(t.brief?.reason)detail.push(entry("选题依据",desc(t.brief.reason)));
     if(t.failureReason)detail.push(entry("受阻原因",desc(t.failureReason)));
     if(t.research?.intent)detail.push(entry("意图",desc(t.research.intent)));
-    if(blog&&!old&&!slot.finished)detail.push(entry("独立审核",reviewLabel));
+    if(blog&&!old&&!cancelled&&!slot.finished)detail.push(entry("独立审核",reviewLabel));
     if(t.contentVersion)detail.push(entry("当前版本",t.contentVersion));
     if(r)detail.push(entry("目标读者",r.audience),entry("独有内容",r.contribution),entry("写稿",r.writer),entry("审核",r.reviewer+" · "+day(r.reviewedAt)),
       entry("AI 评分",Object.values(r.scores).reduce((a,b)=>a+b,0)+" / 100"),entry("意见",r.feedback),...r.blockers.map(s=>entry("否决项",s)));
-    if(!old&&!slot.finished)detail.push(entry("下一步",review==="held"?"保留草稿，等待确认":blog?(missing?"核实原词、语言、市场和对应网址":review==="pending"?"完善草稿并提交独立审核":review==="revise"?"按审核意见修订并重新送审":"重新核对当前版本并送审"):desc(t.nextAction||"待核")));
+    if(!old&&!cancelled&&!slot.finished)detail.push(entry("下一步",review==="held"?"保留草稿，等待确认":blog?(missing?"核实原词、语言、市场和对应网址":review==="pending"?"完善草稿并提交独立审核":review==="revise"?"按审核意见修订并重新送审":"重新核对当前版本并送审"):desc(t.nextAction||"待核")));
     detail.push(...(byTask.get(t.id)||[]));
     if(t.pageUrl)detail.push(...(history.get(t.pageUrl)||[]));
     if(t.keyword&&t.country&&t.language){

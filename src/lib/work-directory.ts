@@ -2,7 +2,7 @@ import { visibleReply, replyTitle, type ReplyDisplay } from "./backlink-receipts
 import {displayOrder,type Marker} from "../../scripts/lib/flatkey-signals.cjs";
 import {loopLabels as loopCopy} from "./loop-labels";
 import {editorialLabels as copy} from "./editorial-labels";
-import {pendingNewPage} from "./flatkey-target";
+import {pendingNewPage,userCancelled} from "./flatkey-target";
 import {retiredBinding} from "../../scripts/lib/backlink-destination.cjs";
 import {rank as topicRank} from "../../scripts/lib/flatkey-editorial-mix.cjs";
 import {executionMap,managed,type FlatkeyWeek} from "../../scripts/lib/flatkey-weekly.cjs";
@@ -21,7 +21,7 @@ export type DirectoryRow = Association & {
   id: string; name: string; keywords: string[]; topic: string; intent: string;
   action: string; status: string; done: boolean; date: string; original: string;
   carried: boolean; href: string; source?: string; url?: string; targetHidden?: boolean; locale?: string;
-  historicalTarget?: boolean; plannedTarget?: boolean; executionWeek?: string;
+  historicalTarget?: boolean; plannedTarget?: boolean; cancelledTarget?:boolean; executionWeek?: string;
   queryLanguage?: string; archived?: boolean; verification?: boolean; publishedUrl?: string; associations?: Association[];
   marker?:Marker; editorial?:boolean; articleType?:string; model?:string;
   statusCode?: Status; statusGroup?: BacklinkGroup; statusReason?: string;
@@ -35,6 +35,7 @@ export type DirectoryData = {
   opportunities?:{week:string;used:number;limit:number};
   schedule?:Pick<FlatkeyWeek,"start"|"end"|"dates"|"toolCap"|"summary"|"slots">&{
     tools:{id:string;date:string;keyword:string}[];
+    cancelledIds?:string[];
   };
 };
 
@@ -88,6 +89,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
   const eligible = snapshot.tasks.filter(t => t.siteDomain === "flatkey.ai" && !t.deletedAt &&
     !t.loopWork?.withdrawn && t.channel !== "product" && t.channel !== "github" && t.kind !== "promotion");
   const tasks = new Map(eligible.map(t => [t.id, t]));
+  const cancelled=new Set(eligible.filter(userCancelled).map(t=>t.id));
   const effective=snapshot.flatkeyWeeks&&executionMap(snapshot.flatkeyWeeks);
   const selected=snapshot.flatkeyWeeks?.find(w=>w.start===(planWeek==="all"?window.current:planWeek));
   // Match the library's country + verbatim query identity. Conflicting labels
@@ -114,8 +116,9 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
     if (archiveWeek(planWeek) && r.date < planWeek) continue;
     const taskId = r.kind === "effect" ? effects.get(r.id) : r.id;
     const task = taskId ? tasks.get(taskId) : undefined;
-    const assigned=r.kind==="keyword" && task && managed(task) ? effective?.get(task.id) : undefined;
-    if(r.kind==="keyword" && task && effective && managed(task)){
+    const managedRow=r.kind==="keyword" && task && !cancelled.has(task.id) && managed(task);
+    const assigned=managedRow ? effective?.get(task.id) : undefined;
+    if(managedRow && effective){
       const item=assigned;
       // Keep the original in all-time history even when it was completed
       // ahead of schedule or held back by the new language and tool rules.
@@ -153,7 +156,8 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
       country, business: labels.category, topic: labels.topic, intent: labels.intent, action,
       ...(r.kind==="effect"||task?.kind==="review"||task?.loopWork?.group==="delivery"?{verification:true}:{}),
       ...(assigned?.date&&!assigned.reason ? {executionWeek:assigned.week} : {}),
-      ...(task && r.kind==="keyword" && pendingNewPage(task) && !assigned?.completed &&
+      ...(task && r.kind==="keyword" && cancelled.has(task.id) && r.level==="archived" ? {cancelledTarget:true} : {}),
+      ...(task && r.kind==="keyword" && !cancelled.has(task.id) && pendingNewPage(task) && !assigned?.completed &&
         assigned?.reason!=="existing" && r.level!=="done" ? {plannedTarget:true} : {}),
       status: r.status, done: r.level === "done", archived: r.level === "archived",
       date: r.date, original: r.original, carried: r.carried, queryLanguage: r.queryLanguage,
@@ -169,11 +173,12 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
     if(planWeek!=="all"&&w.start!==planWeek)continue;
     for(const slot of w.slots){
       const o=slot.order;
-      if(!o||planWeek==="all"&&settled.has(w.start+":"+o.id))continue;
+      if(!o||cancelled.has(o.taskId||slot.taskId||o.id)||planWeek==="all"&&settled.has(w.start+":"+o.id))continue;
       const articleType=o.type==="other"?"其他":o.comparison==="technical"?copy.comparison:display(o.comparison||o.type);
       const marker=displayOrder(o,now);
       const action=o.lane==="refresh"?copy.rewrite:loopCopy[marker.channel];
-      const ordinary=slot.taskId&&rows.find(r=>r.id===slot.taskId);
+      const taskId=o.taskId||slot.taskId;
+      const ordinary=taskId&&rows.find(r=>r.id===taskId);
       priority.set(o.taskId||o.id,slot.gpuDeferred?4:topicRank(o));
       if(ordinary){
         ordinary.articleType=articleType;ordinary.action=action;ordinary.marker=marker;
@@ -193,8 +198,12 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
   }
   rows.sort((a,b)=>Number(!!b.editorial)-Number(!!a.editorial)|| (a.editorial?a.date.localeCompare(b.date)||(priority.get(a.id)??2)-(priority.get(b.id)??2)||a.country.localeCompare(b.country):0));
   const schedule=selected&&{start:selected.start,end:selected.end,dates:selected.dates,slots:selected.slots,
+    cancelledIds:selected.slots.flatMap(slot=>{
+      const id=slot.order?.taskId||slot.taskId||slot.order?.id;
+      return id&&cancelled.has(id)?[id]:[];
+    }),
     toolCap:selected.toolCap,summary:selected.summary,
-    tools:selected.items.flatMap(item=>item.kind==="tool" && item.date && tasks.has(item.taskId)
+    tools:selected.items.flatMap(item=>item.kind==="tool" && item.date && tasks.has(item.taskId) && !cancelled.has(item.taskId)
       ? [{id:item.taskId,date:item.date,keyword:tasks.get(item.taskId)!.keyword||tasks.get(item.taskId)!.title}]:[])
       .sort((a,b)=>a.date.localeCompare(b.date))};
   return { view: "work", today:day(now), ...(schedule?{schedule}:{}), rows, total: rows.length, menu: menu(window.current, dates, planWeek),

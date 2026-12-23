@@ -47,10 +47,9 @@ function canUpgrade(old,record){
 // Deployment and dry runs share immutable, date-bound source receipts. Never cache a failed request.
 async function collect({runtime,folder,end,start,dates,sites,api,endpoint,insert,step,pool,meta,plan,batchInsert}){
   const {analyticsObservationSchema}=require(runtime+"/src/lib/seo-analytics.ts");
-  const {fetchGa4Organic,fetchGa4SiteSessions,fetchGa4SitePages}=require(runtime+"/src/lib/services/ga4-organic.ts");
-  const {getGoogleReadAccessToken}=require(runtime+"/src/lib/google-read-auth.ts");
+  const {fetchGa4Organic,fetchGa4SiteSessions,fetchGa4SitePages,readGa4,
+    fetchGscDailyPageQueries,fetchGscDailyPages,fetchGscDateCoverage}=require("./browser-analytics.cjs").create();
   const {ga4RegistrationFilter,ga4HostFilter,FLATKEY_ENTRY_HOSTS}=require(runtime+"/src/lib/ga4-host-scope.ts");
-  const {fetchGscDailyPageQueries,fetchGscDailyPages,fetchGscDateCoverage}=require(runtime+"/src/lib/gsc-source.ts");
   const archive=new Map(meta.map(r=>[r.kind+"/"+r.date,r]));
   const pending=new Map();
   const report={start,end,registrations:[],paths:[],pages:[],sessionDifferences:[],planned:0};
@@ -67,6 +66,8 @@ async function collect({runtime,folder,end,start,dates,sites,api,endpoint,insert
   };
   async function save(kind,input,proof){
     const record=analyticsObservationSchema.parse(input),date=record.date,params={kind,start:date,end:date};
+    if(record.source==="browser-export"&&record.property==="541304395"&&record.kind.startsWith("ga4-")&&!plan)
+      require("./browser-analytics.cjs").create().bind(record,{start,end});
     const read=async()=>{const {rows}=await api(endpoint,params);check(rows.length<=1 && rows.every(r=>r.kind===kind&&r.date===date&&r.payload),"read_conflict");return rows[0];};
     if(!archive.has(kind+"/"+date) && batchInsert){
       if(!pending.has(kind))pending.set(kind,[]);
@@ -108,13 +109,9 @@ async function collect({runtime,folder,end,start,dates,sites,api,endpoint,insert
       dimensionFilter:{andGroup:{expressions:[exact("sessionDefaultChannelGroup","Organic Search"),ga4HostFilter(FLATKEY_ENTRY_HOSTS),
         ...(country?[exact("countryId",country)]:[]),ga4RegistrationFilter()]}}};
     const raw=await cached(["signup",body],async()=>{
-      const token=await getGoogleReadAccessToken("https://www.googleapis.com/auth/analytics.readonly");
-      const response=await fetch("https://analyticsdata.googleapis.com/v1beta/properties/541304395:runReport",{
-        method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},redirect:"error",
-        body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
-      check(response.ok,"ga4_unavailable");
-      const r=await response.json();metrics(r,dims);
-      return {body,r,at:new Date().toISOString()};
+      const r=readGa4("541304395",body);
+      metrics(r,dims);
+      return {body,r,at:r.observedAt};
     });
     check(same(raw.body,body));
     return {raw,rows:metrics(raw.r,dims)};
@@ -126,13 +123,7 @@ async function collect({runtime,folder,end,start,dates,sites,api,endpoint,insert
       metrics:[{name:"sessions"}],keepEmptyRows:true,dimensionFilter:{andGroup:{expressions:[
         exact("sessionDefaultChannelGroup","Organic Search"),...(property==="541304395"?[ga4HostFilter(FLATKEY_ENTRY_HOSTS)]:[]),
         ...(country?[exact("countryId",country)]:[]),exact("eventName","session_start")]}}};
-    const r=await cached(["landing",property,body],async()=>{
-      const token=await getGoogleReadAccessToken("https://www.googleapis.com/auth/analytics.readonly");
-      const res=await fetch("https://analyticsdata.googleapis.com/v1beta/properties/"+property+":runReport",{
-        method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},redirect:"error",
-        body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
-      check(res.ok,"ga4_unavailable");return res.json();
-    });
+    const r=await cached(["landing",property,body],()=>readGa4(property,body));
     const site=sites.find(s=>s.ga4===property);
     const m=r.metadata;
     check(m?.timeZone===(site?.ga4TimeZone||"America/Los_Angeles") && !m.emptyReason && !m.subjectToThresholding && !m.dataLossFromOtherRow &&
@@ -150,7 +141,7 @@ async function collect({runtime,folder,end,start,dates,sites,api,endpoint,insert
     const data=await cached(["ga4",country,start],()=>fetchGa4Organic({start,end},country||undefined));
     check(data.propertyId==="541304395" && data.timezone==="America/Los_Angeles" && data.hostScope==="production-hosts-v1" &&
       data.quality.siteSessions.complete && data.quality.siteRegistrations.complete && data.registrationMetric==="sign_up_or_legacy_distinct_users");
-    const base={...c,property:data.propertyId,hostScope:data.hostScope,scope:"session-organic-search",source:"google-api",observedAt:data.fetchedAt};
+    const base={...c,property:data.propertyId,hostScope:data.hostScope,scope:"session-organic-search",source:data.source||"google-api",observedAt:data.fetchedAt};
     await pool(dates,date=>step("ga4-site"+suffix+":"+date,async()=>{
       const day=data.daily.find(r=>r.date===date);
       check(Number.isSafeInteger(day?.sessions));
@@ -160,6 +151,10 @@ async function collect({runtime,folder,end,start,dates,sites,api,endpoint,insert
       if(scalar && (!old?.complete || date>=recent)){
         const {raw,rows}=await registration(country,date,[]);
         ({users,events}=rows[0]);proof=raw;observedAt=raw.at;
+        if(raw.r.source==="browser-export"&&!old?.complete) {
+          report.registrations.push({market,date,users,events,scalar,scope:"browser-evidence-only"});
+          throw Error("browser_scalar_requires_readback");
+        }
       }
       if(!old?.complete)await save(site,{...base,date,kind:"ga4-site",observedAt,sessions:day.sessions,registrations:users,
         complete:true,registrationMetric:data.registrationMetric,registrationEvidence:scalar?"single_day_scalar":"reported_daily_row",
@@ -188,7 +183,7 @@ async function collect({runtime,folder,end,start,dates,sites,api,endpoint,insert
     const args=[{start,end},site.ga4,site.ga4TimeZone,country||undefined];
     const data=await cached([siteKey,start],()=>fetchGa4SiteSessions(...args));
     const pages=await cached([pageKey,start],()=>fetchGa4SitePages(...args));
-    const base={...(country?{country}:{}),property:site.ga4,scope:"session-organic-search",source:"google-api",complete:false};
+    const base={...(country?{country}:{}),property:site.ga4,scope:"session-organic-search",source:data.source||"google-api",complete:false};
     await pool(dates,date=>step("cluster-ga4"+suffix+date,async()=>{
       const sessions=data.daily.find(r=>r.date===date)?.sessions;
       if(!archive.has(siteKey+"/"+date)){
@@ -200,7 +195,7 @@ async function collect({runtime,folder,end,start,dates,sites,api,endpoint,insert
           .map(({hostname,path,sessions})=>({hostname,path,sessions,registrations:null}));
         check(pages.quality.complete && data.quality.complete,"unverified_landing");
         const scope=await landingScope(site.ga4,country,date,rows,sessions);
-        await save(pageKey,{...base,date,kind:"ga4-pages",observedAt:pages.fetchedAt,hostnameDimension:"hostName",
+        await save(pageKey,{...base,source:pages.source||"google-api",date,kind:"ga4-pages",observedAt:pages.fetchedAt,hostnameDimension:"hostName",
           ...scope,registrationMissingReason:"cluster_registration_event_unverified",rows},pages);
       }
     }));
@@ -210,15 +205,16 @@ async function collect({runtime,folder,end,start,dates,sites,api,endpoint,insert
     const query=key("gsc-page-queries"),page=key("gsc-pages"),total=key("gsc-site");
     const coverage=async aggregation=>cached(["control",site.gsc,country,start,aggregation],
       ()=>fetchGscDateCoverage(start,end,{...opts,aggregation}));
-    const byPage=await coverage("byPage");
+
     const base={...opts,source:"google-api"};
     if(dates.some(d=>!archive.get(total+"/"+d)?.complete))await step(total,async()=>{
       const bySite=await coverage("byProperty");
       await pool(dates.filter(d=>!archive.get(total+"/"+d)?.complete),date=>step(total+date,async()=>{
         check(bySite[date],"property_missing");const {clicks,impressions,position}=bySite[date];
-        await save(total,{...base,date,kind:"gsc-site",complete:true,observedAt:new Date().toISOString(),clicks,impressions,position:impressions || archive.has(total+"/"+date)?position:null},bySite);
+        await save(total,{...base,date,kind:"gsc-site",source:bySite[date].observedAt?"browser-export":"google-api",complete:true,observedAt:bySite[date].observedAt||new Date().toISOString(),clicks,impressions,position:impressions || archive.has(total+"/"+date)?position:null},bySite);
       }));
     });
+    const byPage=await coverage("byPage");
     await pool(dates,date=>step(page+":"+date,async()=>{
       check(byPage[date],"no_final_row");
       if(!archive.get(query+"/"+date)?.complete)await step(query+":"+date,async()=>{
@@ -229,8 +225,12 @@ async function collect({runtime,folder,end,start,dates,sites,api,endpoint,insert
       const p=await cached([page,date],()=>fetchGscDailyPages(date,{...opts,totals:byPage[date]}));
       check(same(p.totals,byPage[date]) && p.property===site.gsc && p.date===date);
       const {rows,pageControl,summary}=pageEvidence(p);
-      if(!archive.get(page+"/"+date)?.complete)await save(page,{...base,date,kind:"gsc-pages",observedAt:p.fetchedAt,
-        complete:p.state==="final",rows,pageControl},p);
+      if(p.source==="browser-export"&&p.state!=="final"){
+        report.pages.push({site:site.domain,market:country,date,...summary});
+        throw Error("browser_page_detail_gap");
+      }
+      if(!archive.get(page+"/"+date)?.complete)await save(page,{...base,date,kind:"gsc-pages",source:p.source||"google-api",observedAt:p.fetchedAt,
+        complete:p.state==="final",rows,...(p.source==="browser-export"?{}:{pageControl})},p);
       report.pages.push({site:site.domain,market:country,date,...summary});
     }));
   });

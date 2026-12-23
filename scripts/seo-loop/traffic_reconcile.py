@@ -6,7 +6,6 @@ from zoneinfo import ZoneInfo
 
 ROOT=Path(__file__).resolve().parents[2]
 LOCAL=ROOT/'.local'
-RUNTIME=LOCAL/'seo-local-collector-runtime'
 BJ=ZoneInfo('Asia/Shanghai')
 LA=ZoneInfo('America/Los_Angeles')
 
@@ -140,7 +139,7 @@ def source_cutoff(now):
 def run(days,periods,window_end=None,rolling=False,dashboard=None,manual=False):
     os.umask(0o077)
     now=datetime.now(BJ)
-    if now.hour<11: return 4
+    if now.hour<11 and not manual: return 4
     cutoff=source_cutoff(now)
     earliest=now.astimezone(LA).date()-timedelta(days=2)
     if window_end and not earliest<=window_end<=cutoff: raise ValueError("invalid reference date")
@@ -154,26 +153,25 @@ def run(days,periods,window_end=None,rolling=False,dashboard=None,manual=False):
     with (LOCAL/'seo-local-collector-runs/collector.lock').open('a') as lock:
         try: fcntl.flock(lock, fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError: print('collector_active');return 75
-        settings=dict(line.split('=',1) for line in (LOCAL/'seo-analytics-sync.env').read_text().splitlines() if '=' in line and not line.lstrip().startswith('#'))
-        env={k:v for k,v in os.environ.items() if not k.startswith(('SEO_','GITHUB_'))}
-        env.update(SEO_IMPORT_TOKEN=settings['SEO_PREVIEW_UPSTREAM_TOKEN'].strip().strip('"').strip("'"),
-          SEO_GOOGLE_SERVICE_ACCOUNT_JSON=(LOCAL/'google/flatkey-seo-reader.json').read_text())
+        env={k:v for k,v in os.environ.items() if k in ('PATH','HOME','LANG','TMPDIR','TZ')}
+        scripts=ROOT/'scripts/seo-loop'
         if dashboard:
-            cmd=[shutil.which('node'),'--require',str(RUNTIME/'local-read-retry.cjs'),str(ROOT/'scripts/seo-loop/dashboard-daily.cjs'),cutoff.isoformat(),str(output),dashboard]
-            result=subprocess.run(cmd,env=env,cwd=RUNTIME)
+            settings=dict(line.split('=',1) for line in (LOCAL/'seo-analytics-sync.env').read_text().splitlines()
+                          if line.startswith('SEO_PREVIEW_UPSTREAM_TOKEN='))
+            env.update(SEO_IMPORT_TOKEN=settings['SEO_PREVIEW_UPSTREAM_TOKEN'].strip().strip('"').strip("'"))
+            cmd=[shutil.which('node'),str(scripts/'dashboard-daily.cjs'),cutoff.isoformat(),str(output),dashboard]
+            result=subprocess.run(cmd,env=env,cwd=ROOT)
             print(output/'progress.json',flush=True)
             return result.returncode
-        command=[shutil.which('node'),'--require',str(RUNTIME/'local-read-retry.cjs'),str(RUNTIME/'scripts/server-seo-traffic-summary.cjs'),'--import']
-        jobs={d.isoformat():['--date='+d.isoformat()] for d in sorted(set(days))}
-        if periods: jobs['periods']=['--periods-only','--date='+cutoff.isoformat()]
-        if rolling:jobs['rolling']=[]
+        command=[shutil.which('node'),str(scripts/'browser-traffic.cjs'),str(output)]
+        jobs={d.isoformat():[d.isoformat()] for d in sorted(set(days))}
+        if periods: jobs['periods']=['--periods','--window-end',cutoff.isoformat()]
+        if rolling:jobs['rolling']=['--rolling','--window-end',cutoff.isoformat()]
         steps={}
         for name,args in jobs.items():
             with (output/(name+'.log')).open('x') as log:
-                cmd=command+args+['--out='+str(output/name)]
-                if name=='rolling':
-                    cmd=command[:3]+[str(RUNTIME/'scripts/server-seo-rolling-traffic.cjs'),'--recheck','--out='+str(output/'rolling.json')]
-                steps[name]=subprocess.run(cmd,env=env,cwd=RUNTIME,stdout=log,stderr=subprocess.STDOUT).returncode
+                cmd=command+args
+                steps[name]=subprocess.run(cmd,env=env,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT).returncode
             print(name,steps[name],flush=True)
             (output/'steps.json').write_text(json.dumps(steps))
         return int(any(steps.values()))

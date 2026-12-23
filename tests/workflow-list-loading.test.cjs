@@ -89,6 +89,19 @@ test("multilingual pending reviews, missing materials, superseded/rejected versi
   assert.equal(dto.tasks.find(row => row.id === en.id).displayStatus, "completed");
 });
 
+test("an explicit Flatkey cancellation leaves active and overdue lists without mutating the work week", () => {
+  const original=task({title:"【用户已取消】巴西葡语产品页"});
+  const snapshot=list([record("task",original),record("task",task({id:"kept",title:"普通任务"}))]);
+  snapshot.workWeek.overdueTaskIds=[original.id];
+  const before=JSON.stringify(snapshot);
+  const page=status=>workflowWorkPage(snapshot,parseWorkflowWorkPageQuery(new URLSearchParams({page:"1",range:"all",status})));
+  assert.deepEqual(page("active").tasks.map(t=>t.id),["kept"]);
+  const archived=page("all").tasks.find(t=>t.id===original.id);
+  assert.equal(archived.delayed,false);
+  assert.equal(archived.displayStatus,"cancelled");
+  assert.equal(JSON.stringify(snapshot),before);
+});
+
 test("paginated work list groups a multilingual review once across pages and searches its title", () => {
   const en = task(), ja = task({ id: "task-ja", pageUrl: "https://flatkey.ai/ja/models/test", country: "JP", language: "ja" });
   const review = approval();

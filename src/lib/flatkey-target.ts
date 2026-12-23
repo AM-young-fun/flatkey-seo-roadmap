@@ -1,6 +1,12 @@
 import { category, managed } from "../../scripts/lib/flatkey-weekly.cjs";
 import type { WorkflowTask, WorkflowPublication } from "./seo-workflow";
 
+// The original status and any verified delivery stay intact. Only its
+// outstanding work is cancelled, using the same explicit marker as task due.
+export function userCancelled(task: Pick<WorkflowTask, "siteDomain" | "title">) {
+  return task.siteDomain === "flatkey.ai" && /【用户已取消】/u.test(task.title);
+}
+
 // A pending rewrite still points to an existing page. Draft approval alone
 // cannot turn a new article or tool into a public destination.
 export function pendingNewPage(task: WorkflowTask) {

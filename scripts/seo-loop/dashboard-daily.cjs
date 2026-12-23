@@ -37,15 +37,15 @@ async function main(){
   const root=path.resolve(__dirname,"../.."), runtime=path.join(root,".local/seo-local-collector-runtime");
   require(runtime+"/scripts/server-seo-report-scalars.cjs").bootstrap();
   const {CLUSTER_SITES}=require(runtime+"/src/lib/seo-cluster-sites.ts");
-  const {seoAcquisitionSites}=require(runtime+"/src/lib/seo-earned-acquisition.ts");
+  const {seoAcquisitionSites,seoAcquisitionFilters}=require(runtime+"/src/lib/seo-earned-acquisition.ts");
   const {acquisitionPeriodSchema}=require(runtime+"/src/lib/seo-acquisition-period.ts");
   const {analyticsObservationSchema}=require(runtime+"/src/lib/seo-analytics.ts");
-  const {fetchGa4AcquisitionPeriod,fetchGa4SiteSessions}=require(runtime+"/src/lib/services/ga4-organic.ts");
-  const {fetchGscDateCoverage,fetchGscDailyPageQueries,fetchGscDailyPages}=require(runtime+"/src/lib/gsc-source.ts");
+  const {fetchGa4AcquisitionPeriod,fetchGa4SiteSessions,fetchGscDateCoverage,fetchGscDailyPageQueries,
+    fetchGscDailyPages}=require("./browser-analytics.cjs").create();
   const {reportDayStart}=require(runtime+"/src/lib/seo-report-time.cjs");
   const sites=[{domain:"flatkey.ai",ga4:"541304395",gsc:"sc-domain:flatkey.ai"},...CLUSTER_SITES];
   const stamp=new Date().toISOString(), start=shift(end,-27), dates=days(start,end);
-  const state={cutoff:end,started:stamp,mode,releaseAllowed:false,sendAllowed:false,ranges,sites:[],periods:[],queries:[],issues:[],writes:[]};
+  const state={newSource:"browser-export",cutoff:end,started:stamp,mode,releaseAllowed:false,sendAllowed:false,ranges,sites:[],periods:[],queries:[],issues:[],writes:[]};
   const save=()=>{fs.writeFileSync(out+"/progress.tmp",JSON.stringify(state,null,2));fs.renameSync(out+"/progress.tmp",out+"/progress.json");};
   const issue=(id,reason)=>state.issues.push({id,code:"platform-readback",reason});
   const step=async(id,fn)=>{try{await fn();}catch(e){issue(id,/^[a-z0-9_-]{1,60}$/.test(e.message)?e.message:"unavailable");}save();};
@@ -98,7 +98,7 @@ async function main(){
     });
   }
   process.env.SEO_ACQUISITION_SOURCE_DIR=out+"/raw";
-  const cache=new Map(), periodCache=new Map();
+  const periodCache=new Map();
   for(const range of ranges)for(const site of seoAcquisitionSites)await step(site.domain+":"+range.start,async()=>{
     const read=async(fresh=false)=>{
       if(fresh||!periodCache.has(range))periodCache.set(range,api(acquisition,range));
@@ -114,7 +114,7 @@ async function main(){
     };
     let row=await read();
     if(!row&&write){
-      const record=acquisitionPeriodSchema.parse(await fetchGa4AcquisitionPeriod(site,range,new Date(),undefined,cache));
+      const record=acquisitionPeriodSchema.parse(await fetchGa4AcquisitionPeriod(site,range,reportDayStart,seoAcquisitionFilters(site.domain)));
       if(record.organicRegistrations===null||record.registrations===null)throw Error("registration_unavailable");
       row=await read(true);
       if(!row)await insert(acquisition,[site.domain,range.start,range.end],record,async()=>{
@@ -135,7 +135,7 @@ async function main(){
       const source=gsc?await fetchGscDateCoverage(start,end,{property:site.gsc,aggregation:"byProperty"}):
         await fetchGa4SiteSessions({start,end},site.ga4,site.ga4TimeZone);
       await pool(before.missing.slice().reverse(),date=>step(key+":"+date,async()=>{
-        const base={kind,date,observedAt:new Date().toISOString(),source:"google-api"};
+        const base={kind,date,observedAt:gsc?source[date]?.observedAt:source.fetchedAt,source:"browser-export"};
         if(gsc){
           if(!source[date])throw Error("no_final_row");
           const {clicks,impressions,position}=source[date];
@@ -205,7 +205,7 @@ async function main(){
           for(const kind of kinds){
             if(archived.has(key(kind)+"/"+date))continue;
             await step(key(kind)+":"+date,async()=>{
-              const base={date,kind,source:"google-api",...(country?{country}:{})};
+              const base={date,kind,source:"browser-export",...(country?{country}:{})};
               if(kind==="gsc-pages"){
                 const p=await fetchGscDailyPages(date,{...opts,totals:coverage[date]});
                 if(p.state!=="final"){

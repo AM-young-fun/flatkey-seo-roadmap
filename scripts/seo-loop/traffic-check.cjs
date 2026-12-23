@@ -27,7 +27,7 @@ function select(report) {
 }
 async function main(){
   if(!require("./workday.cjs").canRun())return
-  const day=currentDay("Asia/Shanghai"), dir=path.join(__dirname,"data",day),home=path.dirname(__dirname)
+  const day=currentDay("Asia/Shanghai"), dir=path.resolve(__dirname,"../../.local/seo-rank-loop/data",day)
   const read=n=>JSON.parse(fs.readFileSync(path.join(dir,n+".json"),"utf8"))
   const gsc=read("gsc"),report=read("daily")
   const {end,cutoff}=gsc, start=shift(end,-13)
@@ -36,22 +36,14 @@ async function main(){
   const output=path.join(dir,"traffic-check.json")
   const prev=fs.existsSync(output)?read("traffic-check"):null
   const cache=prev?.day===day&&prev.end===end&&prev.property===prop&&prev.site===site?prev:null
-  const runtime=path.join(home,"seo-local-collector-runtime")
-  process.env.SEO_GOOGLE_SERVICE_ACCOUNT_JSON=fs.readFileSync(path.join(home,"google/flatkey-seo-reader.json"),"utf8")
-  require(path.join(runtime,"scripts/server-seo-report-scalars.cjs")).bootstrap()
-  const {getGoogleReadAccessToken}=require(path.join(runtime,"src/lib/google-read-auth.ts"))
+  const browser=require('../../scripts/seo-loop/browser-source.cjs')
   async function post(request,ga,prior){
     if(prior?.ok&&JSON.stringify(prior.request)===JSON.stringify(request))return prior
-    const url=ga?"https://analyticsdata.googleapis.com/v1beta/properties/"+prop+":runReport":
-     "https://www.googleapis.com/webmasters/v3/sites/"+encodeURIComponent(site)+"/searchAnalytics/query"
     const checkedAt=new Date().toISOString()
     try{
-      const token=await getGoogleReadAccessToken("https://www.googleapis.com/auth/"+(ga?"analytics":"webmasters")+".readonly")
-      const r=await fetch(url,{method:"POST",redirect:"error",signal:AbortSignal.timeout(35000),
-        headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(request)})
-      if(!r.ok){await r.body?.cancel();return {request,checkedAt,ok:false,code:r.status}}
-      return {request,checkedAt,ok:true,data:await r.json()}
-    }catch{return {request,checkedAt,ok:false}}
+      const data=ga?browser.ga4(prop,request):browser.gsc(site,request)
+      return {request,checkedAt,ok:true,data,source:'browser-export',sourceHash:data.sourceHash}
+    }catch(e){return {request,checkedAt,ok:false,code:e.message==='missing_browser_export'?e.message:'browser_scope_unverified'}}
   }
   const all=await post(gaRequest(start,end,false),true,cache?.all)
   const excludingCN=await post(gaRequest(start,end,true),true,cache?.excludingCN)
@@ -69,7 +61,10 @@ async function main(){
   }
   const tmp=output+".tmp-"+process.pid
   fs.writeFileSync(tmp,JSON.stringify({day,site,property:prop,zone,start,end,all,excludingCN,queries,country}),{mode:0o600})
-  fs.renameSync(tmp,output)
+  if(prev&&(!all.ok||!excludingCN.ok||Object.values(country).some(x=>!x.ok)||Object.values(queries).some(x=>!x.before.ok||!x.after.ok))) {
+    fs.renameSync(tmp,path.join(dir,'traffic-check-partial-'+Date.now()+'.json'))
+    process.exitCode=2
+  } else fs.renameSync(tmp,output)
   console.log("GA4 and GSC",all.ok,excludingCN.ok,Object.keys(queries).length)
 }
 module.exports={select,gaRequest}

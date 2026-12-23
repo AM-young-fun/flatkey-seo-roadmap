@@ -125,8 +125,8 @@ test("the full task page never offers a planned destination as a live page or a 
   for(const change of [{pageUrl:"https://flatkey.ai/models/example"},{taskId:"other"},{status:"draft"},{publishedAt:"2999-12-01T00:00Z"}]) {
     const html=show({},[{...receipt,...change}]);
     assert.ok(html.includes("计划页 · 尚未验收"));
-    assert.ok(html.includes("仅制稿"));
-    assert.ok(html.includes("等待发布指令"));
+    assert.match(html,/博客逐单核验后发布.*当前排期.*独立审核.*至少 90 分.*正式 CMS.*桌面端和移动端.*站点地图/);
+    assert.doesNotMatch(html,/仅制稿|等待发布指令|先提交测试预览/);
     assert.ok(html.includes("Verified need"));
     assert.ok(!html.includes('href="'+pageUrl));
     assert.doesNotMatch(html,/查看已上线页面数据/);
@@ -142,5 +142,18 @@ test("the full task page never offers a planned destination as a live page or a 
   }
   const tool=show({kind:"landing",pageType:"tool",pageUrl:"https://flatkey.ai/tools/budget",artifactUrl:null,evidence:[]});
   assert.match(tool,/先提交测试预览/);
+  assert.match(tool,/官网预发布环境.*用户对该版本的批准/);
+  assert.doesNotMatch(tool,/博客逐单核验后发布/);
+  for (const [country,language,prefix] of [["US","en-US",""],["BR","pt-BR","/pt"],["ES","es-ES","/es"]]) {
+    const changes={kind:"optimization",country,language,pageUrl:"https://flatkey.ai"+prefix+"/blog/refresh"};
+    assert.match(show(changes),/博客逐单核验后发布/);
+    assert.doesNotMatch(show({...changes,status:"verified"}),/博客逐单核验后发布/);
+  }
+  assert.match(show({country:"JP",language:"ja",pageUrl:"https://flatkey.ai/ja/blog/example"}),/归档语种博客只读/);
+  assert.match(show({language:"pt-BR"}),/核实前暂停发布/);
+  assert.doesNotMatch(show({siteDomain:"other.ai"}),/博客逐单核验后发布/);
+  const cancelled=show({title:"【用户已取消】巴西葡语产品页",kind:"landing",pageType:"tool",status:"review_pending",dueAt:"2026-12-04T11:45:00+08:00"});
+  assert.match(cancelled,/用户已取消，原单和交付记录保留供查阅/);
+  assert.doesNotMatch(cancelled,/先提交测试预览|博客逐单核验后发布|提交验收/);
   assert.doesNotMatch(tool,/href="https:\/\/flatkey.ai\/tools\/budget|查看已上线页面数据|仅制稿/);
 });
