@@ -3,9 +3,9 @@ const assert=require("node:assert/strict");
 const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 const {createHash,randomUUID}=require("node:crypto"),{gzipSync}=require("node:zlib");
 require("./register-ui-modules.cjs");
-const {changeSnapshot,currentPanels,snapshotReceipt,decodePanels}=require("../src/lib/services/platform-store.ts");
+const {changeSnapshot,currentPanels,displayPanels,snapshotReceipt,decodePanels}=require("../src/lib/services/platform-store.ts");
 const {seoToday,shiftDay}=require("../src/lib/seo-date-range.ts");
-const {prepare,reconcile}=require("../scripts/seo-loop/platform-import.cjs");
+const {prepare,reconcile,reconcileObservations}=require("../scripts/seo-loop/platform-import.cjs");
 const sha=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
 const day=seoToday(),now=new Date().toISOString();
 function fixture(tag="a",status="partial",date=day) {
@@ -118,6 +118,27 @@ test("collector can read receipts only, human can read panels only, browser orig
  const response=await panel.GET(req(user),ctx);
  assert.equal(response.status,200);assert.match(response.headers.get("Cache-Control"),/no-store/);
  assert.equal(sha(await response.json()),receipt.panels.knowledge.hash);
+ const binding=receipt.revision+"-"+receipt.digest;
+ const viewURL="https://example.org/api/seo/platform/snapshots?observations="+binding;
+ const update={observations:binding,command:cmd(fixture("observed"))};
+ const viewReq=(headers,data,extra="")=>new Request(viewURL+extra,{headers,...(data?{method:"POST",body:JSON.stringify(data)}:{})});
+ assert.equal((await receipts.GET(viewReq(user))).status,403);
+ assert.equal((await receipts.POST(viewReq({...token,origin:"https://example.org"},update))).status,403);
+ assert.equal((await receipts.POST(viewReq(token,update.command))).status,400);
+ assert.equal((await receipts.POST(req(token,update))).status,400);
+ assert.equal((await receipts.POST(viewReq(token,update,"&observations="+binding))).status,400);
+ assert.equal((await receipts.POST(viewReq(token,{...update,observations:"other"}))).status,400);
+ const observed=await (await receipts.POST(viewReq(token,update))).json();
+ assert.equal(observed.observations,binding);
+ assert.equal(observed.revision,1);
+ assert.equal(observed.releaseAllowed,false);
+ assert.deepEqual(await (await receipts.GET(req(token))).json(),receipt);
+ assert.deepEqual(await (await receipts.GET(viewReq(token))).json(),observed);
+ assert.equal((await (await panel.GET(req(user),ctx)).json()).version,"observed");
+ const recovery=await (await receipts.GET(viewReq(token,null,"&recovery=1"))).json();
+ assert.equal(recovery.pointer.digest,observed.digest);
+ assert.equal(recovery.verified,false);
+ assert.equal(recovery.observations,binding);
  process.env.SEO_PLATFORM_SNAPSHOT_DIR="/other";
  assert.equal((await receipts.GET(req(token))).status,409);
  assert.equal((await receipts.POST(req(token,cmd(fixture("b"),1)))).status,409);
@@ -143,4 +164,107 @@ test("weekly peer comparisons admit the first matched window and reject unknown 
  assert.deepEqual(pack().panels.competitors.research,c.research);
  weekly.privateNotes="not a public panel field";
  assert.throws(pack,/snapshot_mismatch/);
+});
+
+test("observations are valid only for the precise active revision, also after rollback",async()=>{
+ const db=storage(),base=await changeSnapshot(db,cmd(fixture()));
+ const binding=base.revision+"-"+base.digest;
+ const saved=await changeSnapshot(db,cmd(fixture("new-observation")),binding);
+ assert.equal((await displayPanels(db)).digest,saved.digest);
+ assert.deepEqual(await snapshotReceipt(db),base);
+ await assert.rejects(changeSnapshot(db,cmd(fixture("wrong-read")),binding),/version_conflict/);
+ const next=await changeSnapshot(db,cmd(fixture("later-workflow"),base.revision));
+ assert.equal(next.previous,base.digest);
+ assert.equal((await displayPanels(db)).digest,next.digest);
+ await assert.rejects(changeSnapshot(db,cmd(fixture("invalid"),1),binding),/observation_base_changed/);
+ const restored=await changeSnapshot(db,{action:"rollback",operationId:randomUUID(),target:base.digest,expected:next.revision});
+ assert.equal(restored.digest,base.digest);
+ assert.equal((await displayPanels(db)).digest,base.digest);
+ assert.equal((await snapshotReceipt(db,binding)).digest,saved.digest);
+});
+test("display recovery cannot target the parent or alter the original receipt",async()=>{
+ const db=storage(),base=await changeSnapshot(db,cmd(fixture()));
+ const binding=base.revision+"-"+base.digest;
+ const a=await changeSnapshot(db,cmd(fixture("first")),binding);
+ const b=await changeSnapshot(db,cmd(fixture("second"),1),binding);
+ const restore={action:"rollback",operationId:randomUUID(),target:base.digest,expected:2};
+ await assert.rejects(changeSnapshot(db,restore,binding),/not_previous/);
+ const view=await changeSnapshot(db,{...restore,target:a.digest},binding);
+ assert.equal(view.previous,b.digest);
+ assert.equal((await displayPanels(db)).digest,a.digest);
+ assert.deepEqual(await snapshotReceipt(db),base);
+});
+test("a dashboard refresh cannot regress browser controls or drop production checks",async()=>{
+ const db=storage();
+ const make=(tag,alter=()=>{})=>{
+  const p=fixture(tag);
+  Object.assign(p.panels.knowledge,{cutoff:shiftDay(day,-2),final:shiftDay(day,-2)});
+  p.panels.retirements.productionChecks=[{path:"/blog/test",http:410,checkedAt:now}];
+  alter(p.panels);
+  for(const kind of ["knowledge","retirements"])p.manifest.panels[kind].hash=sha(p.panels[kind]);
+  return p;
+ };
+ const base=await changeSnapshot(db,cmd(make("parent")));
+ const binding=base.revision+"-"+base.digest;
+ for(const change of [p=>delete p.knowledge.final,p=>p.knowledge.cutoff=shiftDay(day,-3),
+    p=>p.retirements.productionChecks=[],p=>p.retirements.productionChecks[0].http=200,
+    p=>p.retirements.productionChecks.push({...p.retirements.productionChecks[0]}),
+    p=>p.retirements.productionChecks[0].checkedAt="2999-12-24T09:00:00Z"]){
+   await assert.rejects(changeSnapshot(db,cmd(make("bad",change)),binding),/observation_source_regression/);
+ }
+ assert.deepEqual(await snapshotReceipt(db),base);
+ assert.equal(db.rows.size,2);
+});
+test("a changed parent between the first check and the write blocks the observation",async()=>{
+ const db=storage(),base=await changeSnapshot(db,cmd(fixture()));
+ const binding=base.revision+"-"+base.digest;
+ const tx=db.$transaction;
+ db.$transaction=async fn=>{
+   db.$transaction=tx;
+   await changeSnapshot(db,cmd(fixture("moved"),1));
+   return tx(fn);
+ };
+ await assert.rejects(changeSnapshot(db,cmd(fixture("stale")),binding),/observation_base_changed/);
+ assert.equal((await snapshotReceipt(db,binding)).revision,0);
+ assert.equal((await displayPanels(db)).panels.knowledge.version,"moved");
+});
+test("lost observation response is reconciled once, with a separate operation journal",async t=>{
+ const folder=fs.mkdtempSync(path.join(os.tmpdir(),"read-only-view-"));
+ t.after(()=>fs.rmSync(folder,{force:true,recursive:true}));
+ const data=fixture("view");
+ for(const [key,value] of Object.entries({manifest:data.manifest,...data.panels}))
+  fs.writeFileSync(path.join(folder,key+".json"),JSON.stringify(value));
+ const db=storage(),base=await changeSnapshot(db,cmd(fixture()));
+ const binding=base.revision+"-"+base.digest, endpoint="/api/seo/platform/snapshots";
+ let writes=0;
+ const options={folder,base,state:path.join(folder,"journal"),expected:0,action:"import",api:async(route,body)=>{
+  if(route===endpoint){assert.equal(body,undefined);return snapshotReceipt(db);}
+  assert.equal(route,endpoint+"?observations="+binding);
+  if(!body)return {...await snapshotReceipt(db,binding),observations:binding};
+  assert.equal(body.observations,binding);writes++;
+  await changeSnapshot(db,body.command,binding);
+  throw Error("lost reply");
+ }};
+ await assert.rejects(reconcileObservations({...options,api:async()=>base}),/observation_binding_required/);
+ assert.equal(writes,0);
+ const first=await reconcileObservations(options);
+ const second=await reconcileObservations(options);
+ assert.equal(first.status,"verified");assert.equal(first.write,true);assert.equal(second.write,false);
+ assert.equal(first.digest,second.digest);assert.equal(writes,1);
+ assert.deepEqual(fs.readdirSync(options.state),["observations"]);
+ assert.deepEqual(await snapshotReceipt(db),base);
+});
+
+test("a corrupt optional view only marks the dashboard stale, its own receipt fails closed",async()=>{
+ const db=storage(),base=await changeSnapshot(db,cmd(fixture("base","complete")));
+ const binding=base.revision+"-"+base.digest;
+ const observed=await changeSnapshot(db,cmd(fixture("observed","complete")),binding);
+ db.rows.get("seo-observations-v1:"+binding+":"+observed.digest).body=Buffer.from("broken");
+ const fallback=await displayPanels(db);
+ assert.equal(fallback.digest,base.digest);
+ assert.equal(fallback.observationUnavailable,true);
+ assert.deepEqual(await snapshotReceipt(db),base);
+ await assert.rejects(snapshotReceipt(db,binding),/invalid_archive/);
+ db.rows.get("seo-panels-v3:"+base.digest).body=Buffer.from("broken");
+ await assert.rejects(displayPanels(db),/invalid_archive/);
 });

@@ -25,11 +25,11 @@ export async function loadPanel(kind: PlatformKind, localPreview: boolean) {
     return panel;
   }
   if (!localPreview && !directory && process.env.DATABASE_URL) {
-    const [{ currentPanels }, { prisma }] = await Promise.all([import("./platform-store"), import("../prisma")]);
-    const current = await currentPanels(prisma);
+    const [{ displayPanels }, { prisma }] = await Promise.all([import("./platform-store"), import("../prisma")]);
+    const current = await displayPanels(prisma);
     if (!current) return null;
     const panel = current.panels[kind];
-    if (panel.sourceDay && panel.sourceDay < seoToday()) {
+    if ("observationUnavailable" in current || (panel.sourceDay && panel.sourceDay < seoToday())) {
       return { ...panel, status:"partial", issues:[...new Set([...(panel.issues || []),"stale"])] };
     }
     return panel;

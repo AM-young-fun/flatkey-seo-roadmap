@@ -14,7 +14,11 @@ const fields = {
   retirements:new Set([...sharedFields,"window","rows","sourceHash","checks","candidates","batchPlan","batchPlans","modelPhases","observationDays","mergeObservations","protected","productionChecks","externalCoverage"]),
 };
 const prefix = "seo-panels-v3:";
-const head = prefix + "active";
+// A read-only dashboard refresh is subordinate to one exact workflow revision.
+// New workflow revisions (including rollbacks) invalidate the old view.
+export const observationBinding = z.string().regex(/^[1-9][0-9]{0,9}-[0-9a-f]{64}$/);
+const storage = (base?:string) => base===undefined ? prefix : "seo-observations-v1:" + observationBinding.parse(base) + ":";
+const identity = (row:{revision:number; digest:string}) => row.revision + "-" + row.digest;
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const expected = z.number().int().nonnegative().max(2147483646);
 const descriptor = z.object({
@@ -82,16 +86,16 @@ export function decodePanels(bytes:Uint8Array, now=new Date()):Packet {
   return {manifest:m,panels};
 }
 
-async function readPacket(db:Pick<Database,"displaySnapshot">,digest:string) {
-  const row=await db.displaySnapshot.findUnique({where:{key:prefix+digest},select:{body:true}});
+async function readPacket(db:Pick<Database,"displaySnapshot">,digest:string,base?:string) {
+  const row=await db.displaySnapshot.findUnique({where:{key:storage(base)+digest},select:{body:true}});
   if(!row?.body) return reject("snapshot_missing",503);
   const packet=decodePanels(row.body);
   if(id(packet.manifest)!==digest) return reject("snapshot_integrity",503);
   return packet;
 }
 
-export async function snapshotPointer(db:Pick<Database,"displaySnapshot">) {
-  const row=await db.displaySnapshot.findUnique({where:{key:head},select:{revision:true,body:true}});
+export async function snapshotPointer(db:Pick<Database,"displaySnapshot">,base?:string) {
+  const row=await db.displaySnapshot.findUnique({where:{key:storage(base)+"active"},select:{revision:true,body:true}});
   if(!row) return null;
   if(!row.body) return reject("pointer_invalid",503);
   const pointer=z.object({operationId:z.string().uuid(),digest:hash,previous:hash.nullable(),action:z.enum(["import","rollback"]),day:z.string()})
@@ -99,37 +103,104 @@ export async function snapshotPointer(db:Pick<Database,"displaySnapshot">) {
   return {revision:row.revision,...pointer};
 }
 
-export async function currentPanels(db:Pick<Database,"displaySnapshot">) {
-  const pointer=await snapshotPointer(db);
+export async function currentPanels(db:Pick<Database,"displaySnapshot">,base?:string) {
+  const pointer=await snapshotPointer(db,base);
   if(!pointer)return null;
-  const packet=await readPacket(db,pointer.digest);
+  const packet=await readPacket(db,pointer.digest,base);
   if(pointer.day!==packet.manifest.day) return reject("pointer_invalid",503);
   return {...pointer,...packet};
 }
 
-export async function snapshotReceipt(db:Pick<Database,"displaySnapshot">) {
-  const current=await currentPanels(db);
+export async function snapshotReceipt(db:Pick<Database,"displaySnapshot">,base?:string) {
+  const current=await currentPanels(db,base);
   if (!current) return {revision:0,digest:null,previous:null,releaseAllowed:false};
   const {revision,digest,previous,action,operationId,manifest}=current;
   return {revision,digest,previous,action,operationId,day:manifest.day,panels:manifest.panels,releaseAllowed:false};
 }
 
+function checkObservedSources(previous:Packet, next:Packet) {
+  const before=previous.panels.knowledge, after=next.panels.knowledge;
+  for(const key of ["cutoff","final"]) {
+    if(typeof before[key]==="string" && (typeof after[key]!=="string" ||
+      !validRange({start:before[key],end:after[key]}))) reject("observation_source_regression",409);
+  }
+  for(const key of ["browserGa4","browserGscPages"]){
+    const a=before[key] as {end:string;days:unknown[]} | undefined;
+    const b=after[key] as typeof a;
+    if(a && (!b || a.end>b.end || (a.end===b.end && a.days.length>b.days.length)))
+      reject("observation_source_regression",409);
+  }
+  const search=z.object({finalizedThrough:z.string(),observations:z.array(z.unknown())});
+  if(before.browserGsc) {
+    const a=search.parse(before.browserGsc), b=search.safeParse(after.browserGsc);
+    if(!b.success || !validRange({start:a.finalizedThrough,end:b.data.finalizedThrough}) ||
+      (a.finalizedThrough===b.data.finalizedThrough && b.data.observations.length<a.observations.length))
+      reject("observation_source_regression",409);
+  }
+  if(before.clusterColdStart && (!after.clusterColdStart ||
+    Date.parse(before.clusterColdStart.checkedAt)>Date.parse(after.clusterColdStart.checkedAt)))
+    reject("observation_source_regression",409);
+  const parseChecks=z.array(z.strictObject({
+    path:z.string().regex(/^\/(?:[a-z]{2}\/)?(?:blog|tools)\/[a-z0-9_-]+(?:\/[a-z0-9_-]+)*$/i),
+    checkedAt:z.string().refine(t=>Number.isFinite(Date.parse(t))),http:z.number().int().min(200).max(599),
+  })).default([]);
+  const oldRows=parseChecks.parse(previous.panels.retirements.productionChecks);
+  const newRows=parseChecks.parse(next.panels.retirements.productionChecks);
+  const byPath=new Map(newRows.map(row=>[row.path,row]));
+  if(byPath.size!==newRows.length || newRows.some(row=>Date.parse(row.checkedAt)>Date.parse(next.manifest.generatedAt)) ||
+      oldRows.some(a=>{
+        const b=byPath.get(a.path);
+        return !b || Date.parse(b.checkedAt)<Date.parse(a.checkedAt) ||
+          (Date.parse(b.checkedAt)===Date.parse(a.checkedAt) && b.http!==a.http);
+      })) reject("observation_source_regression",409);
+}
+
+// Only human-facing readers consult this pointer. Workflow receipts and all
+// retirement checks continue to read currentPanels without a view binding.
+export async function displayPanels(db:Pick<Database,"displaySnapshot">) {
+  const current=await currentPanels(db);
+  if(!current) return null;
+  const base=identity(current);
+  let observed;
+  try {
+    observed=await currentPanels(db,base);
+    if(observed) checkObservedSources(current,observed);
+  } catch (error) {
+    // A bad optional view cannot take down a verified workflow snapshot.
+    // Receipt endpoints still surface the error for reconciliation.
+    if(!(error instanceof WorkflowError || error instanceof SyntaxError || error instanceof z.ZodError)) throw error;
+    const fallback=await currentPanels(db);
+    if(!fallback) return null;
+    return {...fallback,observationUnavailable:true};
+  }
+  if(!observed) return current;
+  const latest=await snapshotPointer(db);
+  return latest && identity(latest)===base ? observed : currentPanels(db);
+}
+
 // Immutable versions + a single compare-and-swap pointer. No scheduler and no public route mutations.
-export async function changeSnapshot(db:Database, input:unknown) {
+export async function changeSnapshot(db:Database, input:unknown, base?:string) {
+  const original=base===undefined ? null : await currentPanels(db);
+  if(base!==undefined && (!original || identity(original)!==observationBinding.parse(base))) reject("observation_base_changed",409);
   const cmd=commandSchema.parse(input);
   // Rollback can still recover from damage to the active payload. Never trust an unverified target.
-  const current=cmd.action==="rollback" ? await snapshotPointer(db) : await currentPanels(db);
+  const loaded=cmd.action==="import" ? await currentPanels(db,base) : null;
+  const current=cmd.action==="rollback" ? await snapshotPointer(db,base) : loaded;
   const packet=cmd.action==="import" ? decodePanels(Buffer.from(cmd.archive,"base64")) :
-    (current?.previous===cmd.target ? await readPacket(db,cmd.target) : reject("not_previous",409));
+    (current?.previous===cmd.target ? await readPacket(db,cmd.target,base) : reject("not_previous",409));
   const m=packet.manifest, digest=id(m);
-  if(current?.digest===digest) return snapshotReceipt(db);
+  if(current?.digest===digest) return snapshotReceipt(db,base);
   if((current?.revision??0)!==cmd.expected) reject("version_conflict",409);
   if(cmd.action==="import") {
     if (m.day!==seoToday()) reject("stale_import",409);
-    if(current && "manifest" in current) for(const kind of kinds){
-      const a=(current.manifest as Manifest).panels[kind], b=m.panels[kind];
-      if(b.sourceDay<a.sourceDay || Date.parse(b.checkedAt)<Date.parse(a.checkedAt) ||
-          (a.status==="complete" && b.status!=="complete" && a.sourceDay===b.sourceDay)) reject("source_regression",409);
+    for (const previous of [original,loaded]) {
+      if(!previous) continue;
+      for(const kind of kinds){
+        const a=previous.manifest.panels[kind], b=m.panels[kind];
+        if(b.sourceDay<a.sourceDay || Date.parse(b.checkedAt)<Date.parse(a.checkedAt) ||
+            (a.status==="complete" && b.status!=="complete" && a.sourceDay===b.sourceDay)) reject("source_regression",409);
+      }
+      if(base!==undefined) checkObservedSources(previous,packet);
     }
   }
   const pointer:Pointer={operationId:cmd.operationId,digest,previous:current?.digest??null,day:m.day,action:cmd.action};
@@ -139,12 +210,16 @@ export async function changeSnapshot(db:Database, input:unknown) {
   if(id(decodePanels(compressed).manifest)!==digest) reject("snapshot_mismatch");
   try {
     await db.$transaction(async tx=>{
-      await tx.displaySnapshot.upsert({where:{key:prefix+digest},update:{},
-        create:{key:prefix+digest,body:compressed,builtAt:record.builtAt,builtRevision:1}});
-      await readPacket(tx,digest);
-      if(!current) await tx.displaySnapshot.create({data:{key:head,...record}});
+      if(base!==undefined){
+        const active=await snapshotPointer(tx);
+        if(!active || identity(active)!==base) reject("observation_base_changed",409);
+      }
+      await tx.displaySnapshot.upsert({where:{key:storage(base)+digest},update:{},
+        create:{key:storage(base)+digest,body:compressed,builtAt:record.builtAt,builtRevision:1}});
+      await readPacket(tx,digest,base);
+      if(!current) await tx.displaySnapshot.create({data:{key:storage(base)+"active",...record}});
       else {
-        const updated=await tx.displaySnapshot.updateMany({where:{key:head,revision:cmd.expected},data:record});
+        const updated=await tx.displaySnapshot.updateMany({where:{key:storage(base)+"active",revision:cmd.expected},data:record});
         if(updated.count!==1) reject("version_conflict",409);
       }
     });
@@ -152,7 +227,7 @@ export async function changeSnapshot(db:Database, input:unknown) {
     if((error as {code?:string}).code==="P2002") reject("version_conflict",409);
     throw error;
   }
-  const receipt=await snapshotReceipt(db);
+  const receipt=await snapshotReceipt(db,base);
   if(receipt.digest!==digest || receipt.revision!==revision || receipt.operationId!==cmd.operationId) reject("verify_conflict",409);
   return receipt;
 }
