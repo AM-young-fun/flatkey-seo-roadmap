@@ -23,7 +23,7 @@ test("details are visible immediately in exactly one lifecycle tab, with disjoin
   candidates:[{path:"/es/blog/retired",locale:"es"},{path:"/tools/other",locale:"en"}],
   productionChecks:[{path:"/es/blog/retired",http:410,checkedAt:"2026-12-22T15:00:00Z"}]};
  const groups=lifecycleLists(data);
- assert.deepEqual([groups["301"].length,groups["410"].length,groups.model.length],[1,3,1]);
+ assert.deepEqual([groups["301"].length,groups["410"].length,groups.model.length],[1,1,1]);
  assert.equal(groups["410"].filter(r=>r.state==="effective").length,1);
  const render=initialTab=>renderToStaticMarkup(createElement(Retirements,{data,initialTab}));
  const redirect=render("301"), retired=render("410"), model=render("model");
@@ -33,7 +33,7 @@ test("details are visible immediately in exactly one lifecycle tab, with disjoin
  assert.match(redirect,/点击 <b>—<\/b>/);
  assert.match(retired,/HTTP 410/);
  assert.match(retired,/已处理/);
- assert.doesNotMatch(retired,/former|my-model|blog\/keep|<details|80 页/);
+ assert.doesNotMatch(retired,/former|my-model|blog\/keep|tools\/other|tools\/third|<details|80 页/);
  assert.match(model,/my-model/);
  assert.doesNotMatch(model,/blog\/|tools\//);
  for (const html of [redirect,retired,model]) {

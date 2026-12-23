@@ -547,6 +547,7 @@ export function Retirements({data, initialTab}: {data: PlatformPanel; initialTab
   const [tab,setTab] = useState<ActionTab>(actionTabs.find(([id])=>id===initialTab)?.[0] ?? "301");
   const groups = useMemo(() => lifecycleLists(data),[data]);
   const items = groups[tab];
+  const processed = groups["410"].filter(item=>item.state==="effective").length;
   const activate = (id: ActionTab) => {
     setTab(id);
     const url = new URL(location.href);
@@ -569,7 +570,7 @@ export function Retirements({data, initialTab}: {data: PlatformPanel; initialTab
     </div>
     {actionTabs.map(([id,label])=><div key={id} hidden={tab!==id} role="tabpanel" id={"panel-"+id} aria-labelledby={"tab-"+id}>
       {tab===id && <div className={s.stack}>
-        {id==="410" ? <Metrics data={{total:items.length,done:items.filter(item=>item.state==="effective").length}} items={[["总量","total"],["已处理","done"]]}/> :
+        {id==="410" ? <Metrics data={{total:items.length,pending:items.length-processed,done:processed}} items={[["总量","total"],["待处理","pending"],["已处理","done"]]}/> :
           id==="301" ? <Card title="301 合并观察 · 7 / 14 / 28 天"><Metrics data={row(row(data.mergeObservations).counts)}
             items={[["未到期","notDue"],["已读回","read"],["待补","pending"],["待核流量","checkTraffic"]]}/></Card> :
           <Card title="模型页优化阶段"><Metrics data={row(data.modelPhases)} items={[["持续观察","monitor"],["改善可见性","visibility"],["核对覆盖","verify_coverage"]]}/></Card>}
