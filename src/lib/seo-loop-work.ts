@@ -8,6 +8,14 @@ type Group = LoopWork["group"];
 type Signal = LoopWork["signals"][number];
 type Scope = { group: Group; key: string; actions: SeoLoopAction[] };
 const traffic = new Set(["冲击前十","点击率","搜索发现","技术检查","点击下滑","增长加推","展示增长","展示下滑","排名提升","排名下降","流量增长","流量下滑","点击增长","增长跟进","下滑改进"]);
+const targetSuffix=/\s*·\s*(US|ES|BR)$/u;
+const targetLocale={US:"en",ES:"es-ES",BR:"pt-BR"} as const;
+function reviewMarket(title:string, pageUrl:string|null) {
+  const market=targetSuffix.exec(title)?.[1];
+  if (market==="US" || market==="ES" || market==="BR") return market;
+  const lang=pageUrl ? new URL(pageUrl).pathname.split("/")[1] : "";
+  return lang==="pt" ? "BR" : lang==="es" ? "ES" : "US";
+}
 const names = { growth:"增长与下跌", delivery:"多语交付", models:"模型验收", hotfix:"热点验收" };
 const checks = {
   growth: "对照原词、语种、市场和规范页，核实完整定稿窗口，检查同页在途变更及真实搜索意图。缺行只记待核，不据此改页。",
@@ -27,10 +35,11 @@ function groupOf(reportId:string, item:SeoLoopAction):Group | undefined {
   if (/^-(?:backlink|outreach|weekly|promotion|paid|payment|cost)/.test(suffix)) return;
   if (traffic.has(item.kind) && item.url) {
     const path=new URL(item.url).pathname;
-    const languageMismatch = item.kind==="技术检查" && /·\s*(?:US|ES)$/.test(item.title) && item.reason.includes("实际命中其他语言页");
-    if (!languageMismatch && /^\/(?:ja|pt|ru|zh|fr|de|vi|id|ko|it|ar)(?:\/|$)/i.test(path)) return;
-    const word=item.title.replace(/\s*·\s*(US|ES)$/u,"");
-    if (/·\s*(?:US|ES)$/.test(item.title) && !isSeoKeywordText(word)) return;
+    const explicit=targetSuffix.test(item.title);
+    const languageMismatch = item.kind==="技术检查" && explicit && item.reason.includes("实际命中其他语言页");
+    if (!languageMismatch && /^\/(?:ja|ru|zh|fr|de|vi|id|ko|it|ar)(?:\/|$)/i.test(path)) return;
+    const word=item.title.replace(targetSuffix,"");
+    if (explicit && (!word.trim() || !isSeoKeywordText(word))) return;
     return "growth";
   }
   if (/^-locales(?:-\d+)?$/.test(suffix) && item.kind.endsWith("多语交付") && item.url) return "delivery";
@@ -100,19 +109,22 @@ export function prepareLoopWork(scope:Scope,payload:SeoLoopStored,prior:Workflow
   const dueAt=current?.dueAt ?? deliveryDate+"T14:15:00+08:00";
   const done=signals.every(s=>s.decision==="done" && !!s.note.trim());
   const status=withdrawn ? "blocked" : done ? "verified" : signals.some(s=>s.decision!=="pending") ? "researching" : "planned";
-  const keyword=first.title.replace(/\s*·\s*(US|ES)$/,"").replace(/[「」]/g,"").slice(0,350);
-  const language=group==="growth" ? (/·\s*ES$/.test(first.title)||pageUrl?.startsWith("https://flatkey.ai/es/")?"es-ES":"en") : null;
+  const keyword=first.title.replace(targetSuffix,"").replace(/[「」]/g,"").slice(0,350);
+  const country=group==="growth" ? reviewMarket(first.title,pageUrl) : null;
+  const language=country ? targetLocale[country] : null;
   const business=/gpu|nvidia|[hb][12]00|gb200|cuda|rocm|vram|\/compute|runpod/i.test(keyword+" "+pageUrl)?"GPU":"API";
   const proof=[{label:(names[group]+" · "+first.window).slice(0,290),artifact:first.reportId+"#"+first.id,
     ...(pageUrl?{url:pageUrl}:{}),observedAt:now.toISOString()}];
   const more=signals.length>1?" 等 "+signals.length+" 项":"";
   const reason="需要核对原始数据、页面版本和实际原因。"+first.reason;
-  const change=withdrawn ? "本期报告已订正，原信号已撤回，保留历史供追溯。" : checks[group];
-  const verify=criteria[group];
+  const ctr=group==="growth" && signals.some(s=>s.kind==="点击率" && s.decision!=="done");
+  const change=withdrawn ? "本期报告已订正，原信号已撤回，保留历史供追溯。" : ctr ?
+    "优先核查原词、命中页与市场。逐一阅读当地自然搜索前 10 个结果，区分排名、摘要、设备和搜索意图。相同需求沿原单改进，意图不同先查重再关联任务。" : checks[group];
+  const verify=ctr ? "独立评分至少 90 分且关键检查全部通过，再核实原单授权与双端展示。正式读回后按网址去重，单独计入点击率优化。"+criteria[group] : criteria[group];
   const record={
     id,weekStart:workflowWeek(new Date(dueAt)),dueAt,kind:"review",siteDomain:"flatkey.ai",source:"automation",
     sourceRowId:key,problemKey:key,loopWork,status,owner:current?.owner ?? (group==="growth"?"SEO 增长":"SEO 交付"),
-    business:current?.business ?? business,language,country:language==="en"?"US":language==="es-ES"?"ES":null,
+    business:current?.business ?? business,language,country,
     title:(first.reason.includes("不能判定")?"数据待核":first.kind)+" · 「"+keyword+"」"+more,pageUrl,keyword:null,keywordId:null,contentVersion:null,
     pageType:pageUrl?.includes("/blog/")?"blog":pageUrl?.includes("/tools/")?"tool":"other",
     dependencies:[],evidence:proof,nextAction:change,acceptanceCriteria:[verify,"保留原单及审批，完成复查不代表已发布页面。"],

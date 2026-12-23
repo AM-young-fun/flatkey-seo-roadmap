@@ -10,7 +10,7 @@ const kinds = ["competitors", "knowledge", "retirements"] as const;
 const sharedFields = ["kind","version","status","checkedAt","sourceDay","issues","stats","releaseAllowed"];
 const fields = {
   competitors:new Set([...sharedFields,"sourceHash","sources","opportunities","research"]),
-  knowledge:new Set([...sharedFields,"cutoff","final","brand","rules","markets","workflow","brands","reform","browserGsc","browserGa4","browserGscPages","clusterColdStart","sourceCoverage"]),
+  knowledge:new Set([...sharedFields,"cutoff","final","brand","rules","markets","workflow","brands","reform","browserGsc","browserGa4","browserGscPages","clusterColdStart","sourceCoverage","performance"]),
   retirements:new Set([...sharedFields,"window","rows","sourceHash","checks","candidates","batchPlan","batchPlans","modelPhases","observationDays","mergeObservations","protected","productionChecks","externalCoverage"]),
 };
 const prefix = "seo-panels-v3:";
@@ -130,6 +130,10 @@ function checkObservedSources(previous:Packet, next:Packet) {
     if(a && (!b || a.end>b.end || (a.end===b.end && a.days.length>b.days.length)))
       reject("observation_source_regression",409);
   }
+  if(before.performance && (!after.performance || before.performance.day>after.performance.day ||
+    (before.performance.day===after.performance.day && (before.performance.checkedAt>after.performance.checkedAt ||
+      before.performance.rows.some(old=>!after.performance?.rows.some(r=>old.site===r.site && old.device===r.device &&
+        (!old.lab || r.lab) && (!old.field || r.field))))))) reject("observation_source_regression",409);
   if(before.sourceCoverage && (!after.sourceCoverage || before.sourceCoverage.end>after.sourceCoverage.end ||
     (before.sourceCoverage.end===after.sourceCoverage.end && before.sourceCoverage.observedAt>after.sourceCoverage.observedAt)))
     reject("observation_source_regression",409);

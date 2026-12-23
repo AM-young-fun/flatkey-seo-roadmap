@@ -1,3 +1,4 @@
+import { performanceSchema, type PerformanceReport } from "./performance-review";
 import { sourceCoverageSchema, type SourceCoverage } from "./source-coverage";
 import { validMarketPages, type MarketSearchReport } from "../../scripts/lib/gsc-market-pages.cjs";
 import { validRange } from "./seo-date-range";
@@ -14,6 +15,7 @@ export type PlatformPanel = {
   sourceDay?: string | null;
   issues?: string[];
   sourceCoverage?: SourceCoverage;
+  performance?: PerformanceReport;
   browserGscPages?: MarketSearchReport;
   clusterColdStart?: ClusterColdStart;
   [key: string]: unknown;
@@ -49,6 +51,10 @@ export function parsePlatformPanel(value: unknown, kind: PlatformKind, asOf = Da
     const result=sourceCoverageSchema.safeParse(panel.sourceCoverage);
     if (!result.success || result.data.end!==panel.cutoff || typeof panel.final!=="string" ||
         result.data.end>panel.final || Date.parse(result.data.observedAt)>asOf+60000) return null;
+  }
+  if (kind==="knowledge" && panel.performance!==undefined) {
+    const result=performanceSchema.safeParse(panel.performance);
+    if (!result.success || result.data.day!==panel.sourceDay || Date.parse(result.data.checkedAt)>asOf+60000) return null;
   }
   const issues = panel.issues;
   if (issues !== undefined && (!Array.isArray(issues) || issues.some(item => typeof item !== "string"))) return null;
@@ -92,11 +98,17 @@ const fieldsV3: Record<string,string> = {
   "knowledge.browserGa4.days[]": "market date events users",
   "knowledge.browserGscPages": "schema property source type start end verifiedAt days",
   "knowledge.browserGscPages.days[]": "market date observedAt visibleRows site pageView officialByPage",
-  "knowledge.sourceCoverage": "start end observedAt registrations paths pages",
+  "knowledge.sourceCoverage": "start end observedAt registrations paths pages totals revisions",
+  "knowledge.sourceCoverage.totals[]": "market users events",
+  "knowledge.sourceCoverage.revisions[]": "market date archived current",
   "knowledge.sourceCoverage.registrations[]": "market date users events scalar",
   "knowledge.sourceCoverage.paths[]": "market date users events path",
   "knowledge.sourceCoverage.pages[]": "site market date clicks impressions visibleClicks visibleImpressions visibleRows",
-  "knowledge": "sourceCoverage clusterColdStart browserGscPages browserGa4 browserGsc brand brands checkedAt cutoff final issues kind markets origin reform releaseAllowed rules sourceDay stats status version workflow",
+  "knowledge.performance":"day checkedAt rows",
+  "knowledge.performance.rows[]":"site device lab field actions recurring delta",
+  "knowledge.performance.rows[].lab":"source version score lcp fcp cls tbt",
+  "knowledge.performance.rows[].field":"scope lcp inp cls fcp ttfb",
+  "knowledge": "performance sourceCoverage clusterColdStart browserGscPages browserGa4 browserGsc brand brands checkedAt cutoff final issues kind markets origin reform releaseAllowed rules sourceDay stats status version workflow",
   "knowledge.clusterColdStart": "schema day checkedAt mode status sites releaseAllowed sendAllowed paidRequests",
   "knowledge.clusterColdStart.sites[]": "siteDomain total ready pending excluded completed groups",
   "knowledge.clusterColdStart.sites[].groups[]": "state reason count lastObserved undated",

@@ -307,6 +307,14 @@ async function run({now=new Date(),base=loop,write=false,api,command,dashboard=b
     ensure(report.sites.length===12&&report.periods.length===12&&report.queries.length===50,"dashboard_incomplete");
     return {status:report.status,cutoff,hash:sha(fs.readFileSync(file)),file,sites:report.sites,periods:report.periods,queries:report.queries,browserDay:report.browserDay};
   });
+  // Run serially under the same collector lock, independently of Google Analytics.
+  if(dashboard)await step("pagespeed",async()=>{
+    const receipt=await require("./pagespeed-daily.cjs").run(["--day",day,...(write?[]:["--verify"])]);
+    const folderRoot=path.join(base,"data");
+    const report=require("./performance-review.cjs").review(folderRoot,day,write);
+    if(receipt.status!=="verified")issue("pagespeed","missing_device");
+    return {status:receipt.status,day,summary:receipt.summary,hash:sha(JSON.stringify(report))};
+  });
   await step("readback",readMeta);
   if(result.steps.readback.status!=="verified"){result.sources={};meta=null;}
   await step("core",async()=>{

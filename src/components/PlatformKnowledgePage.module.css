@@ -73,6 +73,14 @@
 @media(max-width:810px){.linkTable.registrations td{grid-template-columns:94px minmax(0,1fr);padding-block:3px}.registrations td small{display:none}}
 .linkTable a{display:inline-block;max-width:100%}
 .linkTable .badge,.done{display:inline-block;line-height:1.5}
+.linkTable.vitals th:nth-child(n){width:16%}
+.linkTable.vitals th:first-child{width:19%}
+.linkTable.vitals th:nth-child(4){width:31%}
+.vitals{font-variant-numeric:tabular-nums}
+.vitals small{display:block;line-height:1.6;color:#545774}
+.vitals summary{cursor:pointer;color:#4636aa}
+.vitals ul{margin:6px 0;padding-left:16px}
+@media(max-width:810px){.linkTable.vitals td{grid-template-columns:minmax(88px,32%) minmax(0,1fr);column-gap:10px}}
 .done{color:#08654a;background:#def6ef;border-radius:6px;font-size:12px;padding:4px 9px}
 .latest{font-size:13px;color:#5e617e;font-variant-numeric:tabular-nums}
 .latest div{display:flex;gap:4px 12px;flex-wrap:wrap}

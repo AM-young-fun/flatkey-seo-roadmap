@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from analyze import (link_verified_pages, ROOT, MARKETS, LOCALE, action, add, allowed, clean, compatible, dump,
+from analyze import (observed_language, link_verified_pages, ROOT, MARKETS, LOCALE, action, add, allowed, clean, compatible, dump,
                      group_metrics, locale, metric, proper, report, safe, section, shift,
                      repeated_window, sources, value, weekly_review)
 
@@ -16,7 +16,7 @@ PACIFIC = ZoneInfo("America/Los_Angeles")
 
 
 def identity(country, query, url):
-    if (country in ("US", "ES") and proper(url) and locale(url) == LOCALE[country]
+    if (country in ("US", "ES", "BR") and proper(url) and locale(url) == LOCALE[country]
             and safe(query) and compatible(query)):
         return country, clean(query), url
 
@@ -67,7 +67,7 @@ def range_comparisons(path, day, end, complete, keys):
         return {}
     result = {}
     dates = {"before": (start, shift(end, -28)), "after": (shift(end, -27), end)}
-    for iso in ("usa", "esp"):
+    for iso in ("usa", "esp", "bra"):
         sides = {}
         for side, (first, last) in dates.items():
             matches = [r for r in data["ranges"] if r.get("country") == iso and r.get("period") == side]
@@ -168,7 +168,7 @@ def publications(root, unbound=None):
                     or not pub.get("publishedAt") or not pub.get("taskId")):
                 continue
             key = identity(pub.get("country"), pub.get("keyword"), pub.get("pageUrl"))
-            if (not allowed(pub.get("language")) or not proper(pub.get("pageUrl"))
+            if (not observed_language(pub.get("language")) or not proper(pub.get("pageUrl"))
                     or locale(pub["pageUrl"]) != pub["language"][:2].lower()):
                 continue
             stamp = timestamp(pub["publishedAt"])
@@ -292,7 +292,7 @@ def generate(base, day, output=None, review=None):
     candidates = weekly_review(root, plan["weeks"][1]["start"])
     reviewed = set()
     for item in candidates[1] if candidates else []:
-        market = {"增量研究 · 英语":"US", "增量研究 · 西语":"ES"}.get(item.get("kind"))
+        market = {"增量研究 · 英语":"US", "增量研究 · 西语":"ES", "增量研究 · 葡语":"BR"}.get(item.get("kind"))
         key = identity(market, item["title"], item.get("url"))
         if key and key[2] in pages:
             keys.add(key)
@@ -302,7 +302,7 @@ def generate(base, day, output=None, review=None):
     for week in plan["weeks"]:
         for task in week["flatkeyTasks"]:
             key = identity(task.get("country"), task.get("keyword"), task.get("pageUrl"))
-            if (key in keys and allowed(task.get("language")) and task["language"][:2].lower() == LOCALE[key[0]]
+            if (key in keys and observed_language(task.get("language")) and task["language"][:2].lower() == LOCALE[key[0]]
                     and task["status"] not in ("verified", "cancelled", "rejected")):
                 active[key].add(task["id"])
     unbound = {}

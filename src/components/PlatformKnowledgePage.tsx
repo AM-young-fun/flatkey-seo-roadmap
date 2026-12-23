@@ -312,6 +312,43 @@ function SearchMarkets({report}: {report:MarketSearchReport}) {
   </Card>;
 }
 
+const perfActions = {
+  retry:"重新采集", lcp:"加快主内容加载", fcp:"提前首屏绘制", inp:"缩短交互延迟", cls:"固定内容尺寸",
+  tbt:"减少主线程阻塞", images:"压缩并适配图片", blocking:"减少阻塞渲染的资源", scripts:"减少脚本开销",
+  cache:"核查缓存策略", response:"缩短首字节时间", review:"复测性能变化",
+} as const;
+function WebVitals({report}:{report:NonNullable<PlatformPanel["performance"]>}) {
+  const headings=["首页与设备","实验室评分","较前一天","真实用户体验 · P75","排查项"];
+  const duration=(n:number|null)=>n===null?"—":n<1000?number(n)+" ms":number(n/1000)+" s";
+  const labs=report.rows.filter(r=>r.lab).length,fields=report.rows.filter(r=>r.field).length;
+  return <Card title="首页性能与真实用户体验">
+    <p className={s.note}>{report.day} · 4 个站点 · Lighthouse {labs} / 8 · Chrome 用户体验报告 {fields} / 8</p>
+    <table className={s.linkTable+" "+s.vitals}>
+      <thead><tr>{headings.map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
+      <tbody>{report.rows.map(r=>{
+        const {lab,field:f}=r;
+        const enough=f && f.lcp!==null && f.inp!==null && f.cls!==null;
+        const label=!enough?"指标待补":f.lcp!<=2500 && f.inp!<=200 && f.cls!<=.1?"通过":"需改善";
+        return <tr key={r.site+r.device}>
+          <td data-label={headings[0]}><div><a href={"https://"+r.site+"/"}>{r.site}</a>
+            <small>{r.device==="mobile"?"手机":"桌面"}</small></div></td>
+          <td data-label={headings[1]}>{lab?<div><b>{number(lab.score)}</b>
+            <small>{lab.source==="local"?"本机":"PageSpeed"} · {lab.version}</small></div>:"待采集"}</td>
+          <td data-label={headings[2]}>{r.delta===null?"无可比数据":(r.delta>0?"+":"")+number(r.delta)}</td>
+          <td data-label={headings[3]}>{f?<div><b>{f.scope==="url"?"当前网址":"整个来源站"} · {label}</b>
+            <small>LCP {duration(f.lcp)} · INP {duration(f.inp)} · CLS {number(f.cls)}</small>
+            <small>FCP {duration(f.fcp)} · TTFB {duration(f.ttfb)}</small></div>:"暂无可核实样本"}</td>
+          <td data-label={headings[4]}>{r.actions.length?<details>
+            <summary>{r.actions.length} 项{r.recurring.length?" · 连续两天 "+r.recurring.length+" 项":""}</summary>
+            <ul>{r.actions.map(a=><li key={a}>{perfActions[a]}{r.recurring.includes(a)?"（连续两天）":""}</li>)}</ul>
+          </details>:"暂无异常项"}</td>
+        </tr>;
+      })}</tbody>
+    </table>
+    <p className={s.note}>评分来自单次实验室测试，只对比前一天同来源、同版本的结果。真实体验取最近 28 天第 75 百分位，LCP、INP 和 CLS 分别不超过 2.5 秒、200 毫秒和 0.1 时通过。</p>
+  </Card>;
+}
+
 function SourceDetails({report}:{report:NonNullable<PlatformPanel["sourceCoverage"]>}) {
   const [market, setMarket]=useState("US"), [domain, setDomain]=useState(flatkey);
   const sites=Array.from(new Set(report.pages.map(p=>p.site)));
@@ -321,6 +358,7 @@ function SourceDetails({report}:{report:NonNullable<PlatformPanel["sourceCoverag
   const [region, setRegion]=useState("all");
   const list=report.paths.filter(p=>p.market===region).sort((a,b)=>b.date.localeCompare(a.date));
   const days=report.registrations.filter(r=>r.market===region).sort((a,b)=>b.date.localeCompare(a.date));
+  const total=report.totals?.find(r=>r.market===region);
   const options=(a:string[])=>a.map(value=>({value,label:value==="all"?"全球":value}));
   return <>
     <Card title="GA4 自然搜索注册量（按着陆页路径，7 天）">
@@ -328,7 +366,8 @@ function SourceDetails({report}:{report:NonNullable<PlatformPanel["sourceCoverag
         <UiSelect aria-label="市场" value={region} onChange={setRegion} options={options(["all",...markets])}/>
         <span>{days.at(-1)?.date} 至 {report.end} · America/Los_Angeles</span>
       </div>
-      <p className={s.note}>注册事件主机名无法识别着陆页主机名，各行独立用户数不可相加。无维度行的日期由另一组 GA4 每日总计独立核实。</p>
+      {total && <p>7 天共 <b>{number(total.events)}</b> 次注册事件，去重后 <b>{number(total.users)}</b> 名用户。</p>}
+      <p className={s.note}>着陆页主机名待核实。各行独立用户数不可相加。无维度行的日期由另一组 GA4 每日总计独立核实。</p>
       {days.map(d=><details className={s.details} key={d.date}>
         <summary>{d.date} · 注册事件数 {number(d.events)} · 独立用户数 {number(d.users)} · {d.scalar?"GA4 每日总计":"GA4"}</summary>
         {list.filter(p=>p.date===d.date).map((p,i)=><div className={s.sample} key={i}>
@@ -336,6 +375,16 @@ function SourceDetails({report}:{report:NonNullable<PlatformPanel["sourceCoverag
         </div>)}
       </details>)}
     </Card>
+    {!!report.revisions?.length && <Card title="GA4 自然搜索会话复核">
+      <p className={s.note}>以下 {number(report.revisions.length)} 项与归档值不同。保留原记录，单列复核值。会话数与注册人数分开统计。</p>
+      <table className={s.linkTable+" "+s.registrations}>
+        <thead><tr>{["日期","市场","归档会话数","复核会话数"].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
+        <tbody>{report.revisions.map(r=><tr key={r.market+r.date}>
+          <td data-label="日期">{r.date}</td><td data-label="市场">{r.market==="all"?"全球":r.market}</td>
+          <td data-label="归档会话数">{number(r.archived)}</td><td data-label="复核会话数">{number(r.current)}</td>
+        </tr>)}</tbody>
+      </table>
+    </Card>}
     <Card title="GSC 页面明细覆盖情况（按站点与国家/地区）">
       <div className={s.toolbar}>
         <UiSelect aria-label="站点" value={domain} onChange={setDomain} options={options(sites)}/>
@@ -433,6 +482,7 @@ export function Knowledge({ data, initial, update }: {data: PlatformPanel; initi
         </div>)}
       </Card>}
     </> : <>
+      {data.performance && <WebVitals report={data.performance}/>}
       <RegistrationReport report={row(data.browserGa4)}/>
       {data.sourceCoverage && <SourceDetails report={data.sourceCoverage}/>}
       {data.browserGscPages && <SearchMarkets report={data.browserGscPages}/>}
