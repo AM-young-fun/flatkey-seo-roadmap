@@ -317,10 +317,56 @@ const ctrStages = {
   discovered:"待查前十正文",optimize_original:"沿原网址优化",revise:"退回修改",
   passed:"独立审稿通过",ready_for_original_release:"待原单发布前核验",
 } as const;
+const ctrDecisions = {
+  optimize_original:"建议优化原页",linked_different_intent:"不同意图 · 关联历史单",
+  new_intent_task:"不同意图 · 待核新任务",preserve:"保留原页",
+} as const;
+type CtrView = NonNullable<PlatformPanel["ctr"]>;
+type CtrReview = NonNullable<CtrView["reviews"]>[number];
+const ctrMatches=(values:string[],term:string)=>values.some(v=>v.toLowerCase().includes(term.trim().toLowerCase()));
+function ResearchResults({reviews}:{reviews:CtrReview[]}) {
+  const [decision,select]=useState(""),[term,search]=useState("");
+  const kinds=Object.entries(ctrDecisions).map(([id,label])=>({value:id,label,count:reviews.filter(x=>x.decision===id).length}))
+    .filter(r=>r.count);
+  const visible=reviews.filter(x=>(!decision||decision===x.decision)&&ctrMatches([
+    x.id,x.country,x.url,x.query,x.leadingQuery,x.relatedId||"",x.finding||"",x.next||"",...x.domains,
+  ],term));
+  const labels=["实际研究词与页面","该词可见数据","判断依据","处理方案与原单"];
+  return <div className={s.ctrReview}>
+    <h3>前十结果分析</h3>
+    <p className={s.note}>已核对 {reviews.length} 个页面。{kinds.map(x=>x.label+" "+x.count).join(" · ")}。分析结论不计入交付。</p>
+    <p className={s.note}>数据只对应实际研究词和该页面。少量展示可以提示内容问题，无法单独解释整页点击率。</p>
+    <div className={s.toolbar}>
+      <input aria-label="搜索分析结果" placeholder="研究词、页面、域名或原单" value={term} onChange={e=>search(e.target.value)}/>
+      <UiSelect aria-label="分析结论" value={decision} onChange={select} options={[{value:"",label:"全部结论"},...kinds]}/>
+      <span aria-live="polite">显示 {visible.length} / {reviews.length}</span>
+    </div>
+    {!visible.length?<p className={s.empty}>没有符合条件的分析记录。</p>:
+      <table className={s.linkTable+" "+s.reviewTable}>
+        <thead><tr>{labels.map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
+        <tbody>{visible.map(x=><tr key={x.id}>
+          <td data-label={labels[0]}><div><b>{x.query}</b><small>{x.country} · 原词 {x.queryLanguage==="unknown"?"待核":x.queryLanguage} · 页面 {x.language}</small>
+            <External url={x.url}/>{x.leadingQuery!==x.query&&<small>队列主词另为 {x.leadingQuery}</small>}
+          </div></td>
+          <td data-label={labels[1]}><div>{number(x.clicks)} 点击 / {number(x.impressions)} 展示
+            <small>点击率 {(100*x.clicks/x.impressions).toFixed(2)}%</small><small>平均排名 {x.position.toFixed(2)}</small>
+            <small>可见 {x.days} / 28 天</small></div></td>
+          <td data-label={labels[2]}><div>{x.finding||"前十结果已核对，分析摘要待核。"}
+            <details><summary>查看前十来源</summary><small>Google · {x.device==="desktop"?"桌面":"手机"} · {x.country} · {x.searchedAt.slice(0,10)} UTC</small>
+              <ol>{x.domains.map((v,i)=><li key={i}>{v}</li>)}</ol>
+            </details></div></td>
+          <td data-label={labels[3]}><div><b>{ctrDecisions[x.decision]}</b>
+            {x.next&&<p>{x.next}</p>}{x.relatedId&&<small>{x.decision==="new_intent_task"?"候选编号":"历史原单"} {x.relatedId}</small>}
+            <small>{x.mode==="manual"?"手动核查":"日常核查"} · {x.checkedAt.slice(0,10)} {x.checkedAt.slice(11,16)} UTC</small>
+          </div></td>
+        </tr>)}</tbody>
+      </table>}
+  </div>;
+}
 function CtrDetails({report:r}:{report:NonNullable<PlatformPanel["ctr"]>}) {
   const [filter,choose]=useState(""), [term,search]=useState("");
-  const visible=r.rows.filter(x=>(!filter || x.country===filter) &&
-    [x.url,x.query,x.id,...x.tasks].some(v=>v.toLowerCase().includes(term.trim().toLowerCase())));
+  const visible=r.rows.filter(x=>(!filter || x.country===filter) && ctrMatches([x.url,x.query,x.id,...x.tasks],term));
+  const reviewed=new Map(r.reviews?.map(x=>[x.id,x]));
   const labels=["原词与落点","市场与语种","点击 / 展示","点击率与均位","处理状态与原单"];
   return <Card title="高展示低点击 · 优先优化">
     <p className={s.note}>{r.day} · {r.mode==="manual"?"手动复核":"日常采集"} · {r.start} 至 {r.end} · 美国太平洋时间</p>
@@ -345,10 +391,12 @@ function CtrDetails({report:r}:{report:NonNullable<PlatformPanel["ctr"]>}) {
         <td data-label={labels[2]}><div>{number(x.clicks)} / {number(x.impressions)}<small>可见 {x.days} / 28 天</small></div></td>
         <td data-label={labels[3]}><div>{(100*x.clicks/x.impressions).toFixed(2)}%<small>均位 {x.position.toFixed(2)}</small></div></td>
         <td data-label={labels[4]}><div>{ctrStages[x.state]}{x.score!==null && <small>独审 {x.score} / 100</small>}
+          {reviewed.has(x.id)&&reviewed.get(x.id)?.query!==x.query&&<small>另有研究词 {reviewed.get(x.id)?.query}，本词待核</small>}
           {!x.tasks.length?<small>未关联，先查重</small>:<details><summary>{x.tasks.length} 张复查单</summary>
             {x.tasks.map(id=><small key={id}>{id}</small>)}</details>}</div></td>
       </tr>)}</tbody>
     </table>}
+    {!!r.reviews?.length&&<ResearchResults reviews={r.reviews}/>}
   </Card>;
 }
 

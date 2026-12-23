@@ -66,6 +66,8 @@ export function parsePlatformPanel(value: unknown, kind: PlatformKind, asOf = Da
     const result=ctrSchema.safeParse(panel.ctr);
     if (!result.success || result.data.day!==panel.sourceDay || result.data.end!==panel.cutoff ||
         typeof panel.final!=="string" || result.data.end>panel.final) return null;
+    if(result.data.reviews && (typeof panel.checkedAt!=="string" || !Number.isFinite(Date.parse(panel.checkedAt)) ||
+        result.data.reviews.some(r=>Date.parse(r.checkedAt)>Math.min(Date.parse(String(panel.checkedAt)),asOf)+60000))) return null;
   }
   if (kind==="knowledge" && panel.performance!==undefined) {
     const result=performanceSchema.safeParse(panel.performance);
@@ -123,7 +125,8 @@ const fieldsV3: Record<string,string> = {
   "knowledge.performance.rows[]":"site device lab field actions recurring delta",
   "knowledge.performance.rows[].lab":"source version score lcp fcp cls tbt",
   "knowledge.performance.rows[].field":"scope lcp inp cls fcp ttfb",
-  "knowledge.ctr":"day mode start end pages queries eligible delivered target rows releaseAllowed",
+  "knowledge.ctr":"day mode start end pages queries eligible delivered target rows reviews releaseAllowed",
+  "knowledge.ctr.reviews[]":"id url country language queryLanguage query leadingQuery impressions clicks position days decision relatedId mode checkedAt searchedAt device domains finding next",
   "knowledge.ctr.rows[]":"id url country language queryLanguage query impressions clicks position days state score otherPages tasks",
   "knowledge.blogReadback":"source checkedAt receipt releaseAllowed rows",
   "knowledge.blogReadback.rows[]":"orderId sourceHash contentHash locale query url kind planned firstPublished version score desktop mobile http selfCanonical sitemap published",

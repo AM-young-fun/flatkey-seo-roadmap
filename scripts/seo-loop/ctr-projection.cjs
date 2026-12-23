@@ -5,6 +5,7 @@
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 const {createHash}=require("node:crypto");
 const {shift}=require("../lib/keyword-day.cjs");
+const {reviewedCases}=require("./ctr-reviewed.cjs");
 const sha=b=>createHash("sha256").update(b).digest("hex");
 function bytes(file) {
   assert(fs.lstatSync(file).isFile() && path.resolve(file)===fs.realpathSync(file),"invalid_ctr_evidence");
@@ -65,7 +66,8 @@ function ctrProjection(root,day,mode="daily") {
       state:row.status,score:row.score,otherPages:matches.length,
       tasks:[...(r.linkedTasks.growth||[]),...(r.linkedTasks.delivery||[])]};
   });
+  const reviews=reviewedCases(root,report,originals,state);
   return {day,mode,start:current.start,end:current.end,pages:report.allPages,queries:report.allQueries,
-    eligible:report.queue.length,delivered:report.verified,target:15,rows,releaseAllowed:false};
+    eligible:report.queue.length,delivered:report.verified,target:15,rows,...(reviews.length?{reviews}:{}),releaseAllowed:false};
 }
 module.exports={ctrProjection};

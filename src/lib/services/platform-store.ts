@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { z } from "zod";
@@ -118,8 +119,26 @@ export async function snapshotReceipt(db:Pick<Database,"displaySnapshot">,base?:
   return {revision,digest,previous,action,operationId,day:manifest.day,panels:manifest.panels,releaseAllowed:false};
 }
 
+function preservesCtr(before:PlatformPanel["ctr"], after:PlatformPanel["ctr"]):boolean {
+  if(!before)return true;
+  if(!after || after.day<before.day)return false;
+  if(after.day>before.day)return true;
+  if(after.delivered<before.delivered)return false;
+  const rows=new Map(after.reviews?.map(v=>[v.id,v]));
+  return (before.reviews||[]).every(old=>{
+    const current=rows.get(old.id);
+    if(!current || current.url!==old.url || current.country!==old.country)return false;
+    if(Date.parse(current.checkedAt)>Date.parse(old.checkedAt))return true;
+    // Publishing a new explanation must not alter the original measurement.
+    if(old.finding&&!current.finding)return false;
+    return isDeepStrictEqual({...old,finding:current.finding,next:current.next},
+      {...current,finding:current.finding,next:current.next});
+  });
+}
+
 function checkObservedSources(previous:Packet, next:Packet) {
   const before=previous.panels.knowledge, after=next.panels.knowledge;
+  if(!preservesCtr(before.ctr,after.ctr))reject("observation_source_regression",409);
   if(before.blogReadback && (!after.blogReadback ||
     Date.parse(before.blogReadback.checkedAt)>Date.parse(after.blogReadback.checkedAt) ||
     before.blogReadback.rows.some(row=>!after.blogReadback?.rows.some(next=>
