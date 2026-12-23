@@ -71,6 +71,16 @@ test("only safe, internally consistent, market-bound CTR rows can enter a displa
     replace({days:29}),replace({score:90}),replace({clicks:1000}),replace({notes:"private"})])
     assert.equal(parse(panel({ctr:patch})),null);
 });
+test("reopened CTR reviews keep one validated task per lane with their exact page identity",t=>{
+  const ctr=example(t).read(),first=ctr.rows[0];
+  const delivery="seo-improve-delivery-"+id.slice(4)+"-590549f8fc2d8b41";
+  const shape=tasks=>panel({ctr:{...ctr,rows:[{...first,tasks}]}});
+  assert.ok(parse(shape([linked,delivery])));
+  assert.ok(render(shape([linked,delivery])).includes(delivery));
+  for(const tasks of [[linked,linked+"-0123456789abcdef"],[delivery.slice(0,-1)],[delivery+"a"],
+    [delivery.replace(id.slice(4),"b".repeat(28))],[delivery+"/extra"],[delivery+"-0123456789abcdef"]])
+    assert.equal(parse(shape(tasks)),null);
+});
 test("lab results, CrUX, actions and missing samples are rendered separately on all eight devices",()=>{
  const rows=["flatkey.ai","rackrate.org","modelfit.cc","rougecue.org"].flatMap(site=>["mobile","desktop"].map(device=>({
   site,device,lab:{source:"local",version:"13.6.0",score:87,lcp:2000,fcp:900,cls:.05,tbt:80},

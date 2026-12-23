@@ -133,6 +133,23 @@
 .footer dl div:last-child { padding-right: 0; border-right: 0; }
 .footer dt { color: var(--muted); }
 .footer dd { font-weight: 600; font-size: 21px; }
+.readbacks { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.readbacks summary { padding-block: 7px; color: var(--ink); font-weight: 600; line-height: 1.65; cursor: pointer; }
+.readbacks summary strong { color: var(--accent); margin-inline: 4px 14px; }
+.readbacks summary span, .readbacks small { color: var(--muted); font-size: 13px; font-weight: 400; }
+.readbacks :is(a, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.readbacks ul { list-style: none; padding: 0; margin: 12px 0 0; }
+.readbacks li { display: grid; grid-template-columns: minmax(155px, .7fr) minmax(0, 2fr) minmax(215px, 1fr);
+  align-items: baseline; gap: 14px; border-top: 1px solid var(--line); padding: 13px 0; font-size: 14px; }
+.readbacks li div { display: grid; min-width: 0; gap: 6px; line-height: 1.45; overflow-wrap: anywhere; }
+.readbacks a { color: var(--accent); font-size: 13px; justify-self: start; text-underline-offset: 3px; }
+.readbacks a:hover { text-decoration: underline; }
+@media (max-width: 820px) {
+  .readbacks li { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .readbacks summary span { display: block; }
+  .readbacks li div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+  .readbacks li div:last-child { font-size: 13px; }
+}
 .root .blank { flex: 1; display: grid; place-items: center; min-height: 180px; color: var(--muted); }
 .root [role=alert] { padding-bottom: 12px; }
 .root [role=alert] button, .root [role=alert] a { color: var(--accent); margin-inline-start: 10px; }

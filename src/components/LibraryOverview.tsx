@@ -5,11 +5,12 @@ import { useState } from "react";
 import { Weeks } from "./OverviewWeeks";
 import { ClusterSummary } from "./ClusterDashboard";
 import { ArrowRight } from "lucide-react";
-import { shiftDay, type DateRange } from "@/lib/seo-date-range";
+import { shiftDay, workWeekDateRange, type DateRange } from "@/lib/seo-date-range";
 import type { Metric, OverviewReport } from "@/lib/library-overview";
 import { editorialLabels as copy } from "@/lib/editorial-labels";
 import { PageHeader } from "./PageHeader";
 import Link from "./AppLink";
+import { SeoAnchor } from "./SeoAnchor";
 import s from "./LibraryOverview.module.css";
 import {loopLabels as l} from "@/lib/loop-labels";
 import {EditorialMarker,channels,planHref} from "./EditorialMarker";
@@ -163,6 +164,30 @@ function Queries({ data }: { data: OverviewReport }) {
   </section>;
 }
 
+const reconciliationLabels = { binding: "缺少任务编号", receipt: "待回写发布记录", recheck: "待核对排期版本" };
+
+function BlogReadbacks({report}:{report:NonNullable<OverviewReport["blogReadback"]>}) {
+  const count=report.rows.length;
+  const fresh=report.rows.filter(r=>r.kind==="new").length;
+  const checked=new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",month:"long",day:"numeric",
+    hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(report.checkedAt));
+  return <details className={s.readbacks}>
+    <summary>官网已核实，平台待核对 <strong>{count} 篇</strong>
+      <span>新博客 {fresh} · 原页优化 {count-fresh}</span></summary>
+    <p className={s.note}>北京时间 {checked} 核对了 CMS 版本、电脑和手机页面、规范网址及站点地图。
+      下列版本单独列出，不计入上方统计。请沿原单核对，避免重复发布。</p>
+    <ul>{report.rows.map(r=><li key={r.orderId}>
+      <div><span>{r.locale} · {r.kind==="new"?"首发":"更新"} {md(r.date)}</span>
+        <small>原定 {md(r.planned)} · 独审 {r.score} 分</small></div>
+      <div><b dir="auto">{r.query}</b>
+        <SeoAnchor dir="ltr" target="_blank" rel="noopener noreferrer" href={r.url}>{r.url} ↗</SeoAnchor></div>
+      <div><span>{reconciliationLabels[r.state]}</span>
+        <Link prefetch={false} href={planHref(workWeekDateRange(r.planned).start,{stage:"all",record:r.orderId})}>
+          {r.orderId} ↗</Link></div>
+    </li>)}</ul>
+  </details>;
+}
+
 function Summary({ data }: { data: OverviewReport }) {
   const { window: p, published } = data;
   return <>
@@ -178,12 +203,13 @@ function Summary({ data }: { data: OverviewReport }) {
     </>:<div className={s.heading}><h2>{l.plan}</h2><Link href={planHref(p.start)}>查看排期</Link></div>}
     {p.start<=p.today&&<div className={s.footer}>
       <div className={s.heading}>
-        <h2>实际上线</h2>
+        <h2>{data.blogReadback?"平台发布记录":"实际上线"}</h2>
         <Link className={s.more} href={"/work?planWeek=" + p.start}>{l.other} <ArrowRight size={14} aria-hidden="true" /></Link>
       </div>
       <dl>{([["新博客",published?.blogs],["落地页",published?.landings],["原页优化",published?.refresh],["语言版本",published?.languages]] as const)
         .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{fmt(value)}</dd></div>)}</dl>
       <p className={s.note}>按平台发布回执和网址去重，排期数量单独统计。语言版本单列，草稿、重复回写与补链不算新博客。</p>
+      {data.blogReadback&&<BlogReadbacks report={data.blogReadback}/>}
     </div>}
     </section>
     <ClusterSummary week={p.start} primary={data}/>
