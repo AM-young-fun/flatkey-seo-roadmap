@@ -1,4 +1,5 @@
 import { ctrSchema, type CtrReport } from "./ctr-report";
+import { blogReadbackSchema, type BlogReadback } from "./blog-readback";
 import { performanceSchema, type PerformanceReport } from "./performance-review";
 import { sourceCoverageSchema, type SourceCoverage } from "./source-coverage";
 import { validMarketPages, type MarketSearchReport } from "../../scripts/lib/gsc-market-pages.cjs";
@@ -18,6 +19,7 @@ export type PlatformPanel = {
   sourceCoverage?: SourceCoverage;
   performance?: PerformanceReport;
   ctr?: CtrReport;
+  blogReadback?: BlogReadback;
   browserGscPages?: MarketSearchReport;
   clusterColdStart?: ClusterColdStart;
   [key: string]: unknown;
@@ -53,6 +55,12 @@ export function parsePlatformPanel(value: unknown, kind: PlatformKind, asOf = Da
     const result=sourceCoverageSchema.safeParse(panel.sourceCoverage);
     if (!result.success || result.data.end!==panel.cutoff || typeof panel.final!=="string" ||
         result.data.end>panel.final || Date.parse(result.data.observedAt)>asOf+60000) return null;
+  }
+  if (kind==="knowledge" && panel.blogReadback!==undefined) {
+    const result=blogReadbackSchema.safeParse(panel.blogReadback);
+    if (!result.success || !["complete","partial"].includes(panel.status) ||
+        typeof panel.checkedAt!=="string" || !Number.isFinite(Date.parse(panel.checkedAt)) ||
+        Date.parse(result.data.checkedAt)>Math.min(Date.parse(panel.checkedAt),asOf)+60000) return null;
   }
   if (kind==="knowledge" && panel.ctr!==undefined) {
     const result=ctrSchema.safeParse(panel.ctr);
@@ -117,7 +125,9 @@ const fieldsV3: Record<string,string> = {
   "knowledge.performance.rows[].field":"scope lcp inp cls fcp ttfb",
   "knowledge.ctr":"day mode start end pages queries eligible delivered target rows releaseAllowed",
   "knowledge.ctr.rows[]":"id url country language queryLanguage query impressions clicks position days state score otherPages tasks",
-  "knowledge": "ctr performance sourceCoverage clusterColdStart browserGscPages browserGa4 browserGsc brand brands checkedAt cutoff final issues kind markets origin reform releaseAllowed rules sourceDay stats status version workflow",
+  "knowledge.blogReadback":"source checkedAt receipt releaseAllowed rows",
+  "knowledge.blogReadback.rows[]":"orderId sourceHash contentHash locale query url kind planned firstPublished version score desktop mobile http selfCanonical sitemap published",
+  "knowledge": "blogReadback ctr performance sourceCoverage clusterColdStart browserGscPages browserGa4 browserGsc brand brands checkedAt cutoff final issues kind markets origin reform releaseAllowed rules sourceDay stats status version workflow",
   "knowledge.clusterColdStart": "schema day checkedAt mode status sites releaseAllowed sendAllowed paidRequests",
   "knowledge.clusterColdStart.sites[]": "siteDomain total ready pending excluded completed groups",
   "knowledge.clusterColdStart.sites[].groups[]": "state reason count lastObserved undated",

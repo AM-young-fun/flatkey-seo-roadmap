@@ -215,6 +215,29 @@ test("a dashboard refresh cannot regress browser controls or drop production che
  assert.deepEqual(await snapshotReceipt(db),base);
  assert.equal(db.rows.size,2);
 });
+test("a current public blog observation cannot be dropped or rebound by a stale display refresh",async()=>{
+ const db=storage(),base=await changeSnapshot(db,cmd(fixture("parent")));
+ const key=base.revision+"-"+base.digest;
+ const record={orderId:"ed-"+"a".repeat(24),sourceHash:"1".repeat(64),contentHash:"2".repeat(64),locale:"en-US",
+   query:"token price",url:"https://flatkey.ai/blog/price",kind:"refresh",score:97,
+   planned:day,version:now,firstPublished:shiftDay(day,-5)+"T00:00:00Z",desktop:true,mobile:true,http:200,
+   selfCanonical:true,sitemap:true,published:true};
+ const report={source:"cms-public-readback-v1",checkedAt:now,receipt:"a".repeat(64),releaseAllowed:false,rows:[record]};
+ const packet=r=>{
+   const b=fixture("current");
+   if(r)b.panels.knowledge.blogReadback=r;
+   b.manifest.panels.knowledge.hash=sha(b.panels.knowledge);
+   return b;
+ };
+ const current=await changeSnapshot(db,cmd(packet(report)),key);
+ assert.deepEqual((await displayPanels(db)).panels.knowledge.blogReadback,report);
+ for(const edit of [undefined,{...report,rows:[{...record,url:"https://flatkey.ai/blog/other"}]},
+   {...report,rows:[{...record,score:99}]},{...report,rows:[{...record,contentHash:"b".repeat(64)}]}]){
+   await assert.rejects(changeSnapshot(db,cmd(packet(edit),1),key),/observation_source_regression/);
+ }
+ assert.deepEqual(await snapshotReceipt(db,key),current);
+ assert.deepEqual(await snapshotReceipt(db),base);
+});
 test("a changed parent between the first check and the write blocks the observation",async()=>{
  const db=storage(),base=await changeSnapshot(db,cmd(fixture()));
  const binding=base.revision+"-"+base.digest;

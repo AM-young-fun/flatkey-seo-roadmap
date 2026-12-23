@@ -1,4 +1,6 @@
 import {dashboardPeriods} from "@/lib/services/dashboard-periods";
+import {loadPanel} from "@/lib/services/platform-panels";
+import {pendingBlogReadbacks} from "@/lib/blog-readback";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { KIND, validateDay } from "../../../../../scripts/lib/keyword-day.cjs";
@@ -118,13 +120,13 @@ export async function GET(request: Request) {
     const range = { start: shiftDay(window.start, -7), end: window.end < window.closed ? window.end : window.closed };
     const trafficRange = window.start === window.current ? { ...range, start: shiftDay(window.start, -14) } : range;
     const source: Evidence = { daily: new Map(), periods: [], keywords: new Map(), positions: new Map() };
-    const [traffic, keywords, workflow, registrations] = await Promise.allSettled([
+    const [traffic, keywords, workflow, registrations, evidence] = await Promise.allSettled([
       window.start <= window.current && trafficRange.start <= trafficRange.end && readTraffic(trafficRange, localPreview, source),
       window.start <= window.closed && range.start <= range.end && readQueries(range, localPreview, source),
       loadWorkflowSnapshot({ allHistory: true }, localPreview).then(snapshot => {
         const published=searchRows(snapshot,window).published;
         const week=snapshot.flatkeyWeeks?.find(w=>w.start===window.start);
-        if(!week||!week.agendaVersion)return {published};
+        if(!week||!week.agendaVersion)return {published,snapshot};
         const now=new Date();
         const records=week.slots.flatMap(s=>!s.gpuDeferred&&s.order?[s.order]:[]);
         const orders=records.filter(o=>!o.story||current(o,now));
@@ -136,7 +138,7 @@ export async function GET(request: Request) {
         const reserved=week.slots.filter(s=>!s.gpuDeferred && s.kind!=="tool" && s.lane!=="rapid" &&
           (s.order ? orders.includes(s.order) : !!s.taskId)).length;
         // A completed review remains held even when the event is no longer actionable.
-        return {published,editorial:{byChannel,target,reserved,blocked:orders.filter(o=>o.state==="blocked").length,held:records.filter(o=>o.state==="held").length,
+        return {published,snapshot,editorial:{byChannel,target,reserved,blocked:orders.filter(o=>o.state==="blocked").length,held:records.filter(o=>o.state==="held").length,
           research:orders.filter(o=>o.state==="research").length,
           ready:orders.filter(o=>o.state==="assigned"||o.state==="drafting"||o.state==="review").filter(o=>!o.story||current(o,now)).length,
           missing:orders.filter(o=>o.lane==="extra"&&!o.story).length,
@@ -144,6 +146,7 @@ export async function GET(request: Request) {
       }),
       dashboardPeriods(localPreview,window.start<=range.end ? [0,-7].map(offset=>
         ({start:shiftDay(window.start,offset),end:shiftDay(range.end,offset)})) : []),
+      window.start<=window.today ? loadPanel("knowledge",localPreview) : null,
     ]);
     if(registrations.status==="fulfilled")source.acquisitions=registrations.value;
     if (traffic.status === "rejected" && keywords.status === "rejected") throw traffic.reason;
@@ -151,11 +154,14 @@ export async function GET(request: Request) {
       ...(traffic.status === "rejected" ? ["GA4 / GSC"] : []),
       ...(keywords.status === "rejected" ? ["GSC Web"] : []),
       ...(workflow.status === "rejected" ? ["实际上线"] : []),
+      ...(evidence.status === "rejected" ? ["博客上线核对"] : []),
     ];
     return Response.json({
       ...buildOverview(window, source), unavailable,
       published: workflow.status === "fulfilled" && window.start <= window.today ? workflow.value.published : null,
       editorial:workflow.status==="fulfilled"?workflow.value.editorial:undefined,
+      blogReadback:workflow.status==="fulfilled" && evidence.status==="fulfilled"
+        ? pendingBlogReadbacks(evidence.value?.blogReadback,workflow.value.snapshot,window) : undefined,
     }, { headers: workflowHeaders });
   } catch (error) { return workflowErrorResponse(error); }
 }

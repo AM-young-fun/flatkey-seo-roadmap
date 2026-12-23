@@ -194,6 +194,7 @@ export function buildOverview(window: OverviewPeriod, source: Evidence) {
 }
 
 export type OverviewReport = ReturnType<typeof buildOverview> & {
+  blogReadback?: import("./blog-readback").PendingBlogReadbacks;
   editorial?: { target:number|null; reserved:number; blocked:number; byChannel:Record<string,number>; research:number; ready:number; held:number; burst:number; rapidEvents:number; missing:number };
   published: { blogs: number; landings: number; refresh: number; languages: number } | null;
   unavailable: string[];
