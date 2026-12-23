@@ -80,6 +80,13 @@
 .vitals small{display:block;line-height:1.6;color:#545774}
 .vitals summary{cursor:pointer;color:#4636aa}
 .vitals ul{margin:6px 0;padding-left:16px}
+.linkTable.ctr th:nth-child(n){width:14%}
+.linkTable.ctr th:first-child{width:34%}
+.linkTable.ctr th:last-child{width:24%}
+.ctr{font-variant-numeric:tabular-nums}
+.ctr small{display:block;margin-top:4px;color:#545774;overflow-wrap:anywhere}
+.ctr summary{cursor:pointer;color:#4636aa}
+@media(max-width:810px){.linkTable.ctr td{grid-template-columns:90px minmax(0,1fr);gap:10px}}
 @media(max-width:810px){.linkTable.vitals td{grid-template-columns:minmax(88px,32%) minmax(0,1fr);column-gap:10px}}
 .done{color:#08654a;background:#def6ef;border-radius:6px;font-size:12px;padding:4px 9px}
 .latest{font-size:13px;color:#5e617e;font-variant-numeric:tabular-nums}

@@ -1,3 +1,4 @@
+import { ctrSchema, type CtrReport } from "./ctr-report";
 import { performanceSchema, type PerformanceReport } from "./performance-review";
 import { sourceCoverageSchema, type SourceCoverage } from "./source-coverage";
 import { validMarketPages, type MarketSearchReport } from "../../scripts/lib/gsc-market-pages.cjs";
@@ -16,6 +17,7 @@ export type PlatformPanel = {
   issues?: string[];
   sourceCoverage?: SourceCoverage;
   performance?: PerformanceReport;
+  ctr?: CtrReport;
   browserGscPages?: MarketSearchReport;
   clusterColdStart?: ClusterColdStart;
   [key: string]: unknown;
@@ -51,6 +53,11 @@ export function parsePlatformPanel(value: unknown, kind: PlatformKind, asOf = Da
     const result=sourceCoverageSchema.safeParse(panel.sourceCoverage);
     if (!result.success || result.data.end!==panel.cutoff || typeof panel.final!=="string" ||
         result.data.end>panel.final || Date.parse(result.data.observedAt)>asOf+60000) return null;
+  }
+  if (kind==="knowledge" && panel.ctr!==undefined) {
+    const result=ctrSchema.safeParse(panel.ctr);
+    if (!result.success || result.data.day!==panel.sourceDay || result.data.end!==panel.cutoff ||
+        typeof panel.final!=="string" || result.data.end>panel.final) return null;
   }
   if (kind==="knowledge" && panel.performance!==undefined) {
     const result=performanceSchema.safeParse(panel.performance);
@@ -108,7 +115,9 @@ const fieldsV3: Record<string,string> = {
   "knowledge.performance.rows[]":"site device lab field actions recurring delta",
   "knowledge.performance.rows[].lab":"source version score lcp fcp cls tbt",
   "knowledge.performance.rows[].field":"scope lcp inp cls fcp ttfb",
-  "knowledge": "performance sourceCoverage clusterColdStart browserGscPages browserGa4 browserGsc brand brands checkedAt cutoff final issues kind markets origin reform releaseAllowed rules sourceDay stats status version workflow",
+  "knowledge.ctr":"day mode start end pages queries eligible delivered target rows releaseAllowed",
+  "knowledge.ctr.rows[]":"id url country language queryLanguage query impressions clicks position days state score otherPages tasks",
+  "knowledge": "ctr performance sourceCoverage clusterColdStart browserGscPages browserGa4 browserGsc brand brands checkedAt cutoff final issues kind markets origin reform releaseAllowed rules sourceDay stats status version workflow",
   "knowledge.clusterColdStart": "schema day checkedAt mode status sites releaseAllowed sendAllowed paidRequests",
   "knowledge.clusterColdStart.sites[]": "siteDomain total ready pending excluded completed groups",
   "knowledge.clusterColdStart.sites[].groups[]": "state reason count lastObserved undated",

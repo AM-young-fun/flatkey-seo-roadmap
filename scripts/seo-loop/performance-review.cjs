@@ -53,14 +53,14 @@ function project(receipt, previous) {
     ...receipt.results.map(r=>Date.parse(r.field?.checkedAt || receipt.finishedAt)))).toISOString();
   return {day,checkedAt,rows};
 }
-function review(root, day, persist=false) {
+function review(root, day, persist=false, now=new Date()) {
   if(!/^\d{4}-\d\d-\d\d$/.test(day) || shift(day,0)!==day)throw Error("invalid_day");
   const load = date=>{
     const folder=path.join(root,date,"pagespeed");
     const file=path.join(folder,"pagespeed.json");
     if(!fs.existsSync(file))return null;
-    const receipt=validateReceipt(JSON.parse(fs.readFileSync(file)),date,folder);
-    return require("./pagespeed-field.cjs").attachFields(receipt,folder);
+    const receipt=validateReceipt(JSON.parse(fs.readFileSync(file)),date,folder,now);
+    return require("./pagespeed-field.cjs").attachFields(receipt,folder,now);
   };
   const today=load(day);
   if(!today)throw Error("pagespeed_receipt_missing");

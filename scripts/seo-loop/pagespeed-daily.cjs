@@ -302,7 +302,8 @@ async function run(argv = process.argv.slice(2)) {
 }
 
 if (require.main === module) run().then(receipt => {
-  const {day, status, summary, results} = receipt;
+  const {day, status, summary, results} = require("./pagespeed-field.cjs").attachFields(receipt,
+    path.join(DATA,receipt.day,"pagespeed"));
   console.log(JSON.stringify({day, status, summary, reused: !!receipt.reused, results: results.map(row => ({
     key: row.key, status: row.status, source: row.source, performance: row.lab?.categories.performance ?? null,
     field: row.field?.scope ?? null, error: row.error ?? null, apiFallback: row.apiFallback ?? null,

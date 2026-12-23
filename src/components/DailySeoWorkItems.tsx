@@ -15,7 +15,7 @@ const groups = [
   ["每日巡检与 SEO 自循环", [
     ["页面清单与查重","每天 11:00","对照 CMS 已发布记录和各语言站点地图，核查规范网址、页面版本及同语种内容重合情况。"],
     ["301合并与回查","每天 11:00","核实旧链接能否一次跳转到同语种目标页。合并后第 7、14、28 天回查收录和流量。"],
-    ["410废弃","每天 11:00","按洛杉矶日期核对连续 60 个完整日的零流量记录。有外部入链就保留，外链未查清先补证。确认无外链后再准备清理内链，复查归零后才能评估 410。只有生产页实际返回 410 才计入已处理。"],
+    ["410废弃","每天 11:00","逐页核查所有公开语言的博客和工具页，含归档语言。自首发满 60 个完整日后，按洛杉矶时间核查最近 60 天。浏览、搜索点击和转化均为零且确认无外部入链时，先清理内链，只移除指向该页的链接并保留文字，复抓确认清零后执行 410。保留 301 目标页和有在途任务的页面。缺少证据时先补证，生产页实际返回 410 才计入已处理。"],
     ["上线效果与收录","每天 11:00","按上线日期复查第 7、14、28 天的收录和流量，区分尚未到期、样本不足和缺少数据的页面。"],
     ["集群站点免费冷启动","每天 11:00","用 Flatkey 清单分别核对 RackRate、ModelFit 和 RougeCue。仅保留免费且无需添加链接、徽章或交换资源的渠道，不自动投稿。"],
     ["外链回复核对","每天 11:00","按原记录核对人工回复、自动回复、退信、条款与报价，避免把同一次回复重复计入。"],
@@ -51,13 +51,19 @@ const groups = [
   ]],
 ] as const;
 
-export function DailySeoWorkItems() {
+type Snapshot = {checkedDay?: string; jobs?: {label:string;status:string}[]};
+export function DailySeoWorkItems({checkedDay,jobs=[]}:Snapshot={}) {
+  const paused=jobs.filter(j=>j.status==="paused");
+  const unresolved=jobs.filter(j=>!["paused","verified"].includes(j.status));
   return (
     <div className={styles.page}>
       <header className={styles.heading}>
         <h2>每日 SEO 事项</h2>
         <p>共 {groups.reduce((sum,[,tasks])=>sum+tasks.length,0)} 类工作。时间均为北京时间，日常巡检包含周末和节假日。下表列出任务类型和计划时段。</p>
-        <p>2026 年 12 月 23 日核查时，10:30 的提示词任务和 10:35 的外链发现任务暂停。实际执行情况以原任务回执为准。</p>
+        {checkedDay && jobs.length?<p>{checkedDay} 核查了 {jobs.length} 个定时入口。
+          {paused.length>0 && "已暂停"+paused.length+"项，包括"+paused.map(j=>j.label).join("、")+"。"}
+          {unresolved.length>0 && "待核配置包括"+unresolved.map(j=>j.label).join("、")+"。"}
+          实际执行情况以原任务回执为准。</p>:<p>定时入口状态待核。任务列表保留计划时段。</p>}
       </header>
       {groups.map(([group,tasks])=><section key={group} aria-label={group} className={styles.group}>
         <h2>{group}</h2>

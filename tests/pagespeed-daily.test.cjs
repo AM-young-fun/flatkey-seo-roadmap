@@ -149,7 +149,7 @@ test("regression uses prior-day matching source and Lighthouse version only", as
 
 
 const {parseReport}=require("../scripts/seo-loop/pagespeed-field.cjs");
-const {review}=require("../scripts/seo-loop/performance-review.cjs");
+const review=(root,date,save)=>require("../scripts/seo-loop/performance-review.cjs").review(root,date,save,new Date(day+"T04:00:00Z"));
 const webReport=()=>({
   url:"https://pagespeed.web.dev/analysis/https-flatkey-ai/abcdefgh?form_factor=mobile",
   checkedAt:day+"T03:18:00.000Z",

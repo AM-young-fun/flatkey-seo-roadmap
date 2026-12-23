@@ -313,7 +313,8 @@ async function run({now=new Date(),base=loop,write=false,api,command,dashboard=b
     const folderRoot=path.join(base,"data");
     const report=require("./performance-review.cjs").review(folderRoot,day,write);
     if(receipt.status!=="verified")issue("pagespeed","missing_device");
-    return {status:receipt.status,day,summary:receipt.summary,hash:sha(JSON.stringify(report))};
+    return {status:receipt.status,day,checkedAt:report.checkedAt,summary:{...receipt.summary,
+      fieldAvailable:report.rows.filter(r=>r.field).length},hash:sha(JSON.stringify(report))};
   });
   await step("readback",readMeta);
   if(result.steps.readback.status!=="verified"){result.sources={};meta=null;}
