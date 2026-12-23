@@ -60,7 +60,7 @@ const { PageHeader } = require("../src/components/PageHeader.tsx");
 const { PreviewModeProvider } = require("../src/components/PreviewMode.tsx");
 
 test("each primary destination highlights one item in the shared navigation",()=>{
-  const entries=[["overview","/","总览"],["opportunities","/library","总词库"],["backlinks","/backlinks","外链库"],["clusters","/clusters","集群站点"],["daily-seo-work-items","/daily-seo-work-items","每日SEO事项"],["competitors","/competitors","竞品分析"],["retirements","/retirements","废弃页面"],["knowledge","/knowledge","知识库"]];
+  const entries=[["overview","/","总览"],["opportunities","/library","总词库"],["backlinks","/backlinks","外链库"],["clusters","/clusters","集群站点"],["competitors","/competitors","竞品分析"],["retirements","/retirements","废弃页面"],["knowledge","/knowledge","知识库"],["daily-seo-work-items","/daily-seo-work-items","每日SEO事项"]];
   for (const [active,path] of entries) {
     const html=render(React.createElement(PageHeader,{active}));
     const nav=html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];

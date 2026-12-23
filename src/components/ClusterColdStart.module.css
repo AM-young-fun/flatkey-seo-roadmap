@@ -1,0 +1,32 @@
+.review{margin-top:20px;border-top:1px solid var(--line);padding-top:18px;min-width:0;font-size:13px;line-height:1.6;color:var(--ink)}
+.heading{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
+.heading h3{font-size:16px;margin:0}
+.review p{margin:6px 0 12px;color:var(--muted)}
+.review .warning{color:#8a451c}
+.labels,.detail summary{display:grid;grid-template-columns:minmax(110px,1.3fr) repeat(5,minmax(0,1fr));align-items:center;gap:8px;padding:10px 12px;text-align:right}
+.labels,.detail th{font-weight:500;background:#f7f8fc;color:var(--muted);font-size:12px}
+.detail summary{position:relative;cursor:pointer;font-size:14px;font-variant-numeric:tabular-nums}
+.detail summary::-webkit-details-marker{display:none}
+.detail summary:hover,.detail[open] summary{background:var(--wash)}
+.detail summary:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.detail summary strong,.labels span:first-child{text-align:left}
+.detail summary strong::before{content:"";display:inline-block;vertical-align:2px;width:6px;height:6px;margin-right:10px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+.detail[open] summary strong::before{transform:rotate(45deg)}
+.detail{border-bottom:1px solid var(--line)}
+.detail table{border-collapse:collapse;width:100%;text-align:left;font-variant-numeric:tabular-nums}
+.detail th,.detail td{padding:8px 12px;line-height:1.6;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.detail :is(td,th):nth-child(3),.detail :is(td,th):last-child{text-align:right}
+.detail td:last-child small{display:block}
+.mobile{display:none}
+@media(max-width:700px){
+  .labels{display:none}
+  .detail summary{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px 4px;text-align:left;padding-inline:6px}
+  .detail summary strong{grid-column:1/-1}
+  .mobile{display:block;font-size:12px;color:var(--muted)}
+  .detail table{font-size:12px;table-layout:fixed}
+  .detail th,.detail td{padding:8px 4px}
+  .detail th:first-child{width:20%}
+  .detail th:nth-child(3){width:16%}
+  .detail th:last-child{width:28%}
+}
+@media(max-width:370px){.detail summary{grid-template-columns:repeat(3,minmax(0,1fr))}}

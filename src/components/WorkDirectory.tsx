@@ -170,6 +170,7 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
     </summary>
     <div>
       <p>{start} 至 {end} · 北京时间。{copy.daily} {copy.hold}</p><p>{l.sameDayNote}</p>
+      <p>全站每周最多新增 2 个独立工具。每个项目工作日各轮合计最多制作 1 个工具的 1 种语言页面，其他语种分批完成。多语种研究和监测照常进行。</p>
       {summary.topics&&<p>Token {summary.topics.Token} · API {summary.topics.API} · GPU {summary.topics.GPU} / 3 · 其他 {summary.topics.Other}
         {!!summary.gpuDeferred&&<> · GPU 暂缓 {summary.gpuDeferred}。Flatkey 每周最多 3 篇 GPU 文章，含改写，主要 GPU 内容由 ModelFit 承担。</>}</p>}
       <table className={d.calendar} aria-label="三语每日制稿排期">

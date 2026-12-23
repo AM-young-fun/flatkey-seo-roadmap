@@ -7,6 +7,7 @@ import { loopLabels as labels } from "@/lib/loop-labels";
 import type { OverviewPeriod, OverviewReport } from "@/lib/library-overview";
 import { useOverviewRead } from "./useSeoAnalytics";
 import { PageHeader } from "./PageHeader";
+import { ClusterColdStart } from "./ClusterColdStart";
 import { Weeks } from "./OverviewWeeks";
 import Link from "./AppLink";
 import s from "./ClusterDashboard.module.css";
@@ -209,6 +210,7 @@ export function ClusterSummary({week, expanded=false, initialSite, primary, onSe
         })}
       </div>
       <p className={s.note}>按来源时区统计。注册采用整段去重数据，缺项显示 —。内容进度按已占名额和当周配额计算。</p>
+      {expanded && data && <ClusterColdStart review={data.channelReview}/>}
       {expanded && focus && <Detail site={focus} week={week}/>}
     </>}
   </section>;

@@ -1,5 +1,6 @@
 "use strict";
 const { isSeoWorkday }=require("./seo-workday.cjs");
+const { FROM:toolFrom, toolUnit }=require("./flatkey-tool-day.cjs");
 const {burstSlots,current}=require("./flatkey-signals.cjs");
 const {weeklyMix, classify}=require("./flatkey-editorial-mix.cjs");
 const START="2026-12-18";
@@ -101,6 +102,8 @@ function editorialProjection(week,agenda,entries,existing,now) {
   const selected=new Map(records.filter(o=>o.taskId).map(o=>[o.taskId,o]));
   const ids=new Set(),pages=new Set(),terms=new Set();
   const items=week.items.filter(i=>i.week===week.start && i.original>=week.start);
+  const toolDays=new Set();
+  const reservedDays=new Set(items.filter(i=>i.kind==="tool"&&i.date&&(i.started||i.reason==="complete")).map(i=>i.date));
   let tools=0;
   for(const item of items) {
     if(item.reason==="complete"||item.started)continue;
@@ -127,7 +130,14 @@ function editorialProjection(week,agenda,entries,existing,now) {
     const query=JSON.stringify([item.country,t.keyword]);
     if(pages.has(t.pageUrl)||terms.has(query)){fail();continue;}
     if(item.kind==="tool"){
-      if(++tools>week.toolCap){fail();continue;}
+      if(item.date>=toolFrom && !item.started && item.reason!=="complete" &&
+         (reservedDays.has(item.date)||toolDays.has(item.date))){
+        item.date=null;item.reason="daily_tool_limit";continue;
+      }
+      if(tools>=week.toolCap || item.date>=toolFrom&&!item.started&&item.reason!=="complete"&&
+         (order?.lane!=="tool"||!toolUnit(t))){fail();continue;}
+      tools++;
+      toolDays.add(item.date);
     }else{
       const slot=slots.find(s=>s.date===item.date&&s.country===item.country&&s.kind===item.kind&&!s.taskId&&
         (!order||order.index===s.index));
@@ -250,6 +260,7 @@ function buildWeeks({plans=[],tasks=[],publications=[],now=new Date(),agendas}={
     jobs.sort((a,b)=>compare(a.t,b.t));
     const urls=new Set(),queries=new Set();
     const used=week.items.filter(row=>row.date);
+    const toolDays=new Set(used.filter(row=>row.kind==="tool").map(row=>row.date));
     let tools=used.filter(row=>row.kind==="tool").length;
     const query=t=>JSON.stringify([t.country,t.keyword]);
     for(const item of used) {
@@ -263,7 +274,8 @@ function buildWeeks({plans=[],tasks=[],publications=[],now=new Date(),agendas}={
       const earliest=entry.started?day(t.draftStartedAt)||entry.original:entry.original;
       const available=date=>date>=entry.original && (entry.started?date===earliest:date>=today);
       const slot=week.slots.find(s=>s.country===entry.country&&s.kind===entry.kind&&!s.taskId&&available(s.date));
-      const date=entry.kind==="tool"&&tools<week.toolCap?week.dates.find(available):slot?.date;
+      const date=entry.kind==="tool"&&tools<week.toolCap?
+        week.dates.find(d=>available(d)&&(d<toolFrom||entry.started||!toolDays.has(d))):slot?.date;
       if(!date) {
         const expires=["authorized_hotspot_extra","authorized_weekly_growth_extra"].includes(t.capacityClass);
         entry.reason=entry.started?"in_progress":expires?"expired":"reserve";
@@ -273,7 +285,7 @@ function buildWeeks({plans=[],tasks=[],publications=[],now=new Date(),agendas}={
       if(carried)week.items.push(entry);
       entry.date=date;
       if(slot)slot.taskId=t.id;
-      if(entry.kind==="tool")tools++;
+      if(entry.kind==="tool"){tools++;toolDays.add(date);}
       urls.add(t.pageUrl);queries.add(query(t));
     }
     const count=kind=>week.items.filter(i=>i.kind===kind&&i.date).length;
@@ -301,6 +313,8 @@ function allowedToday(t,weeks,now=new Date()) {
   const order=slot?.order;
   if(order?.story&&!current(order,now))return false;
   const row=executionMap(source).get(t.id);
+  if(row?.kind==="tool" && stamp.format(now)>=toolFrom &&
+     (!toolUnit(t)||source[0].items.filter(i=>i.kind==="tool"&&i.date===row.date).length!==1))return false;
   return !!row&&!row.reason&&row.date===stamp.format(now)&&Date.parse(t.dueAt)<=now.getTime()&&
     row.kind===category(t)&&row.country===t.country&&row.original===day(t.dueAt)&&!qualification(t)&&
     row.language===(row.kind==="tool"?t.language:localeFor(t))&&isSeoWorkday(now)&&

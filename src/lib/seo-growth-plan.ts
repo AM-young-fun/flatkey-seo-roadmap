@@ -1,3 +1,4 @@
+import {FROM as toolFrom} from "../../scripts/lib/flatkey-tool-day.cjs";
 import {editorialLabels as copy} from "./editorial-labels";
 import {START, category, qualification} from "../../scripts/lib/flatkey-weekly.cjs";
 import { isSeoExtraCapacity } from "./seo-extra-capacity";
@@ -94,6 +95,11 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
       if(issue&&added)fail("flatkey_task_scope","请核实原词、市场和规范页。新页面只接收独立工具。");
       if(issue||["verified","observing","published"].includes(t.status)&&new Date(t.updatedAt).toLocaleDateString("en-CA",{timeZone:"Asia/Shanghai"})<range.start)continue;
       const extra=expanded&&lane==="new"&&isSeoExtraCapacity(t.capacityClass);
+      if(lane==="tool" && day(t)>=toolFrom){
+        const key="tools:"+day(t);
+        if(added&&reserved.has(key))fail("flatkey_daily_slot",copy.invalid);
+        reserved.set(key,1);
+      }
       const slot=lane==="tool"?"tools":day(t)+":"+t.country+":"+(extra?"extra":lane);
       const count=(reserved.get(slot)||0)+1;
       reserved.set(slot,count);

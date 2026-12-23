@@ -1,5 +1,6 @@
 import { validMarketPages, type MarketSearchReport } from "../../scripts/lib/gsc-market-pages.cjs";
 import { validRange } from "./seo-date-range";
+import { verifiedColdStart, type ClusterColdStart } from "./cluster-cold-start";
 import { validRegistrations } from "../../scripts/lib/ga4-browser-registrations.cjs";
 
 export type PlatformKind = "competitors" | "retirements" | "knowledge";
@@ -12,6 +13,7 @@ export type PlatformPanel = {
   sourceDay?: string | null;
   issues?: string[];
   browserGscPages?: MarketSearchReport;
+  clusterColdStart?: ClusterColdStart;
   [key: string]: unknown;
 };
 const allowed = new Set<PlatformKind>(["competitors", "retirements", "knowledge"]);
@@ -24,6 +26,17 @@ export function parsePlatformPanel(value: unknown, kind: PlatformKind, asOf = Da
   if (panel.kind !== kind || typeof panel.status !== "string" || !["complete", "partial", "absent", "failed"].includes(panel.status) || panel.releaseAllowed !== false) return null;
   if (!safeFields(panel,kind) || (panel.origin!==undefined &&
       !["mounted","local","preview-only"].includes(String(panel.origin)))) return null;
+  if (kind==="retirements" && panel.externalCoverage!==undefined) {
+    const report=panel.externalCoverage as Record<string, unknown>;
+    if (!report || report.source!=="browser-reports" || report.scope!=="detected-links-only" ||
+        typeof report.day!=="string" || report.day!==panel.sourceDay || !validRange({start:report.day,end:report.day}) ||
+        !["ahrefsRows","ahrefsLinks","gscRows","gscLinks"].every(key=>{
+          const n=report[key];return typeof n==="number" && Number.isSafeInteger(n) && n>0;
+        })) return null;
+  }
+  if (kind==="knowledge" && panel.clusterColdStart!==undefined &&
+      (!["complete","partial"].includes(panel.status) ||
+       !verifiedColdStart(panel.clusterColdStart,panel.sourceDay,asOf))) return null;
   if (kind === "knowledge" && panel.browserGa4 !== undefined &&
       (!validRegistrations(panel.browserGa4, asOf) || typeof panel.cutoff !== "string" ||
        !validRange({start:panel.browserGa4.end, end:panel.cutoff}))) return null;
@@ -72,7 +85,10 @@ const fieldsV3: Record<string,string> = {
   "knowledge.browserGa4.days[]": "market date events users",
   "knowledge.browserGscPages": "schema property source type start end verifiedAt days",
   "knowledge.browserGscPages.days[]": "market date observedAt visibleRows site pageView officialByPage",
-  "knowledge": "browserGscPages browserGa4 browserGsc brand brands checkedAt cutoff final issues kind markets origin reform releaseAllowed rules sourceDay stats status version workflow",
+  "knowledge": "clusterColdStart browserGscPages browserGa4 browserGsc brand brands checkedAt cutoff final issues kind markets origin reform releaseAllowed rules sourceDay stats status version workflow",
+  "knowledge.clusterColdStart": "schema day checkedAt mode status sites releaseAllowed sendAllowed paidRequests",
+  "knowledge.clusterColdStart.sites[]": "siteDomain total ready pending excluded completed groups",
+  "knowledge.clusterColdStart.sites[].groups[]": "state reason count lastObserved undated",
   "knowledge.brand": "facts pmf",
   "knowledge.brand.facts[]": "id label source value verifiedAt",
   "knowledge.brand.pmf": "doWhat how where who why",
@@ -124,7 +140,8 @@ const fieldsV3: Record<string,string> = {
   "knowledge.workflow.weeks[].sites[].days[]": "assigned date reserved target",
   "knowledge.workflow.weeks[].sites[].tasks[]": "action counted date id kind",
   "retirements.productionChecks[]": "path http checkedAt",
-  "retirements": "productionChecks batchPlan batchPlans candidates checkedAt checks issues kind mergeObservations modelPhases observationDays origin protected releaseAllowed rows sourceDay sourceHash stats status version window",
+  "retirements": "productionChecks batchPlan batchPlans candidates checkedAt checks issues kind mergeObservations modelPhases observationDays origin protected releaseAllowed rows sourceDay sourceHash stats status version window externalCoverage",
+  "retirements.externalCoverage": "source scope day ahrefsRows ahrefsLinks gscRows gscLinks",
   "retirements.batchPlan": "batchSizes batches cohortId excludedCount mode plannedCount releaseAllowed requestedCount reviewedCount scanCandidateCount sourceDay sourceHash totalPlanned version",
   "retirements.batchPlan.batches[]": "action batchId day due evidenceGapCount initialPendingCount initialProtectedCount items overdue pendingCount plannedCount protectedCount releaseAllowed reviewedCount reviewedProtectedCount scheduledDate status",
   "retirements.batchPlan.batches[].items[]": "decision evidence evidenceCurrent initialReason initialStatus kind locale path reason reviewedAt status url",
@@ -141,13 +158,15 @@ const fieldsV3: Record<string,string> = {
   "retirements.mergeObservations.counts": "checkTraffic notDue pending read",
   "retirements.modelPhases": "monitor verify_coverage visibility",
   "retirements.protected[]": "count kind reason",
-  "retirements.rows[]": "age clicks conversions first impressions inbound internal kind language locked path phase reason recommendation status target views",
+  "retirements.rows[]": "age clicks conversions first impressions inbound inboundVerified internal kind language locked path phase reason recommendation status target views redirectTarget",
   "retirements.stats": "batchCandidates batchInitialPending batchInitialProtected batchPending batchProtected batchReviewed batchReviewedProtected blog blogPending blogTools bodyChecks candidates eligible linked optimize pending protected protectedModels redirect sitemap sitemapUrls tool toolPending zero",
   "retirements.window": "end start",
 };
 const keysV3 = new Map(Object.entries(fieldsV3).map(([k,v])=>[k,new Set(v.split(" "))]));
 function safeFields(value:unknown,path:string,depth=0):boolean {
   if(depth>36) return false;
+  if(path==="retirements.rows[]" && value && typeof value==="object" && "inboundVerified" in value &&
+    (value.inboundVerified!==true || !("inbound" in value) || value.inbound!==0)) return false;
   if(path.endsWith(".evidence.internalSources")) return Array.isArray(value) &&
     value.every(v=>typeof v==="string" && /^\/(?:[a-z]{2}\/)?(?:tools|blog)\/[a-z0-9/_-]+$/i.test(v) && !v.includes("//"));
   if(path.endsWith(".evidence.bodyHash") || path.endsWith(".evidence.captureHash"))
