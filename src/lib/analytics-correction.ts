@@ -36,6 +36,9 @@ export function prepareAnalyticsCorrection(input: unknown, saved: { payload: unk
       if (before.registrationEvidence !== "missing_daily_row" || before.registrations !== null ||
           after.registrationEvidence !== "single_day_scalar" || after.registrationProof !== command.evidenceHash ||
           before.sessions !== after.sessions || before.hostScope !== after.hostScope || before.registrationMetric !== after.registrationMetric) throw conflict();
+    } else if (before.kind === "gsc-site" && after.kind === "gsc-site") {
+      if (before.clicks!==after.clicks || before.impressions!==after.impressions || before.position!==after.position)
+        throw conflict();
     } else if ((before.kind === "gsc-page-queries" && after.kind === "gsc-page-queries") ||
                (before.kind === "gsc-pages" && after.kind === "gsc-pages" && after.pageControl)) {
       const fresh = new Set(after.rows.map(analyticsHash));
