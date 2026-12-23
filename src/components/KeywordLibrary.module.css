@@ -236,8 +236,9 @@
 }
 .market{display:block;width:100%;max-width:100%;margin-bottom:10px}
 .weekPicker{width:302px;max-width:100%}
-.headingTools{display:flex;max-width:100%;flex-wrap:wrap;gap:10px;align-items:center}
+.headingTools{display:flex;max-width:100%;gap:10px;align-items:center}
 .headingTools>a{font-size:13px}
+.headingTools .actions button{white-space:nowrap;min-height:38px}
 .linkSelect{width:148px;max-width:100%}
 .stages{flex-wrap:wrap;column-gap:clamp(14px,1.75vw,26px)}
 .stages button{flex-shrink:0;white-space:nowrap}
@@ -280,12 +281,14 @@
  .stages:has(button:nth-child(4)){justify-content:start;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
  .stages:has(button:nth-child(4)) button{flex:none;font-size:12px}
  .stages button[aria-pressed=true]:after{bottom:0}
- .headingTools{width:100%}
+ .headingTools{width:100%;flex-wrap:wrap}
  .weekPicker{flex:1 1 200px;min-width:0;max-width:310px}
 }
 @media(max-width:545px){
  .extras,.footer{padding-inline:12px}
  .sub span{display:block;margin-top:3px}
  .headingTools{gap:7px}
- .headingTools .actions button{min-height:38px}
+ .headingTools:has(.weekPicker){display:grid;grid-template-columns:1fr auto}
+ .headingTools:has(.weekPicker)>span{width:100%;max-width:none}
+ .headingTools .weekPicker{grid-area:2/1/3/-1}
 }
