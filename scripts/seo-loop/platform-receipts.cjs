@@ -78,19 +78,40 @@ function enrichRegistrations(panel, root, day) {
   }
   const directory = path.resolve(root,"../browser-ga4");
   if (!fs.existsSync(directory)) return;
-  const files = fs.readdirSync(directory).filter(f => /^\d{4}-\d\d-\d\d-registration\.json$/.test(f) &&
+  // A newer finalized window can arrive on the same Beijing day. Retain the
+  // original capture and allow additional immutable, content-addressed copies.
+  const files = fs.readdirSync(directory).filter(f => /^\d{4}-\d\d-\d\d-registration(?:-[a-f0-9]{64})?\.json$/.test(f) &&
     f.slice(0,10) <= day).sort().reverse();
+  let best = panel.browserGa4;
+  const capturedDay = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"});
+  const windows = new Map();
   for (const file of files) {
-    const doc = read(path.join(directory,file));
-    if (!validRegistrations(doc) ||
-        new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"}).format(new Date(doc.observedAt)) !== file.slice(0,10))
+    if (best?.end === panel.cutoff && file.slice(0,10) < capturedDay.format(new Date(best.observedAt))) break;
+    const source = path.join(directory,file);
+    if (!fs.lstatSync(source).isFile()) throw Error("invalid_source");
+    const bytes = fs.readFileSync(source);
+    const doc = JSON.parse(bytes);
+    const digest = /-([a-f0-9]{64})\.json$/.exec(file)?.[1];
+    if ((digest && digest !== sha(bytes)) || !validRegistrations(doc) ||
+        capturedDay.format(new Date(doc.observedAt)) !== file.slice(0,10))
       throw Error("invalid_browser_registrations");
     if (doc.end > panel.cutoff) continue;
-    const prior = panel.browserGa4;
-    if (!prior || doc.end > prior.end || (doc.end === prior.end && Date.parse(doc.observedAt) > Date.parse(prior.observedAt)))
-      panel.browserGa4 = doc;
-    if (doc.end === panel.cutoff) break;
+    const key = file.slice(0,10) + "/" + doc.end;
+    const previous = windows.get(key);
+    if (previous) {
+      const agrees = (rows, entry) => rows.some(row => entry.market === row.market && entry.date === row.date &&
+        entry.users === row.users && entry.events === row.events);
+      const [shorter,longer] = previous.days.length < doc.days.length ? [previous,doc] : [doc,previous];
+      if (previous.users !== doc.users || previous.events !== doc.events ||
+          !doc.markets.every(row => agrees(previous.markets,row)) ||
+          !shorter.days.every(row => agrees(longer.days,row))) throw Error("conflicting_browser_registrations");
+      windows.set(key,longer);
+    } else windows.set(key,doc);
+    if (!best || doc.end > best.end || (doc.end === best.end &&
+        (doc.days.length > best.days.length || (doc.days.length === best.days.length &&
+          Date.parse(doc.observedAt) > Date.parse(best.observedAt))))) best = doc;
   }
+  if (best) panel.browserGa4 = best;
 }
 function enrichMarketPages(panel, root, day) {
   const folder = path.resolve(root,"../browser-gsc-markets");

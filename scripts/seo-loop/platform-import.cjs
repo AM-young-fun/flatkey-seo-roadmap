@@ -85,7 +85,29 @@ async function reconcile(options){
  check(after.operationId===operationId&&after.action===action&&after.revision===expected+1&&after.digest===digest&&after.previous===before.digest,"write_unconfirmed");
  return complete(finish(after,true));
 }
-module.exports={prepare,validate,reconcile};
+// Display observations are tied to one verified base. A server with no support
+// for this mode must never see a normal import command, even if a query is lost.
+async function reconcileObservations(options) {
+ const {api,base,state}=options;
+ check(base?.revision>0 && validate(base) && base.revision<=2147483646,"invalid_base");
+ const binding=base.revision+"-"+base.digest;
+ const pinned=async()=>{
+  const current=validate(await api(endpoint));
+  check(current.revision===base.revision&&current.digest===base.digest,"observation_base_changed");
+ };
+ await pinned();
+ const bound=async(route,command)=>{
+  check(route===endpoint||route===endpoint+"?recovery=1","invalid_route");
+  const response=await api(endpoint+"?observations="+binding+(route===endpoint?"":"&recovery=1"),
+   command?{observations:binding,command}:undefined);
+  check(response?.observations===binding,"observation_binding_required");
+  return response;
+ };
+ const result=await reconcile({...options,api:bound,state:path.join(state,"observations",binding)});
+ await pinned();
+ return result;
+}
+module.exports={prepare,validate,reconcile,reconcileObservations};
 if(require.main===module)(async()=>{
  const [mode,source,expected,extra]=process.argv.slice(2);
  check(["--verify","--import","--rollback"].includes(mode)&&source&&!extra,"arguments");
