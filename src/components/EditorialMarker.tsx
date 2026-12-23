@@ -1,21 +1,12 @@
 import {Activity, CalendarDays, Files, Layers, RefreshCw, Zap} from "lucide-react";
 import {loopLabels as l} from "@/lib/loop-labels";
 import type {Marker,Channel} from "../../scripts/lib/flatkey-signals.cjs";
-import Link from "./AppLink";
 import { SeoAnchor } from "./SeoAnchor";
 import m from "./EditorialMarker.module.css";
 export const channels:Channel[]=["regular","planned_hotspot","planned_model_series","rapid_hotspot","refresh"];
 const icons={regular:Files,planned_hotspot:Activity,planned_model_series:Layers,rapid_hotspot:Zap,refresh:RefreshCw,tool:CalendarDays,unverified:CalendarDays};
 const format=(v:string)=>new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",dateStyle:"medium",timeStyle:"short"}).format(new Date(v));
 export const planHref=(week?:string,params:Record<string,string>={})=>"/library?"+new URLSearchParams({view:"plan",...(week?{planWeek:week}:{}),...params});
-export function LibrarySwitch({week,plan=false}:{week?:string;plan?:boolean}){
- const date=week&&/^\d{4}-\d\d-\d\d$/.test(week)?week:undefined;
- return <nav className={m.switch} aria-label="总词库">
-   <Link href={"/library"+(date?"?planWeek="+date:"")} aria-current={plan?undefined:"page"}>{l.words}</Link>
-   <Link href={planHref(week)} aria-current={plan?"page":undefined}>{l.plan}</Link>
-   <Link href="/competitors">{l.competitors}</Link>
- </nav>;
-}
 export function EditorialMarker({item,detail=false}:{item?:Marker;detail?:boolean}){
  if(!item)return null;
  const {channel,story}=item,Icon=icons[channel];

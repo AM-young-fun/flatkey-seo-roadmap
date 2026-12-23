@@ -13,7 +13,7 @@ import {HeatMark} from "./HeatMark";
 import {SeoAnchor} from "./SeoAnchor";
 import Link from "./AppLink";
 import s from "./KeywordLibrary.module.css";
-import {EditorialMarker,LibrarySwitch,channels,planHref} from "./EditorialMarker";
+import {EditorialMarker,channels,planHref} from "./EditorialMarker";
 import {loopLabels} from "@/lib/loop-labels";
 
 type Result=LibraryPage;
@@ -338,7 +338,7 @@ function Body({initial,week}:{initial:string;week:string}){
   const labels={working:loopLabels.inProgress,review:loopLabels.needsReview,blocked:loopLabels.waiting,heat:"热门原词",hot:"展示升温",growth:"点击增长",steady:"持续贡献",opportunity:"零点击机会",multi:"命中多页",mismatch:"核对目标页",
     missing:"未见统计行",pending:"语种待核",open:"意图待核",linked:"已绑定页面"};
   const [extra,setExtra]=useState(false);
-  const advanced=!!(p.has("lang")||p.has("sort")||p.has("group")||p.has("exact")||filter!=="all"&&filter!=="heat");
+  const advanced=!!(p.has("channel")||p.has("lang")||p.has("sort")||p.has("group")||p.has("exact")||filter!=="all"&&filter!=="heat");
   const close=()=>setDialog(null);
   const open=(entry:string)=>change({entry});
   const path=keys.filter(k=>p.has(k));
@@ -360,15 +360,12 @@ function Body({initial,week}:{initial:string;week:string}){
           {!research&&<DirectorySelect label="词库目录" value={p.get("collection")||"assigned"}
             options={Object.entries(collections).map(([value,label])=>({value,label}))}
             onChange={value=>change({...reset,collection:value==="assigned"?"":value})}/>}
-          {assigned&&primary&&<DirectorySelect label={loopLabels.plan} value={p.get("channel")||""} onChange={channel=>change({channel,stage:"",entry:"",page:""})}
-            options={[{value:"",label:loopLabels.all+" · "+loopLabels.plan},...channels.map(value=>({value,label:loopLabels[value]}))]}/>}
           {research?<Link prefetch={false} href={primary?"/library":"/library?site="+site}>返回总词库</Link>:assigned&&data&&<DirectorySelect className={s.weekPicker} label="选择计划周" icon={<CalendarDays size={16}/>}
             value={data.planWeek} onChange={planWeek=>change({planWeek,stage:"pending"})}
             options={data.weeks.map(({start,end,pending})=>({value:start,label:(start===data.currentWeek?"当前周 · "+shortDate(start,end):start.slice(0,4)+"."+shortDate(start,end))+" · 待处理 "+pending}))}/>}
           <div className={s.actions}>
           <button onClick={()=>setDialog("rules")} disabled={!data}><CircleHelp size={15}/>数据口径</button></div></div>
       </header>
-      {!research&&primary&&<LibrarySwitch week={data?.planWeek||week}/>}
       {failed===key?<div className={s.warning} role="alert">词库读取失败，请检查登录状态。<button onClick={()=>{setFailed("");refresh(v=>v+1)}}>重试</button><SitePicker value={site} change={change}/></div>:
         !data?<div className={s.loader} role="status">正在读取原词和最近四周的表现…</div>:<>
           {(data.warnings.length>0||data.missing.length>0)&&<p className={s.warning} role="status">
@@ -400,6 +397,8 @@ function Body({initial,week}:{initial:string;week:string}){
                 </div>
               </div>
               {extra&&<div className={s.extras}><div className={s.filters}>
+                {assigned&&primary&&<DirectorySelect label="内容任务类型" value={p.get("channel")||""} onChange={channel=>change({channel,stage:"",entry:"",page:""})}
+                  options={[{value:"",label:"全部类型"},...channels.map(value=>({value,label:loopLabels[value]}))]}/>}
                 <DirectorySelect value={filter} label="关键词表现" onChange={value=>change({filter:value})}
                   options={[{value:"all",label:"全部表现"},...Object.entries({...labels,...(candidates?{priority:"选题优先级"}:{})}).map(([value,text])=>({value,label:text+" "+fmt(data.counts[value as keyof typeof labels])}))]}/>
                 <DirectorySelect value={p.get("lang")||""} label="原词语种" onChange={lang=>change({lang})}

@@ -16,7 +16,7 @@ import Link from "./AppLink";
 import {SeoAnchor} from "./SeoAnchor";
 import s from "./KeywordLibrary.module.css";
 import d from "./WorkDirectory.module.css";
-import { EditorialMarker, LibrarySwitch, ChannelPicker, planHref } from "./EditorialMarker";
+import { EditorialMarker, ChannelPicker, planHref } from "./EditorialMarker";
 import { loopLabels as l } from "@/lib/loop-labels";
 import { channel } from "../../scripts/lib/flatkey-signals.cjs";
 import { seoToday,workWeekDateRange } from "@/lib/seo-date-range";
@@ -314,15 +314,17 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
     <PageHeader active={view} planWeek={week}/>
     <div className={s.canvas}>
       <header className={s.heading}>
-        <div><h1>{library?"总词库":work?"工作任务":"外链库"}</h1>
-          <div className={s.sub}>{library?l.historyNote:work?"选择国家，再按工作类型、业务、话题和意图查看任务。":copy.limit}</div>
+        <div><h1>{library?l.plan:work?"工作任务":"外链库"}</h1>
+          <div className={s.sub}>
+            {library?<>{l.historyNote} <Link href={/^\d{4}-\d\d-\d\d$/.test(week)?"/library?planWeek="+week:"/library"}>返回总词库</Link></>
+              :work?"选择国家，再按工作类型、业务、话题和意图查看任务。":copy.limit}
+          </div>
         </div>
         {data&&<DirectorySelect label="选择周次" value={week} icon={<CalendarDays size={16}/>} className={d.week}
           onChange={value=>update({...reset,planWeek:value})}
           options={[{value:"all",label:"全部周次"},...data.menu.map(value=>({value,label:
             value==="past"?firstWeek+" 以前":(value===data.current?"当前周 · ":"")+value+" ~ "+shiftDay(value,6)}))]}/>}
       </header>
-      {library&&<LibrarySwitch week={week} plan/>}
       {!work&&<div className={s.actions}><Link href="/competitors">{l.competitors} ↗</Link></div>}
       {error===url?<div className={s.warning} role="alert">读取失败，请重试。<button onClick={()=>{setError("");refresh(x=>x+1)}}>重试</button></div>:
         !ready?<div className={s.loader} role="status">正在读取…</div>:<>
