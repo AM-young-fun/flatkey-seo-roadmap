@@ -127,6 +127,52 @@ const publish = (data = {}) => send({ action: "publish", report: { ...base, ...d
 const decision = { action: "decision", id, version: 1, actionId: action.id, decision: "done", note: "原页已核，回执 qa-1216" };
 const read = { action: "read", id, version: 1, read: true };
 
+for (const mode of ["preview", "production"]) {
+  test("weekly compare-and-set protects a decision made after preview in " + mode, async () => {
+    if (mode === "production") { production(); loggedIn = true; }
+    const key = "seo-loop-20261217-weekly-review";
+    const report = { ...base, id: key, day: "2026-12-17", window: "2026-12-18 – 2026-12-24" };
+    const record = (expectedVersion, body = report) => send({action:"publish", expectedVersion, report:body}, bearer);
+    assert.equal((await record(1)).status, 409);
+    assert.deepEqual(await (await record(0)).json(), {id:key, version:1, changed:true});
+    assert.equal((await record(0)).status, 409);
+    assert.equal((await send({...decision,id:key})).status, 200);
+    assert.equal((await record(1,{...report,title:"new draft"})).status, 409);
+    const old = (await (await get(bearer, "?archive=1&reportId=" + key)).json()).reports[0];
+    assert.equal(old.title, report.title);
+    assert.equal(old.decisions[action.id].note, decision.note);
+    assert.deepEqual(await (await record(2)).json(), {id:key,version:2,changed:false});
+    assert.deepEqual(await (await record(2,{...report,title:"rechecked"})).json(), {id:key,version:3,changed:true});
+    const next = (await (await get(bearer, "?archive=1&reportId=" + key)).json()).reports[0];
+    assert.equal(next.decisions[action.id].note, decision.note);
+    assert.equal(next.title,"rechecked");
+  });
+}
+
+test("only an unambiguous weekly report can use the guarded publish command", async () => {
+  const report = { ...base, id: "seo-loop-20261217-weekly",day:"2026-12-17" };
+  const record = (report,expectedVersion=0) => send({action:"publish", expectedVersion, report},bearer);
+  for(const value of [-1,1.5,null,"0"]) assert.equal((await record(report,value)).status,400);
+  for(const value of [base,{...report,rankings:[ranking]}, {...report,id:report.id+"-part-1"},
+    {...report,id:report.id+"-review-copy"}, {...report,day:base.day,id:id+"-weekly"}]) {
+    assert.equal((await record(value)).status,400);
+  }
+  assert.equal((await record({...report,id:report.id+"-part-2"})).status,200);
+  assert.equal((await record(report)).status,200);
+  assert.equal((await publish()).status,200);
+});
+
+test("only one concurrent writer can advance the same weekly version",async()=>{
+  production();
+  const report = { ...base,id:"seo-loop-20261217-weekly",day:"2026-12-17" };
+  const post = (title,expectedVersion) => send({action:"publish",expectedVersion,report:{...report,title}},bearer);
+  assert.equal((await post("first",0)).status,200);
+  const pair = await Promise.all([post("a",1),post("b",1)]);
+  assert.deepEqual(pair.map(r=>r.status).sort(),[200,409]);
+  assert.equal(records.size,1);
+  assert.equal([...records.values()][0].version,2);
+});
+
 test("proxy forwards just the intended loop path to a handler enforcing roles and same origin", async () => {
   production();
   for (const method of ["GET", "POST"]) {

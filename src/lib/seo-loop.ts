@@ -37,8 +37,16 @@ function hasNote(value: { decision: string; note: string }) {
   return value.decision === "pending" || Boolean(value.note);
 }
 const missingNote = "请填写跟进或观察说明，完成时请记录可核验的证据";
+// The Thursday collector can bind a reviewed change to the version it read.
+// Zero means create only. Legacy imports keep their existing validation.
+const weeklyPublish = z.strictObject({
+  action: z.literal("publish"), report: seoLoopReportSchema, expectedVersion: z.int().nonnegative().optional(),
+}).refine(({report, expectedVersion}) => expectedVersion === undefined || (
+  /^seo-loop-\d{8}-weekly(?:-review|-part-(?:[2-9]|[1-9]\d+))?$/.test(report.id)
+  && new Date(report.day + "T00:00:00Z").getUTCDay() === 4 && report.rankings === undefined
+));
 export const seoLoopCommandSchema = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("publish"), report: seoLoopReportSchema }),
+  weeklyPublish,
   z.strictObject({ action: z.literal("read"), id: reportId, version, read: z.boolean() }),
   z.strictObject({ action: z.literal("decision"), id: reportId, version, actionId, ...decisionFields })
     .refine(hasNote, missingNote),
