@@ -23,7 +23,8 @@
 .metrics div { padding:8px 12px; background:#f7f8fc; border-radius:8px }
 .metrics dd { font-size:21px; font-weight:600 }
 
-.geo,.case { border-top:1px solid var(--line); margin-top:14px; padding-top:12px }
+.geo { grid-column:1/-1 }
+.case { border-top:1px solid var(--line); margin-top:14px; padding-top:12px }
 .geo .tag,.case .tag { margin-left:8px }
 .geo ul,.case ol { margin:8px 0; padding-left:22px }
 .case[open] > summary { margin-bottom:8px }
@@ -43,14 +44,14 @@
 .track { height:5px;background:#eceef6;border-radius:6px;overflow:hidden }
 .track i { display:block;height:100%;background:#8057e8;border-radius:inherit }
 .more { border-top:1px solid var(--line);padding-top:10px;font-size:13px }
-.more[open],.geo[open],.feed { max-height:240px;overflow:auto }
+.more[open],.feed { max-height:240px;overflow:auto }
 .feed { flex:1;min-height:120px }
 .list a { font-size:14px }
 .list small,.list time,.signals .note { font-size:12px }
-.signals .secondary { display:flex;justify-content:space-between;gap:6px;margin-bottom:auto }
+.signals .secondary { margin:0;padding:10px 12px;background:#f7f8fc;border-radius:8px }
 .secondary dt { font-size:12px;color:var(--muted) }
-.secondary dd { font-size:15px;font-weight:600 }
-.geo summary { font-size:13px }
+.secondary dd { font-size:21px;font-weight:600 }
+.geo summary { font-size:14px;margin-top:8px }
 .cases { font-size:13px;line-height:1.65;overflow-wrap:anywhere }
 .case summary small { display:block;font-size:12px;color:var(--muted);font-weight:400;margin:5px 0 }
 .cases .task { display:block;margin-bottom:6px;font-weight:600 }
