@@ -19,14 +19,13 @@
 .list svg { vertical-align:middle; margin-left:4px; color:var(--accent) }
 .tag { display:inline-block; color:var(--accent); background:var(--wash); border-radius:5px; padding:2px 7px; font-size:12px; font-weight:500; white-space:nowrap }
 .tag[data-live=true] { color:#127058; background:#ebf9f4 }
-.signals .metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:14px 0 10px }
-.metrics div { padding:8px 12px; background:#f7f8fc; border-radius:8px }
+.signals .metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:14px 0 0; flex:1 }
+.metrics div { display:grid; align-content:center; padding:12px 14px; background:#f7f8fc; border-radius:8px }
 .metrics dd { font-size:21px; font-weight:600 }
 
-.geo { grid-column:1/-1 }
 .case { border-top:1px solid var(--line); margin-top:14px; padding-top:12px }
-.geo .tag,.case .tag { margin-left:8px }
-.geo ul,.case ol { margin:8px 0; padding-left:22px }
+.case .tag { margin-left:8px }
+.case ol { margin:8px 0; padding-left:22px }
 .case[open] > summary { margin-bottom:8px }
 .case dl { margin:12px 0 }
 .case dl div { display:grid; grid-template-columns:100px minmax(0,1fr); gap:10px; padding:7px 0 }
@@ -48,10 +47,6 @@
 .feed { flex:1;min-height:120px }
 .list a { font-size:14px }
 .list small,.list time,.signals .note { font-size:12px }
-.signals .secondary { margin:0;padding:10px 12px;background:#f7f8fc;border-radius:8px }
-.secondary dt { font-size:12px;color:var(--muted) }
-.secondary dd { font-size:21px;font-weight:600 }
-.geo summary { font-size:14px;margin-top:8px }
 .cases { font-size:13px;line-height:1.65;overflow-wrap:anywhere }
 .case summary small { display:block;font-size:12px;color:var(--muted);font-weight:400;margin:5px 0 }
 .cases .task { display:block;margin-bottom:6px;font-weight:600 }
