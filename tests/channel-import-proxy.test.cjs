@@ -144,3 +144,15 @@ test('exact-period collector requests reach their own authentication without ope
 });
 
 test('zero-charge due preparation delegates only the exact POST to its own auth',async()=>{const u='https://flatkey.test/api/seo/growth/collection/due';assert.equal((await proxy(new NextRequest(u,{method:'POST'}))).headers.get('x-middleware-next'),'1');for(const p of [u,u+'/admin',u+'-private'])assert.equal((await proxy(new NextRequest(p))).status,401);assert.equal((await proxy(new NextRequest(u+'/admin',{method:'POST'}))).status,401)});
+
+test('cluster plan reaches the collector handler only on the exact bearer route',async()=>{
+ const endpoint='https://flatkey.test/api/seo/workflow/cluster-plan';
+ const headers={authorization:'Bearer fixture'};
+ for(const method of ['GET','POST']){
+  const request=(suffix='',h=headers)=>new NextRequest(endpoint+suffix,{headers:h,method});
+  assert.equal((await proxy(request())).headers.get('x-middleware-next'),'1');
+  for(const invalid of [request('/other'),request('',{}),request('',{...headers,origin:'https://flatkey.test'})])
+   assert.equal((await proxy(invalid)).status,401);
+ }
+ assert.equal((await proxy(new NextRequest(endpoint,{method:'DELETE',headers}))).status,401);
+});
