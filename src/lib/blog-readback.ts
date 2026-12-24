@@ -47,7 +47,9 @@ export function pendingBlogReadbacks(report:BlogReadback|undefined, data:Evidenc
     const options = slots.filter(s=>s.order?.id===r.orderId);
     const slot = options.length===1 ? options[0] : undefined;
     const o=slot?.order;
-    const bound = Boolean(slot && o && !slot.gpuDeferred && o.sourceHash===r.sourceHash &&
+    // GPU capacity is a scheduling signal. It must not invalidate a verified
+    // production readback for the original order.
+    const bound = Boolean(slot && o && o.sourceHash===r.sourceHash &&
       slot.date===r.planned && slot.kind===r.kind && slot.country===market && slot.language===r.locale &&
       o.country===market && o.keyword===r.query && o.pageUrl===r.url &&
       o.queryLanguage?.split("-")[0]===language && (!o.taskId || !slot.taskId || slot.taskId===o.taskId));
