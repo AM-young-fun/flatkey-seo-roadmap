@@ -150,6 +150,8 @@ function Traffic({ data }: { data: OverviewReport }) {
   const previous = {start:shiftDay(matched.start,-7),end:shiftDay(matched.end,-7)};
   const daily = report.daily.filter(day=>day.date>=matched.start && day.date<=matched.end);
   const {metrics} = report;
+  const basis = currentWeek && (metric === "organicSessions" || metric === "totalSessions")
+    ? data.rolling?.sessionBasisByMetric?.[metric] : null;
   const current = sameRange(data.conversions?.range,matched) ? data.conversions : null;
   const prior = sameRange(data.priorConversions?.range,previous) ? data.priorConversions : null;
   const pages = sameRange(data.landingPages?.range,matched) ? data.landingPages : null;
@@ -186,6 +188,9 @@ function Traffic({ data }: { data: OverviewReport }) {
       <span className={s.sub}>{rangeText(matched)}</span>
     </div>
     <Trend daily={daily} metric={metric} />
+    {basis && <p className={ot.note}>{basis === "period"
+      ? "会话总数取自 GA4 整周报告。折线展示每日记录，相加后可能与整周总数不同。"
+      : "暂缺 GA4 整周报告，会话总数按 7 天的每日记录相加。"}环比仅比较统计方式相同的两周。</p>}
     {!currentWeek && <div className={s.totals}>
       {(["organicRegistrations","totalRegistrations"] as const).map(key =>
         <button key={key} type="button" aria-pressed={key === metric} onClick={() => setMetric(key)}>
