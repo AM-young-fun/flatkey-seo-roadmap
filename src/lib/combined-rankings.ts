@@ -12,9 +12,9 @@ export type CombinedSnapshot = {
 // Match growthWordKey without pulling the server workspace into the browser.
 const normalize = (value: string) => value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
 
-export type AhrefsRows={observedAt:string;topRows?:Array<Omit<RankingRow,"checkedAt">&{updated:string}>};
+export type AhrefsRows={observedAt:string;rankings?:Array<Omit<RankingRow,"checkedAt">&{updated:string}>};
 export function combinedSnapshot(period: RankingPeriod | null | undefined, extra?:AhrefsRows): CombinedSnapshot | null {
-  if (!period || (!period.serp && !period.mobile && !period.database && !extra?.topRows?.length)) return null;
+  if (!period || (!period.serp && !period.mobile && !period.database && !extra?.rankings?.length)) return null;
   const best = new Map<string, CombinedRow>();
   for (const source of ["serp", "mobile", "database"] as const) {
     for (const row of period[source]?.ranked ?? []) {
@@ -30,9 +30,9 @@ export function combinedSnapshot(period: RankingPeriod | null | undefined, extra
     }
   }
   const excluded=new Set(period.database?.ranked.filter(r=>r.superseded).map(r=>normalize(r.keyword)));
-  for(const row of extra?.topRows??[]){
+  for(const row of extra?.rankings??[]){
     const key=normalize(row.keyword), old=best.get(key);
-    if(!key||excluded.has(key)||row.rank<1||row.rank>3||!Number.isInteger(row.rank))continue;
+    if(!key||excluded.has(key)||row.rank<1||row.rank>100||!Number.isInteger(row.rank))continue;
     if(old&&(old.source==="serp"||old.source==="mobile"||old.rank<=row.rank))continue;
     best.set(key,{...row,source:"ahrefs",checkedAt:extra!.observedAt});
   }

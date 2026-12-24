@@ -11,15 +11,16 @@ const today = (d:Date) => new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shangh
 const offset = (day:string,n:number) => new Date(Date.parse(day)+n*86400000).toISOString().slice(0,10);
 const base = {day:date, observedAt:z.iso.datetime(), source:hash, site:z.literal("flatkey.ai"), releaseAllowed:z.literal(false)};
 const platform = z.strictObject({label:text,prompts:count,pages:count,pausedLabel:z.boolean()});
-const topRow=z.strictObject({keyword:text,country:z.string().regex(/^[A-Z]{2}$/),rank:z.int().min(1).max(3),
+const organicRow=z.strictObject({keyword:text,country:z.string().regex(/^[A-Z]{2}$/),rank:z.int().min(1).max(100),
   url:z.string().max(1000).url().regex(/^https:\/\/flatkey\.ai\//),updated:text});
 const ahrefs = z.strictObject({...base,channel:z.literal("ahrefs"),urUrl:z.literal("https://flatkey.ai/"),
-  topRows:z.array(topRow).max(400).optional(),
+  rankings:z.array(organicRow).max(400).optional(),
   metrics:z.strictObject({dr:score,ur:score,backlinks:count,referringDomains:count,organicTraffic:count,organicKeywords:count,top3OrganicKeywords:count}),
   visibility:z.strictObject({prompts:count,pages:count,platforms:z.array(platform).max(20)})})
   .refine(r=>r.metrics.referringDomains<=r.metrics.backlinks && r.metrics.top3OrganicKeywords<=r.metrics.organicKeywords &&
-    (!r.topRows || (new Set(r.topRows.map(t=>t.keyword)).size===r.metrics.top3OrganicKeywords &&
-      new Set(r.topRows.map(t=>t.country+"|"+t.keyword)).size===r.topRows.length)) &&
+    (!r.rankings || (new Set(r.rankings.map(t=>t.keyword)).size===r.metrics.organicKeywords &&
+      new Set(r.rankings.filter(t=>t.rank<=3).map(t=>t.keyword)).size===r.metrics.top3OrganicKeywords &&
+      new Set(r.rankings.map(t=>t.country+"|"+t.keyword)).size===r.rankings.length)) &&
     new Set(r.visibility.platforms.map(p=>p.label)).size===r.visibility.platforms.length);
 const official = new Set(["www.anthropic.com","anthropic.com","ai.google.dev","aistudio.google.com","blog.google","deepmind.google",
   "developers.googleblog.com","openai.com","developers.openai.com","platform.openai.com","api-docs.deepseek.com","x.ai",
@@ -69,7 +70,7 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
     const old=previous.report;
     if(old.day!==report.day||old.channel!==report.channel||old.source===report.source||
       Date.parse(old.observedAt)>Date.parse(report.observedAt))throw Error("source_conflict");
-    if(old.channel==="ahrefs"&&report.channel==="ahrefs"&&old.topRows&&!report.topRows)throw Error("source_conflict");
+    if(old.channel==="ahrefs"&&report.channel==="ahrefs"&&old.rankings&&!report.rankings)throw Error("source_conflict");
     if(old.channel==="topics"&&report.channel==="topics"&&old.items.some(t=>
       !report.items.some(i=>i.title===t.title&&t.date===i.date&&t.sourceUrl===i.sourceUrl)))throw Error("source_conflict");
     if(old.channel==="ctr"&&report.channel==="ctr"&&(old.end!==report.end||old.items.some(t=>
