@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { approvedSnapshot, archivedSnapshot, priorPeriods, type RankingTimeline } from "@/lib/ranking-history";
-import { indexSnapshot, measuredSnapshot, type DepthGap, type RankingSnapshot } from "@/lib/ranking-overview";
+import { indexSnapshot, measuredSeries, measuredSnapshot, type DepthGap, type RankingSnapshot } from "@/lib/ranking-overview";
 import { coverageSelection, summarizeSavedRankings } from "@/lib/saved-ranking-coverage";
 import { serpPeriod } from "@/lib/serp-periods";
 import { serpCheckTrendFrames } from "@/lib/ranking-trends";
@@ -62,18 +62,21 @@ async function indexPeriods(keys: string[], now: Date) {
 export async function loadRankingTimeline(): Promise<RankingTimeline> {
   const now = new Date(), latest = serpPeriod(now).key;
   const keys = [...priorPeriods(latest), latest];
+  const growthKeys = keys.filter(k => k > fixedKey);
   const [growth, history, approved, index] = await Promise.all([
-    overviewSerpEvidence(keys.filter(k => k > fixedKey)),
+    overviewSerpEvidence(growthKeys),
     keys[0] < fixedKey ? archivedPeriods().catch(() => null) : new Map<string, RankingSnapshot>(),
     keys.includes(fixedKey) ? loadNovemberSecondKeywordCapture(now).then(approvedSnapshot).catch(() => null) : null,
     indexPeriods(keys, now).catch(() => null),
   ]);
+  const desktop = measuredSeries(growthKeys, growth, now, "desktop");
+  const mobile = measuredSeries(growthKeys, growth, now, "mobile");
   return {
     periods: keys.map(periodKey => ({
       periodKey,
       serp: periodKey < fixedKey ? history?.get(periodKey) ?? null
-        : periodKey === fixedKey ? approved : measuredSnapshot(periodKey, growth, now),
-      mobile: measuredSnapshot(periodKey, growth, now, "mobile"),
+        : periodKey === fixedKey ? approved : desktop.get(periodKey) ?? null,
+      mobile: mobile.get(periodKey) ?? null,
       database: index?.get(periodKey) ?? null,
     })),
     historyUnavailable: history === null || (keys.includes(fixedKey) && !approved),
