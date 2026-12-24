@@ -31,15 +31,17 @@ const metricLabels = {
 };
 type SiteMetric = keyof typeof metricLabels;
 const metrics = Object.keys(metricLabels) as SiteMetric[];
+const trafficMetrics = metrics.filter(metric=>metric!=="registrations");
+const siteMetrics = (domain:string) => domain==="flatkey.ai" ? metrics : trafficMetrics;
 type ClusterTab = SiteMetric | "plan" | "issues";
 type Select = (site: string, tab: ClusterTab) => void;
 const tabLabels = { ...metricLabels, plan: "内容进度", issues: labels.error };
 function clusterHref(week: string, site: string, tab: ClusterTab) {
   return "/clusters?" + new URLSearchParams({planWeek: week, site, tab});
 }
-function clusterTab(value: string | null, monitor = false): ClusterTab {
+function clusterTab(value: string | null, domain:string, monitor = false): ClusterTab {
   if (value === "issues" || (value === "plan" && !monitor)) return value;
-  return metrics.find(id => id === value) ?? "sessions";
+  return siteMetrics(domain).find(id => id === value) ?? "sessions";
 }
 
 // A sparse archive is evidence only for its actual dates. Do not add across
@@ -83,8 +85,8 @@ function siteIssues(site: Site, blocked?: number) {
     if (current.sessions===null) issues.push("GA4 "+current.gaDays+"/"+current.daily.length);
     if (current.impressions===null) issues.push("GSC 缺 "+current.daily.filter(d=>d.clicks===null).map(d=>d.date.slice(5)).join("、"));
     else if (current.impressions>0 && current.position===null) issues.push("平均位置 · "+labels.review);
-    if (current.registrations===null) issues.push("缺少区间去重注册");
-    if (metrics.some(k=>
+    if (site.domain==="flatkey.ai" && current.registrations===null) issues.push("缺少区间去重注册");
+    if (siteMetrics(site.domain).some(k=>
       current[k]!==null && previous[k]===null)) issues.push("上期待核");
   }
   if (!monitor && plan?.target==null) issues.push("周计划待核");
@@ -124,8 +126,6 @@ function ColdStart({site}:{site:Site}) {
         <p className={s.attribution}>
           <span>{evidence.start} 至 {evidence.end}</span><span>出站点击 {fmt(a.outboundClicks)}</span>
           <span>UTM 到站会话 {fmt(a.taggedSessions)}</span><span>来源域会话 {fmt(a.referralSessions)}</span>
-          <span>会话来源注册 {fmt(a.registrationUsers)}</span><span>关联注册 {fmt(a.joinedRegistrations)}</span>
-          <span>转化率 {fmt(a.conversionRate)}</span>
         </p>
         <small className={s.loss}>发布后首个完整日（Flatkey） {a.firstFullDay??"—"}
           {a.phase!=="after-readback" && " · 发布后效果待验证"} · 暂无可核归因</small>
@@ -156,7 +156,7 @@ function OverviewRow({site, week, editorial}: {site: Site; week: string; editori
     <Link href={href("sessions")} className={s.identity} prefetch={false}>
       <b>{site.name}</b><small>{site.domain}</small><ChevronRight size={16} aria-hidden="true"/>
     </Link>
-    {metrics.map(id => <Link key={id} className={s.cell} href={href(id)} prefetch={false} data-label={metricLabels[id]}>
+    {trafficMetrics.map(id => <Link key={id} className={s.cell} href={href(id)} prefetch={false} data-label={metricLabels[id]}>
       <span className={s.srOnly}>{site.name} · {metricLabels[id]} </span><MetricValue site={site} metric={id}/>
     </Link>)}
     {site.monitor ? <span data-label={tabLabels.plan}>仅观察</span> :
@@ -214,7 +214,7 @@ function DailyMetric({site, metric}: {site: Site; metric: SiteMetric}) {
 function Detail({site, week, tab, onSelect, editorial}: {
   site: Site; week: string; tab: ClusterTab; onSelect?: Select; editorial?: Editorial;
 }) {
-  const tabs: ClusterTab[] = [...metrics];
+  const tabs: ClusterTab[] = [...siteMetrics(site.domain)];
   if (!site.monitor) tabs.push("plan");
   tabs.push("issues");
   const issues = siteIssues(site,editorial?.blocked);
@@ -281,11 +281,11 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
     {(data||primary)&&<>
       {data&&<p className={s.note}>{data.interval ? <>本期 {data.interval.current.start} 至 {data.interval.current.end} 对比上周同期 {data.interval.previous.start} 至 {data.interval.previous.end}</> : "该周还没有完整统计日。"}</p>}
       <div className={expanded?s.cards:s.table} role="group" aria-label={title}>
-        {!expanded && <div className={s.labels}>{["站点",...Object.values(metricLabels),tabLabels.plan,labels.error].map(label=><span key={label}>{label}</span>)}</div>}
+        {!expanded && <div className={s.labels}>{["站点",...trafficMetrics.map(id=>metricLabels[id]),tabLabels.plan,labels.error].map(label=><span key={label}>{label}</span>)}</div>}
         {rows.map(site=>expanded ?
           <button key={site.domain} type="button" className={s.selector}
             aria-controls="cluster-detail" aria-pressed={site.domain===focus?.domain}
-            onClick={()=>onSelect?.(site.domain,clusterTab(tab,site.monitor))}>
+            onClick={()=>onSelect?.(site.domain,clusterTab(tab,site.domain,site.monitor))}>
             <b>{site.name}</b><small>{site.domain}</small>
           </button> :
           <OverviewRow key={site.domain} site={site} week={week} editorial={site.domain==="flatkey.ai" ? primary?.editorial : undefined}/>
@@ -301,8 +301,8 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
           </tr>)}</tbody>
         </table>
       </details>}
-      <p className={s.note}>会话按各站 GA4 时区统计。GSC 和整段去重注册按洛杉矶时间统计，缺项显示 —。内容进度按已占名额和当周配额计算。</p>
-      {expanded && focus && <Detail site={focus} week={week} tab={clusterTab(tab,focus.monitor)}
+      <p className={s.note}>会话按各站 GA4 时区统计。GSC 按洛杉矶时间统计，缺项显示 —。内容进度按已占名额和当周配额计算。</p>
+      {expanded && focus && <Detail site={focus} week={week} tab={clusterTab(tab,focus.domain,focus.monitor)}
         onSelect={onSelect} editorial={focus.domain==="flatkey.ai" ? primary?.editorial : undefined}/>}
       {expanded && data && <ClusterColdStart review={data.channelReview}/>}
     </>}
@@ -312,7 +312,7 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
 export function ClusterDashboard({period}: {period:OverviewPeriod}) {
   const params = useSearchParams();
   const site = params.get("site") || "rackrate.org";
-  const tab = clusterTab(params.get("tab"),site==="mochichatbot.com" || site==="jev-llm.com");
+  const tab = clusterTab(params.get("tab"),site,site==="mochichatbot.com" || site==="jev-llm.com");
   const {data:primary,error,retry,pending} = useOverviewRead<OverviewReport>("/api/seo/library-overview?planWeek="+period.start);
   // Next synchronizes native history with useSearchParams without a server round-trip.
   const select: Select = (domain,id) => {

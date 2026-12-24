@@ -296,7 +296,7 @@ test("overview renders six domains, evidence gaps, monitoring-only and week navi
   rack.current.gaDays=2;
   const partial=render(React.createElement(ClusterSummary,{expanded:true,week:period.start,initialSite:"rackrate.org",tab:"plan"}));
   assert.match(partial,/16<\/b><small[^>]*>12-18 – 12-19<\/small><small>GA4 2\/3 · 不完整/);
-  assert.match(partial,/4<\/b><small[^>]*>12-19<\/small><small>GA4 1\/3 · 不完整/);
+  assert.doesNotMatch(partial,/自然注册|缺少区间去重注册|cluster-tab-registrations/);
   assert.match(partial,/library\?site=rackrate\.org&amp;planWeek=2026-12-18&amp;q=task-id/);
   assert.doesNotMatch(partial,/work\/task-id/);
   const rouge=data.sites.find(s=>s.domain==="rougecue.org");

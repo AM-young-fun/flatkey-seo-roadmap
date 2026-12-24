@@ -50,10 +50,13 @@ test("all-channel imports produce only organic card totals, site totals and week
   assert.equal(result.traffic.current.newRegistrations, 50);
   assert.equal(result.traffic.previous.newUsers, 238);
   assert.equal(result.traffic.previous.newRegistrations, 56);
-  assert.equal(result.traffic.current.registrationRate, 50 / 317);
+  assert.equal(result.traffic.current.registrationRate, null);
   assert.equal(result.traffic.changes.newUsers, 79 / 238);
   assert.equal(result.traffic.changes.newRegistrations, -6 / 56);
-  assert.equal(result.traffic.changes.ratePoints, (50 / 317 - 56 / 238) * 100);
+  assert.equal(result.traffic.changes.ratePoints, null);
+  const single = buildWeeklySeoTrafficReport(rows, periods, null, ["flatkey.ai"]).traffic;
+  assert.equal(single.current.registrationRate, 50 / 317);
+  assert.equal(single.changes.ratePoints, (50 / 317 - 56 / 238) * 100);
   assert.equal(result.traffic.comparable, true);
   const flatkey = result.traffic.siteTraffic.find(site => site.siteDomain === "flatkey.ai");
   assert.equal(flatkey.current.newUsers, 317);
@@ -168,4 +171,22 @@ test("other sites without segmented analysis never inflate SEO totals or partici
   assert.equal(result.traffic.comparable, true);
   assert.equal(result.traffic.siteTraffic.find(site => site.siteDomain === "rackrate.org").current, null);
   assert.equal(result.traffic.siteTraffic.find(site => site.siteDomain === "modelfit.cc").previous, null);
+});
+
+test("only Flatkey has registration rates, with no blended cluster rate or rate delta",()=>{
+  for (const siteDomain of ["mochichatbot.com","jev-llm.com","rackrate.org","modelfit.cc","rougecue.org"]) {
+    const rows=[row("current",evidence(),{siteDomain}),row("previous",priorEvidence(),{siteDomain})];
+    const site=buildWeeklySeoTrafficReport(rows,periods,null,[siteDomain]).traffic;
+    assert.equal(site.current.newUsers,317);
+    assert.equal(site.current.registrationRate,null);
+    assert.equal(site.previous.registrationRate,null);
+    assert.equal(site.changes.ratePoints,null);
+    const all=buildWeeklySeoTrafficReport([...rows,row(),row("previous",priorEvidence())],periods,null,["flatkey.ai",siteDomain]).traffic;
+    assert.equal(all.current.newUsers,634);
+    assert.equal(all.current.registrationRate,null);
+    assert.equal(all.siteTraffic[0].current.registrationRate,50/317);
+    assert.equal(all.siteTraffic[1].current.registrationRate,null);
+    assert.equal(all.changes.registrationRate,null);
+    assert.equal(all.changes.ratePoints,null);
+  }
 });

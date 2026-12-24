@@ -4,7 +4,7 @@ import { buildWeeklyReport } from "@/lib/services/weekly-report";
 import { databaseErrorCode, settleReads, retryDatabaseRead } from "@/lib/database-read";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { weeklyPeriods, activeReportPeriods, reportPeriods, registrationRate, relativeChange } from "@/lib/weekly-traffic";
+import { weeklyPeriods, activeReportPeriods, reportPeriods, relativeChange } from "@/lib/weekly-traffic";
 import { compareCaptures } from "@/lib/daily-changes";
 import { normalizeDomain, REGION_CODES, type SearchRegionCode } from "@/lib/seo";
 import type { KeywordObservation, KeywordPageObservation } from "@prisma/client";
@@ -80,7 +80,7 @@ async function summary(request: Request, region: SearchRegionCode, source: strin
     if (!rows.length) return null;
     const newUsers = rows.reduce((sum, row) => sum + row.newUsers, 0);
     const newRegistrations = rows.reduce((sum, row) => sum + row.newRegistrations, 0);
-    return { newUsers, newRegistrations, registrationRate: registrationRate(newUsers, newRegistrations), collectedAt: rows.map((row) => row.collectedAt).sort().at(-1), ga4PropertyId: null, sites: rows.length, timezones: [...new Set(rows.map(row=>row.timezone))], registrationMetrics: [...new Set(rows.map(row=>row.registrationMetric))] };
+    return { newUsers, newRegistrations, registrationRate: null, collectedAt: rows.map((row) => row.collectedAt).sort().at(-1), ga4PropertyId: null, sites: rows.length, timezones: [...new Set(rows.map(row=>row.timezone))], registrationMetrics: [...new Set(rows.map(row=>row.registrationMetric))] };
   };
   const current = total("current"); const previous = total("previous");
   const currentSites = domains.filter((_,index)=>parts[index].traffic.current);
@@ -95,8 +95,8 @@ async function summary(request: Request, region: SearchRegionCode, source: strin
     traffic: { trafficScope: "organic_search", current, previous, changes: {
       newUsers: comparable ? relativeChange(current!.newUsers, previous!.newUsers) : null,
       newRegistrations: comparable ? relativeChange(current!.newRegistrations, previous!.newRegistrations) : null,
-      registrationRate: comparable ? relativeChange(current!.registrationRate, previous!.registrationRate) : null,
-      ratePoints: comparable && current!.registrationRate !== null && previous!.registrationRate !== null ? (current!.registrationRate - previous!.registrationRate) * 100 : null,
+      registrationRate: null,
+      ratePoints: null,
     }, currentSites, previousSites, comparable, missingCurrent: domains.filter((_, index) => !parts[index].traffic.current), missingPrevious: domains.filter((_, index) => !parts[index].traffic.previous) },
     daily: days.length ? { count: days.reduce((sum, row) => sum + row.count, 0), baseline: !fullBaseline, entered: ids("entered"), lost: ids("lost"), missing: ids("missing"), detectedReduction: fullBaseline ? days.reduce((sum,row) => sum + (row.detectedReduction ?? 0), 0) : null, net: fullBaseline ? days.reduce((sum,row) => sum + (row.net ?? 0), 0) : null, unknownVolume: days.reduce((sum,row) => sum + row.unknownVolume,0), date: days.map((day) => day.date).sort().at(-1), previousDate: fullBaseline ? "各站上次完整采集" : null, siteCaptures: days, pendingSites: domains.filter((_, index) => !parts[index].daily) } : null,
     keywords: parts.flatMap((part,index) => part.keywords.map((keyword) => ({ id: `${domains[index]}:${keyword.id}`, text: `${keyword.text} · ${domains[index]}` }))),
