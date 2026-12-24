@@ -1,6 +1,7 @@
 import { readBatch } from "@/lib/services/seo-batch";
 import { buildSignals } from "@/lib/overview-signals";
 import { overviewSources } from "@/lib/services/overview-signals";
+import {readSignal} from "@/lib/services/seo-signals";
 import {dashboardPeriods} from "@/lib/services/dashboard-periods";
 import {overviewPanels} from "@/lib/services/platform-panels";
 import {overviewProgress} from "@/lib/overview-progress";
@@ -119,6 +120,7 @@ export async function GET(request: Request) {
     const range = { start: shiftDay(window.start, -7), end: window.end < window.closed ? window.end : window.closed };
     const live = window.start === window.current;
     const research = live && !localPreview ? readBatch(window.today).catch(()=>null) : null;
+    const registration = !localPreview && window.start<=range.end ? readSignal(shiftDay(range.end,2),"registration").catch(()=>null) : null;
     const signals = live && !localPreview ? overviewSources(window.today).catch(()=>null) : null;
     const trafficRange = live ? {start:shiftDay(latestClosed,-34),end:latestClosed} : range;
     const source: Evidence = { daily: new Map(), periods: [], positions: new Map() };
@@ -151,6 +153,9 @@ export async function GET(request: Request) {
       window.start<=window.today ? import("@/lib/services/backlinks").then(async ({weeklyBacklinks})=>
         countOpportunities(await weeklyBacklinks(localPreview),new Date(window.start+"T12:00:00+08:00"))) : null,
     ]);
+    const observedRegistration=(await registration)?.report;
+    if(observedRegistration?.channel==="registration"&&observedRegistration.periods[0].start===window.start&&
+       observedRegistration.periods[0].end===range.end)source.registrationPeriods=observedRegistration.periods;
     if(registrations.status==="fulfilled")source.acquisitions=registrations.value;
     // The rolling range belongs only to Flatkey traffic, never the planning board or the six-site table.
     const rolling = live ? rollingTraffic(source, latestClosed) : null;

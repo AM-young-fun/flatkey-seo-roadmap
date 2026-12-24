@@ -60,3 +60,27 @@ test("Ahrefs accepts complete market detail only and preserves previous summary-
  for(const rankings of [[],[t,t],[{...t,rank:4}],[{...t,url:"https://example.org/"}],[t,{...t,keyword:"other"}]])
    assert(!signalSchema.safeParse({...r,rankings}).success);
 });
+test("registration-only evidence never fills a session denominator or a different window",()=>{
+ const {buildOverview,overviewPeriod}=require("../src/lib/library-overview.ts");
+ const periods=[
+  {start:"2026-12-18",end:"2026-12-22",registrations:30,organicRegistrations:5,allSource:"b".repeat(64),organicSource:"c".repeat(64)},
+  {start:"2026-12-11",end:"2026-12-15",registrations:20,organicRegistrations:3,allSource:"d".repeat(64),organicSource:"e".repeat(64)}];
+ const input={...base,channel:"registration",property:"541304395",timezone:"America/Los_Angeles",
+  registrationScope:"property-distinct-first-user-v1",event:"sign_up_success",metric:"totalUsers",periods};
+ const saved=advanceSignal(null,{expectedRevision:0,report:input},now);
+ assert.equal(advanceSignal(saved,{expectedRevision:0,report:input},now),saved);
+ for(const patch of [{site:"rackrate.org"},{periods:periods.slice(1)},{periods:[...periods].reverse()},
+    {periods:[{...periods[0],organicRegistrations:31},periods[1]]},{metric:"eventCount"},{timezone:"UTC"},{users:1}]){
+   assert(!signalSchema.safeParse({...input,...patch}).success);
+ }
+ assert.throws(()=>advanceSignal(saved,{expectedRevision:1,report:{...input,source:"f".repeat(64)}},now),/source_conflict/);
+ const window=overviewPeriod(null,now),source={daily:new Map(),periods:[],registrationPeriods:periods};
+ const v=buildOverview(window,source);
+ assert.equal(v.metrics.totalRegistrations.current,30);
+ assert.equal(v.metrics.organicRegistrations.previous,3);
+ assert.equal(v.site.current.registrations,5);
+ assert.equal(v.metrics.organicSessions.current,null);
+ assert.equal(buildOverview({...window,closed:"2026-12-21"},source).metrics.totalRegistrations.current,null);
+ const conflict={...source,periods:[{start:periods[0].start,end:periods[0].end,totalRegistrations:{value:39}}]};
+ assert.equal(buildOverview(window,conflict).metrics.totalRegistrations.current,null);
+});

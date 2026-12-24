@@ -53,9 +53,20 @@ const pair = z.strictObject({
 const ctr = z.strictObject({...base,channel:z.literal("ctr"),start:date,end:date,items:z.array(pair).min(1).max(60)})
   .refine(r=>r.start===offset(r.end,-27)&&r.end<r.day&&r.end>=offset(r.day,-7)&&
     new Set(r.items.map(t=>JSON.stringify([t.path,t.query,t.country]))).size===r.items.length);
-export const signalSchema=z.discriminatedUnion("channel",[ahrefs,topics,ctr])
+const registrationPeriod=z.strictObject({start:date,end:date,registrations:count,organicRegistrations:count,
+  allSource:hash,organicSource:hash}).refine(p=>p.organicRegistrations<=p.registrations);
+const registration=z.strictObject({...base,channel:z.literal("registration"),property:z.literal("541304395"),
+  timezone:z.literal("America/Los_Angeles"),registrationScope:z.literal("property-distinct-first-user-v1"),
+  event:z.literal("sign_up_success"),metric:z.literal("totalUsers"),periods:z.tuple([registrationPeriod,registrationPeriod])
+}).refine(r=>{
+  // Freeze at the scheduled 11:00 Beijing slot, even for an afternoon recovery.
+  const end=offset(r.day,-2),start=offset(end,-((new Date(end).getUTCDay()+2)%7));
+  return r.periods.every((p,i)=>p.start===offset(start,-7*i)&&p.end===offset(end,-7*i))&&
+    new Set(r.periods.flatMap(p=>[p.allSource,p.organicSource])).size===4;
+});
+export const signalSchema=z.discriminatedUnion("channel",[ahrefs,topics,ctr,registration])
   .refine(r=>today(new Date(r.observedAt))===r.day);
-export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["ahrefs","topics","ctr"])});
+export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["ahrefs","topics","ctr","registration"])});
 export const saveSignalArgs=z.strictObject({expectedRevision:count,report:signalSchema});
 export type Signal=z.infer<typeof signalSchema>;
 export type SignalRecord={revision:number;digest:string;report:Signal};
@@ -70,6 +81,7 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
     const old=previous.report;
     if(old.day!==report.day||old.channel!==report.channel||old.source===report.source||
       Date.parse(old.observedAt)>Date.parse(report.observedAt))throw Error("source_conflict");
+    if(old.channel==="registration")throw Error("source_conflict");
     if(old.channel==="ahrefs"&&report.channel==="ahrefs"&&old.rankings&&!report.rankings)throw Error("source_conflict");
     if(old.channel==="topics"&&report.channel==="topics"&&old.items.some(t=>
       !report.items.some(i=>i.title===t.title&&t.date===i.date&&t.sourceUrl===i.sourceUrl)))throw Error("source_conflict");
