@@ -41,10 +41,15 @@ const missingNote = "请填写跟进或观察说明，完成时请记录可核�
 // Zero means create only. Legacy imports keep their existing validation.
 const weeklyPublish = z.strictObject({
   action: z.literal("publish"), report: seoLoopReportSchema, expectedVersion: z.int().nonnegative().optional(),
-}).refine(({report, expectedVersion}) => expectedVersion === undefined || (
-  /^seo-loop-\d{8}-weekly(?:-review|-part-(?:[2-9]|[1-9]\d+))?$/.test(report.id)
-  && new Date(report.day + "T00:00:00Z").getUTCDay() === 4 && report.rankings === undefined
-));
+}).refine(({report, expectedVersion}) => {
+  if (expectedVersion === undefined) return true;
+  const day = new Date(report.day + "T00:00:00Z");
+  if (day.getUTCDay() !== 4 || report.rankings !== undefined ||
+    !/^seo-loop-\d{8}-weekly(?:-review)?(?:-part-(?:[2-9]|[1-9]\d{1,3}))?$/.test(report.id)) return false;
+  const dates = report.window.match(/\d{4}-\d\d-\d\d/g);
+  const shifted = (days: number) => new Date(day.getTime() + days * 86400000).toISOString().slice(0,10);
+  return dates?.at(-2) === shifted(1) && dates.at(-1) === shifted(7);
+});
 export const seoLoopCommandSchema = z.discriminatedUnion("action", [
   weeklyPublish,
   z.strictObject({ action: z.literal("read"), id: reportId, version, read: z.boolean() }),
