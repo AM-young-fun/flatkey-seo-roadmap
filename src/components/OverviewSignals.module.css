@@ -1,12 +1,12 @@
-.signals { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; margin:0 0 18px; color:var(--ink); font-size:14px; line-height:1.55 }
+.signals { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.12fr) minmax(0,1fr); gap:16px; margin:0 0 18px; color:var(--ink); font-size:14px; line-height:1.55 }
 .signals :is(h2,summary,p,li,dd,a) { overflow-wrap:anywhere }
 .signals h2 { font-size:17px; line-height:1.45 }
-.signals summary { cursor:pointer; font-weight:600; color:var(--ink) }
-.signals summary::marker { color:var(--accent) }
+:is(.signals,.cases) summary { cursor:pointer; font-weight:600; color:var(--ink) }
+:is(.signals,.cases) summary::marker { color:var(--accent) }
 .signals a { text-decoration:none; color:var(--accent) }
-.signals a:hover,.signals summary:hover { text-decoration:underline }
-.signals .note,.sub,.list small,.list time,.metrics dt { font-size:13px; color:var(--muted); font-weight:400 }
-.signals .note { margin-top:8px }
+.signals a:hover,:is(.signals,.cases) summary:hover { text-decoration:underline }
+:is(.signals,.cases) .note,.list small,.list time,.metrics dt { font-size:13px; color:var(--muted); font-weight:400 }
+:is(.signals,.cases) .note { margin-top:8px }
 .filters { display:flex; gap:16px; flex-wrap:wrap; margin-top:14px; border-bottom:1px solid var(--line) }
 .signals .filters button { color:var(--muted); padding-bottom:7px; font-weight:500; border-bottom:2px solid transparent; font-size:13px }
 .signals .filters button[aria-pressed=true] { color:var(--accent); border-color:currentColor }
@@ -19,10 +19,10 @@
 .list svg { vertical-align:middle; margin-left:4px; color:var(--accent) }
 .tag { display:inline-block; color:var(--accent); background:var(--wash); border-radius:5px; padding:2px 7px; font-size:12px; font-weight:500; white-space:nowrap }
 .tag[data-live=true] { color:#127058; background:#ebf9f4 }
-.signals .metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:20px 0 12px }
-.metrics div { padding:12px 10px; background:#f7f8fc; border-radius:8px }
-.metrics dd { font-size:23px; font-weight:600 }
-.sub b { color:var(--ink) }
+.signals .metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:14px 0 10px }
+.metrics div { padding:8px 12px; background:#f7f8fc; border-radius:8px }
+.metrics dd { font-size:21px; font-weight:600 }
+
 .geo,.case { border-top:1px solid var(--line); margin-top:14px; padding-top:12px }
 .geo .tag,.case .tag { margin-left:8px }
 .geo ul,.case ol { margin:8px 0; padding-left:22px }
@@ -32,11 +32,45 @@
 .case dt { color:var(--muted) }
 .case p,.case details { margin-top:10px }
 .case details summary { color:var(--accent) }
-@media(max-width:1100px) { .signals .metrics { grid-template-columns:repeat(2,minmax(0,1fr)) } }
-@media(max-width:560px) {
+
+.signals>section { padding:20px; min-width:0; border-radius:12px }
+.signals>section:only-child { grid-column:1/-1 }
+.signals>section>div:first-child>a { font-size:13px }
+.lanes { margin:12px 0; display:grid; gap:2px; flex:1 }
+.signals .lanes a { display:grid;grid-template-columns:6.5em minmax(20px,1fr) 6em;align-items:center;gap:8px;color:var(--ink);font-size:13px;min-height:27px }
+.lanes strong { text-align:right;font-size:14px }
+.lanes strong span { font-size:13px;font-weight:400;color:var(--muted) }
+.track { height:5px;background:#eceef6;border-radius:6px;overflow:hidden }
+.track i { display:block;height:100%;background:#8057e8;border-radius:inherit }
+.more { border-top:1px solid var(--line);padding-top:10px;font-size:13px }
+.more[open],.geo[open],.feed { max-height:240px;overflow:auto }
+.feed { flex:1;min-height:120px }
+.list a { font-size:14px }
+.list small,.list time,.signals .note { font-size:12px }
+.signals .secondary { display:flex;justify-content:space-between;gap:6px;margin-bottom:auto }
+.secondary dt { font-size:12px;color:var(--muted) }
+.secondary dd { font-size:15px;font-weight:600 }
+.geo summary { font-size:13px }
+.cases { font-size:13px;line-height:1.65;overflow-wrap:anywhere }
+.case summary small { display:block;font-size:12px;color:var(--muted);font-weight:400;margin:5px 0 }
+.cases .task { display:block;margin-bottom:6px;font-weight:600 }
+.cases a { color:var(--accent) }
+.cases .case dl { display:block }
+.cases .case dd { margin:0 }
+.case dt { font-weight:600 }
+.cases .low,section[data-rankings] button.low { border-radius:6px;background:#fff3dc;color:#904a09;font-family:inherit;font-size:12px;line-height:1.6;font-weight:600;padding:3px 8px;white-space:nowrap;margin-left:6px }
+section[data-rankings] button.low:hover { background:#ffe6b4 }
+section[data-rankings] button.low[aria-pressed=true] { color:var(--accent);background:var(--wash) }
+@media(max-width:1180px){
+ .signals { grid-template-columns:repeat(2,minmax(0,1fr)) }
+ .week { grid-column:1/-1 }
+ .lanes { grid-template-columns:repeat(2,minmax(0,1fr));column-gap:40px }
+}
+@media(max-width:790px) {
+ .signals,.lanes { grid-template-columns:minmax(0,1fr) }
+ .signals>section { padding:16px }
  .filters { gap:10px }
  .list li { gap:7px }
  .case dl div { grid-template-columns:1fr; gap:2px }
  .signals .filters button { font-size:12px }
- .metrics dd { font-size:21px }
 }

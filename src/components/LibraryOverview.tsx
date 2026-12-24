@@ -14,7 +14,7 @@ import ot from "./OrganicTraffic.module.css";
 import { PageHeader } from "./PageHeader";
 import Link from "./AppLink";
 import s from "./LibraryOverview.module.css";
-import {loopLabels as l} from "@/lib/loop-labels";
+import m from "./OverviewSignals.module.css";
 import {OverviewRankings} from "./OverviewRankings";
 import {OverviewSignals} from "./OverviewSignals";
 import {planHref} from "./EditorialMarker";
@@ -251,23 +251,25 @@ function Schedule({data}:{data:OverviewReport}) {
     ["新增工具",q.tools,"已上线 / 周上限",work("tool")],
   ] as const;
   const checks = [["多语交付",q.delivery],["增长复查",q.growth],["热点验收",q.hotfix]] as const;
-  return <section className={s.channels}>
+  return <section className={s.panel+" "+m.week}>
     <div className={s.heading}>
-      <h2>{l.plan} <small>已完成 / 总数</small></h2>
+      <h2>周进度</h2>
       <Link className={s.more} href={planHref(p.start)}>查看排期 <ArrowRight size={14} aria-hidden="true"/></Link>
     </div>
-    <div className={s.lanes}>{items.map(([label,item,detail,href])=>
-      <Link key={label} prefetch={false} href={href}>
-        <span>{label}</span><strong>{fmt(item.done)}<span> / {fmt(item.total)}</span></strong>
-        <small>{detail}</small>
+    <p className={m.note}>{rangeText(p)} · 已完成 / 总数</p>
+    <div className={m.lanes}>{items.map(([label,item,detail,href])=>
+      <Link key={label} prefetch={false} href={href} title={detail}>
+        <span>{label}</span>
+        <span className={m.track} aria-hidden="true"><i style={{width:Math.min(100,item.total&&item.done?100*item.done/item.total:0)+"%"}}/></span>
+        <strong>{fmt(item.done)}<span> / {fmt(item.total)}</span></strong>
+
       </Link>)}</div>
-    <div className={s.checks}>
+    <details className={m.more}><summary>验收与复查</summary><div className={s.checks}>
       {checks.map(([name,item])=>item.total>0 && <span key={name}>{name} {item.done}/{item.total}</span>)}
       {q.ctr && <span>点击率优化（{md(q.ctr.day)}）{q.ctr.done}/{q.ctr.total}</span>}
       {q.checkedAt && <span>博客核验 {new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",month:"2-digit",day:"2-digit",
         hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(q.checkedAt))} 北京时间</span>}
-    </div>
-    {data.research && <BrowserResearch report={data.research}/>}
+    </div></details>
   </section>;
 }
 
@@ -276,10 +278,13 @@ function Summary({ data }: { data: OverviewReport }) {
   return <>
     {data.unavailable.length > 0 && <p role="alert">{data.unavailable.join(" · ")} 读取失败，请重试。</p>}
     {p.closed < p.start && <p role="status">该周还没有完整统计日。</p>}
-    <Schedule data={data}/>
-    {data.signals&&<OverviewSignals data={data.signals}/>}
+    <div className={m.signals}>
+      <Schedule data={data}/>
+      {data.signals&&<OverviewSignals data={data.signals}/>}
+    </div>
+    {data.research&&<BrowserResearch report={data.research}/>}
     <ClusterSummary week={p.start} primary={data}/>
-    <div className={s.layout}><Traffic data={data} /><OverviewRankings latestEnd={data.rolling?.range.end}/></div>
+    <div className={s.layout}><Traffic data={data} /><OverviewRankings signals={data.signals} latestEnd={data.rolling?.range.end}/></div>
 
   </>;
 }

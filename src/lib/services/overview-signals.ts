@@ -1,7 +1,7 @@
 import { prisma } from "../prisma";
 import { shiftDay } from "../seo-date-range";
 import { seoLoopStoredSchema } from "../seo-loop";
-import { readSignal } from "./seo-signals";
+import { readSignal,ctrTasks } from "./seo-signals";
 import { signalSchema } from "../seo-signals";
 
 export async function overviewSources(day:string){
@@ -36,6 +36,8 @@ export async function overviewSources(day:string){
       });
     })
   ]);
-  return {ahrefs:ahrefs?.report.channel==="ahrefs"?ahrefs.report:null,ctr:ctr?.report.channel==="ctr"?ctr.report:null,
+  const report=ctr?.report.channel==="ctr"?ctr.report:null;
+  const tasks=report?await optional("低点击任务",()=>ctrTasks(report)):[];
+  return {ahrefs:ahrefs?.report.channel==="ahrefs"?ahrefs.report:null,ctr:report,tasks:tasks??[],
     topics:topics??[],loops:loops??[],missing};
 }

@@ -4,7 +4,7 @@ import { authenticateImportToken } from "@/lib/services/import-tokens";
 import { readBatch,saveBatch } from "@/lib/services/seo-batch";
 import { readArgs,saveArgs } from "@/lib/seo-batch";
 import { readSignalArgs,saveSignalArgs } from "@/lib/seo-signals";
-import { readSignal,saveSignal } from "@/lib/services/seo-signals";
+import { readSignal,saveSignal,ctrTasks } from "@/lib/services/seo-signals";
 
 export const dynamic="force-dynamic";
 export const runtime="nodejs";
@@ -16,7 +16,7 @@ const tools=[
    inputSchema:z.toJSONSchema(saveArgs),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
   {name:"seo_signals_read",description:"Read a dated Flatkey Ahrefs snapshot, industry leads or Top 10 CTR research by channel.",
    inputSchema:z.toJSONSchema(readSignalArgs),annotations:{readOnlyHint:true}},
-  {name:"seo_signals_record",description:"Append a versioned overview observation. Never changes orders, published content or delivery totals.",
+  {name:"seo_signals_record",description:"Append an overview observation. CTR scans also create or resume growth reviews by landing page. No publication or delivery credit.",
    inputSchema:z.toJSONSchema(saveSignalArgs),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}}
 ];
 const respond=(v:unknown,status=200)=>Response.json(v,{status,headers:workflowHeaders});
@@ -47,7 +47,8 @@ export async function POST(req:Request){
       if(params?.name==="seo_batch_read")value={record:await readBatch(readArgs.parse(params.arguments).day)};
       else if(params?.name==="seo_signals_read"){
         const args=readSignalArgs.parse(params.arguments);
-        value={record:await readSignal(args.day,args.channel)};
+        const record=await readSignal(args.day,args.channel);
+        value={record,...(record?.report.channel==="ctr"?{tasks:await ctrTasks(record.report)}:{})};
       }else {
         if(process.env.VERCEL_ENV!=="production"||!process.env.DATABASE_URL||process.env.SEO_PLATFORM_SNAPSHOT_DIR)throw Error("production_only");
         value=params?.name==="seo_signals_record"?await saveSignal(params.arguments):await saveBatch(params?.arguments);
