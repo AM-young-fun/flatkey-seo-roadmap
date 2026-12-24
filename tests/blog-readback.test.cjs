@@ -78,7 +78,9 @@ test("weekly progress counts the original order once with CMS evidence, a platfo
  assert.deepEqual(progress({publications:[publication]},null).refresh,{done:1,total:1});
  assert.equal(progress({},altered({sourceHash:"a".repeat(64)})).refresh.done,0);
  assert.equal(progress({publications:[{...publication,status:"failed"}]},altered({query:"other"})).refresh.done,0);
- assert.deepEqual(progress({flatkeyWeeks:[{...week,slots:[{...slot,gpuDeferred:true}]}]}).refresh,{done:0,total:0});
+ // A verified production readback still counts when the original slot was
+ // capacity-deferred. The deferred slot remains outside the active denominator.
+ assert.deepEqual(progress({flatkeyWeeks:[{...week,slots:[{...slot,gpuDeferred:true}]}]}).refresh,{done:1,total:0});
  assert.deepEqual(progress({flatkeyWeeks:[{...week,slots:[slot]}]}).refresh,{done:1,total:1});
  assert.deepEqual(progress({},null).refresh,{done:null,total:1});
  assert.deepEqual(progress().links,{done:0,total:2});

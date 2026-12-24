@@ -10,6 +10,11 @@ type Snapshot = Pick<ReviewSnapshot,"flatkeyWeeks"|"tasks"|"publications"|"histo
 type Progress = { done:number|null; total:number|null };
 const empty = ():Progress => ({done:null,total:null});
 const zero = () => ({done:0,total:0});
+const blogLocale = {
+  "en-US": {market:"US",language:"en"},
+  "es-ES": {market:"ES",language:"es"},
+  "pt-BR": {market:"BR",language:"pt"},
+} as const;
 
 export type TaskChannel = "regular"|"trending"|"rapid_hotspot"|"refresh"|"models"|"tool";
 
@@ -30,6 +35,20 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
   const receipts = [...releases,...history];
   const blogs = {regular:zero(),trending:zero(),rapid:zero(),refresh:zero()};
   const seen = new Set<string>(), urls = new Set<string>();
+  // A deferred slot remains outside the scheduled denominator, but a matching
+  // verified CMS readback still contributes to the completed count. Capacity
+  // deferral describes when work was scheduled, not whether delivered work is
+  // real.
+  const deferredReadbacks = new Set((knowledge?.blogReadback?.rows??[]).flatMap(r=>{
+    const date = seoToday(new Date(r.kind==="new"?r.firstPublished:r.version));
+    if(date<range.start || date>range.end)return [];
+    const matches = (week?.slots??[]).filter(s=>s.gpuDeferred && s.order?.id===r.orderId && s.order.sourceHash===r.sourceHash &&
+      s.date===r.planned && s.kind===r.kind && s.country===blogLocale[r.locale].market &&
+      s.language===r.locale && s.order.country===blogLocale[r.locale].market &&
+      s.order.pageUrl===r.url && s.order.keyword===r.query &&
+      s.order.queryLanguage?.split("-")[0]===blogLocale[r.locale].language);
+    return matches.length===1 ? [r.orderId] : [];
+  }));
   if(week?.agendaVersion) for(const slot of week.slots) {
     const order = slot.order, id = slot.taskId || order?.taskId;
     const task = id ? tasks.get(id) : undefined;
@@ -56,6 +75,19 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
     assignments.set(key,{channel:type,done});
     lane.total++;
     if(done && url && !urls.has(url)) { lane.done++; urls.add(url); }
+  }
+  for(const key of deferredReadbacks) {
+    const slot = week?.slots.find(s=>s.gpuDeferred && (s.order?.id===key || s.taskId===key));
+    const order = slot?.order;
+    if(!slot || !order || seen.has(key))continue;
+    const kind = channel(order) as string;
+    const type = slot.kind==="refresh" ? "refresh" : kind==="regular" ? "regular" :
+      kind==="planned_hotspot" || kind==="planned_model_series" || kind==="extra" ? "trending" :
+      kind==="rapid_hotspot" ? "rapid_hotspot" : null;
+    if(!type)continue;
+    const lane=blogs[type==="rapid_hotspot"?"rapid":type];
+    const url=order.pageUrl;
+    if(url && !urls.has(url)) { lane.done++; urls.add(url); }
   }
   const blog = (item:ReturnType<typeof zero>):Progress => !week?.agendaVersion ? empty() :
     {total:item.total,done:range.start>today || (!knowledge?.blogReadback && !item.done && item.total) ? null : item.done};
