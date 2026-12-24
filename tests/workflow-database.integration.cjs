@@ -112,19 +112,33 @@ test("actual notification ledger rejects concurrent send and any retry after unk
  await assert.rejects(claimDigest(report.id, "fourth", testNow), /当天该类报告已发送/);
 });
 
-test("Friday weekly and daily have separate cross-node send locks and distinct ready times", async () => {
+test("approved weekly and daily reports have separate cross-node locks and enforce their LA windows", async () => {
  process.env.SEO_UNIFIED_REPORTING_ENABLED="true";
- const base={date:"2026-11-13",publications:[],optimizations:[],observations:[],effects:[],priorities:[],issues:["Isolated fixture only"],runNotes:[],publicationCoverage:"missing",optimizationCoverage:"missing"};
- const weekly=buildSeoDigest({...base,kind:"weekly",now:new Date("2026-11-13T10:00:00+08:00")});
- const daily=buildSeoDigest({...base,kind:"daily",now:new Date("2026-11-13T18:00:00+08:00")});
- const draft=buildSeoDigest({...base,kind:"weekly",now:new Date("2026-11-13T09:59:00+08:00")});
+ const { saveReviewedSeoDigest }=require("../src/lib/services/seo-reviewed-digest.ts");
+ const { reviewedTextHash }=require("../src/lib/seo-reviewed-digest.ts");
+ const date="2026-11-20", early=new Date("2026-11-19T08:29:00Z");
+ const friday=new Date("2026-11-20T10:00:00Z");
+ const base={date,publications:[],optimizations:[],observations:[],effects:[],priorities:[],issues:["Isolated fixture only"],runNotes:[],publicationCoverage:"missing",optimizationCoverage:"missing"};
+ async function review(snapshot,at) {
+  return saveReviewedSeoDigest({action:"save_reviewed",kind:"weekly",date:snapshot.date,baseReportId:snapshot.id,
+   baseReportHash:snapshot.hash,reportPeriod:snapshot.reportPeriod,text:snapshot.text,textSha256:reviewedTextHash(snapshot.text),
+   sourceEvidenceSha256:reviewedTextHash(JSON.stringify(snapshot.reportPeriod)),approvedAt:at.toISOString()},at);
+ }
+ const weekly=buildSeoDigest({...base,kind:"weekly",now:friday});
+ const daily=buildSeoDigest({...base,kind:"daily",now:friday});
+ const draft=buildSeoDigest({...base,date:"2026-11-19",kind:"weekly",now:early});
  await Promise.all([weekly,daily,draft].map(saveSeoDigest));
- await prisma.seoDigestDelivery.deleteMany({where:{id:{in:["seo-digest-delivery:weekly:2026-11-13","seo-digest-delivery:daily:2026-11-13"]}}});
- await assert.rejects(claimDigest(draft.id,"early",new Date("2026-11-13T09:59:00+08:00")),/10:00/);
- const a=await claimDigest(weekly.id,"weekly",new Date("2026-11-13T10:00:00+08:00"));
- const b=await claimDigest(daily.id,"daily",new Date("2026-11-13T18:00:00+08:00"));
- assert.notEqual(a.id,b.id);assert.equal(a.id,"seo-digest-delivery:weekly:2026-11-13");assert.equal(b.id,"seo-digest-delivery:daily:2026-11-13");
- await assert.rejects(claimDigest(weekly.id,"duplicate",new Date("2026-11-13T10:00:00+08:00")),/禁止重复发送/);
+ const ids=["seo-digest-delivery:weekly:"+date,"seo-digest-delivery:daily:"+date,"seo-digest-delivery:weekly:"+draft.date];
+ await prisma.seoDigestDelivery.deleteMany({where:{id:{in:ids}}});
+ await assert.rejects(claimDigest(weekly.id,"unreviewed",friday),/先批准/);
+ const preliminary=await review(draft,early);
+ await assert.rejects(claimDigest(preliminary.id,"early",early),/00:30/);
+ assert.equal(await prisma.seoDigestDelivery.count({where:{id:{in:ids}}}),0);
+ const reviewed=await review(weekly,friday);
+ assert.notEqual(reviewed.readyAfter,daily.readyAfter);
+ const [a,b]=await Promise.all([claimDigest(reviewed.id,"weekly",friday),claimDigest(daily.id,"daily",friday)]);
+ assert.notEqual(a.id,b.id);assert.equal(a.id,ids[0]);assert.equal(b.id,ids[1]);
+ await assert.rejects(claimDigest(reviewed.id,"duplicate",friday),/禁止重复发送/);
 });
 
 test("PostgreSQL serializes human decisions, duplicate publishing and withdrawal after preflight", async () => {
@@ -132,7 +146,39 @@ test("PostgreSQL serializes human decisions, duplicate publishing and withdrawal
  const { checkWorkflowApprovalRequest } = require("../src/lib/services/seo-workflow.ts");
  const id="approval-db-"+nonce, taskId="approval-task-"+nonce, pageUrl="https://flatkey.ai/blog/approval-"+nonce;
  const task={id:taskId,weekStart,title:"数据库版本审核测试",brief:require("./fixtures/chinese-task-brief.cjs")(evidence),siteDomain:"flatkey.ai",kind:"blog",country:"US",language:"en",business:"API",pageType:"blog",keyword:"model api approval "+nonce,pageUrl,owner:"test",dueAt:stamp,status:"review_pending",dependencies:[],evidence,nextAction:"核对准确稿件版本",contentVersion:"v1",acceptanceCriteria:["核对精确版本"],research:{volume:10,kd:10,businessValue:3,exceptionReason:null,intent:"model API",observedAt:stamp,evidence},approval:null,source:"automation"};
- await saveWorkflowMutation({requestId:taskId,action:"save_task",expectedVersion:0,record:task},"collector");
+ // Use the same human-reviewed tutorial path as workflow-approval.test.cjs.
+ // A regular CMS blog must not be sent through this approval workflow.
+ const { approvalItemNeedsHuman }=require("../src/lib/seo-workflow.ts");
+ assert.equal(approvalItemNeedsHuman({taskId,pageUrl},[task]),false);
+ task.pageType="tutorial";
+ assert.equal(approvalItemNeedsHuman({taskId,pageUrl},[task]),true);
+ const save=(expectedVersion=0)=>saveWorkflowMutation({requestId:taskId,action:"save_task",expectedVersion,record:task},"collector");
+ await assert.rejects(save(),{code:"growth_target_identity_required"});
+ task.keywordId="db-keyword-"+nonce;
+ task.topicId="db-topic-"+nonce;
+ await assert.rejects(save(),{code:"growth_research_incomplete"});
+ const serpResults=Array.from({length:10},(_,index)=>"https://example.org/local-review/"+index);
+ const quality=Object.fromEntries(["intent","keywordsAndAlt","experience","links","behavior","algorithmAndManual","eeat"]
+  .map(name=>[name,"Isolated integration check for "+name]));
+ task.researchReview={country:task.country,language:task.language,keyword:task.keyword,reviewedAt:stamp,serpResults,
+  openedResults:serpResults.slice(0,5),duplicateTaskIds:[],duplicateCheckedAt:stamp,quality,evidence};
+ await assert.rejects(save(),{code:"quarter_content_membership_required"});
+ // The original fixture represents an already committed order. Check that a new order
+ // fails first, then exercise the continuation under its actual stored version.
+ const original=await saveWorkflowMutation({requestId:taskId+"-research",action:"save_task",expectedVersion:0,
+  record:{...task,status:"researching",contentVersion:null}},"collector");
+ const planId="existing-"+nonce;
+ await prisma.seoWorkflowRecord.create({data:{kind:"plan",key:"plan:"+planId,recordId:planId,weekStart,version:1,status:"scheduled",
+  payload:{id:planId,weekStart,status:"scheduled",version:1,taskIds:[taskId],committedTaskIds:[taskId]}}});
+ await assert.rejects(save(original.record.version),{code:"growth_target_membership"});
+ // Exercise an existing formal direction in the isolated database only.
+ await prisma.seoSite.upsert({where:{domain:task.siteDomain},create:{domain:task.siteDomain,name:"fixture"},update:{}});
+ await prisma.topic.create({data:{id:task.topicId,text:"API pricing research "+nonce,type:"MAIN",createdAt:new Date("2026-11-01T00:00:00Z")}});
+ await prisma.siteTopic.create({data:{siteDomain:task.siteDomain,topicId:task.topicId}});
+ await prisma.keyword.create({data:{id:task.keywordId,text:task.keyword}});
+ await prisma.siteKeyword.create({data:{siteDomain:task.siteDomain,keywordId:task.keywordId,topicId:task.topicId,pool:"FORMAL"}});
+ const resumed=await save(original.record.version);
+ assert.equal(resumed.record.version,original.record.version+1);
  const item={id:"en",taskId,operation:"new",pageUrl,language:"en",contentVersion:"v1",baseContentVersion:null,changeSummary:"Full new page",beforeSummary:null,afterSummary:"Reviewed full page",draftUrl:null,previewUrl:"https://staging-website.flatkey.ai/review",previewContentVersion:"v1",reviewContent:"Full isolated test draft",reviewFormat:"text",beforeContent:null,evidence:[...evidence,{label:"Desktop screenshot",url:"https://staging-website.flatkey.ai/review.jpg",observedAt:"2026-11-10T06:00:00Z"},{label:"Mobile screenshot",url:"https://staging-website.flatkey.ai/mobile.jpg",observedAt:"2026-11-10T06:00:00Z"}]};
  const pending={id,weekStart,siteDomain:"flatkey.ai",title:"Two exact pages",requestedBy:"fixture",submittedAt:stamp,status:"pending",items:[item,{...item,id:"ja",language:"ja",pageUrl:pageUrl+"-ja",contentVersion:"v1-ja",previewContentVersion:"v1-ja"}],decisions:[],supersedesApprovalIds:[],evidence};
  await saveWorkflowMutation({requestId:id+"-submit",action:"save_approval",expectedVersion:0,record:pending},"collector");
