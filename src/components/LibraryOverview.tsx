@@ -220,7 +220,6 @@ function Schedule({data}:{data:OverviewReport}) {
     ["废弃页面回收",q.retirement,"410 生效 / 清单"+(q.retirementDay?" · "+md(q.retirementDay):""),"/retirements?tab=410"],
     ["新增工具",q.tools,"已上线 / 周上限",work("tool")],
   ] as const;
-  const checks = [["多语交付",q.delivery],["增长复查",q.growth],["热点验收",q.hotfix]] as const;
   return <section className={s.panel+" "+m.week}>
     <div className={s.heading}>
       <h2>周进度</h2>
@@ -234,12 +233,6 @@ function Schedule({data}:{data:OverviewReport}) {
         <strong>{fmt(item.done)}<span> / {fmt(item.total)}</span></strong>
 
       </Link>)}</div>
-    <details className={m.more}><summary>验收与复查</summary><div className={s.checks}>
-      {checks.map(([name,item])=>item.total>0 && <span key={name}>{name} {item.done}/{item.total}</span>)}
-      {q.ctr && <span>点击率优化（{md(q.ctr.day)}）{q.ctr.done}/{q.ctr.total}</span>}
-      {q.checkedAt && <span>博客核验 {new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",month:"2-digit",day:"2-digit",
-        hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(q.checkedAt))} 北京时间</span>}
-    </div></details>
   </section>;
 }
 
