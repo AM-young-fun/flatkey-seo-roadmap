@@ -46,7 +46,7 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
       s.date===r.planned && s.kind===r.kind && s.country===blogLocale[r.locale].market &&
       s.language===r.locale && s.order.country===blogLocale[r.locale].market &&
       s.order.pageUrl===r.url && s.order.keyword===r.query &&
-      s.order.queryLanguage?.split("-")[0]===blogLocale[r.locale].language);
+      (!s.order.queryLanguage || s.order.queryLanguage==="unknown" || s.order.queryLanguage.split("-")[0]===blogLocale[r.locale].language));
     return matches.length===1 ? [r.orderId] : [];
   }));
   if(week?.agendaVersion) for(const slot of week.slots) {
