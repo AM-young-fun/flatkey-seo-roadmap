@@ -149,6 +149,8 @@ const gscRange=z.strictObject({...capture,days:z.array(z.strictObject({date,clic
   .refine(v=>v.clicks<=v.impressions)).length(7)});
 const laDate=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
 const gaKey=(r:z.infer<typeof gaDay>)=>[r.site,r.start,r.end,r.kind].join("/");
+const fridayOf=(end:string)=>offset(end,-((new Date(end).getUTCDay()+2)%7));
+const sessionUser=(kind:z.infer<typeof gaDay>["kind"])=>kind==="users"||kind==="registeredUsers";
 const landingPath=z.string().max(220).regex(/^\/(?:(?:en|es|pt|ja|ko|de|fr|ru|zh|id|vi)(?:\/|$))?(?:(?:blog|tools|prompts|models|compute|pricing|providers|docs|collections|compare|use-cases|error-library|rankings)(?:\/[a-z0-9_-]+){0,3}|[a-z0-9-]+-api)?$/)
   .refine(v=>!/(?:[0-9]{9,}|[0-9a-f]{20,}|[a-z0-9]{32,}|(?:sk|pk|fk-ak)-[\w-]{8,}|\/\/(?:.|$)|\/(?:user|users|oauth|private|token|account|dashboard|session|profile|reset|invite|checkout|password|callback|workspace|settings|logout)(?:\/|$))/.test(v));
 const landingRows=z.strictObject({...capture,rows:count.positive(),sessions:count,visibleSum:count,
@@ -158,7 +160,7 @@ const landingRows=z.strictObject({...capture,rows:count.positive(),sessions:coun
 const overview=z.strictObject({...base,channel:z.literal("overview"),status:z.literal("preliminary"),cutoff:date,
   gsc:z.array(gscDay).length(6),ga4:z.array(gaDay).max(32),week:gscRange.nullable(),landing:landingRows.optional()}).refine(r=>{
   const all=[...r.gsc,...r.ga4,...(r.week?[r.week]:[]),...(r.landing?[r.landing]:[])];
-  const end=r.cutoff,prior=offset(end,-7),start=offset(end,-((new Date(end).getUTCDay()+2)%7));
+  const end=r.cutoff,prior=offset(end,-7);
   const main=r.gsc.find(x=>x.site==="flatkey.ai"),last=r.week?.days.at(-1);
   if(offset(laDate.format(new Date(r.observedAt)),-1)!==end ||
      !all.every(x=>Date.parse(x.at)<=Date.parse(r.observedAt)&&laDate.format(new Date(x.at))>end)||
@@ -183,8 +185,11 @@ const overview=z.strictObject({...base,channel:z.literal("overview"),status:z.li
     const reg=x.kind==="registrations"||x.kind==="organicRegistrations";
     if(x.site!=="flatkey.ai" && !(x.kind==="organicSessions"&&x.start===end&&x.end===end))return false;
     if(![end,prior].includes(x.end))return false;
-    if(reg ? x.start!==offset(start,x.end===end?0:-7) :
-      x.start!==offset(x.end,-6)&&!(session&&x.start===end&&x.end===end))return false;
+    const matched=x.start===fridayOf(x.end);
+    // Rolling seven-day performance and Friday-to-cutoff evidence may coincide.
+    // A single native export serves both when they have exactly the same dates.
+    if(reg ? !matched : x.start!==offset(x.end,-6)&&!(session&&x.start===end&&x.end===end)
+        &&!(sessionUser(x.kind)&&matched&&x.freshness!=="intraday"))return false;
     const bound={organicSessions:"totalSessions",organicRegistrations:"registrations",registeredUsers:"users"} as Record<string,string>;
     const other=r.ga4.find(y=>y.site===x.site&&y.start===x.start&&y.end===x.end&&y.kind===bound[x.kind]);
     return x.value===null||other?.value==null||x.value<=other.value;
@@ -212,6 +217,18 @@ function retainOverview(old:BrowserOverview,next:BrowserOverview){
      old.ga4.some(x=>{const y=next.ga4.find(v=>gaKey(v)===gaKey(x));
        return !retains(x,y)||(x.value!==null&&y?.value==null);}))throw Error("source_conflict");
 }
+function sessionPeriods(report:BrowserOverview) {
+  const rows=report.ga4.filter(x=>x.site==="flatkey.ai"&&sessionUser(x.kind)&&x.start===fridayOf(x.end)
+    &&x.freshness!=="intraday");
+  if(!rows.length)return null;
+  return [report.cutoff,offset(report.cutoff,-7)].map(end=>{
+    const start=fridayOf(end);
+    const value=(kind:"users"|"registeredUsers")=>rows.find(x=>x.start===start&&x.end===end&&x.kind===kind)?.value??null;
+    const users=value("users"),registrations=value("registeredUsers");
+    const rate=users!==null&&users>0&&registrations!==null?registrations/users:null;
+    return {start,end,users,registrations,rate};
+  });
+}
 export function overviewForDisplay(record:SignalRecord|null,closed:string){
   const r=record?.report;
   if(r?.channel!=="overview"||r.cutoff!==closed)return null;
@@ -220,7 +237,7 @@ export function overviewForDisplay(record:SignalRecord|null,closed:string){
     gsc:r.gsc.map(({site,clicks,impressions,position})=>({site,clicks,impressions,position})),
     ga4:r.ga4.map(({site,start,end,kind,value,freshness})=>({site,start,end,kind,value,freshness})),
     landing:r.landing?{items:r.landing.items,rows:r.landing.rows,sessions:r.landing.sessions,visibleSum:r.landing.visibleSum}:null,
-    week:r.week?.days??null};
+    sessionPeriods:sessionPeriods(r),week:r.week?.days??null};
 }
 export type BrowserOverviewView=NonNullable<ReturnType<typeof overviewForDisplay>>;
 

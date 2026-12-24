@@ -50,8 +50,19 @@ export function BrowserTraffic({report}: {report:BrowserOverviewView}) {
     {first?.value!=null&&organic!=null&&<p className={ot.note}>
       Flatkey · {md(first.start)} – {md(end)} · 全部注册 {fmt(first.value)} · 首次来自自然搜索的注册人数 {fmt(organic)}
     </p>}
+    {report.sessionPeriods&&<div className={ot.section}>
+      <div className={s.heading}><h3>自然搜索访客注册率</h3><span className={s.sub}>GA4 · 按会话来源统计</span></div>
+      <table className={ot.pages} aria-label="自然搜索访客注册率" style={{overflowWrap:"anywhere",fontVariantNumeric:"tabular-nums"}}>
+        <thead><tr><th scope="col" style={{width:"36%"}}>洛杉矶时间</th><th scope="col">去重访客</th><th scope="col">注册人数</th><th scope="col">注册率</th></tr></thead>
+        <tbody>{report.sessionPeriods.map(p=><tr key={p.end}>
+          <th scope="row"><time dateTime={p.start}>{md(p.start)}</time>{p.start!==p.end&&<> – <time dateTime={p.end}>{md(p.end)}</time></>}</th>
+          <td>{fmt(p.users)}</td><td>{fmt(p.registrations)}</td><td>{p.rate===null?"—":(100*p.rate).toFixed(2)+"%"}</td>
+        </tr>)}</tbody>
+      </table>
+      <p className={ot.note}>每段日期内的访客和注册人数均已去重。注册率为注册人数除以访客人数。数据不足时显示「—」。</p>
+    </div>}
     {users!=null&&<div className={ot.section}>
-      <div className={s.heading}><h3>自然搜索带来的注册和付费</h3><span className={s.sub}>GA4 · 按会话来源统计</span></div>
+      <div className={s.heading}><h3>自然搜索带来的注册和付费</h3><span className={s.sub}>GA4 · {md(start)} – {md(end)} · 按会话来源统计</span></div>
       <dl className={ot.metrics}>{conversions.map(([label,v])=><div key={label}><dt>{label}</dt><dd>{v}</dd></div>)}</dl>
       <p className={ot.note}>访客与注册人数按同一七天区间去重。付费统计包含路由服务，购买事件按触发次数计。</p>
     </div>}
