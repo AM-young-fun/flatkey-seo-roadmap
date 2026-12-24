@@ -223,3 +223,11 @@
   .historyTitle b { font-size:12px; }
   .axis { margin-left:28px; }
 }
+
+.scope a { color:var(--accent); font-weight:500; }
+.filters select { border:1px solid #dce0ed; border-radius:7px; background:white; color:var(--ink); padding:7px; font:inherit; }
+.rankSources { flex-wrap:wrap; max-width:100%; }
+@media(max-width:640px) {
+  .rankSources button { padding:5px 6px; font-size:12px; }
+  .heading:has(.rankSources) { flex-wrap:wrap; }
+}

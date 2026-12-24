@@ -14,7 +14,7 @@ export function keywordCyclePlan(now = new Date(), periodKey?: string, purpose: 
   const regions = historical ? REGION_CODES : discoveryMarkets.map(([country]) => country);
   const jobs = [SERP_COLLECTION_SITE].flatMap(targetDomain => regions.map(region => {
     const requestId = `discovery-${period.key}-${targetDomain.replace(/\./g, "-")}-${region}`;
-    return { requestId, targetDomain, region, limit, task: buildRankedKeywordsTask(limit, requestId, { targetDomain, region }) };
+    return { requestId, targetDomain, region, limit, task: buildRankedKeywordsTask(limit, requestId, { targetDomain, region, includeOwnBrand: period.key >= "2026-12-29" }) };
   }));
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(now);
   return { period, jobs, maxDiscoveryCostMicros: quoteForLimit(limit).maxCostMicros * jobs.length,

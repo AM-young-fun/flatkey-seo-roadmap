@@ -43,7 +43,7 @@ const oldRank={site:'flatkey.ai',keyword:'gpu rental',country:'JP',language:'ja'
 test("December 15 retains the old multi-country observations without charging them",()=>{
  const m=single(input({ranks:[oldRank,{...oldRank,source:"database",country:"BR",language:"pt-BR"}]}));
  assert.deepEqual(m.queries.map(x=>x.country),["US"]);
- assert.equal(m.maxCostMicros,6000);assert.equal(m.held.length,2);
+ assert.equal(m.maxCostMicros,9000);assert.equal(m.held.length,2);
  assert(m.pageEvidence.some(x=>x.source.startsWith("historical-serp:")));
  assertGrowthCollectionManifest(m);
  const {collectionHash,assertGrowthCollectionLivePages}=require('../src/lib/growth-collection.ts');
@@ -141,4 +141,54 @@ test('explicit original-language and country conflicts remain vetoes on the exac
  assert.ok(m.pageEvidence.some(e=>e.country==='US'&&e.primaryConflict&&!e.primarySource));
  const market=single(input({ranks:[oldRank]}));
  assert.ok(market.pageEvidence.some(e=>e.country==='JP'&&e.primaryConflict&&!e.primarySource));
+});
+
+test("reviewed page evidence restores a real published keyword with the original market without borrowing a ranking URL",()=>{
+ const currentInput=input({memberships:[member({marketAssignment:null})],ranks:[{site:"flatkey.ai",keyword:"gpu rental",keywordId:"k",country:"US",language:"en",rank:11,url,source:"serp",checkedAt:"2026-10-01T00:00:00Z",exact:true,complete:true,evidenceId:"old-serp"}]});
+ const currentWs=buildGrowthWorkspace(currentInput);
+ const current=publishedCollectionTargets(currentInput,currentWs,[
+  {siteDomain:"flatkey.ai",sourceId:"page_audit",rowKey:"keyword:k",snapshot:{verdict:"VERIFIED",pageUrl:url,checkedAt:"2026-10-01T00:00:00Z",httpStatus:200}}
+ ],[]);
+ const {restoreReviewedCollection}=require("../src/lib/growth-published-collection.ts");
+ const restored=restoreReviewedCollection(current,[{
+  targetId:"flatkey.ai:gpu%20rental:US:en",keywordId:"k",site:"flatkey.ai",keyword:"gpu rental",country:"US",language:"en",
+  url,source:"page-audit:flatkey.ai:archived-membership:k",reviewedPrimaryHash:"453dafced8c62de5b385c8786a43a959e5f0a0237b041c97196fd7e6b72421eb"
+ }],currentInput);
+ const m=buildGrowthCollectionManifest({...currentWs,publishedCollection:restored},"2026-12-15",{revision:18,connectionVersion:3},new Date("2026-12-22T03:00:00Z"));
+ assert.equal(m.queries.length,1);
+ assert.equal(m.queries[0].country,"US");
+ assert.deepEqual(m.targets[0].publishedUrls,[url]);
+ assert.equal(m.queries[0].device,"desktop");
+});
+test("new single-market manifests retain relevant brand terms and hold confirmed unrelated words",()=>{
+ const branded=single(input({memberships:[member({keyword:"flatkey api"})]}));
+ assert.equal(branded.queries.length,1);
+ const unrelated=single(input({memberships:[member({keyword:"ai invoice reconciliation"})]}));
+ assert.equal(unrelated.queries.length,0);
+ assert.equal(unrelated.held[0].reason,"business_unrelated");
+});
+
+test("a historical search observation also needs an independent retained blog assignment and the published URL",()=>{
+ const {originalBlogAssignment,restoreReviewedCollection,originalSupplementHash}=require('../src/lib/growth-published-collection.ts');
+ const {growthTargetId}=require('../src/lib/growth-workspace.ts');
+ const keyword="sovereign ai infrastructure providers",site="flatkey.ai",page= "https://flatkey.ai/blog/sovereign-ai-infrastructure";
+ const row={keyword,keywordId:null,country:"US",language:"en",site,source:"verified-serp:fixture",url:page,
+   targetId:growthTargetId(site,keyword,"US","en"),reviewedPrimaryHash:originalSupplementHash};
+ assert.equal(originalBlogAssignment({...row,keyword:"labarna ai sovereign ai infrastructure company"}),null);
+ assert.equal(originalBlogAssignment({...row,url:page+"-different"}),null);
+ assert.equal(originalBlogAssignment({...row,country:"ES"}),null);
+ const proof={...row,source:originalBlogAssignment(row)};
+ assert.equal(proof.source,"published:original-blog-task:36");
+ const i=input({memberships:[],inventory:[{url:page}]}),ws=buildGrowthWorkspace(i);
+ const existing=publishedCollectionTargets(i,ws,[],[]);
+ assert.equal(restoreReviewedCollection(existing,[row],i).targets.length,0);
+ assert.equal(restoreReviewedCollection(existing,[proof],{...i,inventory:[]}).targets.length,0);
+ const restored=restoreReviewedCollection(existing,[proof],i);
+ assert.equal(restored.targets.length,1);
+ for(const device of ["desktop","mobile"]){
+   const m=buildGrowthCollectionManifest({...ws,publishedCollection:restored},"2026-12-29",{device,revision:1,connectionVersion:1},now);
+   assertGrowthCollectionManifest(m);
+   assert.deepEqual(m.queries.map(q=>q.keyword),[keyword]);assert.equal(m.targets[0].keywordId,null);
+   assert.deepEqual(m.targets[0].publishedUrls,[page]);assert.equal(m.device,device);
+ }
 });

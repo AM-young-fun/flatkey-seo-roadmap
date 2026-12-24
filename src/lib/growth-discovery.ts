@@ -11,7 +11,7 @@ export const growthDiscoveryCommandSchema=z.discriminatedUnion("action",[
   z.object({action:z.literal("claim"),id:identity,expectedVersion:version,manifestHash:z.string().regex(/^[a-f0-9]{64}$/)}).strict(),
   z.object({action:z.literal("receipt"),id:identity,expectedVersion:version,manifestHash:z.string().regex(/^[a-f0-9]{64}$/),page:z.number().int().nonnegative(),collectedAt:z.iso.datetime({offset:true}),raw:z.unknown(),rawText:z.string().max(16000000).optional()}).strict(),
 ]);
-export type GrowthDiscoveryManifest={periodKey?:string;id:string;site:string;country:string;language:string;limit:number;maxPages:number;connectionVersion:number;preparedAt:string;expiresAt:string;pages:{index:number;offset:number;runId:string;maxCostMicros:number}[];maxCostMicros:number;hash:string};
+export type GrowthDiscoveryManifest={includeOwnBrand?:true;periodKey?:string;id:string;site:string;country:string;language:string;limit:number;maxPages:number;connectionVersion:number;preparedAt:string;expiresAt:string;pages:{index:number;offset:number;runId:string;maxCostMicros:number}[];maxCostMicros:number;hash:string};
 export type GrowthDiscoveryState={id:string;version:number;manifest:GrowthDiscoveryManifest;approval:{actor:"human";hash:string;maxCostMicros:number;approvedAt:string}|null;pages:{index:number;runId:string;offset:number;status:"CLAIMED"|"SAVED"|"UNKNOWN";rawHash:string|null;returned:number|null;total:number|null;truncated:boolean|null;collectedAt:string|null;actualCostMicros:number|null}[];nextPage:number;complete:boolean;reason:string};
 export function assertDiscoveryScope(scope: { country: string; language: string }) {
   if (!allowsDiscovery(scope)) throw new GrowthCollectionError("discovery_language_scope", "新增 Labs 关键词发现只支持英语和西班牙语。其他语言的记录仅供查询与对账。", 422);
@@ -25,13 +25,18 @@ export function buildGrowthDiscoveryManifest(input:Extract<z.infer<typeof growth
     if(input.site!=="flatkey.ai"||!["US","JP","ES","BR"].includes(input.country)||input.limit!==1000||input.maxPages!==1||input.id!==`period_${input.periodKey}_${input.country}`)throw new GrowthCollectionError("discovery_period_scope","原期次仅沿Flatkey原四国、原ID、首批1000条和offset0，不扩页或换站");
   }
   const cap=quoteForLimit(input.limit).maxCostMicros,pages=Array.from({length:input.maxPages},(_,index)=>({index,offset:index*input.limit,runId:input.periodKey?`discovery-${input.periodKey}-flatkey-ai-${input.country}`:`gd-${input.id}-${index}`,maxCostMicros:cap}));
-  const content={...(input.periodKey?{periodKey:input.periodKey}:{}),id:input.id,site:input.site,country:input.country,language:input.language,limit:input.limit,maxPages:input.maxPages,connectionVersion,preparedAt:now.toISOString(),expiresAt:new Date(now.getTime()+86400000).toISOString(),pages,maxCostMicros:pages.length*cap};
+  const content={...(input.site==="flatkey.ai"&&allowsDiscovery(input)?{includeOwnBrand:true as const}:{}),...(input.periodKey?{periodKey:input.periodKey}:{}),id:input.id,site:input.site,country:input.country,language:input.language,limit:input.limit,maxPages:input.maxPages,connectionVersion,preparedAt:now.toISOString(),expiresAt:new Date(now.getTime()+86400000).toISOString(),pages,maxCostMicros:pages.length*cap};
   return{...content,hash:collectionHash(content)};
 }
 export function assertGrowthDiscoveryManifest(manifest:GrowthDiscoveryManifest){
+ if(manifest.includeOwnBrand!==undefined&&(manifest.includeOwnBrand!==true||manifest.site!=="flatkey.ai"||!allowsDiscovery(manifest)))
+   throw new GrowthCollectionError("discovery_manifest_changed","域名反查范围与清单不一致");
  if(manifest.periodKey){
   const {hash:expectedHash,...expected}=buildGrowthDiscoveryManifest(growthDiscoveryCommandSchema.parse({action:"prepare",expectedVersion:0,id:manifest.id,site:manifest.site,country:manifest.country,language:manifest.language,limit:manifest.limit,maxPages:manifest.maxPages,periodKey:manifest.periodKey}) as Extract<z.infer<typeof growthDiscoveryCommandSchema>,{action:"prepare"}>,manifest.connectionVersion,new Date(manifest.preparedAt));
   void expectedHash;
+  // Frozen earlier requests excluded own brands upstream. Replaying or
+  // completing that approval must leave the original request unchanged.
+  if(manifest.includeOwnBrand===undefined)delete expected.includeOwnBrand;
   if(collectionHash(expected)!==manifest.hash)throw new GrowthCollectionError("discovery_period_changed","原期次范围或原任务ID已变化，须重审");
  }
  const{hash,...content}=manifest;if(hash!==collectionHash(content)||manifest.pages.length!==manifest.maxPages||manifest.maxCostMicros!==manifest.maxPages*quoteForLimit(manifest.limit).maxCostMicros||manifest.pages.some((page,index)=>page.index!==index||page.offset!==index*manifest.limit||page.maxCostMicros!==quoteForLimit(manifest.limit).maxCostMicros||page.runId!==(manifest.periodKey?`discovery-${manifest.periodKey}-flatkey-ai-${manifest.country}`:`gd-${manifest.id}-${index}`)))throw new GrowthCollectionError("discovery_manifest_changed","分页清单、游标或费用已变化，须重审");}
@@ -44,5 +49,5 @@ export function approvedDiscoveryPageRequest(state:GrowthDiscoveryState,now=new 
   if(state.reason==="SHORT_PAGE"||state.reason==="TOTAL_CHANGED")throw new GrowthCollectionError("discovery_cursor_review","前页为空/短页或供应商总量变化，先复核，不自动收费续页");
   const page=state.manifest.pages[state.nextPage];if(!page)return null;
   assertDiscoveryScope(state.manifest);
-  return{page,task:buildApprovedRankedKeywordsPage(state.manifest.limit,page.runId,{site:state.manifest.site,country:state.manifest.country,language:state.manifest.language,offset:page.offset})};
+  return{page,task:buildApprovedRankedKeywordsPage(state.manifest.limit,page.runId,{site:state.manifest.site,includeOwnBrand:state.manifest.includeOwnBrand,country:state.manifest.country,language:state.manifest.language,offset:page.offset})};
 }

@@ -59,3 +59,20 @@ test('all four historical hashes remain valid while only English and Spanish can
  }
  assert.equal(total,528000);
 });
+
+test("new Flatkey domain discovery includes brand terms with no retroactive change to frozen Labs requests",()=>{
+ const {collectionHash}=require('../src/lib/growth-collection.ts');
+ const start=new Date('2026-12-31T10:01:00Z');
+ const current=buildGrowthDiscoveryManifest({...command('period_2026-12-29_US'),periodKey:'2026-12-29',maxPages:1},1,start);
+ const request=manifest=>approvedDiscoveryPageRequest({manifest,approval:{actor:'human',hash:manifest.hash,maxCostMicros:manifest.maxCostMicros},
+   pages:[],nextPage:0,complete:false,reason:'APPROVED'},start).task;
+ const task=request(current);
+ assert.equal(current.includeOwnBrand,true);
+ assert.deepEqual(task.filters,[["ranked_serp_element.serp_item.type","=","organic"],"and",["ranked_serp_element.serp_item.rank_group","<=",100]]);
+ const {hash:_hash,includeOwnBrand:_scope,...legacy}=current;
+ const original={...legacy,hash:collectionHash(legacy)};
+ assert.ok(request(original).filters.some(f=>Array.isArray(f)&&f[1]==='not_regex'));
+ assert.throws(()=>request({...original,includeOwnBrand:true}));
+ const other=buildGrowthDiscoveryManifest({...command(),site:"rackrate.org"},1,start);
+ assert.ok(request(other).filters.some(f=>Array.isArray(f)&&f[1]==='not_regex'));
+});

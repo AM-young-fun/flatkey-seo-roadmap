@@ -1,11 +1,12 @@
 import type { ApprovedWeeklyKeywordCapture } from "./approved-weekly-keyword-capture";
 import type { HistoricalLanguagePeriodAudit } from "./ranking-language-history";
-import { bestPositions, type RankingSnapshot } from "./ranking-overview";
+import { bestPositions, eligibleRankingKeyword, type RankingSnapshot } from "./ranking-overview";
 import { shiftDay } from "./seo-date-range";
 
 export type RankingPeriod = {
   periodKey: string;
   serp: RankingSnapshot | null;
+  mobile: RankingSnapshot | null;
   database: RankingSnapshot | null;
 };
 export type RankingTimeline = {
@@ -27,9 +28,10 @@ export function archivedSnapshot(period: HistoricalLanguagePeriodAudit): Ranking
   const ranked = bestPositions(period.words.flatMap(({ disposition, selected: row }) =>
     disposition === "ranked" && row?.site === "flatkey.ai" && row.checkedAt && row.rank !== null && row.url
       ? [{ keyword: row.keyword, country: row.country, rank: row.rank, url: row.url, checkedAt: row.checkedAt }] : []));
-  const outside = period.words.filter(w => w.disposition === "outside100").length;
+  const excluded = period.words.filter(w => w.disposition !== "owned_brand" && w.keyword && !eligibleRankingKeyword(w.keyword)).length;
+  const outside = period.words.filter(w => w.disposition === "outside100" && (!w.keyword || eligibleRankingKeyword(w.keyword))).length;
   return { ranked, collectedAt, basis: "native", markets: [...new Set(period.rawRuns.map(r => r.country))].sort(),
-    outside, unconfirmed: period.uniqueWords - period.excludedBrandWords - ranked.length - outside, complete: true };
+    outside, unconfirmed: period.uniqueWords - period.excludedBrandWords - excluded - ranked.length - outside, complete: true };
 }
 
 export function approvedSnapshot(capture: ApprovedWeeklyKeywordCapture | null): RankingSnapshot | null {

@@ -9,25 +9,30 @@ import { providerIdIsSafe, SERP_CONFIG_ID, SERP_DEFAULT_CONFIG, serpTaskId } fro
 import { nextSerpPeriodKey, serpPeriod, serpPeriodFromKey } from "@/lib/serp-periods";
 import { growthPublicUrl, growthWordKey } from "@/lib/growth-workspace";
 import { workflowWeek } from "@/lib/seo-workflow";
-import { GROWTH_COLLECTION_KIND, GROWTH_COLLECTION_MARKETS, GROWTH_COLLECTION_SCOPE, GrowthCollectionError, REVIEWED_DECEMBER_PERIOD, approveGrowthCollection, assertGrowthCollectionApproval, assertGrowthCollectionManifest, buildGrowthCollectionManifest, buildGrowthCollectionRequest, buildReviewedDecemberManifest, collectionHash, growthCollectionCommandSchema, type GrowthCollectionState, type GrowthCollectionManifest, growthRunScope } from "@/lib/growth-collection";
+import { GROWTH_COLLECTION_KIND, GROWTH_COLLECTION_MARKETS, GROWTH_COLLECTION_SCOPE, GROWTH_MOBILE_SCOPE, GrowthCollectionError, REVIEWED_DECEMBER_PERIOD, approveGrowthCollection, assertGrowthCollectionApproval, assertGrowthCollectionManifest, buildGrowthCollectionManifest, buildGrowthCollectionRequest, buildReviewedDecemberManifest, collectionHash, growthCollectionCommandSchema, type GrowthCollectionState, type GrowthCollectionManifest, type GrowthDevice, growthRunScope } from "@/lib/growth-collection";
 import { loadGrowthCollectionWorkspace } from "./growth-workspace";
 
 const json=(value:unknown)=>JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 const supplementKind = "growth-collection-supplement";
-const collectionKind = (supplement = false) => supplement ? supplementKind : GROWTH_COLLECTION_KIND;
-export const growthCollectionRecordKey = (period: string, supplement = false) => `${collectionKind(supplement)}:${period}`;
+const mobileKind = "growth-collection-mobile";
+const collectionKind = (supplement = false, device: GrowthDevice = "desktop") =>
+  supplement ? supplementKind : device==="mobile" ? mobileKind : GROWTH_COLLECTION_KIND;
+export const growthCollectionRecordKey = (period: string, supplement = false, device: GrowthDevice = "desktop") =>
+  `${collectionKind(supplement,device)}:${period}`;
 type Reader=Pick<Prisma.TransactionClient,"seoWorkflowRecord">;
 const effectiveIdentity=(manifest:GrowthCollectionManifest)=>collectionHash({
+  device:manifest.device,depth:manifest.depth,maxCrawlPages:manifest.maxCrawlPages,
   ...(manifest.primaryMarketOnly?{primaryEdges:(manifest.pageEvidence??[]).filter(e=>e.primarySource)
     .map(e=>JSON.stringify([e.targetId,e.keywordId,e.url,e.source,e.primarySource])).sort()}:{}),
   sourceHash:manifest.sourceHash,reviewedCsvHash:manifest.reviewedCsvHash,configRevision:manifest.configRevision,connectionVersion:manifest.connectionVersion,targets:manifest.targets,reused:manifest.reused,held:manifest.held,queries:manifest.queries,maxCostMicros:manifest.maxCostMicros});
-export async function readGrowthCollection(periodKey:string,db:Reader=prisma,supplement=false):Promise<GrowthCollectionState|null>{
+export async function readGrowthCollection(periodKey:string,db:Reader=prisma,supplement=false,device:GrowthDevice="desktop"):Promise<GrowthCollectionState|null>{
   serpPeriodFromKey(periodKey);
-  const row=await db.seoWorkflowRecord.findUnique({where:{key:growthCollectionRecordKey(periodKey,supplement)},select:{payload:true}});
+  if(device!=="desktop"&&(device!=="mobile"||supplement))throw new GrowthCollectionError("invalid_capture_profile","invalid_capture_profile",400);
+  const row=await db.seoWorkflowRecord.findUnique({where:{key:growthCollectionRecordKey(periodKey,supplement,device)},select:{payload:true}});
   if(!row)return null;
   const state=row.payload as unknown as GrowthCollectionState;
   assertGrowthCollectionManifest(state.manifest);
-  if(state.id!==periodKey || Boolean(state.manifest.supplemental)!==supplement || !Number.isSafeInteger(state.version))throw new GrowthCollectionError("record_invalid","已存采集清单身份无效，请核对原记录");
+  if(state.id!==periodKey || state.manifest.periodKey!==periodKey || state.manifest.device!==device || Boolean(state.manifest.supplemental)!==supplement || !Number.isSafeInteger(state.version))throw new GrowthCollectionError("record_invalid","已存采集清单身份无效，请核对原记录");
   return state;
 }
 type CostDB=Pick<Prisma.TransactionClient,"serpMonitorRun"|"serpMonitorConfig"|"serpMonitorTask">;
@@ -108,8 +113,8 @@ export async function approveRemainingCost(command:RemainingApproval,actor:"huma
   },{maxWait:10000,timeout:60000});
 }
 
-export async function loadGrowthCollection(periodKey=serpPeriod().key,supplement=false){
-  const state=await readGrowthCollection(periodKey,prisma,supplement);
+export async function loadGrowthCollection(periodKey=serpPeriod().key,supplement=false,device:GrowthDevice="desktop"){
+  const state=await readGrowthCollection(periodKey,prisma,supplement,device);
   const run=state?.runId?await prisma.serpMonitorRun.findUnique({where:{id:state.runId},select:{id:true,status:true,queryCount:true,targetCount:true,reservedCostMicros:true,actualCostMicros:true,startedAt:true,completedAt:true,errorCode:true}}):null;
   const counts=(supplement||run?.id===correctedRun)&&run?await prisma.serpMonitorTask.groupBy({by:["state"],where:{runId:run.id},_count:{_all:true}}):null;
   const totals=Object.fromEntries((counts??[]).map(row=>[row.state,row._count._all]));
@@ -156,8 +161,8 @@ export async function loadGrowthSupplementResults(periodKey:string){
 /** Narrow, read-only provenance for actual held target identities. This never
  * prepares/replaces a manifest and never interprets a GSC observation as market
  * assignment. Sources are returned unchanged for exact evidence review. */
-export async function loadGrowthCollectionScopeGaps(periodKey=serpPeriod().key){
-  const state=await readGrowthCollection(periodKey);if(!state)return{stateVersion:null,manifestHash:null,rows:[],paidRequests:0};
+export async function loadGrowthCollectionScopeGaps(periodKey=serpPeriod().key,device:GrowthDevice="desktop"){
+  const state=await readGrowthCollection(periodKey,prisma,false,device);if(!state)return{stateVersion:null,manifestHash:null,rows:[],paidRequests:0};
   const held=new Set(state.manifest.held.map(row=>row.targetId)),evidence=state.manifest.pageEvidence??[];
   const identities=[...new Map(evidence.filter(e=>held.has(e.targetId)).map(e=>[e.targetId,{targetId:e.targetId,site:e.site,keywordId:e.keywordId,keyword:e.keyword}])).values()];
   if(!identities.length)return{stateVersion:state.version,manifestHash:state.manifest.hash,rows:[],paidRequests:0};
@@ -184,7 +189,7 @@ async function assertNoNewReviewedResults(manifest: GrowthCollectionManifest, db
       ("normalizedJson"->'locationCode')::int AS "providerLocation", "normalizedJson"->>'keyword' AS "normalizedKeyword"
     FROM "SerpMonitorTask"
     WHERE "checkedAt">=${start} AND "checkedAt"<${end} AND "providerTaskId" IS NOT NULL
-      AND "requestJson"->>'device'='desktop' AND ("requestJson"->>'depth')::int>=100
+      AND "requestJson"->>'device'=${manifest.device} AND ("requestJson"->>'depth')::int>=100
       AND "normalizedJson"->>'queryStatus'='EXACT' AND "normalizedJson"->'rankingVerified'='true'::jsonb
       AND "normalizedJson"->'captureComplete'='true'::jsonb
   `;
@@ -210,17 +215,40 @@ async function assertSupplementIsNew(manifest:GrowthCollectionManifest,db:Prisma
     throw new GrowthCollectionError("supplement_reuse_changed","补采原词已有同一期次的提交或回执。请核对原账本，避免重复付费");
 }
 
+// Preview the next round from the very same inputs and filters. No ledger,
+// credentials, approvals, provider traffic or budget mutations are involved.
+export async function previewFlatkeyCollection(device:GrowthDevice, now=new Date()){
+  const workspace=await loadGrowthCollectionWorkspace(false,now);
+  const periodKey=nextSerpPeriodKey(serpPeriod(now).key);
+  const published=workspace.publishedCollection;
+  if(!published || workspace.reconciliation.sources.some(s=>!s.available&&
+    /^(全部已存SERP|已存域名发现|已存逐页搜索观测|现有逐页上线验收)/.test(s.name)))
+    throw new GrowthCollectionError("published_sources_unavailable","原始记录暂未读齐，无法估算下期查询。",503);
+  const manifest=buildGrowthCollectionManifest(workspace,periodKey,{revision:0,connectionVersion:0,device},now);
+  assertGrowthCollectionManifest(manifest);
+  const held=new Map(manifest.held.map(r=>[r.targetId,r.reason]));
+  const candidates=manifest.targets.filter(t=>t.site==="flatkey.ai")
+    .map(({keyword,country,language,publishedUrls})=>({keyword,country,language,publishedUrls}));
+  const pending=published.targets.filter(t=>t.site==="flatkey.ai"&&held.has(t.id))
+    .map(({id,keyword,country,language})=>({keyword,country,language,reason:held.get(id)}));
+  return {periodKey,device,readOnly:true,paidRequests:0,generatedAt:now.toISOString(),candidates,pending,
+    maxCostMicros:manifest.queries.filter(q=>q.targetIds.some(id=>id.startsWith("flatkey.ai:"))).reduce((sum,q)=>sum+q.maxCostMicros,0)};
+}
+
 /** Freeze, review, and reserve the exact manifest. Reservation creates normal
  * SerpMonitorRun/Task rows only: no provider request, no switch/cursor mutation. */
 export async function saveGrowthCollection(raw:unknown,actor:"human"|"collector",now=new Date()){
   const command=growthCollectionCommandSchema.parse(raw),supplement=command.supplement===true;
-  const kind=collectionKind(supplement),key=growthCollectionRecordKey(command.periodKey,supplement),scope=growthRunScope(supplement);
+  const device=command.device??"desktop";
+  const kind=collectionKind(supplement,device),key=growthCollectionRecordKey(command.periodKey,supplement,device),scope=growthRunScope(supplement,device);
   const eventId=`${kind}:${command.requestId}`,requestHash=collectionHash({actor,command});
   if(supplement&&command.periodKey!==REVIEWED_DECEMBER_PERIOD)throw new GrowthCollectionError("supplement_period_changed","补采只能沿已审核的原期次");
   if(command.action==="prepare"&&(supplement?(!command.supplementalQuote||command.reviewedQuote):command.supplementalQuote))
     throw new GrowthCollectionError("supplement_quote_required","补采需要对应的确切逐词报价");
-  const storedReviewed = command.periodKey === REVIEWED_DECEMBER_PERIOD && command.action !== "prepare"
-    ? await readGrowthCollection(command.periodKey,prisma,supplement) : null;
+  // Never silently upgrade an existing quote's requested depth or fee when
+  // rechecking the sources before human approval or reservation.
+  const storedReviewed = command.action !== "prepare"
+    ? await readGrowthCollection(command.periodKey,prisma,supplement,device) : null;
   if(supplement&&command.action!=="prepare"&&!storedReviewed)throw new GrowthCollectionError("manifest_missing","请先保存已审核补采清单");
   const quote = command.action === "prepare" ? supplement ? command.supplementalQuote : command.reviewedQuote : undefined;
   const useReviewed = Boolean(quote || storedReviewed?.manifest.reviewedCsvHash);
@@ -228,7 +256,7 @@ export async function saveGrowthCollection(raw:unknown,actor:"human"|"collector"
   if(workspace&&!workspace.reconciliation.sources.some(source=>source.name.startsWith("全部已存SERP")&&source.available))throw new GrowthCollectionError("saved_results_unavailable","已存SERP尚未读齐，不能丢弃已有结果重新付费",503);
   if(workspace&&(!workspace.publishedCollection||workspace.reconciliation.sources.some(source=>!source.available&&["已存域名发现","已存逐页搜索观测","现有逐页上线验收"].some(name=>source.name.startsWith(name)))))throw new GrowthCollectionError("published_sources_unavailable","全部已建页所需历史来源尚未读齐；保留原清单，不静默缩小收费范围",503);
   if(!config||!connection)throw new GrowthCollectionError("connection_missing","真实预算配置或供应商连接未就绪，未提交任何请求");
-  const configuration={revision:config.revision,connectionVersion:connection.connectionVersion};
+  const configuration={revision:config.revision,connectionVersion:connection.connectionVersion,device,depth:storedReviewed?.manifest.depth};
   const proposal=quote ? buildReviewedDecemberManifest(quote,command.periodKey,configuration,now,supplement)
     : workspace ? buildGrowthCollectionManifest(workspace,command.periodKey,configuration,now) : storedReviewed!.manifest;
   if (useReviewed && command.action !== "resume" && !storedReviewed?.runId) await assertNoNewReviewedResults(proposal);
@@ -236,7 +264,7 @@ export async function saveGrowthCollection(raw:unknown,actor:"human"|"collector"
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"serp-monitor:budget"}))`;
     const replay=await tx.seoWorkflowEvent.findUnique({where:{requestId:eventId}});
     if(replay){if(replay.requestHash!==requestHash)throw new GrowthCollectionError("idempotency_conflict","同一操作编号已用于不同内容或身份");return{state:replay.payload as unknown as GrowthCollectionState,replay:true,paidRequests:0};}
-    const current=await readGrowthCollection(command.periodKey,tx,supplement);
+    const current=await readGrowthCollection(command.periodKey,tx,supplement,device);
     if((current?.version??0)!==command.expectedVersion)throw new GrowthCollectionError("version_conflict","采集清单已变化，请刷新后重试");
     if(supplement&&(command.action!=="resume"||command.allowSubmit))
       await assertSupplementIsNew(proposal,tx,current?.runId??undefined);
@@ -269,11 +297,14 @@ export async function saveGrowthCollection(raw:unknown,actor:"human"|"collector"
           if(await tx.serpMonitorRun.findFirst({where:{status:{in:["PLANNED","RUNNING","UNKNOWN"]}},select:{id:true}}))throw new GrowthCollectionError("open_run","仍有原采集账本未完成或结果不明，先续跑/核对，不重复建账");
           if(current.manifest.queries.length){
             decryptDataForSeoCredentials(liveConnection.encryptedCredentials);
-            const runId=`serp-growth-${supplement?"supplement-":""}${command.periodKey}-${current.manifest.hash.slice(0,16)}`;
+            const runId=`serp-growth-${supplement?"supplement-":device==="mobile"?"mobile-":""}${command.periodKey}-${current.manifest.hash.slice(0,16)}`;
             const existing=await tx.serpMonitorRun.findUnique({where:{periodKey_scope:{periodKey:command.periodKey,scope}}});
             if(existing)throw new GrowthCollectionError("period_exists","本期已有增长采集账本，须沿原runId，不另建付费批次");
             const period=serpPeriodFromKey(command.periodKey),tasks=current.manifest.queries.map(query=>{const id=serpTaskId(runId,query.key);return{id,runId,queryKey:query.key,keyword:query.keyword,region:query.country,state:"PLANNED",targetsJson:json(query.targetIds.map(targetId=>{const target=current.manifest.targets.find(item=>item.id===targetId)!;return{siteDomain:target.site,keywordId:target.keywordId,keyword:target.keyword,targetUrls:target.publishedUrls};})),requestJson:json(buildGrowthCollectionRequest(query,id))};});
-            await tx.serpMonitorRun.create({data:{id:runId,scope,periodKey:period.key,periodLabel:period.label,periodStart:new Date(`${period.start}T00:00:00+08:00`),periodEnd:new Date(`${period.end}T23:59:59.999+08:00`),status:"PLANNED",cohortHash:current.manifest.hash,cohortJson:json(current.manifest.targets),configJson:json({...SERP_DEFAULT_CONFIG,growthCollection:{recordKey:key,periodKey:command.periodKey,manifestHash:current.manifest.hash,...(supplement?{supplement:true}:{})},connectionHash:createHash("sha256").update(liveConnection.encryptedCredentials).digest("hex")}),queryCount:tasks.length,targetCount:current.manifest.targets.length,estimatedCostMicros:current.manifest.maxCostMicros,reservedCostMicros:current.manifest.maxCostMicros,connectionVersion:liveConnection.connectionVersion}});
+            const configJson=json({...SERP_DEFAULT_CONFIG,device,depth:current.manifest.depth,maxCrawlPages:current.manifest.maxCrawlPages,
+              growthCollection:{recordKey:key,periodKey:command.periodKey,manifestHash:current.manifest.hash,...(supplement?{supplement:true}:{})},
+              connectionHash:createHash("sha256").update(liveConnection.encryptedCredentials).digest("hex")});
+            await tx.serpMonitorRun.create({data:{id:runId,scope,periodKey:period.key,periodLabel:period.label,periodStart:new Date(`${period.start}T00:00:00+08:00`),periodEnd:new Date(`${period.end}T23:59:59.999+08:00`),status:"PLANNED",cohortHash:current.manifest.hash,cohortJson:json(current.manifest.targets),configJson,queryCount:tasks.length,targetCount:current.manifest.targets.length,estimatedCostMicros:current.manifest.maxCostMicros,reservedCostMicros:current.manifest.maxCostMicros,connectionVersion:liveConnection.connectionVersion}});
             await tx.serpMonitorTask.createMany({data:tasks});state.runId=runId;
           }
         }
@@ -283,7 +314,7 @@ export async function saveGrowthCollection(raw:unknown,actor:"human"|"collector"
     if(current){const updated=await tx.seoWorkflowRecord.updateMany({where:{key,version:command.expectedVersion},data});if(updated.count!==1)throw new GrowthCollectionError("version_conflict","保存时清单已变化");}
     else await tx.seoWorkflowRecord.create({data:{key,...data}});
     await tx.seoWorkflowEvent.create({data:{requestId:eventId,requestHash,recordKey:key,kind,version:state.version,payload:json(state)}});
-    const readback=await readGrowthCollection(command.periodKey,tx,supplement);if(collectionHash(readback)!==collectionHash(state))throw new GrowthCollectionError("readback_failed","采集清单保存后读回不一致",503);
+    const readback=await readGrowthCollection(command.periodKey,tx,supplement,device);if(collectionHash(readback)!==collectionHash(state))throw new GrowthCollectionError("readback_failed","采集清单保存后读回不一致",503);
     return{state:readback!,replay:false,paidRequests:0};
   },{maxWait:10000,timeout:30000});
 }
@@ -292,15 +323,19 @@ export async function saveGrowthCollection(raw:unknown,actor:"human"|"collector"
  * as permission to spend. An approved immutable manifest is the only paid edge. */
 export async function runGrowthCollectionCron(options:{deadline?:number;now?:Date}={}){
   const now=options.now??new Date();
-  const records=await prisma.seoWorkflowRecord.findMany({where:{kind:GROWTH_COLLECTION_KIND,status:{in:["approved","reserved"]}},select:{payload:true},orderBy:{updatedAt:"asc"},take:20});
+  // Do not let older, already settled reservations hide a pending device.
+  const activeRuns=await prisma.serpMonitorRun.findMany({where:{scope:{in:[GROWTH_COLLECTION_SCOPE,GROWTH_MOBILE_SCOPE]},status:{in:["PLANNED","RUNNING","UNKNOWN"]}},select:{id:true,periodKey:true,scope:true}});
+  const keys=activeRuns.map(run=>growthCollectionRecordKey(run.periodKey,false,run.scope===GROWTH_MOBILE_SCOPE?"mobile":"desktop"));
+  const records=await prisma.seoWorkflowRecord.findMany({where:{kind:{in:[GROWTH_COLLECTION_KIND,mobileKind]},
+    OR:[{status:"approved",updatedAt:{gte:new Date(now.getTime()-86400000)}},{status:"reserved",key:{in:keys}}]},
+    select:{payload:true},orderBy:{updatedAt:"asc"}});
   const states=records.map(row=>row.payload as unknown as GrowthCollectionState);
-  if(!states.length)return{status:"AWAITING_REVIEWED_MANIFEST",paidRequests:0};
-  const activeRuns=await prisma.serpMonitorRun.findMany({where:{scope:GROWTH_COLLECTION_SCOPE,status:{in:["PLANNED","RUNNING","UNKNOWN"]}},select:{id:true}});
   const activeIds=new Set(activeRuns.map(run=>run.id));
   let state=states.find(state=>state.runId&&activeIds.has(state.runId)&&state.approval)??states.find(state=>!state.runId&&state.approval&&Date.parse(state.manifest.periodDueAt)<=now.getTime()&&Date.parse(state.manifest.expiresAt)>now.getTime());
   if(!state)return{status:"AWAITING_REVIEWED_MANIFEST",paidRequests:0};
   if(!state.runId){
-    const saved=await saveGrowthCollection({action:"reserve",requestId:`reserve:${state.manifest.hash}`,expectedVersion:state.version,periodKey:state.id,manifestHash:state.manifest.hash},"collector",now);
+    const saved=await saveGrowthCollection({action:"reserve",requestId:`reserve:${state.manifest.hash}`,expectedVersion:state.version,periodKey:state.id,manifestHash:state.manifest.hash,
+      ...(state.manifest.device==="mobile"?{device:"mobile"}:{})},"collector",now);
     state=saved.state;
   }
   if(!state.runId)return{status:"EXISTING_RESULTS_REUSED",paidRequests:0,periodKey:state.id};

@@ -8,7 +8,7 @@ import type { WorkflowSnapshot } from "@/lib/seo-workflow";
 import type { GrowthTarget, GrowthTargetRankDetails, GrowthWorkspace } from "@/lib/growth-types";
 import { approvedDiagnosticWordLanguages } from "@/lib/growth-word-language-evidence";
 import { siteSourceReadiness } from "@/lib/seo-cluster-sites";
-import { corroborateReviewedPages, type GrowthCollectionState, REVIEWED_DECEMBER_PERIOD, GROWTH_COLLECTION_KIND, buildGrowthCollectionManifest, growthCollectionMonitoringQuote, GROWTH_COLLECTION_SCOPE, GROWTH_SUPPLEMENT_SCOPE } from "@/lib/growth-collection";
+import { corroborateReviewedPages, type GrowthCollectionState, REVIEWED_DECEMBER_PERIOD, GROWTH_COLLECTION_KIND, buildGrowthCollectionManifest, growthCollectionMonitoringQuote, GROWTH_COLLECTION_SCOPE, GROWTH_SUPPLEMENT_SCOPE, GROWTH_MOBILE_SCOPE } from "@/lib/growth-collection";
 import { serpPeriod, type SerpPeriod } from "@/lib/serp-periods";
 import { HOTSPOT_CONFIRMED_REVIEW_STATUS, HOTSPOT_KEYWORD_CONFIRMED } from "@/lib/growth-hotspot-admission";
 import { buildGrowthHotspotView, publishedGrowthHotspotTaskIds } from "@/lib/growth-hotspots";
@@ -29,6 +29,7 @@ const array = (value: unknown) => Array.isArray(value) ? value.map(object) : [];
 const date = (value: Date | string | null | undefined) => value ? new Date(value).toISOString() : null;
 const languageFor = (country: string) => GROWTH_MARKETS.find(market => market.country === country)?.language ?? null;
 export type BacklinkRankEvidence = GrowthRankEvidence & {
+  coveredThroughRank?: number;
   firstTen?: { position: number; url: string }[];
   approvedUrls?: string[];
 };
@@ -93,7 +94,7 @@ async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = 
         ), '[]'::jsonb)) AS "normalizedJson"
     FROM "SerpMonitorTask" t JOIN "SerpMonitorRun" r ON r.id = t."runId" WHERE t."checkedAt" IS NOT NULL
       ${overviewPeriods ? Prisma.sql`AND r."periodKey" IN (${Prisma.join(overviewPeriods)})
-        AND r.scope IN (${GROWTH_COLLECTION_SCOPE}, ${GROWTH_SUPPLEMENT_SCOPE}) AND r.status = 'COMPLETED'
+        AND r.scope IN (${GROWTH_COLLECTION_SCOPE}, ${GROWTH_SUPPLEMENT_SCOPE}, ${GROWTH_MOBILE_SCOPE}) AND r.status = 'COMPLETED'
         AND r."configJson"->'growthCollection'->>'manifestHash' = r."cohortHash"
         AND r."configJson"->'growthCollection'->>'periodKey' = r."periodKey"
         AND t."targetsJson" @> '[{"siteDomain":"flatkey.ai"}]'::jsonb` : Prisma.empty}
@@ -105,16 +106,23 @@ async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = 
   `);
   return tasks.flatMap(task => {
     const normalized = object(task.normalizedJson), request = object(task.requestJson), market = providerMarkets[task.region];
+    // Mobile evidence belongs only to its own ledger. Older workspace,
+    // backlink and desktop reuse consumers must not pick it up as desktop.
+    const device = task.scope === GROWTH_MOBILE_SCOPE ? "mobile" : "desktop";
+    if (!overviewPeriods && device === "mobile") return [];
     const bound = !overviewPeriods || (task.queryKey === [task.region, languageFor(task.region), growthWordKey(task.keyword)].join(":")
       && normalized.providerTaskId === task.providerTaskId && normalized.checkedAt === date(task.checkedAt)
-      && normalized.device === "desktop" && request.depth === 100);
+      && normalized.device === device && (request.depth === 150 || (device === "desktop" && request.depth === 100)));
     const exact = Boolean(bound && market && normalized.queryStatus === "EXACT" && normalized.rankingVerified === true
       && typeof normalized.keyword === "string" && growthWordKey(normalized.keyword) === growthWordKey(task.keyword)
       && normalized.locationCode === market.location && typeof normalized.languageCode === "string" && market.language.includes(normalized.languageCode)
-      && request.device === "desktop" && typeof request.depth === "number" && request.depth >= 100
+      && request.device === device && typeof request.depth === "number" && request.depth >= 100
       && request.location_code === market.location && typeof request.language_code === "string" && market.language.includes(request.language_code)
       && task.providerTaskId && /^[a-zA-Z0-9-]{1,160}$/.test(task.providerTaskId));
     const complete = exact && normalized.captureComplete === true && ["COMPLETE", "INCOMPLETE"].includes(task.state);
+    const covered = normalized.coveredThroughRank;
+    const depth = overviewPeriods && complete && typeof covered === "number" && Number.isInteger(covered)
+      && covered >= 0 && covered <= 100 ? { coveredThroughRank: covered } : {};
     const declaredTargets=array(task.targetsJson);
     if (overviewPeriods && !declaredTargets.some(t => t.siteDomain === "flatkey.ai" && typeof t.keyword === "string"
       && growthWordKey(t.keyword) === growthWordKey(task.keyword))) return [];
@@ -130,13 +138,13 @@ async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = 
     for (const result of organic) if (typeof result.url === "string") for (const site of evidenceSites) if (growthPublicUrl(result.url, site.domain)) targetSites.add(site.domain);
     return [...targetSites].filter(site => evidenceSites.some(item => item.domain === site)).flatMap<BacklinkRankEvidence>(site => {
       const originalIds=[...new Set(declaredTargets.filter(target=>target.siteDomain===site&&typeof target.keywordId==="string"&&typeof target.keyword==="string"&&growthWordKey(target.keyword)===growthWordKey(task.keyword)).map(target=>String(target.keywordId)))];
-      const base = { ...backlink, site, keywordId:originalIds.length===1?originalIds[0]:null,keyword: task.keyword, country: task.region, language: languageFor(task.region), source: "serp" as const, checkedAt: date(task.checkedAt), exact, complete, evidenceId: task.id,
+      const base = { ...backlink, ...depth, site, keywordId:originalIds.length===1?originalIds[0]:null,keyword: task.keyword, country: task.region, language: languageFor(task.region), source: "serp" as const, checkedAt: date(task.checkedAt), exact, complete, evidenceId: task.id,
         period: { id: task.runId, periodKey: task.periodKey, label: task.periodLabel, scope: task.scope, cohortHash: task.cohortHash, originalTargetCount: task.targetCount, originalQueryCount: task.queryCount } };
       const hits = organic.flatMap(result => {
         const url = typeof result.url === "string" ? growthPublicUrl(result.url, site) : null;
         return url && typeof result.rankGroup === "number" && Number.isInteger(result.rankGroup) && result.rankGroup >= 1 && result.rankGroup <= 100 ? [{ ...base, rank: result.rankGroup, url, captureState: "ranked" as const }] : [];
       });
-      return hits.length ? hits : [{ ...base, rank: null, url: null, captureState: fullDepth ? "outside100" as const : "incomplete" as const,
+      return hits.length ? hits : [{ ...base, rank: null, url: null, captureState: fullDepth && !organic.some(r => typeof r.url === "string" && [site,"www."+site].includes(URL.parse(r.url)?.hostname ?? "")) ? "outside100" as const : "incomplete" as const,
         // A partial provider page without a hit cannot prove outside the top 100.
         complete: fullDepth }];
     });
@@ -472,10 +480,12 @@ async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSit
   `);
   workspace.publishedCollection=publishedCollectionTargets(input,workspace,pageAudits,publishedSources);
   if(!localPreview&&serpPeriod(now).key>REVIEWED_DECEMBER_PERIOD){
-    const original=await db.seoWorkflowRecord.findUnique({
-      where:{key:GROWTH_COLLECTION_KIND+":"+REVIEWED_DECEMBER_PERIOD},select:{payload:true}
+    const readOriginal=(kind:string)=>db.seoWorkflowRecord.findUnique({
+      where:{key:kind+":"+REVIEWED_DECEMBER_PERIOD},select:{payload:true}
     });
-    if(original) workspace.publishedCollection=corroborateReviewedPages(workspace.publishedCollection,original.payload as unknown as GrowthCollectionState);
+    const [original,supplement]=await Promise.all([readOriginal(GROWTH_COLLECTION_KIND),readOriginal("growth-collection-supplement")]);
+    if(original) workspace.publishedCollection=corroborateReviewedPages(workspace.publishedCollection,
+      original.payload as unknown as GrowthCollectionState,input,supplement?.payload as unknown as GrowthCollectionState|undefined);
   }
   workspace.monitoringQuote = growthCollectionMonitoringQuote(buildGrowthCollectionManifest(workspace, serpPeriod(now).key, { revision: 0, connectionVersion: 0 }, now));
   return workspace;
