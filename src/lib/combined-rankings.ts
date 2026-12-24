@@ -33,3 +33,48 @@ export function combinedSnapshot(period: RankingPeriod | null | undefined): Comb
   const brandUnavailable = !period.serp && !period.mobile && Boolean(period.database?.brandExcludedAtSource);
   return { ranked, measured: ranked.length - indexed, indexed, brandUnavailable };
 }
+
+export type RankingOrder = "performance" | "rank" | "sessions" | "clicks" | "impressions" | "registrationRate";
+type Page = { sessions: number | null; clicks: number | null; impressions: number | null };
+type Path = { users: number; registrations: number | null; registrationRate: number | null };
+
+export function rankingPath(url: string, paths: ReadonlyMap<string, Path>) {
+  return /[?#]/u.test(url) ? undefined : paths.get(new URL(url).pathname);
+}
+
+// Only order the selected rows. The displayed rank, coverage and chart are
+// independent of landing-page traffic. Never add GA4 sessions to GSC clicks.
+export function orderRankings(rows: CombinedRow[], order: RankingOrder,
+  pages: ReadonlyMap<string, Page>, paths: ReadonlyMap<string, Path>) {
+  if (order === "rank" || !pages.size && !paths.size) return rows;
+  const seen = new Set<string>();
+  // combinedSnapshot provides ascending ranks, preserved by keyword filters.
+  const entries = rows.map(row => {
+    const page = pages.get(row.url), path = rankingPath(row.url, paths);
+    const signals = {
+      sessions: page?.sessions, clicks: page?.clicks, impressions: page?.impressions,
+      users: path?.users, registrations: path?.registrations, registrationRate: path?.registrationRate,
+    };
+    const active = [signals.sessions, signals.clicks, signals.users, signals.registrations].some(n => n != null && n > 0);
+    // Lead with one best keyword per active URL, then its remaining matches.
+    const group = !active ? 2 : seen.has(row.url) ? 1 : 0;
+    seen.add(row.url);
+    return { row, signals, group };
+  });
+  // Missing measurements have no numeric value. In an explicit metric sort,
+  // even a reported zero belongs ahead of an unknown value.
+  function descending(a?: number | null, b?: number | null) {
+    if (a == null) return b == null ? 0 : 1;
+    return b == null ? -1 : b - a;
+  }
+  return entries.sort((a, b) => {
+    const x = a.signals, y = b.signals;
+    if (order !== "performance") return descending(x[order], y[order]) || a.row.rank - b.row.rank;
+    return a.group - b.group ||
+      Math.max(y.sessions ?? 0, y.clicks ?? 0) - Math.max(x.sessions ?? 0, x.clicks ?? 0) ||
+      descending(x.registrations, y.registrations) || descending(x.sessions, y.sessions) ||
+      descending(x.clicks, y.clicks) || descending(x.users, y.users) ||
+      descending(x.registrationRate, y.registrationRate) || descending(x.impressions, y.impressions) ||
+      a.row.rank - b.row.rank;
+  }).map(entry => entry.row);
+}

@@ -74,3 +74,32 @@ test("partial GSC and registration evidence never turns into a full seven-day me
   assert.equal(daily.at(-2).current.clicks, 1);
   assert.equal(daily[0].previous.organicSessions, null);
 });
+
+test("session comparisons cannot mix whole-interval GA4 and summed daily observations", () => {
+  const source = series("2026-12-22");
+  for (const row of source.daily.values()) row.totalSessions = 20;
+  const prior = {start:"2026-12-09",end:"2026-12-15",organicSessions:{value:76},totalSessions:{value:138}};
+  const current = {start:"2026-12-16",end:"2026-12-22",organicSessions:{value:22},totalSessions:{value:144}};
+  source.periods = [prior];
+  let week = rollingTraffic(source, current.end);
+  assert.deepEqual(week.sessionBasisByMetric, {organicSessions:"daily",totalSessions:"daily"});
+  assert.equal(week.metrics.totalSessions.previous,140);
+  assert.equal(week.metrics.organicSessions.previous,70);
+  source.periods = [current];
+  week = rollingTraffic(source, current.end);
+  assert.equal(week.metrics.organicSessions.previous,null);
+  assert.equal(week.metrics.totalSessions.previous,null);
+  source.periods = [current,prior];
+  week = rollingTraffic(source, current.end);
+  assert.deepEqual(week.sessionBasisByMetric, {organicSessions:"period",totalSessions:"period"});
+  assert.equal(week.metrics.organicSessions.current,22);
+  assert.equal(week.metrics.organicSessions.previous,76);
+  assert.equal(week.metrics.totalSessions.current,144);
+  assert.equal(week.metrics.totalSessions.previous,138);
+  assert.equal(week.daily.reduce((sum,day)=>sum+day.current.totalSessions,0),140);
+  source.periods = [{...current,totalSessions:null},prior];
+  week = rollingTraffic(source,current.end);
+  assert.deepEqual(week.sessionBasisByMetric,{organicSessions:"period",totalSessions:"daily"});
+  source.daily.get("2026-12-11").totalSessions=null;
+  assert.equal(rollingTraffic(source,current.end).metrics.totalSessions.previous,null);
+});

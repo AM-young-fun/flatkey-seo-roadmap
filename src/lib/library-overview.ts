@@ -153,7 +153,24 @@ export function rollingTraffic(source: Evidence, latestClosed: string) {
     if (end > latestClosed) continue;
     const range = { start: shiftDay(end, -6), end };
     if (!exact.has(end) && !days(range).every(date => source.daily.get(date)?.organicSessions != null)) continue;
-    return { range, ...traffic({ ...range, closed: end }, source, "whole") };
+    const result = traffic({ ...range, closed: end }, source, "whole");
+    // GA4's interval sessions may differ from the sum of seven date reports.
+    // A fallback week must never be compared to an interval-level estimate.
+    const prior = previous(range);
+    function sessionBasis(key: "organicSessions" | "totalSessions") {
+      const value = result.metrics[key];
+      if (value.current === null) return null;
+      const exact = (r: DateRange) => source.periods.some(row => row.start === r.start && row.end === r.end && row[key] != null);
+      if (exact(range)) {
+        if (!exact(prior)) value.previous = null;
+        return "period" as const;
+      }
+      const values = result.daily.map(day => day.previous[key]);
+      value.previous = values.every(n => n !== null) ? values.reduce((sum,n) => sum + n, 0) : null;
+      return "daily" as const;
+    }
+    const sessionBasisByMetric = { organicSessions: sessionBasis("organicSessions"), totalSessions: sessionBasis("totalSessions") };
+    return { range, ...result, sessionBasisByMetric };
   }
   return null;
 }

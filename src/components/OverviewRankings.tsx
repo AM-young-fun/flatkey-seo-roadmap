@@ -3,10 +3,11 @@
 import {useMemo,useState} from "react";
 import {isOwnedBrandKeyword} from "@/lib/keyword-market-policy";
 import {countryLabel} from "@/lib/keyword-topics";
-import {combinedSnapshot, type CombinedSnapshot, type CombinedRow} from "@/lib/combined-rankings";
+import {combinedSnapshot, orderRankings, rankingPath, type RankingOrder, type CombinedSnapshot, type CombinedRow} from "@/lib/combined-rankings";
 import type {OverviewPageMetrics} from "@/lib/services/overview-landing-pages";
 import type {OverviewConversions} from "@/lib/services/overview-conversions";
 import type {RankingTimeline,RankingPeriod} from "@/lib/ranking-history";
+import {DirectorySelect} from "./DirectorySelect";
 import {SeoAnchor} from "./SeoAnchor";
 import {useOverviewRead} from "./useSeoAnalytics";
 import s from "./LibraryOverview.module.css";
@@ -24,6 +25,11 @@ const ranges = [
 ] as const;
 const brandLabels = {all:"全部关键词", brand:"品牌词", other:"非品牌词"};
 type Brand = keyof typeof brandLabels;
+const brandOptions = Object.entries(brandLabels).map(([value,label])=>({value,label}));
+const orderLabels:Record<RankingOrder,string> = {
+  performance:"综合表现",rank:"排名优先",sessions:"会话优先",clicks:"点击优先",impressions:"展示优先",registrationRate:"注册率优先",
+};
+const orderOptions = Object.entries(orderLabels).map(([value,label])=>({value,label}));
 
 const sources = {serp:"Google 桌面端", mobile:"Google 移动端", database:"域名反查"} as const;
 const format = (n:number) => n.toLocaleString("zh-CN");
@@ -169,6 +175,7 @@ function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
   const [band,setBand] = useState(0);
   const [page,setPage] = useState(0);
   const [brand,setBrand] = useState<Brand>("all");
+  const [order,setOrder] = useState<RankingOrder>("performance");
   const [query,setQuery] = useState("");
   const term = query.toLowerCase().trim();
   const filtered = (results:CombinedSnapshot|null) => !results || (brand==="brand" && results.brandUnavailable)
@@ -201,7 +208,8 @@ function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
   const choose=(range:boolean,i:number)=>{setByRange(range);setBand(i);setPage(0);};
   const pages = Math.ceil(selected.length/perPage);
   const index = Math.max(0,Math.min(page,pages-1));
-  const shown = selected.slice(index*perPage,(index+1)*perPage);
+  const ordered = orderRankings(selected,order,performance.pages,performance.paths);
+  const shown = ordered.slice(index*perPage,(index+1)*perPage);
   return <>
     <div className={s.heading}>
       <h2>关键词排名</h2>
@@ -215,9 +223,10 @@ function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
       {primary!==null && <span>{primaryActive?"已选中":"查看趋势和明细 →"}</span>}
     </button>
     <div className={s.filters}>
-      <select aria-label="品牌类型" value={brand} onChange={e=>{setBrand(e.target.value as Brand);setPage(0);}}>
-        {Object.entries(brandLabels).map(([id,label])=><option key={id} value={id}>{label}</option>)}
-      </select>
+      <DirectorySelect label="品牌类型" value={brand} options={brandOptions}
+        onChange={value=>{setBrand(value as Brand);setPage(0);}}/>
+      <DirectorySelect label="明细排序" value={order} options={orderOptions}
+        onChange={value=>{setOrder(value as RankingOrder);setPage(0);}}/>
       <input placeholder="搜索关键词、国家或网址" type="search" aria-label="搜索已获排名的关键词、国家或网址"
         value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/>
     </div>
@@ -252,13 +261,15 @@ function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
       <small>仅比较两期都能确认是否进入{label}的实测词。上图为含反查补充词的总榜。</small>
     </div>)}
     {selected.length>0 && <PageTotals selected={selected} performance={performance}/>}
+    {order==="performance" && performance.metrics && selected.length>0 &&
+      <p className={s.orderNote}>综合表现优先看自然会话和点击，再看注册、访客与展示。有访问的页面先各列一个排名最好的词。</p>}
     {!snapshot ? <p className={s.blank}>本期暂无排名数据</p> :
     !series[active] ? <p className={s.blank}>本期未采集自有品牌词。</p> :
     shown.length ? <table className={s.table}>
       <thead><tr>{["排名","关键词 / 排名页","国家","来源 / 日期"].map(name=><th key={name} scope="col">{name}</th>)}</tr></thead>
       <tbody>{shown.map(row=>{
         const page=performance.pages.get(row.url);
-        const path=/[?#]/u.test(row.url)?undefined:performance.paths.get(new URL(row.url).pathname);
+        const path=rankingPath(row.url,performance.paths);
         return <tr key={row.keyword}>
         <td><strong>#{row.rank}</strong></td>
         <th scope="row"><bdi>{row.keyword}</bdi>
