@@ -35,6 +35,8 @@ import { numberText, shanghaiStamp, useSeoRead } from "./useSeoAnalytics";
 import workspace from "./SeoWorkspace.module.css";
 import styles from "./SeoWorkWorkspace.module.css";
 import { SeoAnchor } from "@/components/SeoAnchor";
+import { MergeComparison } from "./MergeComparison";
+import type { TaskMerge } from "@/lib/merge-observations";
 
 
 const sites = [{ value: "flatkey.ai", label: "Flatkey" }, { value: "jev-llm.com", label: "JEV LLM" }, { value: "mochichatbot.com", label: "MochiChatbot" }, { value: "modelfit.cc", label: "ModelFit" }, { value: "rackrate.org", label: "RackRate" }];
@@ -749,7 +751,7 @@ export function WorkTaskPage({ taskId, listHref }: { taskId: string; listHref: s
     }
   }
 
-  const result = useSeoRead<WorkflowTaskDetail>(`/api/seo/workflow?taskId=${encodeURIComponent(taskId)}`);
+  const result = useSeoRead<WorkflowTaskDetail & {mergeReview?:TaskMerge[] | null}>(`/api/seo/workflow?taskId=${encodeURIComponent(taskId)}&mergeReview=1`);
   const task = result.data?.task;
   const backlinkHref = task?.id === taskId ? backlinkTaskHref(task) : null;
   const pending = task && !task.loopWork && !userCancelled(task) ? pendingTaskApproval(task, result.data?.approvals ?? []) : null;
@@ -779,6 +781,8 @@ export function WorkTaskPage({ taskId, listHref }: { taskId: string; listHref: s
           </div>
         </div>
         {deleteError ? <p className={styles.warning} role="alert">{deleteError}</p> : null}
+        {result.data.mergeReview === null ? <p className={styles.warning}>301 观察记录暂时无法读取。</p> :
+          result.data.mergeReview?.map(r => <MergeComparison key={r.window.receipt} item={r.window} task={r} />)}
         {task.loopWork ? <LoopWorkDetail key={task.id} work={task.loopWork} task={task} refresh={result.retry} loading={result.pending} />
           : pendingReview ? <div className={styles.detail}><ReviewChangeSummary item={pendingReview.item} /></div>
           : <TaskDetail task={task} tasks={result.data.dependencies} approvals={result.data.approvals}

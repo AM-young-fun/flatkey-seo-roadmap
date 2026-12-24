@@ -4,6 +4,7 @@ import { performanceSchema, type PerformanceReport } from "./performance-review"
 import { sourceCoverageSchema, type SourceCoverage } from "./source-coverage";
 import { validMarketPages, type MarketSearchReport } from "../../scripts/lib/gsc-market-pages.cjs";
 import { validRange } from "./seo-date-range";
+import { validMergeDetails } from "./merge-observations";
 import { verifiedColdStart, type ClusterColdStart } from "./cluster-cold-start";
 import { validRegistrations } from "../../scripts/lib/ga4-browser-registrations.cjs";
 
@@ -22,6 +23,7 @@ export type PlatformPanel = {
   blogReadback?: BlogReadback;
   browserGscPages?: MarketSearchReport;
   clusterColdStart?: ClusterColdStart;
+  mergeObservations?: unknown;
   [key: string]: unknown;
 };
 const allowed = new Set<PlatformKind>(["competitors", "retirements", "knowledge"]);
@@ -34,6 +36,8 @@ export function parsePlatformPanel(value: unknown, kind: PlatformKind, asOf = Da
   if (panel.kind !== kind || typeof panel.status !== "string" || !["complete", "partial", "absent", "failed"].includes(panel.status) || panel.releaseAllowed !== false) return null;
   if (!safeFields(panel,kind) || (panel.origin!==undefined &&
       !["mounted","local","preview-only"].includes(String(panel.origin)))) return null;
+  if (kind==="retirements" && panel.mergeObservations &&
+      !validMergeDetails(panel.mergeObservations,panel.rows,Math.min(asOf,Date.parse(String(panel.checkedAt))))) return null;
   if (kind==="retirements" && panel.externalCoverage!==undefined) {
     const report=panel.externalCoverage as Record<string, unknown>;
     if (!report || report.source!=="browser-reports" || report.scope!=="detected-links-only" ||
@@ -199,7 +203,10 @@ const fieldsV3: Record<string,string> = {
   "retirements.batchPlans[].batches[].items[].evidence.flags": "alternatesInSitemap alternatesMatch http200 inSitemap language observedIncomingLink productAction reciprocalPair robotsIndex robotsAllowIndex selfCanonical uniqueH1",
   "retirements.candidates[]": "ageDays conversions decision externalLinks firstPublished gaViews gscClicks gscImpressions internalLinks kind locale path reason status url",
   "retirements.checks": "externalLinks gaResidualZero gscMissingRows",
-  "retirements.mergeObservations": "issue checkedAt counts expected indexHash releaseAllowed rollbackAllowed status",
+  "retirements.mergeObservations": "issue checkedAt counts expected indexHash releaseAllowed rollbackAllowed status details",
+  "retirements.mergeObservations.details[]": "old target language version days start end beforeStart beforeEnd observedAt oldIndex targetIndex sourceInspectedAt targetInspectedAt receipt links clickDelta flags routeIssue metrics",
+  "retirements.mergeObservations.details[].links[]": "id version side signalId reportId",
+  "retirements.mergeObservations.details[].metrics[]": "country query oldBefore oldAfter targetBefore targetAfter",
   "retirements.mergeObservations.counts": "checkTraffic notDue pending read",
   "retirements.modelPhases": "monitor verify_coverage visibility",
   "retirements.protected[]": "count kind reason",

@@ -146,3 +146,7 @@
 .marketTerms b{color:#575b75}
 .marketTerms>div{display:flex;flex-wrap:wrap;gap:6px 16px}
 @media(max-width:810px){.termGrid,.marketTerms{grid-template-columns:minmax(0,1fr)}.termGrid{gap:16px}.marketTerms{gap:4px}.coreTerms h3{display:block}}
+@media(max-width:810px){
+  .linkTable .windowRow td{display:block;width:100%;padding:0}
+  .linkTable .windowRow td::before{display:none}
+}

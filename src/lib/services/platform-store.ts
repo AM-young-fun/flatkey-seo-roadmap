@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { mergeWindows } from "../merge-observations";
 import { createHash } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { z } from "zod";
@@ -137,6 +138,14 @@ function preservesCtr(before:PlatformPanel["ctr"], after:PlatformPanel["ctr"]):b
 }
 
 function checkObservedSources(previous:Packet, next:Packet) {
+  const latest = new Map(mergeWindows(next.panels.retirements).map(r => [r.receipt,r]));
+  for (const old of mergeWindows(previous.panels.retirements)) {
+    const observation = latest.get(old.receipt);
+    // A route may change later. Every historical value remains immutable.
+    if (!observation || !isDeepStrictEqual({...old,routeIssue:observation.routeIssue},observation)) {
+      reject("observation_source_regression",409);
+    }
+  }
   const before=previous.panels.knowledge, after=next.panels.knowledge;
   if(!preservesCtr(before.ctr,after.ctr))reject("observation_source_regression",409);
   if(before.blogReadback && (!after.blogReadback ||
