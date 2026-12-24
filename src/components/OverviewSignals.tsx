@@ -56,21 +56,7 @@ function Authority({report:r}:{report:Report["ahrefs"]}){
     {r&&a?<><p className={m.note}>Ahrefs · 含子域名 · {short(r.day)} 采集</p>
       <dl className={m.metrics}>{([["域名评分 DR",a.dr],["首页评分 UR",a.ur],["当前外链",a.backlinks],["引荐域名",a.referringDomains]] as const)
         .map(([label,n])=><div key={label}><dt>{label}</dt><dd>{number(n)}</dd></div>)}</dl>
-      <dl className={m.secondary}>{([["预估月自然流量",a.organicTraffic]] as const)
-        .map(([label,n])=><div key={label}><dt>{label}</dt><dd>{number(n)}</dd></div>)}</dl>
     </>:<p className={m.note}>近 7 天暂无可核验的 Ahrefs 记录。</p>}
-  </section>;
-}
-
-function Geo({report:r}:{report:Report["ahrefs"]}){
-  return <section className={s.panel+" "+m.geo} id="geo">
-    <div className={s.heading}><h2>GEO · AI 搜索可见度 <span className={m.tag}>待建设</span></h2>
-      {r&&<span className={m.note}>Ahrefs · {short(r.day)} 采集</span>}</div>
-    {r?<><details>
-      <summary>{number(r.visibility.prompts)} 个 AI 提示词 · 覆盖 {number(r.visibility.pages)} 个页面</summary>
-      <ul>{r.visibility.platforms.map(p=><li key={p.label}>{p.label} · {number(p.prompts)} 个提示词 · {number(p.pages)} 个页面</li>)}</ul>
-      <p className={m.note}>同一页面可被多个平台引用。可见度数据来自 Ahrefs，暂缺流量和转化归因。</p>
-    </details></>:<p className={m.note}>近 7 天暂无可核验的 Ahrefs 记录。</p>}
   </section>;
 }
 
@@ -104,5 +90,5 @@ export function CtrCases({data,focus}:{data:Report;focus?:number}){
   </div>;
 }
 export function OverviewSignals({data}:{data:Report}){
-  return <><Topics data={data}/><Authority report={data.ahrefs}/><Geo report={data.ahrefs}/></>;
+  return <><Topics data={data}/><Authority report={data.ahrefs}/></>;
 }
