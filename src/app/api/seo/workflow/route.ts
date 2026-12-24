@@ -5,7 +5,9 @@ import { approvalMaterialBacklog } from "@/lib/seo-approval-display";
 import { workflowRecordIdSchema, workflowWeekSchema, pageBelongsToSite, workflowReleaseCandidates, workflowClusterRollbackCandidates, WORKFLOW_SITES } from "@/lib/seo-workflow";
 import { WorkflowError } from "@/lib/seo-workflow-state";
 import { authorizeWorkflow, readWorkflowBody, workflowErrorResponse, workflowHeaders } from "@/lib/seo-workflow-http";
-import { loadWorkflowSnapshot, loadWorkflowTaskDetail, saveWorkflowMutation } from "@/lib/services/seo-workflow";
+import { loadWorkflowSnapshot, loadWorkflowTaskDetail, readWorkflowHistory, saveWorkflowMutation } from "@/lib/services/seo-workflow";
+import { mergeWindows, taskMergeRows } from "@/lib/merge-observations";
+import type { WorkflowTask } from "@/lib/seo-workflow";
 
 export const dynamic = "force-dynamic";
 async function workflowJson(value: unknown) {
@@ -25,6 +27,21 @@ export async function GET(request: Request) {
       if (params.has("page") && !page) throw new WorkflowError("invalid_work_page", "任务列表的页码或筛选条件无效", 400);
       if (params.has("taskId")) {
         const detail = await timedRead("detail", () => loadWorkflowTaskDetail(workflowRecordIdSchema.parse(params.get("taskId")), auth.localPreview));
+        const task = detail.task;
+        if (auth.actor === "human" && params.get("mergeReview") === "1" && task.siteDomain === "flatkey.ai" &&
+            task.pageUrl?.includes("/blog/")) {
+          // An observation belongs to the original task or archived signal only.
+          // Keep the workflow task, editor decisions and collector response intact.
+          try {
+            const {loadPanel} = await import("@/lib/services/platform-panels");
+            const panel = await loadPanel("retirements", auth.localPreview);
+            const comparisons = await taskMergeRows(task, mergeWindows(panel), async () =>
+              await readWorkflowHistory("task", task.id, auth.localPreview) as WorkflowTask[]);
+            if (comparisons.length) return workflowJson({...detail, mergeReview: comparisons});
+          } catch {
+            return workflowJson({...detail, mergeReview: null});
+          }
+        }
         return workflowJson(detail);
       }
       if (params.get("topicMap") === "flatkey.ai") {

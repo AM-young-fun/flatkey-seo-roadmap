@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { mergeWindows, type MergeWindow } from "@/lib/merge-observations";
+import { MergeComparison } from "./MergeComparison";
 import { DailySeoWorkItems } from "./DailySeoWorkItems";
 import { useSeoRead } from "./useSeoAnalytics";
 import { lifecycleLists } from "@/lib/retirement-view";
@@ -616,7 +618,8 @@ function LatestData({ item }: {item: Row}) {
   </div>;
 }
 
-function DetailList({ title, list, period, retirement }: { title: string; list: Row[]; period: Row; retirement:boolean }) {
+function DetailList({ title, list, period, retirement, comparisons = [] }: { title: string; list: Row[]; period: Row; retirement:boolean; comparisons?:MergeWindow[] }) {
+  const [expanded, expand] = useState("");
   const [query,setQuery] = useState(""), [language,setLanguage] = useState(""), [state,setState] = useState("");
   const [page,change] = useState(0);
   const options = (key: string) => [...new Set(list.map(item=>value(item[key],"")).filter(Boolean))].sort();
@@ -652,8 +655,11 @@ function DetailList({ title, list, period, retirement }: { title: string; list: 
     {!filtered.length ? <p className={s.empty}>当前条件下没有可核对的记录。</p> :
     <table className={s.linkTable} aria-label={title}>
       <thead><tr>{["链接","语言","处理方案","处理状态","最新数据"].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
-      <tbody>{filtered.slice(current*20,current*20+20).map(item=>
-        <tr key={value(item.path)}>
+      <tbody>{filtered.slice(current*20,current*20+20).map(item=>{
+        const path = value(item.path);
+        const windows = comparisons.filter(v => v.old === path && v.target === item.target && v.language === item.language);
+        const open = expanded === path;
+        return <Fragment key={path}><tr>
           <td data-label="链接"><External url={"https://flatkey.ai"+value(item.path)}>{value(item.path)}</External></td>
           <td data-label="语言">{languageName(item.language)}</td>
           <td data-label="处理方案"><div>{actionName(item)}
@@ -661,8 +667,16 @@ function DetailList({ title, list, period, retirement }: { title: string; list: 
             {!!item.target && <div className={s.target}>→ <External url={"https://flatkey.ai"+value(item.target)}>{value(item.target)}</External></div>}
           </div></td>
           <td data-label="处理状态"><span className={item.state==="effective" ? s.done : s.badge}>{stateName(item.state)}</span></td>
-          <td data-label="最新数据"><LatestData item={item}/></td>
-        </tr>)}</tbody>
+          <td data-label="最新数据"><div><LatestData item={item}/>
+            {!!windows.length && <button type="button" className={s.button} aria-expanded={open}
+              onClick={()=>expand(open?"":path)}>{open?"收起":"查看"}合并前后对比</button>}
+          </div></td>
+        </tr>
+        {open && !!windows.length && <tr className={s.windowRow}><td colSpan={5}>
+          {windows.map(w=><MergeComparison key={w.receipt} item={w}/>)}
+        </td></tr>}
+        </Fragment>;
+      })}</tbody>
     </table>}
   </Card>;
 }
@@ -701,7 +715,8 @@ export function Retirements({data, initialTab}: {data: PlatformPanel; initialTab
         {id==="410" && <p className={s.note}>按网址去重，仅生产核验返回 HTTP 410 才计入已处理。核验日期使用北京时间。
           {!!data.externalCoverage && " 外链根据 Ahrefs 和 GSC 报表核对，未检出仍需确认。"}
         </p>}
-        <DetailList title={label+"链接详情"} list={items} period={row(data.window)} retirement={id==="410"}/>
+        <DetailList title={label+"链接详情"} list={items} period={row(data.window)} retirement={id==="410"}
+          comparisons={id==="301" ? mergeWindows(data) : undefined}/>
       </div>}
     </div>)}
   </div>;
