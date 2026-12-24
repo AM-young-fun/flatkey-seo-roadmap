@@ -1,3 +1,4 @@
+import { brandKeywords } from "./reviewed-brand-keywords";
 import { keywordRelevance, normalizeKeywordText } from "./keyword-relevance";
 import type { SerpTarget } from "./serp-targets";
 import { explicitKeywordMarkets, isOwnedBrandKeyword } from "./keyword-market-policy";
@@ -11,10 +12,6 @@ type SelectionRule = {
   reason: string;
 };
 
-const brandKeywords = [
-  "flatkey", "flatkey ai", "flat key", "flatkey api integration", "flatkey api quickstart",
-  "flatkey integration starter", "flatkey quickstart", "flatkey sdk setup",
-] as const;
 const modelDetailPriceKeywords = [
   "claude-haiku-4-5-20251001 pricing", "deepseek pricing", "gemini 3 pro image price",
   "glm 5.3 pricing", "glm api price", "glm prime pricing", "glm-5.3 api pricing",

@@ -125,8 +125,6 @@
 .sections{display:flex;flex-wrap:wrap;gap:4px 22px;margin-bottom:20px;border-bottom:1px solid #dcdeea}
 .sections a{color:#535572;font-weight:600;padding:10px 2px;border-bottom:3px solid transparent}
 .sections a[aria-current]{color:#5126c6;border-color:currentColor}
-.searchRow{display:inline-grid;vertical-align:middle;width:calc(100% - 22px);grid-template-columns:1.6fr 2fr 1fr 1fr .85fr;gap:14px;font-variant-numeric:tabular-nums}
-.searchRow small{display:block;margin-top:3px}
 .filters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
 .filters button{border-radius:20px;font-size:13px}
 .filters b,.actionTabs small{font-variant-numeric:tabular-nums;margin-left:4px}
@@ -135,8 +133,16 @@
 .linkTable tbody tr:nth-child(even){background:#fcfcfe}
 @media(max-width:810px){
  .sections{gap:4px 12px}
- .searchRow{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
- .searchRow>span:nth-child(-n+2){grid-column:1/-1}
  .actionTabs small{display:block;margin:0}
  .tabs{gap:6px}
 }
+
+.termGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.termGrid .chips{margin-bottom:0;gap:7px}
+.termGrid .chips span{font-size:13px}
+.coreTerms{border-top:1px solid #e6e7f0;margin-top:18px;padding-top:16px}
+.coreTerms h3{display:inline-block;margin-right:12px}
+.marketTerms{display:grid;grid-template-columns:108px 1fr;gap:12px;align-items:baseline;margin-top:12px;font-size:13px}
+.marketTerms b{color:#575b75}
+.marketTerms>div{display:flex;flex-wrap:wrap;gap:6px 16px}
+@media(max-width:810px){.termGrid,.marketTerms{grid-template-columns:minmax(0,1fr)}.termGrid{gap:16px}.marketTerms{gap:4px}.coreTerms h3{display:block}}

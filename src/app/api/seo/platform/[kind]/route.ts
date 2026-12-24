@@ -21,6 +21,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
     if (actor !== "human") return NextResponse.json({ error: "human_required" }, { status: 403, headers: workflowHeaders });
     try {
       const panel = await loadPanel(kind, localPreview);
+      if (kind === "knowledge" && panel && new URL(request.url).searchParams.get("view") === "brand") {
+        // Enrich only the display response, leaving the verified snapshot and its hash intact.
+        const spanish = await import("@/lib/services/backlinks")
+          .then(service => service.readSpanishKeywordBindings(localPreview)).catch(() => null);
+        return NextResponse.json({ ...panel, spanish }, { headers: workflowHeaders });
+      }
       return NextResponse.json(panel ?? absent(kind), { headers: workflowHeaders });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {

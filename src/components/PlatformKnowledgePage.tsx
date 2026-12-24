@@ -5,7 +5,8 @@ import { DailySeoWorkItems } from "./DailySeoWorkItems";
 import { useSeoRead } from "./useSeoAnalytics";
 import { lifecycleLists } from "@/lib/retirement-view";
 import { SeoAnchor } from "./SeoAnchor";
-import { ResearchTaskLink } from "./ResearchTaskLink";
+import { brandTerms } from "@/lib/brand-terms";
+import { competitorDirectory, matchingCompetitors } from "@/lib/competitor-view";
 import Link from "@/components/AppLink";
 import { PageHeader } from "./PageHeader";
 import { UiSelect } from "./UiSelect";
@@ -74,43 +75,6 @@ export function weeklyPeerChange(input: unknown) {
   return coverage + " · " + changes;
 }
 
-function MarketNetwork({market}: {market?: Row}) {
-  const network=row(market?.network);
-  const links=rows(network.suggestions), cases=rows(network.cases);
-  const byId=new Map(rows(market?.items).map(t=>[t.id,t]));
-  const related=(item:Row)=>!strings(item.ids).some(id=>byId.has(id))
-    ? <p className={s.note}>暂无可核对的原单关联。</p>
-    : strings(item.ids).map(id=>{
-    const t=byId.get(id);
-    if(!t)return null;
-    const params=new URLSearchParams({site:value(market?.siteDomain),q:value(t.query),country:value(t.country),mode:"research",exact:"1"});
-    return <p key={id}><Link href={"/library?"+params}><bdi>{value(t.query)}</bdi> · {value(t.country)}</Link> · <ResearchTaskLink id={id}/></p>;
-  });
-  const kinds: Record<string,string> = {"related-example":"相关示例","hub-article":"主题聚合页与文章","related-article":"相关文章","article-feature":"文章与功能页","repeat-record":"重复记录","multiple-gsc-pages":"同词多页","distinct-constraints":"需求条件不同","serp-overlap":"搜索结果重合","likely-duplicate-intent":"意图疑似重复","shared-target":"同一目标页"};
-  if (!network.asOf) return <p className={s.empty}>缺少当日站点的关联分析。</p>;
-  return <Card title="主题与站内链接">
-    <Metrics data={network} items={[["主题数","topics"],["已核页面","inspected"],["已见链接","observedLinks"]]}/>
-    <details className={s.details}><summary>竞品周度对照 · {number(rows(network.peers).length)} 个站点</summary>
-      {rows(network.peers).map(p=><div className={s.tableRow} key={value(p.host)}>
-        <b>{value(p.host)}</b><span>{value(p.checkedAt).slice(0,10)}</span>
-        <span>{number(p.samples)} 个样本{p.scopePartial===true?" · 覆盖不全":""}</span><span>{weeklyPeerChange(p.weekly)}</span>
-      </div>)}
-    </details>
-    <details className={s.details}><summary>意图和页面重合 · {number(cases.length)} 条待核</summary>
-      <Records list={cases} render={(v,i)=><div key={i} className={s.sample}>
-        <b>{kinds[value(v.kind)]||value(v.kind)}</b>{related(v)}
-      </div>}/>
-    </details>
-    <details className={s.details}><summary>内链建议 · {number(links.length)} 条待审</summary>
-      <p className={s.note}>保留原语言与网址。建议尚未写入线上页面。</p>
-      <Records list={links} render={(v,i)=><div key={i} className={s.sample}>
-        <b>{kinds[value(v.kind)]||value(v.kind)}</b>
-        <p>来源 · <External url={v.from}/></p><p>目标 · <External url={v.to}/></p>{related(v)}
-      </div>}/>
-    </details>
-  </Card>;
-}
-
 const gapLabels: Record<string,string> = {
   "difficulty":"关键词难度","body-evidence":"正文证据","volume":"搜索量","first-five":"前五分析","organic":"自然前十",
   "topic":"话题","keyword-id":"关键词编号","business-value":"业务价值","intent":"搜索意图","target":"目标页",
@@ -150,86 +114,45 @@ function WorkflowEvidence({ data }: {data: PlatformPanel}) {
 }
 
 export function Competitors({ data, initial, update }: { data: PlatformPanel; initial: Context; update?:(v:Partial<Context>)=>void }) {
-  const sites = rows(data.research);
-  const [site, change] = useState(sites.some(item=>item.siteDomain===initial.site) ? initial.site : flatkey);
+  const { peers, countries } = useMemo(() => competitorDirectory(data), [data]);
   const [q, setQ] = useState(initial.q);
   const [country, setCountry] = useState(initial.country);
-  const selection = sites.find(x => x.siteDomain === site);
-  const items = rows(selection?.items);
-  const [gapsOnly, setGapsOnly] = useState(false);
-  const incomplete = (item:Row) => rows(item.organic10).length<10 || typeof item.analysis5!=="number" || item.analysis5<5 || item.volume==null || item.difficulty==null || !item.pageUrl || !!strings(item.gaps).length;
-  const term = q.trim().toLowerCase();
-  const results = items.filter(item => (!country || item.country === country) && (!gapsOnly || incomplete(item)) && (!term ||
-    [item.id, item.query, item.pageUrl, ...rows(item.organic10).map(page => page.url)]
-      .some(x => value(x, "").toLowerCase().includes(term))));
-  const sources = [...new Map([...rows(selection?.competitors), ...(site===flatkey ? rows(data.sources) : [])]
-    .map(item=>[item.name || item.home,item])).values()];
-  const [sample, setSample] = useState("");
-  const visible = !sample ? sources : sources.filter(item => JSON.stringify(item).toLowerCase().includes(sample.toLowerCase()));
-  const query = new URLSearchParams({ site, country, q, mode:"research" });
+  const visible = matchingCompetitors(peers, q, country);
+  const samples = visible.reduce((count, peer) => count + peer.samples.size, 0);
   return <div className={s.stack}>
-    <SiteTabs sites={sites} site={site} change={next => { change(next); setQ(""); setCountry(""); setSample(""); setGapsOnly(false); update?.({site:next,q:"",country:""}); }} />
-    <div className={s.tabs}>
-      <Link href={"/library?" + query}>查看 TopicMap</Link>
-      <Link href={"/knowledge?site=" + encodeURIComponent(site)}>品牌知识库</Link>
-      {site === flatkey && <Link href={"/backlinks?" + new URLSearchParams({view:"all",country,term:q})}>外链库</Link>}
-    </div>
-    <Metrics data={row(selection?.coverage)} items={[["研究记录", "records"], ["有搜索量", "volume"], ["自然前十完整", "organic10"], ["前五已分析", "analysis5"]]} />
-    {!items.length && <p className={s.warning}>该站尚无关键词研究记录。{strings(selection?.gaps).map(g=>gapLabels[g]||g).join(" · ")}</p>}
-    <Card title="关键词与竞争页面">
-      <div className={s.toolbar}>
-        <input aria-label="搜索关键词或网址" placeholder="原词、网址或任务编号" value={q} onChange={e => { setQ(e.target.value); update?.({q:e.target.value}); }}/>
-        <UiSelect aria-label="国家" value={country} onChange={country=>{setCountry(country);update?.({country});}}
-          options={[{value:"",label:"所有国家"}, ...[...new Set([country,...items.map(item => value(item.country, ""))])]
-            .filter(Boolean).sort().map(name=>({value:name,label:name}))]}/>
-        <button aria-pressed={gapsOnly} onClick={()=>setGapsOnly(!gapsOnly)}>仅看缺项</button>
-        <button onClick={() => {setQ("");setCountry("");setGapsOnly(false);update?.({q:"",country:""});}}>重置</button>
-      </div>
-      <Records key={JSON.stringify([site,country,q,gapsOnly])} list={results} render={(item,i) => {
-        const raw = value(item.query,""), market = value(item.country,"");
-        const library = new URLSearchParams({site,country:market,q:raw,exact:"1",mode:"research"});
-        return <details className={s.details} key={value(item.id) + i}>
-          <summary><span className={s.searchRow}>
-            <span><strong><bdi>{raw || "原词待核"}</bdi></strong><small>{value(item.queryLanguage,"未知")} / {market || "未知"} · {value(item.pageType)}</small></span>
-            <span>{value(item.pageUrl,"缺少目标页").replace(/^https?:\/\//,"")}<small>首位 · {value(rows(item.organic10).find(p=>p.rank===1)?.url).split("/")[2] || "—"}</small></span>
-            <span>搜索量 {number(item.volume)}<small>难度 {number(item.difficulty)}</small></span>
-            <span>自然结果 {number(rows(item.organic10).length)} / 10<small>已分析 {number(item.analysis5)} / 5</small></span>
-            <span>{value(item.metricDate).slice(0,10)}<small>{incomplete(item)?"有缺项":"指标齐全"}</small></span>
-          </span></summary>
-
-          <p>指标日期 {value(item.metricDate)} · 复核日期 {value(item.reviewedAt).slice(0,10)} · <ResearchTaskLink id={value(item.id)}/></p>
-          <p>目标页 <External url={item.pageUrl}/> · {item.inSitemap===true?"站点地图已收录":item.inSitemap===false?"站点地图未列出":"缺少站点地图记录"}</p>
-          <p>话题 {value(item.topicId)} · 冲突记录 {number(item.conflictCount)}</p>
-          <div className={s.tabs}><Link href={"/library?" + library}>总词库原词</Link>
-            {site === flatkey && raw && <Link href={"/backlinks?" + new URLSearchParams({view:"all",term:raw,country:market})}>核对外链</Link>}</div>
-          {rows(item.organic10).map((page,j) => <p key={j}>{number(page.rank)} · <External url={page.url}/></p>)}
-          {strings(item.relatedPages).map(url => <p key={url}>相关页 · <External url={url}/></p>)}
-          {!!strings(item.gaps).length && <small>待补 · {strings(item.gaps).map(k=>gapLabels[k]||k).join(" / ")}</small>}
-        </details>;
-      }}/>
-    </Card>
-    {site === flatkey && <Metrics data={row(data.stats)} items={[["竞品站点", "sites"], ["已读公开样本", "sampleCount"]]} />}
-    {site===flatkey && !!rows(data.opportunities).length && <Card title="竞品页面类型与示例">
-      <div className={s.competitorGrid}>{rows(data.opportunities).map(item=><details className={s.details} key={value(item.topic)}>
-        <summary>{value(item.topic)} · {number(strings(item.examples).length)} 页</summary>
-        {strings(item.examples).map(url=><p key={url}><External url={url}/></p>)}
-      </details>)}</div>
-    </Card>}
-    <MarketNetwork key={site} market={selection}/>
+    <Metrics data={{sites:visible.length, samples}} items={[["竞品站点", "sites"], ["公开样本页", "samples"]]}/>
     <Card title="竞品公开样本">
-      <div className={s.toolbar}><input aria-label="搜索竞品样本" placeholder="竞品、页面类型或标题" value={sample} onChange={e => setSample(e.target.value)}/></div>
-      {!visible.length && <p className={s.empty}>当前范围暂无匹配样本。</p>}
-      <div className={s.competitorGrid}>{visible.map(source => <article key={value(source.name)} className={s.competitor}>
-        <div className={s.row}><h3>{value(source.name)}</h3><span>样本 {number(source.sampleCount)}</span></div>
-        {site === flatkey && <p>{source.sitemapUrls==null?"公开导航抽样":"历史样本"} · {value(data.sourceDay,"日期待核")}</p>}
-        <div className={s.chips}>{Object.entries(row(source.counts)).map(([type,n]) => <span key={type}>{type} {number(n)}</span>)}</div>
-        {rows(source.samples).map((p,i) => <details key={i} className={s.sample}>
-          <summary>{value(p.title, value(p.url))}</summary>
-          <External url={p.url}/><span>{value(p.type)} · {value(p.checkedAt).slice(0,10)}</span>
-          <p>{strings(p.headings).join(" / ") || value(p.angle, "")}</p>
-          {typeof p.gap === "string" && <p>{p.gap}</p>}
-        </details>)}
-      </article>)}</div>
+      <div className={s.toolbar}>
+        <input type="search" aria-label="搜索竞品" placeholder="竞品名称、域名、标题或关键词" value={q}
+          onChange={e => { setQ(e.target.value); update?.({q:e.target.value}); }}/>
+        <UiSelect aria-label="关键词市场" value={country} onChange={country=>{setCountry(country);update?.({country});}}
+          options={[{value:"",label:"所有国家"}, ...[...new Set([...countries,country])].filter(Boolean).map(name=>({value:name,label:name}))]}/>
+        <button onClick={() => {setQ("");setCountry("");update?.({q:"",country:""});}}>重置</button>
+      </div>
+      {!visible.length && <p className={s.empty}>当前条件下没有匹配的竞品。</p>}
+      <div className={s.competitorGrid}>{visible.map(peer => {
+        const pages = [...peer.samples.values()];
+        const types = new Map<string, number>();
+        for (const page of pages) {
+          const type = value(page.type, "");
+          if (type) types.set(type, (types.get(type) ?? 0) + 1);
+        }
+        const weekly = peer.weekly;
+        return <article key={peer.host} className={s.competitor}>
+          <div className={s.row}><h3>{peer.name}</h3><span>样本 {number(pages.length)}</span></div>
+          {peer.host !== peer.name && <small>{peer.host}</small>}
+          <div className={s.chips}>{[...types].map(([type,n]) => <span key={type}>{type} {number(n)}</span>)}</div>
+          {weekly && <details className={s.sample}>
+            <summary>竞品周度对照 · {value(weekly.checkedAt).slice(0,10)}{weekly.scopePartial===true?" · 覆盖不全":""}</summary>
+            <p>{weeklyPeerChange(weekly.weekly)}</p>
+          </details>}
+          {pages.map(p => <details key={value(p.url)} className={s.sample}>
+            <summary>{value(p.title, value(p.url))}</summary>
+            <External url={p.url}/><span>{value(p.type)} · {value(p.checkedAt).slice(0,10)}</span>
+            <p>{strings(p.headings).join(" / ") || value(p.angle, "")}</p>
+          </details>)}
+        </article>;
+      })}</div>
       <p className={s.note}>公开样本只说明页面结构和内容。流量、排名和外链以各自的核验记录为准。</p>
     </Card>
   </div>;
@@ -534,6 +457,32 @@ function RegistrationReport({ report }: {report: Row}) {
   </Card>;
 }
 
+function BrandTerms({ site, data }: { site: string; data: PlatformPanel }) {
+  const spanish = Array.isArray(data.spanish)
+    ? rows(data.spanish).map(item => ({ keyword: value(item.keyword, ""), url: value(item.url, "") })) : null;
+  const { brand, category, core, spanishUnavailable } = brandTerms(site, spanish);
+  const groups = new Map<string, typeof core>();
+  for (const term of core) {
+    const market = term.country + " · " + term.language;
+    groups.set(market, [...(groups.get(market) ?? []), term]);
+  }
+  return <section className={s.card} aria-label="品牌关键词">
+    <div className={s.termGrid}>
+      <div><h3>品牌词</h3><div className={s.chips}>{brand.map(word => <span key={word}>{word}</span>)}</div></div>
+      <div><h3>品类词</h3><div className={s.chips}>{category.map(word => <span key={word}>{word}</span>)}</div></div>
+    </div>
+    <div className={s.coreTerms}>
+      <h3>核心词</h3>
+      {core.length ? <small>市场计划与季度目标 · 点击原词查看目标页</small> : <small>暂无已确认的核心词。</small>}
+      {[...groups].map(([market, words]) => <div key={market} className={s.marketTerms}>
+        <b>{market}</b>
+        <div>{words.map(word => <External key={word.keyword} url={word.url}><bdi>{word.keyword}</bdi></External>)}</div>
+      </div>)}
+      {spanishUnavailable && <p className={s.note}>西语核心词绑定读取不完整。</p>}
+    </div>
+  </section>;
+}
+
 export function Knowledge({ data, initial, update }: {data: PlatformPanel; initial: Context; update?:(v:Partial<Context>)=>void}) {
   const tab = initial.tab;
   const [site,choose] = useState(rows(data.brands).some(item=>item.siteDomain===initial.site) ? initial.site : flatkey);
@@ -544,6 +493,7 @@ export function Knowledge({ data, initial, update }: {data: PlatformPanel; initi
   return <div className={s.stack}>
     {tab!=="rules" ? <>
       <SiteTabs sites={brands} site={site} change={site=>{choose(site);update?.({site,q:"",country:""});}}/>
+      <BrandTerms site={site} data={data}/>
       {site===flatkey && <Card title="已核品牌事实"><div className={s.factGrid}>{rows(brand.facts).map(fact=>
         <article key={value(fact.id)} className={s.fact}>
           <span>{value(fact.label)}</span><strong>{value(fact.value)}</strong>
@@ -554,7 +504,7 @@ export function Knowledge({ data, initial, update }: {data: PlatformPanel; initi
           <div key={id}><span>{name}</span><p>{strings(pmf[id]).join(" · ") || value(pmf[id],"待核")}</p></div>)}</div>
         <div className={s.chips}>
           <Link href={"/library?site="+encodeURIComponent(site)}>查看 TopicMap</Link> ·
-          <Link href={"/knowledge?tab=competitors&site="+encodeURIComponent(site)}>关联竞品</Link>
+          <Link href="/knowledge?tab=competitors">竞品分析</Link>
         </div>
         <p className={s.note}>来源 · {value(pmf.source,site===flatkey?"品牌资料与官网目录":"待核")}</p>
         {rows(selected?.sources).map((src,i)=><details key={i} className={s.details}>
@@ -729,7 +679,7 @@ export function PlatformKnowledgePage({ kind, initial }: { kind: PlatformKind; i
   const tab = kind==="competitors" ? "competitors" : ["daily","competitors","rules"].includes(context.tab) ? context.tab : "brand";
   const daily = !retirement && tab==="daily";
   const panel = retirement?"retirements":tab==="competitors"?"competitors":"knowledge";
-  const {data,error,retry,pending} = useSeoRead<PlatformPanel>("/api/seo/platform/"+panel,{showFeedback:false});
+  const {data,error,retry,pending} = useSeoRead<PlatformPanel>("/api/seo/platform/"+panel+(panel==="knowledge" && tab==="brand" ? "?view=brand" : ""),{showFeedback:false});
   const title = retirement ? labels.retirements : "SEO 研究与运营";
   const timing = retirement ? "快照日期按北京时间，流量与上线天数按洛杉矶日期" : panel==="knowledge"?labels.saved+" (Asia/Shanghai)":labels.timeNote;
   return <main className={s.root}>
@@ -742,7 +692,7 @@ export function PlatformKnowledgePage({ kind, initial }: { kind: PlatformKind; i
       {!retirement && <nav className={s.sections} aria-label="SEO 研究与运营">
         {Object.entries({brand:"品牌知识库",competitors:"竞品分析",rules:"数据与规范",daily:"每日 SEO 事项"}).map(([id,label])=>{
           const params=new URLSearchParams({tab:id});
-          for(const key of ["site","country","q","planWeek"] as const) if(context[key])params.set(key,context[key]);
+          for(const key of ["site","country","q","planWeek"] as const) if(context[key] && !(id==="competitors" && key==="site"))params.set(key,context[key]);
           return <Link key={id} href={"/knowledge?"+params} aria-current={tab===id?"page":undefined}>{label}</Link>;
         })}
       </nav>}

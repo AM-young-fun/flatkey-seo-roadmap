@@ -446,3 +446,20 @@ test("current editorial week keeps today and upcoming work above past work and r
   const links=directoryView({...data,view:"backlinks"},new URLSearchParams());
   assert.deepEqual(links.rows.map(r=>r.date),[...days].reverse());
 });
+
+test("opening and closing a backlink pins the loaded week without losing the filtered page",()=>{
+  const {directoryUrl}=require("../src/lib/directory-view.ts");
+  for (const planWeek of ["2026-12-18","all","past"]) {
+    const scope={view:"backlinks",planWeek};
+    const open=directoryUrl("https://test.invalid/backlinks?stage=pending&index=2",{record:"link:1"},scope);
+    assert.deepEqual(Object.fromEntries(open.searchParams),{planWeek,stage:"pending",index:"2",record:"link:1"});
+    const closed=directoryUrl(open.href,{record:""},scope);
+    assert.deepEqual(Object.fromEntries(closed.searchParams),{planWeek,stage:"pending",index:"2"});
+    for (const filter of [{dir0:"BR"},{term:"api gemini preço"},{search:"API"},{target:"https://flatkey.ai/pt"}]) {
+      const next=directoryUrl("https://test.invalid/backlinks?index=2",filter,scope);
+      assert.deepEqual(Object.fromEntries(next.searchParams),{planWeek,...filter});
+    }
+  }
+  const work=directoryUrl("https://test.invalid/work",{record:"A"},{view:"work",planWeek:"all"});
+  assert.equal(work.search,"?record=A");
+});

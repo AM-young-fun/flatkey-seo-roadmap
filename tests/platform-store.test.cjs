@@ -98,7 +98,13 @@ test("collector can read receipts only, human can read panels only, browser orig
  const original={DATABASE_URL:process.env.DATABASE_URL,SEO_PLATFORM_SNAPSHOT_DIR:process.env.SEO_PLATFORM_SNAPSHOT_DIR};
  process.env.DATABASE_URL="mock";delete process.env.SEO_PLATFORM_SNAPSHOT_DIR;
  t.after(()=>{Module._load=orig;for(const [k,v] of Object.entries(original))if(v===undefined)delete process.env[k];else process.env[k]=v;});
+ let bindingReads=0;
+ const spanish=[{keyword:"gateway de IA",url:"https://flatkey.ai/es/gateway"}];
  Module._load=function(name,...rest){
+  if(name==="@/lib/services/backlinks")return {readSpanishKeywordBindings:async()=>{
+   if(++bindingReads>1)throw Error("unavailable");
+   return spanish;
+  }};
   if(name==="@/lib/prisma"||name==="../prisma")return {prisma:db};
   if(name==="./services/import-tokens")return {authenticateImportToken:async r=>r.headers.get("authorization")==="Bearer test"};
   if(name==="./seo-analytics-access")return {analyticsLocalPreview:()=>false,authorizeAnalyticsRead:async r=>r.headers.get("cookie")==="session=human",privateAnalyticsHeaders:{"Cache-Control":"private, no-store"}};
@@ -118,6 +124,15 @@ test("collector can read receipts only, human can read panels only, browser orig
  const response=await panel.GET(req(user),ctx);
  assert.equal(response.status,200);assert.match(response.headers.get("Cache-Control"),/no-store/);
  assert.equal(sha(await response.json()),receipt.panels.knowledge.hash);
+ const brandReq=headers=>new Request("https://example.org/api/seo/platform/knowledge?view=brand",{headers});
+ assert.equal((await panel.GET(brandReq(token),ctx)).status,403);
+ assert.equal(bindingReads,0);
+ const brand=await (await panel.GET(brandReq(user),ctx)).json();
+ assert.deepEqual(brand.spanish,spanish);
+ const partial=await (await panel.GET(brandReq(user),ctx)).json();
+ assert.equal(partial.spanish,null);
+ assert.equal(partial.version,brand.version);
+ assert.equal(sha(await (await panel.GET(req(user),ctx)).json()),receipt.panels.knowledge.hash);
  const binding=receipt.revision+"-"+receipt.digest;
  const viewURL="https://example.org/api/seo/platform/snapshots?observations="+binding;
  const update={observations:binding,command:cmd(fixture("observed"))};

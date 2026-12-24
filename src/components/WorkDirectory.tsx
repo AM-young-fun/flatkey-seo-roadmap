@@ -6,7 +6,7 @@ import {useEffect, useMemo, useState} from "react";
 import {useSearchParams} from "next/navigation";
 import {ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Filter, Search, X} from "lucide-react";
 import type {DirectoryData, DirectoryRow} from "@/lib/work-directory";
-import {directoryRecord, directoryView, market, stageLabels, stageOf, targetLabel} from "@/lib/directory-view";
+import {directoryRecord, directoryUrl, directoryView, market, stageLabels, stageOf, targetLabel} from "@/lib/directory-view";
 import {firstWeek} from "@/lib/weekly-board";
 import {shiftDay} from "@/lib/seo-date-range";
 import {PageHeader} from "./PageHeader";
@@ -25,19 +25,12 @@ type View=DirectoryData["view"];
 const pageSize=25;
 const clearFrom=(depth:number)=>({term:"",target:"",...Object.fromEntries(Array.from({length:5-depth},(_,i)=>["dir"+(i+depth),""]))});
 const reset={...clearFrom(0),stage:"",search:"",channel:"",record:""};
-function update(delta:Record<string,string>,replace=false) {
-  const url=new URL(location.href);
-  if(!("record" in delta)&&!("index" in delta))url.searchParams.delete("index");
-  for (const [key,value] of Object.entries(delta)) {
-    if(value)url.searchParams.set(key,value);
-    else url.searchParams.delete(key);
-  }
+function navigateDirectory(delta:Record<string,string>,replace=false,scope?:DirectoryData) {
+  const url=directoryUrl(location.href,delta,scope);
   if(url.href!==location.href)history[replace?"replaceState":"pushState"](null,"",url);
 }
 
-function selectTerm(country:string,term:string){
-  update({...reset,dir0:country,term,record:"",index:""});
-}
+type SelectTerm = (country:string, term:string) => void;
 
 function keywordHref(country:string,keyword:string,week?:string) {
   const p=new URLSearchParams({exact:"1",q:keyword});
@@ -78,7 +71,7 @@ function LinkProgress({r}:{r:DirectoryRow}){
   </>;
 }
 
-function Detail({r,work}:{r:DirectoryRow;work:boolean}){
+function Detail({r,work,selectTerm}:{r:DirectoryRow;work:boolean;selectTerm:SelectTerm}){
   const links=[["来源页面",r.source],[r.statusCode==="closed"?"历史链接":"已验收链接",r.publishedUrl],["目标页面",r.url]] as const;
   return <div className={s.more}>
     <h2 dir="auto">{r.name}</h2>
@@ -113,8 +106,9 @@ function Target({url}:{url?:string}) {
   </SeoAnchor>;
 }
 
-function Rows({work,rows}:{work:boolean;rows:DirectoryRow[]}) {
-  const open=(r:DirectoryRow)=>update({record:r.id});
+function Rows({work,rows,open,selectTerm}:{
+  work:boolean; rows:DirectoryRow[]; open:(r:DirectoryRow)=>void; selectTerm:SelectTerm;
+}) {
   const headers=work?["工作内容","关键词","国家与业务","计划日期","状态"]:
     ["来源网站","关键词","外链状态","回复情况","目标页面"];
   return <table className={d.rows} data-view={work?"work":"backlinks"}>
@@ -227,6 +221,8 @@ function Content({data,query}:{data:DirectoryData;query:string}) {
   const [drawer,show]=useState(false);
   const p=new URLSearchParams(query);
   const work=data.view==="work";
+  const update=(delta:Record<string,string>,replace=false)=>navigateDirectory(delta,replace,data);
+  const selectTerm:SelectTerm=(country,term)=>update({...reset,dir0:country,term,index:""});
   const {path,tree,counts,active,rows,total}=useMemo(()=>directoryView(data,new URLSearchParams(query)),[data,query]);
   const pages=Math.max(1,Math.ceil(rows.length/pageSize));
   const page=Math.min(pages,Math.max(1,Math.floor(Number(p.get("index")))||1));
@@ -279,7 +275,7 @@ function Content({data,query}:{data:DirectoryData;query:string}) {
       </div>
       {work&&p.get("record")&&!selected&&<p role="status" className={s.warning}>当前周次和筛选条件下，无法唯一匹配这条原单。</p>}
       {!rows.length?<div className={s.loader}>没有符合条件的记录。<button className={s.textLink} onClick={()=>update(reset)}>重置筛选</button></div>:
-        <Rows work={work} rows={rows.slice((page-1)*pageSize,page*pageSize)}/>}
+        <Rows work={work} open={r=>update({record:r.id})} selectTerm={selectTerm} rows={rows.slice((page-1)*pageSize,page*pageSize)}/>}
       <div className={s.footer}><span>{fmt(rows.length)} 条记录</span>
         {pages>1&&<div className={s.pager}>
           <button aria-label="上一页" disabled={page<=1} onClick={()=>update({index:String(page-1)})}><ChevronLeft size={16}/></button>
@@ -290,7 +286,7 @@ function Content({data,query}:{data:DirectoryData;query:string}) {
     </section>
     {drawer&&<Modal label={label} close={()=>show(false)}>{directory}</Modal>}
     {selected&&<Modal label={work?"任务详情":"外链详情"} wide close={()=>update({record:""},true)}>
-      <Detail r={selected} work={work}/>
+      <Detail r={selected} work={work} selectTerm={selectTerm}/>
     </Modal>}
   </div>;
 }
@@ -324,7 +320,7 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
           </div>
         </div>
         {data&&<DirectorySelect label="选择周次" value={week} icon={<CalendarDays size={16}/>} className={d.week}
-          onChange={value=>update({...reset,planWeek:value})}
+          onChange={value=>navigateDirectory({...reset,planWeek:value})}
           options={[{value:"all",label:"全部周次"},...data.menu.map(value=>({value,label:
             value==="past"?firstWeek+" 以前":(value===data.current?"当前周 · ":"")+value+" ~ "+shiftDay(value,6)}))]}/>}
       </header>
@@ -334,7 +330,7 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
           {data.warnings.length>0&&<p className={s.warning}>{data.warnings.join(" · ")}</p>}
           {!work&&data.opportunities&&<div className={d.limit}><b>{data.opportunities.week} · 当前周</b> {data.opportunities.used} / {data.opportunities.limit} · {copy.limit}</div>}
           {work&&data.schedule&&<Schedule plan={data.schedule} current={data.current}/>}
-          {work&&data.rows.some(r=>r.marker)&&<ChannelPicker items={data.rows} value={search.get("channel")||""} onChange={channel=>update({...reset,channel,stage:"all"})}/>}
+          {work&&data.rows.some(r=>r.marker)&&<ChannelPicker items={data.rows} value={search.get("channel")||""} onChange={channel=>navigateDirectory({...reset,channel,stage:"all"})}/>}
           <Content data={data} query={search.toString()}/>
         </>}
     </div>

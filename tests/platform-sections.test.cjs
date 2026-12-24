@@ -62,20 +62,66 @@ test("platform snapshot API never fabricates records",()=>{
  assert.match(route,/status: ?"absent"/);assert.match(route,/localPreview/);
 });
 
-test("competitor rows and related findings link only validated original task identifiers",()=>{
+test("the keyword library's research links accept only complete task IDs",()=>{
+ require("./register-ui-modules.cjs");
+ require.extensions[".css"]=m=>{m.exports={};};
+ const {ResearchTaskLink}=require("../src/components/ResearchTaskLink.tsx");
+ const {renderToStaticMarkup}=require("react-dom/server"),{createElement}=require("react");
+ const id="seo-20261202-flatkey-us-llm-fine-tuning-release-checklist";
+ const html=[id,"a:b","..","external/page","—"].map(id=>renderToStaticMarkup(createElement(ResearchTaskLink,{id}))).join("");
+ assert.equal(html.split('href="/work/'+id+'"').length-1,1);
+ assert.ok(html.includes('href="/work/a%3Ab"'));
+ assert.equal(html.split('href="/work/').length-1,2);
+});
+
+test("competitor analysis only displays declared external hosts and counts unique matching sample URLs",()=>{
  require("./register-ui-modules.cjs");
  require.extensions[".css"]=m=>{m.exports={};};
  const {Competitors}=require("../src/components/PlatformKnowledgePage.tsx");
+ const {competitorDirectory,matchingCompetitors}=require("../src/lib/competitor-view.ts");
  const {renderToStaticMarkup}=require("react-dom/server"),{createElement}=require("react");
- const id="seo-20261202-flatkey-us-llm-fine-tuning-release-checklist",query="llm fine tuning best practices";
- const items=[id,"a:b","..","external/page","—"].map(id=>({id,query,country:"US"}));
- const initial={site:"flatkey.ai",country:"US",q:query,tab:""};
- const network={asOf:"2026-12-23",cases:[{ids:[id]}],suggestions:[{ids:[id]}]};
- const data={research:[{siteDomain:initial.site,network,items}]};
- const html=renderToStaticMarkup(createElement(Competitors,{initial,data}));
- assert.equal(html.split('href="/work/'+id+'"').length-1,3);
- assert.match(html,/href="\/work\/a%3Ab"/);
- assert.equal(html.split('href="/work/').length-1,4);
+ const owned=["flatkey.ai","modelfit.cc","rackrate.org","rougecue.org","jev-llm.com","mochichatbot.com","new-site.example"];
+ const page={url:"https://peer.example/pricing",type:"pricing",title:"Price list"};
+ const data={stats:{sites:999,sampleCount:999},sources:[
+   ...owned.map(name=>({name,home:"https://docs."+name+"/"})),
+   {name:"Peer",home:"https://www.peer.example",samples:[page,{url:"https://www.flatkey.ai/"},{url:"javascript:alert(1)"}]},
+   {name:"Internal",home:"https://WWW.FLATKEY.AI./"}],
+   research:[{siteDomain:"new-site.example",competitors:[{name:"peer.example",samples:[page]},{name:"another.example",samples:[]}],
+    items:[{id:"private-id",query:"original query",country:"US",pageUrl:"https://flatkey.ai/target",organic10:[
+      {url:"https://random.example/"},{url:"https://docs.peer.example/guide"}]}],
+    network:{peers:[{host:"modelfit.cc"},{host:"peer.example",checkedAt:"2026-12-20"}],suggestions:[{from:"https://flatkey.ai/"}]}}]};
+ const {peers,countries}=competitorDirectory(data);
+ assert.deepEqual(peers.map(p=>p.host),["peer.example","another.example"]);
+ assert.deepEqual(countries,["US"]);
+ assert.equal(peers[0].samples.size,1);
+ assert.equal(matchingCompetitors(peers,"original query","US")[0].host,"peer.example");
+ assert.equal(matchingCompetitors(peers,"price list","ES").length,0);
+ const html=renderToStaticMarkup(createElement(Competitors,{data,initial:{site:"flatkey.ai",q:"",country:""}}));
+ for(const term of [...owned,"private-id","主题与站内链接","关键词与竞争页面","random.example","999","javascript:"])assert.ok(!html.includes(term),term);
+ for(const term of ["Price list","竞品周度对照","another.example","<b>2</b>","<b>1</b>"])assert.ok(html.includes(term),term);
+});
+
+test("brand knowledge shows site-specific terms and preserves approved market bindings",()=>{
+ require("./register-ui-modules.cjs");
+ require.extensions[".css"]=m=>{m.exports={};};
+ const {Knowledge}=require("../src/components/PlatformKnowledgePage.tsx");
+ const {brandTerms}=require("../src/lib/brand-terms.ts");
+ const {renderToStaticMarkup}=require("react-dom/server"),{createElement}=require("react");
+ const spanish=[{keyword:"integración de api de ia",url:"https://flatkey.ai/es/blog/ai-api-gateway"},
+   {keyword:"wrong",url:"https://other.example/es/blog/invalid"}];
+ const brands=["flatkey.ai","rackrate.org","modelfit.cc","rougecue.org"].map(siteDomain=>({siteDomain}));
+ const render=site=>renderToStaticMarkup(createElement(Knowledge,{initial:{site,tab:"brand"},data:{brands,spanish}}));
+ const html=render("flatkey.ai");
+ for(const term of ["品牌词","品类词","核心词","flat key","ai gateway","api gemini preço","integración de api de ia","JP · ja","US · en","西语核心词绑定读取不完整"])assert.ok(html.includes(term),term);
+ assert.doesNotMatch(html,/staging-website|other.example|api de busca do google/);
+ const {core}=brandTerms("flatkey.ai",spanish);
+ assert.deepEqual(core.filter(w=>w.keyword==="h100 rental").map(w=>w.url),["https://flatkey.ai/compute/gpus/h100"]);
+ assert.equal(core.filter(w=>w.keyword==="seedance 2.5 api").length,2);
+ for(const [site,word] of [["rackrate.org","Cloud GPU pricing"],["modelfit.cc","LLM VRAM calculator"],["rougecue.org","Prompt library"]]){
+   const other=render(site);
+   assert.ok(other.includes(word));assert.match(other,/暂无已确认的核心词/);
+   assert.doesNotMatch(other,/flat key|api gemini preço|integración de api de ia/);
+ }
 });
 
 test("weekly peer changes distinguish absence, partial scope and real zeroes",()=>{
