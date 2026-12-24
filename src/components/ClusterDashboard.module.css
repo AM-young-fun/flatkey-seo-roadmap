@@ -126,3 +126,8 @@
   .tabs strong { font-size:16px; }
   .metrics>div { padding:9px; }
 }
+.preview { font-size:13px; margin-top:12px; color:var(--muted); }
+.preview summary { cursor:pointer; color:var(--accent); padding:7px 0; }
+.preview table { width:100%; max-width:620px; border-collapse:collapse; text-align:right; font-variant-numeric:tabular-nums; }
+.preview :is(th,td) { border-bottom:1px solid var(--line); padding:6px 3px; }
+.preview th:first-child { text-align:left; overflow-wrap:anywhere; }

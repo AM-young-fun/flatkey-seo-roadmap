@@ -78,6 +78,13 @@ test("all six overview rows open the requested cluster site, week and metric", a
       sources.set(key,previous);
     });
   }
+  primary.research={day:period.today,cutoff:peers.interval.current.end,
+    daily:[{site:"jev-llm.com",clicks:71,impressions:799,position:3.4}]};
+  const pending=render(React.createElement(ClusterSummary,{week,primary}));
+  assert.match(pending,/GSC 当日快报.*待核.*JEV.*799/s);
+  assert.doesNotMatch(pending.split("<details")[0],/>799</);
+  primary.research.cutoff="2026-12-10";
+  assert.doesNotMatch(render(React.createElement(ClusterSummary,{week,primary})),/GSC 当日快报/);
   for (const value of ["plan","unknown"]) {
     const html = await visit(new URL("https://test.invalid/clusters?planWeek="+week+"&site=jev-llm.com&tab="+value));
     assert.match(html,/id="cluster-tab-sessions" aria-selected="true"/);

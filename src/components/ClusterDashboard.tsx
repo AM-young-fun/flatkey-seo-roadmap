@@ -265,6 +265,9 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
   const latest=rows.map(site=>site.current.daily.find(day=>day.date===cutoff));
   const sessionsReady=latest.filter(day=>day?.sessions!=null).length;
   const searchReady=latest.filter(day=>day?.impressions!=null && day.clicks!=null).length;
+  const report=primary?.research;
+  const preview=report && report.cutoff===cutoff && report.day===primary?.window.today
+    ? report.daily.filter(row=>!expanded || row.site===initialSite) : [];
   const title=expanded ? (primary ? "六站表现" : "五站表现") : primary ? "六站 SEO 成果" : "集群站点";
   // Both requests settle independently. Never display a different site while the selected one loads.
   const focus = rows.find(site=>site.domain===initialSite) ??
@@ -288,6 +291,16 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
           <OverviewRow key={site.domain} site={site} week={week} editorial={site.domain==="flatkey.ai" ? primary?.editorial : undefined}/>
         )}
       </div>
+      {!!preview.length && <details className={s.preview}>
+        <summary>{cutoff} · GSC 当日快报（待核，周汇总仅采用已核数据）</summary>
+        <table>
+          <thead><tr><th scope="col">站点</th><th scope="col">点击</th><th scope="col">展示</th><th scope="col">平均位置</th></tr></thead>
+          <tbody>{preview.map(row=><tr key={row.site}>
+            <th scope="row">{rows.find(site=>site.domain===row.site)?.name??row.site}</th>
+            <td>{fmt(row.clicks)}</td><td>{fmt(row.impressions)}</td><td>{fmt(row.position)}</td>
+          </tr>)}</tbody>
+        </table>
+      </details>}
       <p className={s.note}>会话按各站 GA4 时区统计。GSC 和整段去重注册按洛杉矶时间统计，缺项显示 —。内容进度按已占名额和当周配额计算。</p>
       {expanded && focus && <Detail site={focus} week={week} tab={clusterTab(tab,focus.monitor)}
         onSelect={onSelect} editorial={focus.domain==="flatkey.ai" ? primary?.editorial : undefined}/>}
