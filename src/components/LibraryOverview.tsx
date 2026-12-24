@@ -205,6 +205,36 @@ function Traffic({ data }: { data: OverviewReport }) {
   </section>;
 }
 
+function BrowserResearch({report:r}:{report:NonNullable<OverviewReport["research"]>}) {
+  return <details className={s.research}>
+    <summary>搜索初筛 · {md(r.day)} · {fmt(r.pages)} 个页面 · {fmt(r.queries)} 个查询 · <span>六站待核 {fmt(r.checks)} 项</span></summary>
+    <p>{shiftDay(r.cutoff,-27)} 至 {r.cutoff} 的搜索样本。初筛不计入优化交付，待核数据不计入正式统计。</p>
+    <p>已有任务 {r.owned} · 待核原词 {r.unconfirmed} · 归档语种 {r.archived} · 站点地图未收录 {r.unlisted}</p>
+    {r.focus.length>0 && <div className={s.researchScroll}><table>
+      <caption>优先核查的页面（{r.focus.length}）</caption>
+      <thead><tr><th>页面</th><th>展示</th><th>点击</th><th>点击率</th><th>平均排名</th><th>任务归属</th></tr></thead>
+      <tbody>{r.focus.map(row=><tr key={row.path}>
+        <th scope="row"><SeoAnchor href={"https://flatkey.ai"+row.path} target="_blank" rel="noopener noreferrer">{row.path}</SeoAnchor></th>
+        <td>{fmt(row.impressions)}</td><td>{fmt(row.clicks)}</td><td>{(100*row.clicks/row.impressions).toFixed(2)}%</td>
+        <td>{row.position}</td><td>{row.owner==="existing"?"已有原单":"待确认"}</td>
+      </tr>)}</tbody></table></div>}
+    {!!r.terms?.length && <div className={s.researchScroll}><table>
+      <caption>优先核查的搜索词（所有市场，尚未逐一确认落地页）</caption>
+      <thead><tr><th>搜索词</th><th>展示</th><th>点击</th><th>点击率</th><th>平均排名</th></tr></thead>
+      <tbody>{r.terms.map(row=><tr key={row.query}>
+        <th scope="row"><bdi>{row.query}</bdi></th>
+        <td>{fmt(row.impressions)}</td><td>{fmt(row.clicks)}</td><td>{(100*row.clicks/row.impressions).toFixed(2)}%</td>
+        <td>{row.position}</td>
+      </tr>)}</tbody></table></div>}
+    <p>六站待核项中，注册统计 {r.missingPeriods} 项，站点日汇总 {r.missingSiteDays} 项，页面及查询报表 {r.missingReports} 项。</p>
+    {!!r.daily.length && <div className={s.researchScroll}><table>
+      <caption>搜索表现 · {r.cutoff}（浏览器导出，待核定）</caption>
+      <thead><tr><th>站点</th><th>展示</th><th>点击</th><th>平均排名</th></tr></thead>
+      <tbody>{r.daily.map(row=><tr key={row.site}><th scope="row">{row.site}</th><td>{fmt(row.impressions)}</td>
+        <td>{fmt(row.clicks)}</td><td>{row.position??"—"}</td></tr>)}</tbody></table></div>}
+  </details>;
+}
+
 function Schedule({data}:{data:OverviewReport}) {
   const {window:p,progress:q} = data;
   const plan = (channel:string)=>planHref(p.start,{channel,stage:"all"});
@@ -236,6 +266,7 @@ function Schedule({data}:{data:OverviewReport}) {
       {q.checkedAt && <span>博客核验 {new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",month:"2-digit",day:"2-digit",
         hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(q.checkedAt))} 北京时间</span>}
     </div>
+    {data.research && <BrowserResearch report={data.research}/>}
   </section>;
 }
 

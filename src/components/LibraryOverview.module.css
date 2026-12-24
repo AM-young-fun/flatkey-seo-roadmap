@@ -323,3 +323,14 @@
   .rankPages, .coverage { font-size:11px; }
   .table .rowStats { gap:2px 6px; }
 }
+
+.research { min-width:0; border-top:1px solid var(--line); margin-top:14px; padding-top:12px; font-size:13px; }
+.research summary { cursor:pointer; font-weight:600; line-height:1.85; }
+.research summary span { color:var(--muted); font-weight:400; }
+.research p { margin:10px 0; color:var(--muted); line-height:1.65; }
+.researchScroll { overflow-x:auto; max-width:100%; }
+.researchScroll table { width:100%; min-width:590px; font-variant-numeric:tabular-nums; border-collapse:collapse; }
+.researchScroll caption { text-align:left; font-weight:600; padding:10px 0; }
+.researchScroll td,.researchScroll th { text-align:right; white-space:nowrap; padding:9px 8px; border-bottom:1px solid var(--line); }
+.researchScroll th:first-child { text-align:left; white-space:normal; overflow-wrap:anywhere; min-width:180px; max-width:380px; }
+.researchScroll a { color:var(--accent); font-weight:500; }
