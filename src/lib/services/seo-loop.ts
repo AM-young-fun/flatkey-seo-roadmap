@@ -42,6 +42,16 @@ function apply(previous: Row | undefined, command: SeoLoopCommand): Row {
       command.expectedVersion !== (previous?.version ?? 0) ||
       previous?.payload.rankingsHash || previous?.payload.taskLinks
     )) conflict();
+    // A collector may refresh other suggestions. Moving a reviewed action to
+    // another shard or changing its evidence would silently lose the decision.
+    if (command.expectedVersion !== undefined && previous) {
+      const actions = new Map(command.report.actions.map(item => [item.id, item]));
+      for (const old of previous.payload.report.actions) {
+        if (!Object.hasOwn(previous.payload.decisions, old.id)) continue;
+        const next = actions.get(old.id);
+        if (!next || workflowHash(next) !== workflowHash(old)) conflict();
+      }
+    }
     const { rankings, ...report } = command.report;
     const rankingsHash = rankings?.length ? workflowHash(rankings) : undefined;
     if (previous && previous.payload.rankingsHash === rankingsHash

@@ -150,7 +150,7 @@ for (const mode of ["preview", "production"]) {
 }
 
 test("only an unambiguous weekly report can use the guarded publish command", async () => {
-  const report = { ...base, id: "seo-loop-20261217-weekly",day:"2026-12-17" };
+  const report = { ...base, id: "seo-loop-20261217-weekly",day:"2026-12-17",window:"2026-12-18 – 2026-12-24" };
   const record = (report,expectedVersion=0) => send({action:"publish", expectedVersion, report},bearer);
   for(const value of [-1,1.5,null,"0"]) assert.equal((await record(report,value)).status,400);
   for(const value of [base,{...report,rankings:[ranking]}, {...report,id:report.id+"-part-1"},
@@ -164,13 +164,50 @@ test("only an unambiguous weekly report can use the guarded publish command", as
 
 test("only one concurrent writer can advance the same weekly version",async()=>{
   production();
-  const report = { ...base,id:"seo-loop-20261217-weekly",day:"2026-12-17" };
+  const report = { ...base,id:"seo-loop-20261217-weekly",day:"2026-12-17",window:"2026-12-18 – 2026-12-24" };
   const post = (title,expectedVersion) => send({action:"publish",expectedVersion,report:{...report,title}},bearer);
   assert.equal((await post("first",0)).status,200);
   const pair = await Promise.all([post("a",1),post("b",1)]);
   assert.deepEqual(pair.map(r=>r.status).sort(),[200,409]);
   assert.equal(records.size,1);
   assert.equal([...records.values()][0].version,2);
+});
+
+test("guard every review part produced by the original 60-action splitter",async()=>{
+  production();
+  const prefix="seo-loop-20261217-weekly-review-part-";
+  const record=n=>send({action:"publish",expectedVersion:0,report:{...base,id:prefix+n,
+    day:"2026-12-17",window:"2026-12-17 17:30 · 2026-12-18 – 2026-12-24"}},bearer);
+  for(const n of [2,10,100]){
+    assert.equal((await record(n)).status,200);
+    assert.equal((await record(n)).status,409);
+  }
+  for(const n of ["0","1","01","2-copy","2-part-3"])assert.equal((await record(n)).status,400);
+  assert.equal(records.size,3);
+});
+
+test("reject stale, reversed and missing planning intervals before creating a report",async()=>{
+  const report={...base,id:"seo-loop-20261231-weekly",day:"2026-12-31"};
+  const record=window=>send({action:"publish",expectedVersion:0,report:{...report,window}},bearer);
+  for(const interval of ["2026-12-25 – 2026-12-31","2027-01-07 – 2027-01-01","2027-01-01","2027-01-01 – 2027-01-08"])
+    assert.equal((await record(interval)).status,400);
+  assert.equal((await record("2027-01-01 – 2027-01-07")).status,200);
+});
+
+test("a reviewed action cannot be dropped or reassigned even on a matching version",async()=>{
+  production();loggedIn=true;
+  const key="seo-loop-20261217-weekly-review";
+  const report={...base,id:key,day:"2026-12-17",window:"2026-12-18 – 2026-12-24"};
+  const record=(actions,expectedVersion)=>send({action:"publish",expectedVersion,report:{...report,actions}},bearer);
+  assert.equal((await record([action],0)).status,200);
+  assert.equal((await send({...decision,id:key})).status,200);
+  for(const actions of [[],[{...action,id:"another"}],[{...action,reason:"different evidence"}]]){
+    assert.equal((await record(actions,2)).status,409);
+  }
+  assert.equal((await record([action,{...action,id:"another"}],2)).status,200);
+  const next=(await (await get(bearer,"?archive=1&reportId="+key)).json()).reports[0];
+  assert.equal(next.decisions[action.id].note,decision.note);
+  assert.equal(next.version,3);
 });
 
 test("proxy forwards just the intended loop path to a handler enforcing roles and same origin", async () => {
