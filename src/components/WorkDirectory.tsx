@@ -8,6 +8,7 @@ import {ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Filter, Search, X
 import type {DirectoryData, DirectoryRow} from "@/lib/work-directory";
 import {taskTypes, directoryRecord, directoryUrl, directoryView, market, stageLabels, stageOf, targetLabel} from "@/lib/directory-view";
 import {firstWeek} from "@/lib/weekly-board";
+import {competitorQuery} from "@/lib/competitor-view";
 import {shiftDay} from "@/lib/seo-date-range";
 import {PageHeader} from "./PageHeader";
 import {DirectorySelect} from "./DirectorySelect";
@@ -71,7 +72,9 @@ function LinkProgress({r}:{r:DirectoryRow}){
   </>;
 }
 
-function Detail({r,work,selectTerm}:{r:DirectoryRow;work:boolean;selectTerm:SelectTerm}){
+function Detail({r,work,selectTerm,week}:{r:DirectoryRow;work:boolean;selectTerm:SelectTerm;week:string}){
+  const peers=competitorQuery({site:"flatkey.ai",country:r.country,q:r.keyword||"",
+    planWeek:r.executionWeek||week,record:work?r.id:undefined});
   const links=[["来源页面",r.source],[r.statusCode==="closed"?"历史链接":"已验收链接",r.publishedUrl],["目标页面",r.url]] as const;
   return <div className={s.more}>
     <h2 dir="auto">{r.name}</h2>
@@ -93,7 +96,7 @@ function Detail({r,work,selectTerm}:{r:DirectoryRow;work:boolean;selectTerm:Sele
       {title==="目标页面"&&(r.plannedTarget||r.cancelledTarget)?<code>{url}</code>:
         <SeoAnchor href={url} target="_blank" rel="noreferrer">{url} <ArrowUpRight size={13}/></SeoAnchor>}
     </div>)}
-    <div className={s.actions}><Link href={"/competitors?"+new URLSearchParams({q:r.keyword||r.model||r.business})}>{l.competitors} ↗</Link></div>
+    <div className={s.actions}><Link href={"/competitors?"+peers}>{l.competitors} ↗</Link></div>
     {r.href&&<div className={s.actions}><Link href={r.href} prefetch={false}>打开原记录 <ArrowUpRight size={15}/></Link></div>}
   </div>;
 }
@@ -286,7 +289,7 @@ function Content({data,query}:{data:DirectoryData;query:string}) {
     </section>
     {drawer&&<Modal label={label} close={()=>show(false)}>{directory}</Modal>}
     {selected&&<Modal label={work?"任务详情":"外链详情"} wide close={()=>update({record:""},true)}>
-      <Detail r={selected} work={work} selectTerm={selectTerm}/>
+      <Detail r={selected} work={work} selectTerm={selectTerm} week={data.planWeek}/>
     </Modal>}
   </div>;
 }
@@ -326,7 +329,8 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
           options={[{value:"all",label:"全部周次"},...data.menu.map(value=>({value,label:
             value==="past"?firstWeek+" 以前":(value===data.current?"当前周 · ":"")+value+" ~ "+shiftDay(value,6)}))]}/>}
       </header>
-      {!work&&<div className={s.actions}><Link href="/competitors">{l.competitors} ↗</Link></div>}
+      {!work&&<div className={s.actions}><Link href={"/competitors?"+competitorQuery({site:"flatkey.ai",
+        country:search.get("dir0")||"",q:search.get("term")||"",planWeek:week})}>{l.competitors} ↗</Link></div>}
       {error===url?<div className={s.warning} role="alert">读取失败，请重试。<button onClick={()=>{setError("");refresh(x=>x+1)}}>重试</button></div>:
         !ready?<div className={s.loader} role="status">正在读取…</div>:<>
           {data.warnings.length>0&&<p className={s.warning}>{data.warnings.join(" · ")}</p>}

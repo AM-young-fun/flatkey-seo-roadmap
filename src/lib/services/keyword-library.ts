@@ -17,6 +17,7 @@ import { loadNovemberSecondKeywordCapture } from "./approved-weekly-keyword-capt
 import { loadGrowthDashboardWorkspace } from "./growth-workspace";
 import { loadGrowthHotspotView } from "./growth-hotspots";
 import { loadWorkflowSnapshot } from "./seo-workflow";
+import { loadPanel } from "./platform-panels";
 
 function previewDir() {
   const dir=process.env.SEO_KEYWORD_LIBRARY_DIR || join(process.cwd(),".local","seo-rank-loop","keyword-library");
@@ -243,11 +244,11 @@ async function readSiteTraffic(site:LibrarySite,local:boolean) {
 }
 async function readLibrary(local:boolean,site:LibrarySite,global:boolean) {
   const warnings:string[]=[];
-  const [catalog,workflow,days,plans,traffic]=await Promise.allSettled([
+  const [catalog,workflow,days,plans,traffic,knowledge]=await Promise.allSettled([
     readCatalog(site,local,warnings),loadWorkflowSnapshot({allHistory:true},local),
     site==="flatkey.ai" ? readDays(local,warnings).then(propertyDays=>({propertyDays,pageDays:[]}))
       : readPageDays(site,local,warnings,global).then(pageDays=>({propertyDays:[],pageDays})),
-    readPlans(local,site),readSiteTraffic(site,local),
+    readPlans(local,site),readSiteTraffic(site,local),site==="flatkey.ai"?loadPanel("knowledge",local):null,
   ]);
   if (catalog.status==="rejected") warnings.push("目标词库未读到");
   if (workflow.status==="rejected") warnings.push("任务与交付记录未读到");
@@ -256,6 +257,8 @@ async function readLibrary(local:boolean,site:LibrarySite,global:boolean) {
   if (catalog.status==="rejected" && workflow.status==="rejected" && days.status==="rejected") throw Error("unavailable");
   const source:Source=catalog.status==="fulfilled"?catalog.value:{targets:[],asOf:null};
   source.site=site;
+  if(knowledge.status==="fulfilled")source.knowledge=knowledge.value;
+  else warnings.push("任务与交付记录未读到");
   if(plans.status==="fulfilled" && plans.value.plans?.length)Object.assign(source,plans.value);
   if(days.status==="fulfilled")source.pageDays=days.value.pageDays;
   const library:Library=buildLibrary(days.status==="fulfilled"?days.value.propertyDays:[],source,

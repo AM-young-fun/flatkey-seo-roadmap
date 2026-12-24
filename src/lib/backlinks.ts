@@ -75,9 +75,9 @@ const visit = z.strictObject({
 });
 // Source samples are separate from candidates: a row here cannot create a publisher or approve outreach.
 export const retain = z.strictObject({
-  action:z.literal("retain"),period:z.iso.date(),
+  action:z.literal("retain"),period:z.iso.date(),landingOnly:z.literal(true).optional(),
   checks:z.array(z.strictObject({url,checkedAt:z.iso.datetime(),status:z.int().min(100).max(599),
-    canonical:z.boolean(),indexable:z.boolean(),language:z.boolean()})).max(250).optional()
+    canonical:z.boolean(),indexable:z.boolean(),language:z.boolean(),inSitemap:z.boolean().optional()})).max(250).optional()
 });
 const compare = z.strictObject({action:z.literal("compare"),period:z.iso.date(),items:z.array(z.strictObject({
   url, checkedAt:z.iso.datetime(), sampled:z.int().nonnegative(), exact:z.int().nonnegative(), domains:z.int().nonnegative(), note:required.max(500),

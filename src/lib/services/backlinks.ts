@@ -96,16 +96,27 @@ async function applyChange(previous: Snapshot, input: z.infer<typeof mutation>,
   if(sync.success) {
     const scope=await loadBacklinkTargets(localPreview,new Date(),book.spanishCore);
     if(!scope.period || scope.period!==sync.data.period) throw new BacklinkError("请先刷新排名期次。");
-    const trackedRanks=captureRanks(scope,book.trackedRanks);
+    const {landingOnly,checks=[]}=sync.data;
+    const invalidCheck=()=>new BacklinkError("验收记录须对应当前目标市场的落点和真实检查时间。");
+    if(landingOnly&&(source!=="collection"||!checks.length||new Set(checks.map(c=>c.url)).size!==checks.length||
+       checks.some(c=>c.inSitemap===undefined||![200,301,302,303,307,308,404,410].includes(c.status)||
+          Date.now()-Date.parse(c.checkedAt)>86400000))) throw invalidCheck();
+    const trackedRanks=landingOnly ? book.trackedRanks??[] : captureRanks(scope,book.trackedRanks);
     const allowed=new Set(retainRanks(scope,trackedRanks).targets.filter(inCoverage).map(t=>t.url));
     const landingChecks={...book.landingChecks};
-    for (const {url,...check} of sync.data.checks??[]) {
-      if (!allowed.has(url) || Date.parse(check.checkedAt)>Date.now()) throw new BacklinkError("验收记录须对应当前目标市场的落点和真实检查时间。");
-      if (!landingChecks[url] || landingChecks[url].checkedAt<check.checkedAt) landingChecks[url]=check;
+    for (const {url,...check} of checks) {
+      if (!allowed.has(url) || Date.parse(check.checkedAt)>Date.now()) throw invalidCheck();
+      const prior=landingChecks[url];
+      // Older collectors cannot clear a sitemap failure without fresh sitemap evidence.
+      if(prior?.inSitemap===false&&check.inSitemap===undefined)continue;
+      const delta=prior?Date.parse(check.checkedAt)-Date.parse(prior.checkedAt):1;
+      if(landingOnly&&(!Number.isFinite(delta)||delta<0||delta===0&&
+        (["status","canonical","indexable","language","inSitemap"] as const).some(key=>prior[key]!==check[key])))throw invalidCheck();
+      if(delta>0)landingChecks[url]=check;
     }
     if (JSON.stringify(trackedRanks)===JSON.stringify(book.trackedRanks??[]) &&
         JSON.stringify(landingChecks)===JSON.stringify(book.landingChecks??{})) return previous;
-    return {version:previous.version+1,book:{...book,trackedRanks,landingChecks}};
+    return {version:previous.version+1,book:{...book,...(landingOnly?{}:{trackedRanks}),landingChecks}};
   }
   if (book===previous.book) return previous; // Idempotent comparison replay.
   // Only new decisions use today's scope. Historic records remain readable and
@@ -259,7 +270,7 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
       }]:[])};
   }
   if (view==="scope" && input===undefined) {
-    const {book}=await readSnapshot(null);
+    const {book,version}=await readSnapshot(null);
     const current=attachBook(await loadBacklinkTargets(false,new Date(),book.spanishCore),book);
     const {targets,period,warning}=current;
     const linked=new Set<typeof targets[number]>(), pending=new Set<typeof targets[number]>();
@@ -273,12 +284,14 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
       }
     }
     // Keep private drafts, GSC metrics, evidence IDs and internal notes in the human workspace.
-    return {period,warning,targets:targets.filter(inCoverage).map(t=>{
+    return {period,warning,version,landingSchema:1,targets:targets.filter(inCoverage).map(t=>{
       const {keyword,market,language,url,core,token,position,checkedAt,serp,previousRank,landing}=t;
       return {keyword,market,language,url,core,token,position,checkedAt,paidPriority:paidPriority(t),
         preparationOnly:targetCategory(t)==="gpu", live:linked.has(t), freeCandidate:pending.has(t),
         retained:previousRank && {period:previousRank.period,position:previousRank.position,checkedAt:previousRank.checkedAt},
-        landingIssue:landingIssue(t),auditAt:landing?.checkedAt,serp:serp && {
+        landingIssue:landingIssue(t),auditAt:landing?.checkedAt,
+        landing:landing&&{checkedAt:landing.checkedAt,status:landing.status,canonical:landing.canonical,
+          indexable:landing.indexable,language:landing.language,inSitemap:landing.inSitemap},serp:serp && {
         period:serp.period,checkedAt:serp.checkedAt,source:serp.source,queryUrl:serp.queryUrl,pages:serp.pages.map(p=>({
           position:p.position,url:p.url,comparedAt:p.comparison?.checkedAt,
           storedSources:p.comparison?.sources.length,exactSources:p.comparison?.exact,
