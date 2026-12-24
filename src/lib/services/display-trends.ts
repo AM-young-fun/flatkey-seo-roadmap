@@ -46,12 +46,7 @@ export async function buildDisplayTrends(site: string, range: ReturnType<typeof 
             return { market: { region: market, status: "READY", points: uniqueMarketTrendPoints(market, frames) }, frames };
           } catch { return { market: { region: market, status: "ERROR", points: null }, frames: [] }; }
         }));
-        const proofs = new Map(approvedDiagnosticWordLanguages().map(proof => [`${proof.site}:${proof.keywordId}:${proof.keyword.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase()}`, proof]));
-        const projection = projectHistoricalWordLanguage(reads.map(read => ({ region: read.market.region, frames: read.frames })), (target, country) => {
-          const language = GROWTH_MARKET_LANGUAGES[country];
-          const proof = proofs.get(`${target.siteDomain}:${target.keywordId}:${target.keyword.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase()}`);
-          return { ...reviewGrowthLanguage(target.keyword, country, language, undefined, proof), queryLanguage: language };
-        }, isOwnedBrandKeyword);
+        const projection = projectSavedMarkets(reads.map(read => ({ region: read.market.region, frames: read.frames })));
         const value = multiRegionTrendResult(reads.map(read => ({ ...read.market,
           points: read.market.status === "ERROR" ? null : projection.markets.find(market => market.region === read.market.region)?.points ?? [] })), range, now.toISOString(), projection.points);
 
@@ -66,4 +61,15 @@ export async function buildDisplayTrends(site: string, range: ReturnType<typeof 
         } : undefined;
 
         return { ...value, moduleScope: { module, basis: "current-registered-target-pages" as const }, fixedCapture };
+}
+
+// The overview and the original four-market history must pick exactly the
+// same word, language, market and landing page from each archived run.
+export function projectSavedMarkets(markets: Parameters<typeof projectHistoricalWordLanguage>[0]) {
+  const proofs = new Map(approvedDiagnosticWordLanguages().map(proof => [`${proof.site}:${proof.keywordId}:${proof.keyword.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase()}`, proof]));
+  return projectHistoricalWordLanguage(markets, (target, country) => {
+    const language = GROWTH_MARKET_LANGUAGES[country];
+    const proof = proofs.get(`${target.siteDomain}:${target.keywordId}:${target.keyword.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase()}`);
+    return { ...reviewGrowthLanguage(target.keyword, country, language, undefined, proof), queryLanguage: language };
+  }, isOwnedBrandKeyword);
 }
