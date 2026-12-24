@@ -1,3 +1,5 @@
+import {weeklyAssignments,type TaskChannel} from "./overview-progress";
+import type {PlatformPanel} from "./platform-snapshot";
 import { visibleReply, replyTitle, type ReplyDisplay } from "./backlink-receipts";
 import {displayOrder,type Marker} from "../../scripts/lib/flatkey-signals.cjs";
 import {loopLabels as loopCopy} from "./loop-labels";
@@ -23,7 +25,7 @@ export type DirectoryRow = Association & {
   carried: boolean; href: string; source?: string; url?: string; targetHidden?: boolean; locale?: string;
   historicalTarget?: boolean; plannedTarget?: boolean; cancelledTarget?:boolean; executionWeek?: string;
   queryLanguage?: string; archived?: boolean; verification?: boolean; publishedUrl?: string; associations?: Association[];
-  marker?:Marker; editorial?:boolean; articleType?:string; model?:string;
+  taskChannel?:TaskChannel|null; marker?:Marker; editorial?:boolean; articleType?:string; model?:string;
   statusCode?: Status; statusGroup?: BacklinkGroup; statusReason?: string;
   replyDetails?: ReplyDisplay; reply?: BacklinkReply; replyDate?: string; replySummary?: string;
   contactDate?: string; followUpDate?: string; nextDate?: string; checkDate?: string;
@@ -84,7 +86,7 @@ const businessKey = (business?: string) =>
   business === "CLOUD_GPU" ? "GPU" : business === "FLATKEY_API" ? "API" : business;
 
 export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<string, string>,
-  planWeek = "all", now = new Date()): DirectoryData {
+  planWeek = "all", now = new Date(), knowledge:PlatformPanel|null=null): DirectoryData {
   const window = scope(planWeek, now);
   const eligible = snapshot.tasks.filter(t => t.siteDomain === "flatkey.ai" && !t.deletedAt &&
     !t.loopWork?.withdrawn && t.channel !== "product" && t.channel !== "github" && t.kind !== "promotion");
@@ -92,6 +94,8 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
   const cancelled=new Set(eligible.filter(userCancelled).map(t=>t.id));
   const effective=snapshot.flatkeyWeeks&&executionMap(snapshot.flatkeyWeeks);
   const selected=snapshot.flatkeyWeeks?.find(w=>w.start===(planWeek==="all"?window.current:planWeek));
+  const weekly=/^\d{4}-\d{2}-\d{2}$/.test(planWeek)
+    ? weeklyAssignments({start:planWeek,end:shift(planWeek,6)},snapshot,knowledge,now).assignments : null;
   // Match the library's country + verbatim query identity. Conflicting labels
   // stay unresolved instead of depending on whichever task was read last.
   const terms = new Map<string, { topics: Map<string, string>; businesses: Set<string> }>();
@@ -185,7 +189,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
         if(slot.gpuDeferred){ordinary.status="GPU · 暂缓";ordinary.plannedTarget=false;delete ordinary.executionWeek;}
         continue;
       }
-      if(o.taskId&&!slot.gpuDeferred)continue;
+      if(o.taskId&&!slot.gpuDeferred&&!weekly?.has(o.id))continue;
       const keyword=o.keyword||"";
       const labels=classify(keyword||o.title,undefined,undefined);
       const status=slot.gpuDeferred?"GPU · 暂缓":marker.expired&&o.state!=="held"?loopCopy.expired:{research:copy.research,assigned:"已排期",drafting:"制稿中",review:"待独立审核",held:"AI 已通过 · 待确认",blocked:copy.recheck}[o.state];
@@ -194,6 +198,23 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
         status,done:false,date:o.date,original:o.originalDate||o.date,carried:!!o.carriedFrom,href:"",url:o.pageUrl,
         marker,archived:marker.expired,editorial:true,plannedTarget:!slot.gpuDeferred&&o.lane!=="refresh",executionWeek:slot.gpuDeferred?undefined:w.start,locale:slot.language,queryLanguage:o.queryLanguage});
       dates.push(o.date);
+    }
+  }
+  for(const row of rows){
+    const task=tasks.get(row.id);
+    const assignment=weekly?.get(row.marker?.orderId??row.id);
+    if(assignment){
+      row.taskChannel=assignment.channel;
+      if(assignment.done && !row.done){
+        row.status=assignment.channel==="models"?"已验收":"已上线";
+        row.done=true;
+        row.archived=false;
+        row.plannedTarget=false;
+      }
+    }else if(weekly && selected?.agendaVersion)row.taskChannel=null;
+    else if(!weekly && task && !cancelled.has(task.id)){
+      if(task.kind==="review" && task.loopWork?.group==="models")row.taskChannel="models";
+      if(effective?.get(task.id)?.kind==="tool" && task.kind==="landing")row.taskChannel="tool";
     }
   }
   rows.sort((a,b)=>Number(!!b.editorial)-Number(!!a.editorial)|| (a.editorial?a.date.localeCompare(b.date)||(priority.get(a.id)??2)-(priority.get(b.id)??2)||a.country.localeCompare(b.country):0));

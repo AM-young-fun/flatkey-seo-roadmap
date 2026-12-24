@@ -2,6 +2,7 @@ import { authorizeWorkflow, workflowErrorResponse, workflowHeaders } from "@/lib
 import { WorkflowError } from "@/lib/seo-workflow-state";
 import { countOpportunities,opportunityWeek } from "@/lib/backlink-receipts";
 import { weeklyBacklinks } from "@/lib/services/backlinks";
+import { loadPanel } from "@/lib/services/platform-panels";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
 import { loadSavedHotspotTopics } from "@/lib/services/growth-hotspots";
 import { backlinkDirectory, validDirectoryWeek, workDirectory } from "@/lib/work-directory";
@@ -31,7 +32,10 @@ export async function GET(request: Request) {
         opportunities:{week:opportunityWeek(now),used:countOpportunities(book,now),limit:2}}, {headers:workflowHeaders});
     }
 
-    const snapshot = await loadWorkflowSnapshot({ allHistory: true }, localPreview);
+    const [snapshot,knowledge] = await Promise.all([
+      loadWorkflowSnapshot({ allHistory: true }, localPreview),
+      planWeek==="all"||planWeek==="past"?null:loadPanel("knowledge",localPreview).catch(()=>null),
+    ]);
     const topics = new Map<string, string>();
     const warnings: string[] = [];
     const ids = new Set<string>();
@@ -49,7 +53,7 @@ export async function GET(request: Request) {
         warnings.push("话题关系图读取失败");
       }
     }
-    const data = workDirectory(snapshot, topics, planWeek, now);
+    const data = workDirectory(snapshot, topics, planWeek, now, knowledge);
     return Response.json({ ...data, warnings }, { headers: workflowHeaders });
   } catch (error) {
     return workflowErrorResponse(error);

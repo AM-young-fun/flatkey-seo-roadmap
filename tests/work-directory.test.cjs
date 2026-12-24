@@ -174,6 +174,7 @@ test("human-only endpoint isolates reads, tolerates unavailable topic metadata a
       workflowErrorResponse:e => new Response(null, {status:e.status || 503}), workflowHeaders:{"Cache-Control":"private, no-store"}},
     "@/lib/seo-workflow-state": {WorkflowError},
     "@/lib/work-directory": directory,
+    "@/lib/services/platform-panels": {loadPanel: async()=>null},
     "@/lib/backlink-receipts": require("../src/lib/backlink-receipts.ts"),
     "@/lib/services/seo-workflow": {loadWorkflowSnapshot:async opts => {assert.ok(opts.allHistory); reads.push("work"); return snapshot([task]);}},
     "@/lib/services/backlinks": {weeklyBacklinks:async () => {reads.push("backlinks"); return {items:[link]};}},
@@ -471,4 +472,16 @@ test("overview trending blog link includes both planned channels without rapid o
  }));
  const view=directoryView({view:"work",rows},new URLSearchParams("view=plan&channel=trending&stage=all"));
  assert.deepEqual(view.rows.map(row=>row.id).sort(),["planned_hotspot","planned_model_series"]);
+});
+
+test("typed schedule tabs include unmarked tasks and exclude carryovers and lookalike titles",()=>{
+ const {directoryView,taskChannel}=require("../src/lib/directory-view.ts");
+ const review={...task,id:"model",kind:"review",loopWork:{group:"models"}};
+ const tasks=[review,{...review,id:"old",dueAt:"2026-12-20"},{...review,id:"fake",title:"模型验收",loopWork:{group:"growth"}}];
+ const data=read(tasks.map((t,i)=>i===1?t:{...t,dueAt:"2026-12-25"}),"2026-12-25");
+ const result=directoryView(data,new URLSearchParams("channel=models&stage=all"));
+ assert.deepEqual(result.rows.map(row=>row.id),["model"]);
+ assert.equal(taskChannel(result.rows[0]),"models");
+ assert.equal(result.counts.all,1);
+ assert.equal(directoryView(data,new URLSearchParams("channel=rapid_hotspot&stage=all")).rows.length,0);
 });

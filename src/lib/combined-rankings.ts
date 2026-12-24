@@ -78,3 +78,22 @@ export function orderRankings(rows: CombinedRow[], order: RankingOrder,
       a.row.rank - b.row.rank;
   }).map(entry => entry.row);
 }
+
+// Use the same identity as the combined chart across devices, URLs and markets.
+// A missing observation is different from a verified rank outside the band.
+export function bandMovement(current:CombinedRow[]|null, previous:CombinedRow[]|null|undefined, min:number, max:number) {
+  if(!current || !previous)return null;
+  const inside=(row:CombinedRow)=>row.rank>=min && row.rank<=max;
+  const prior=new Map(previous.map(row=>[normalize(row.keyword),row]));
+  const present=new Set<string>();
+  const entered=new Map<CombinedRow,number|null>();
+  for(const row of current){
+    if(!inside(row))continue;
+    const key=normalize(row.keyword);
+    present.add(key);
+    const old=prior.get(key);
+    if(!old || !inside(old))entered.set(row,old?.rank??null);
+  }
+  const absent=previous.filter(row=>inside(row) && !present.has(normalize(row.keyword))).length;
+  return {entered,absent,net:entered.size-absent};
+}

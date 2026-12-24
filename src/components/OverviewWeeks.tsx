@@ -10,10 +10,10 @@ import s from "./LibraryOverview.module.css";
 
 const shortDate = (date:string) => date.slice(5).replace("-", ".");
 
-export function Weeks({ period, path = "/", site }: { period: OverviewPeriod; path?: string; site?: string }) {
+export function Weeks({ period, path = "/", site, tab }: { period: OverviewPeriod; path?: string; site?: string; tab?: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const go = (week: string) => start(() => router.push(path + "?" + new URLSearchParams({planWeek:week,...(site?{site}:{})})));
+  const go = (week: string) => start(() => router.push(path + "?" + new URLSearchParams({planWeek:week,...(site?{site}:{}),...(tab?{tab}:{})})));
   const next = shiftDay(period.current, 7);
   const options = Array.from({ length: 54 }, (_, i) => shiftDay(next, -7 * i));
   if (!options.includes(period.start)) options.push(period.start);

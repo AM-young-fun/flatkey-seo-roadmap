@@ -3,7 +3,7 @@
 import {useMemo,useState} from "react";
 import {isOwnedBrandKeyword} from "@/lib/keyword-market-policy";
 import {countryLabel} from "@/lib/keyword-topics";
-import {combinedSnapshot, orderRankings, rankingPath, type RankingOrder, type CombinedSnapshot, type CombinedRow} from "@/lib/combined-rankings";
+import {bandMovement, combinedSnapshot, orderRankings, rankingPath, type RankingOrder, type CombinedSnapshot, type CombinedRow} from "@/lib/combined-rankings";
 import type {OverviewPageMetrics} from "@/lib/services/overview-landing-pages";
 import type {OverviewConversions} from "@/lib/services/overview-conversions";
 import type {RankingTimeline,RankingPeriod} from "@/lib/ranking-history";
@@ -170,6 +170,7 @@ function nonBrandTopTen(snapshot?:CombinedSnapshot|null) {
 }
 
 function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
+  const [onlyNew,setOnlyNew]=useState(false);
   const [key,setKey] = useState("");
   const [byRange,setByRange] = useState(false);
   const [band,setBand] = useState(0);
@@ -200,12 +201,21 @@ function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
     rows?.filter(row=>row.rank>=low && row.rank<=high) ?? null;
   const matches=series.map(rows=>inBand(rows,min,max));
   const counts=matches.map(rows=>rows?.length ?? null);
-  const selected=matches[active] ?? [];
+  // Match against the full previous board even if a URL or market filter
+  // would hide the earlier result of the same keyword.
+  const movements=bands.map(([,low,high])=>series[active] && series[active-1]
+    ? bandMovement(term ? snapshot?.ranked??null : series[active],
+        term ? combined[active-1]?.ranked : series[active-1],low,high) : null);
+  const movement=movements[band];
+  const all=matches[active]??[];
+  const entrants=all.filter(row=>movement?.entered.has(row));
+  const newOnly=onlyNew && !!movement && entrants.length>0;
+  const selected=newOnly?entrants:all;
   const comparisons=!term && !byRange && previous ? (["serp","mobile"] as const).flatMap(id=>{
     const pair=period[id]?.paired?.[brand][max];
     return pair && previous[id] ? [{id,pair}] : [];
   }) : [];
-  const choose=(range:boolean,i:number)=>{setByRange(range);setBand(i);setPage(0);};
+  const choose=(range:boolean,i:number)=>{setByRange(range);setBand(i);setOnlyNew(false);setPage(0);};
   const pages = Math.ceil(selected.length/perPage);
   const index = Math.max(0,Math.min(page,pages-1));
   const ordered = orderRankings(selected,order,performance.pages,performance.paths);
@@ -224,11 +234,11 @@ function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
     </button>
     <div className={s.filters}>
       <DirectorySelect label="品牌类型" value={brand} options={brandOptions}
-        onChange={value=>{setBrand(value as Brand);setPage(0);}}/>
+        onChange={value=>{setBrand(value as Brand);setOnlyNew(false);setPage(0);}}/>
       <DirectorySelect label="明细排序" value={order} options={orderOptions}
         onChange={value=>{setOrder(value as RankingOrder);setPage(0);}}/>
       <input placeholder="搜索关键词、国家或网址" type="search" aria-label="搜索已获排名的关键词、国家或网址"
-        value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/>
+        value={query} onChange={e=>{setQuery(e.target.value);setOnlyNew(false);setPage(0);}}/>
     </div>
     <div className={s.rankControls}>
       <div className={s.rankSources} role="group" aria-label="排名统计方式">
@@ -242,17 +252,24 @@ function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
       {bands.map(([name,low,high],i)=>{
         const count=inBand(series[active],low,high)?.length ?? null;
         const prior=inBand(series[active-1],low,high)?.length ?? null;
+        const cardMove=movements[i];
         return <button type="button" key={name} aria-pressed={band===i} onClick={()=>choose(byRange,i)}>
           <span>{name}</span><strong>{count===null?"—":format(count)}</strong>
           <small><Change current={count} previous={prior}/></small>
+          {cardMove&&<small className={s.cardNew}>新进 {format(inBand(series[active],low,high)!.filter(row=>cardMove.entered.has(row)).length)}</small>}
         </button>;
       })}
     </div>
     {snapshot && series[active] && <div className={s.rankHint}>
       {byRange ? <><b>{label}</b> · {ranges[band][3]}</> : "前 100 名已包含前 3、10、20 和 50 名，各项不相加。"}
     </div>}
+    {movement && <div className={s.changes}>
+      <span>新进 <b>{format(entrants.length)}</b> 个{!term&&<> · 本期未在该区间 {format(movement.absent)} 个</>}</span>
+      {entrants.length>0&&<button type="button" aria-pressed={newOnly} onClick={()=>{setOnlyNew(!newOnly);setPage(0);}}>
+        {newOnly?"显示全部":"只看新进"}</button>}
+    </div>}
     <Timeline data={data} label={brandLabels[brand]+" · "+label} counts={counts} index={active}
-      select={i=>{setKey(periods[i].periodKey);setPage(0);}}/>
+      select={i=>{setKey(periods[i].periodKey);setOnlyNew(false);setPage(0);}}/>
     {snapshot && <Coverage period={period} snapshot={snapshot} showMovement={!term && brand==="all" && min===1 && max===100}/>}
     {data.indexUnavailable && <p className={s.rankCaution}>域名反查暂时无法读取，当前仅显示实测结果。</p>}
     {comparisons.map(({pair,id})=><div className={s.comparison} key={id}>
@@ -273,6 +290,9 @@ function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
         return <tr key={row.keyword}>
         <td><strong>#{row.rank}</strong></td>
         <th scope="row"><bdi>{row.keyword}</bdi>
+          {movement?.entered.has(row)&&<span className={s.newRank}>
+            新进 · {movement.entered.get(row)!=null?"上期 #"+movement.entered.get(row):"上期未见"}
+          </span>}
           <SeoAnchor href={row.url} title={row.url} target="_blank" rel="noopener noreferrer">
             {new URL(row.url).pathname} ↗
           </SeoAnchor>
@@ -292,7 +312,7 @@ function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
       <span>{index+1} / {pages}</span>
       <button type="button" disabled={index+1>=pages} onClick={()=>setPage(index+1)}>下一页</button>
     </div>}
-    <p className={s.note}>同词优先采用当期 Google 桌面端和移动端的最佳自然名次。域名反查仅补充未重复且未被实测推翻的词，日期为原始排名更新日。排名日期按北京时间显示。页面表现包含该页所有自然搜索词，缺失数据以 — 表示。</p>
+    <p className={s.note}>新进指上期未在所选区间、本期进入的词。卡片显示净变化。上期未见可能与采集范围有关。同词优先采用当期 Google 桌面端和移动端的最佳自然名次。域名反查仅补充未重复且未被实测推翻的词，日期为原始排名更新日。排名日期按北京时间显示。页面表现包含该页所有自然搜索词，缺失数据以 — 表示。</p>
   </>;
 }
 

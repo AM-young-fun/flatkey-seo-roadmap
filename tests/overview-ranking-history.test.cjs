@@ -161,7 +161,7 @@ test("the dashboard shows one deduplicated ranking with measured and dated index
     current.periods[0].serp=snapshot([4,11,21,51]);
     const text=render().replace(/<[^>]+>/g,"").replace(/\s+/g," ");
     for(const value of ["非品牌词前 10 名3较上期 +2 (+200.0%)","前 100 名10+6 (+150.0%)",
-      "前 3 名2+2前 10 名4+3 (+300.0%)","前 20 名6+4 (+200.0%)","前 50 名8+5 (+166.7%)"]) {
+      "前 3 名2+2新进 2前 10 名4+3 (+300.0%)新进 3","前 20 名6+4 (+200.0%)","前 50 名8+5 (+166.7%)"]) {
       assert.ok(text.includes(value),value);
     }
     assert.doesNotMatch(text,/NaN|Infinity|两期可比/);

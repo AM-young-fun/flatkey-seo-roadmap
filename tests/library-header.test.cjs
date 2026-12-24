@@ -12,6 +12,7 @@ try {
     if(parent?.filename.endsWith("/KeywordLibrary.tsx")){
       if(name==="next/navigation")return {useSearchParams:()=>liveSearch};
       if(name==="./useSeoAnalytics")return {useSeoRead:url=>{
+        if(!url)return {data:null};
         libraryRequest=new URL(url,"https://test.invalid").searchParams;
         return {data:libraryResult?.(libraryRequest)};
       }};
@@ -57,7 +58,13 @@ test("browser back restores the live library filters and record even with stale 
   liveSearch=new URLSearchParams({planWeek:"2026-12-18",collection:"overdue",stage:"all",q:keyword,entry});
   libraryResult=p=>libraryPage(data,p,new Date("2026-12-23T03:00:00Z"));
   const html=await render({planWeek:"2026-12-25",q:"stale"});
-  for(const [key,value] of liveSearch)assert.equal(libraryRequest.get(key),value);
+  for(const [key,value] of liveSearch)if(key!=="entry")assert.equal(libraryRequest.get(key),value);
+  assert.equal(libraryRequest.has("entry"),false);
+  assert.equal(libraryRequest.get("details"),"page");
+  const request=libraryRequest.toString();
+  liveSearch.delete("entry");
+  assert.doesNotMatch(await render({}),/<dialog/);
+  assert.equal(libraryRequest.toString(),request);
   assert.match(html,/<dialog[^>]*>.*api de busca do google/s);
   assert.ok(html.includes('href="/work/'+id+'?planWeek='+week+'"'));
   assert.doesNotMatch(html,/stale/);

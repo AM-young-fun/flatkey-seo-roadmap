@@ -238,16 +238,16 @@ function BrowserResearch({report:r}:{report:NonNullable<OverviewReport["research
 function Schedule({data}:{data:OverviewReport}) {
   const {window:p,progress:q} = data;
   const plan = (channel:string)=>planHref(p.start,{channel,stage:"all"});
-  const work = (action:string)=>"/work?"+new URLSearchParams({planWeek:p.start,stage:"all",search:action});
+  const work = (channel:string)=>"/work?"+new URLSearchParams({planWeek:p.start,stage:"all",channel});
   const items = [
     ["常规博客",q.regular,"已上线 / 排期",plan("regular")],
     ["热点博客",q.trending,"含模型专题",plan("trending")],
-    ["模型优化",q.models,"已验收 / 任务",work("模型验收")],
+    ["模型优化",q.models,"已验收 / 任务",work("models")],
     ["紧急热点",q.rapid,"已上线 / 排期",plan("rapid_hotspot")],
     ["文章优化",q.refresh,"原页更新 / 排期",plan("refresh")],
     ["外链建设",q.links,"首次纳入 / 周上限","/backlinks?planWeek="+p.start],
     ["废弃页面回收",q.retirement,"410 生效 / 清单"+(q.retirementDay?" · "+md(q.retirementDay):""),"/retirements?tab=410"],
-    ["新增工具",q.tools,"已上线 / 周上限",work("新工具")],
+    ["新增工具",q.tools,"已上线 / 周上限",work("tool")],
   ] as const;
   const checks = [["多语交付",q.delivery],["增长复查",q.growth],["热点验收",q.hotfix]] as const;
   return <section className={s.channels}>

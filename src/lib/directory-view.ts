@@ -72,6 +72,21 @@ export function directoryUrl(href:string, delta:Record<string,string>, scope?:Pi
   return url;
 }
 
+export const taskTypes={
+  regular:"常规博客",trending:"热点博客",models:"模型优化",rapid_hotspot:"紧急热点",refresh:"文章优化",tool:"新增工具",
+};
+export function taskChannel(row:DirectoryRow){
+  if(row.taskChannel!==undefined)return row.taskChannel;
+  const kind=row.marker?.channel;
+  if(kind==="planned_hotspot"||kind==="planned_model_series")return "trending";
+  return kind==="unverified"?null:kind;
+}
+export function matchesChannel(row:DirectoryRow,channel:string){
+  if(!channel)return true;
+  if(channel==="planned_hotspot"||channel==="planned_model_series")return row.marker?.channel===channel;
+  return taskChannel(row)===channel;
+}
+
 export function directoryView(data:DirectoryData, params:URLSearchParams) {
   const work=data.view==="work";
   const query=(params.get("search")||"").trim().toLowerCase();
@@ -94,9 +109,7 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   let total=0;
   const channel=params.get("channel");
   for(const row of data.rows) {
-    if(work && channel && (channel==="trending"
-      ? row.marker?.channel!=="planned_hotspot" && row.marker?.channel!=="planned_model_series"
-      : channel!==row.marker?.channel))continue;
+    if(work && channel && !matchesChannel(row,channel))continue;
     const destination=work?"":exactTarget(row)||"unknown";
     if(target && destination!==target)continue;
     const stage=work?stageOf(row):linkStage(row);

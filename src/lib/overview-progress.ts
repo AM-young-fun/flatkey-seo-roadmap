@@ -11,8 +11,11 @@ type Progress = { done:number|null; total:number|null };
 const empty = ():Progress => ({done:null,total:null});
 const zero = () => ({done:0,total:0});
 
-export function overviewProgress(range:DateRange, snapshot:Snapshot|undefined, knowledge:PlatformPanel|null,
-  retirements:PlatformPanel|null, links:number|null, now=new Date()) {
+export type TaskChannel = "regular"|"trending"|"rapid_hotspot"|"refresh"|"models"|"tool";
+
+// Both the overview counters and directory tabs use the same original orders.
+export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, knowledge:PlatformPanel|null, now:Date) {
+  const assignments=new Map<string,{channel:TaskChannel;done:boolean}>();
   const inside = (day?:string|null) => !!day && day>=range.start && day<=range.end;
   const today = seoToday(now);
   const week = snapshot?.flatkeyWeeks?.find(w=>w.start===range.start);
@@ -35,10 +38,11 @@ export function overviewProgress(range:DateRange, snapshot:Snapshot|undefined, k
       task?.deletedAt || task?.loopWork?.withdrawn || (task && task.siteDomain!=="flatkey.ai") ||
       (slot.taskId && order?.taskId && slot.taskId!==order.taskId))continue;
     const kind = order ? channel(order) : slot.lane;
-    const lane = slot.kind==="refresh" ? blogs.refresh : kind==="regular" ? blogs.regular :
-      kind==="planned_hotspot" || kind==="planned_model_series" || kind==="extra" ? blogs.trending :
-      kind==="rapid_hotspot" ? blogs.rapid : null;
-    if(!lane)continue;
+    const type = slot.kind==="refresh" ? "refresh" : kind==="regular" ? "regular" :
+      kind==="planned_hotspot" || kind==="planned_model_series" || kind==="extra" ? "trending" :
+      kind==="rapid_hotspot" ? "rapid_hotspot" : null;
+    if(!type)continue;
+    const lane=blogs[type==="rapid_hotspot"?"rapid":type];
     const url = order?.pageUrl || task?.pageUrl;
     const done = live.has(key) || (!!id && !!url && receipts.some(p=>
       p.taskId===id && p.pageUrl===url && p.country===slot.country &&
@@ -49,6 +53,7 @@ export function overviewProgress(range:DateRange, snapshot:Snapshot|undefined, k
     // An expired lead is no longer work to do. A proven delivery stays in history.
     if(!done && ((task && userCancelled(task)) || (order?.story && !current(order,now))))continue;
     seen.add(key);
+    assignments.set(key,{channel:type,done});
     lane.total++;
     if(done && url && !urls.has(url)) { lane.done++; urls.add(url); }
   }
@@ -58,6 +63,7 @@ export function overviewProgress(range:DateRange, snapshot:Snapshot|undefined, k
   for(const task of tasks.values()) {
     if(task.siteDomain!=="flatkey.ai" || task.deletedAt || userCancelled(task) || task.kind!=="review" ||
       !task.loopWork || task.loopWork.withdrawn || !inside(seoToday(new Date(task.dueAt))))continue;
+    if(task.loopWork.group==="models")assignments.set(task.id,{channel:"models",done:task.status==="verified"});
     const item = checks[task.loopWork.group];
     item.total++;
     if(task.status==="verified")item.done++;
@@ -66,11 +72,20 @@ export function overviewProgress(range:DateRange, snapshot:Snapshot|undefined, k
   for(const item of week?.items??[]) {
     if(item.kind!=="tool" || !inside(item.date))continue;
     const task = tasks.get(item.taskId);
-    if(!task || task.deletedAt || task.maintenance?.refresh || ("pageFollowUp" in task && task.pageFollowUp) || task.kind!=="landing" || task.siteDomain!=="flatkey.ai" || !task.pageUrl)continue;
-    if(releases.some(p=>p.kind==="landing" && p.taskId===task.id && p.pageUrl===task.pageUrl &&
-      (!task.contentVersion || p.contentVersion===task.contentVersion)))
-      tools.add(task.pageUrl.replace(/^https:\/\/flatkey\.ai(\/[a-z]{2})?\//,"/"));
+    if(!task || task.deletedAt || userCancelled(task) || task.maintenance?.refresh || ("pageFollowUp" in task && task.pageFollowUp) || task.kind!=="landing" || task.siteDomain!=="flatkey.ai")continue;
+    const done=!!task.pageUrl && releases.some(p=>p.kind==="landing" && p.taskId===task.id && p.pageUrl===task.pageUrl &&
+      (!task.contentVersion || p.contentVersion===task.contentVersion));
+    assignments.set(task.id,{channel:"tool",done});
+    if(done && task.pageUrl)tools.add(task.pageUrl.replace(/^https:\/\/flatkey\.ai(\/[a-z]{2})?\//,"/"));
   }
+  return {assignments,week,checks,tools,blogs,blog};
+}
+
+export function overviewProgress(range:DateRange, snapshot:Snapshot|undefined, knowledge:PlatformPanel|null,
+  retirements:PlatformPanel|null, links:number|null, now=new Date()) {
+  const {week,checks,tools,blogs,blog}=weeklyAssignments(range,snapshot,knowledge,now);
+  const inside = (day?:string|null) => !!day && day>=range.start && day<=range.end;
+  const today=seoToday(now);
   const inventory = retirements && inside(retirements.sourceDay) && retirements.status!=="absent" &&
     retirements.status!=="failed" && Array.isArray(retirements.rows) &&
     Array.isArray(retirements.productionChecks) ? lifecycleLists(retirements)["410"] : null;

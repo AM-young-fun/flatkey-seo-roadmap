@@ -13,7 +13,7 @@
   align-items: center;
   justify-content: flex-start;
   gap: 8px;
-  padding: 0 10px 0 12px;
+  padding: 0 12px;
   margin: 0;
   border: 1px solid #dbdeea;
   border-radius: 8px;
@@ -87,7 +87,7 @@
   .menu .option[aria-selected=true]:hover { background: #ece6ff; }
 }
 @media (max-width: 650px) {
-  .field .trigger { padding-inline: 9px 7px; gap: 5px; font-size: 12px; }
+  .field .trigger { padding-inline: 10px; gap: 7px; font-size: 12px; }
   .menu .option { min-height: 42px; }
 }
 @media (prefers-reduced-motion: no-preference) {
