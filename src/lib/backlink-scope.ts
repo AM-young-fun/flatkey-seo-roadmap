@@ -21,7 +21,7 @@ export type SearchReceipt = {
 export type TrackedRank = {
   market:"US"|"ES"; keyword:string; url:string; position:number; period:string; checkedAt:string; evidenceId:string;
 };
-export type LandingCheck = { checkedAt:string; status:number; canonical:boolean; indexable:boolean; language:boolean };
+export type LandingCheck = { checkedAt:string; status:number; canonical:boolean; indexable:boolean; language:boolean; inSitemap?:boolean };
 export function landingIssue(t:BacklinkTarget,now=Date.now()) {
   if (retiredBinding(t.market,t.keyword,t.url))return "历史模型页仅保留记录，待博客上线后核验";
   const c=t.landing;
@@ -29,6 +29,7 @@ export function landingIssue(t:BacklinkTarget,now=Date.now()) {
   const age=now-Date.parse(c.checkedAt);
   return c.status!==200 ? "原页 HTTP "+c.status : c.canonical!==true ? "规范地址不符" :
     c.indexable!==true ? "抓取或索引指令异常" : c.language!==true ? "页面语言不符" :
+    c.inSitemap===false ? "对应语言的站点地图中未找到此页" :
     !Number.isFinite(age)||age<0||age>24*60*60*1000?"请重新核验目标页":"";
 }
 

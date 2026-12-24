@@ -281,6 +281,43 @@ test("two publishers cannot concurrently reserve more than the monthly limit", a
   assert.equal(row.version, 4);
 });
 
+test("an audit-only write round trips exact landing fields without retaining ranks, altering history or admitting an unlisted page",async()=>{
+  process.env.NODE_ENV="production";
+  process.env.DATABASE_URL="test";
+  process.env.RANKING_IMPORT_SECRET="temporary-audit-test-token";
+  const headers={authorization:"Bearer "+process.env.RANKING_IMPORT_SECRET};
+  const endpoint=site+"/api/seo/backlinks/collection";
+  const scope=async()=> (await collection.GET(new Request(endpoint+"?view=scope",{headers}))).json();
+  const d=await scope();
+  const url="https://flatkey.ai/gateway";
+  const check={...fresh(),checkedAt:new Date(Date.now()-10000).toISOString(),inSitemap:false};
+  const postAudit=(checks,version=row?.version??0,landingOnly=true)=>collection.POST(new Request(endpoint,{
+    method:"POST",headers,body:JSON.stringify({version,change:{action:"retain",period:d.period,
+      ...(landingOnly?{landingOnly:true}:{}),checks}})}));
+  const data={url,...check};
+  assert.equal(d.landingSchema,1);
+  assert.equal(d.version,0);
+  for(const invalid of [[],[data,data],[{url,...fresh()}],[{...data,inSitemap:null}],[{...data,status:503}]]){
+    assert.equal((await postAudit(invalid)).status,400);
+  }
+  assert.equal((await postAudit([data])).status,200);
+  assert.deepEqual(row.payload.items,[]);
+  assert.equal(row.payload.trackedRanks,undefined);
+  const listed=await scope();
+  assert.equal(listed.version,1);
+  const t=listed.targets.find(t=>t.url===url);
+  assert.deepEqual(t.landing,check);
+  assert.match(t.landingIssue,/站点地图/);
+  assert.equal((await postAudit([data],0)).status,409);
+  assert.equal((await postAudit([data])).status,200);
+  assert.equal(row.version,1);
+  assert.equal((await postAudit([{...data,inSitemap:true}])).status,400);
+  assert.equal((await postAudit([{url,...fresh()}],1,false)).status,200);
+  assert.equal((await scope()).targets.find(t=>t.url===url).landing.inSitemap,false);
+  assert.equal((await postAudit([{url,...fresh(),inSitemap:true,checkedAt:new Date(Date.now()-2000).toISOString()}])).status,200);
+  assert.equal((await scope()).targets.find(t=>t.url===url).landingIssue,"");
+});
+
 test("only server receipts can be retained and exact landing failures suspend new budget commitments",async()=>{
   loggedIn=true;
   process.env.NODE_ENV="production";
