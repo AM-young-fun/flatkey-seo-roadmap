@@ -1,10 +1,14 @@
 import { growthPublicUrl, growthWordKey, type GrowthRankEvidence } from "./growth-workspace";
 import { reviewCandidateKeyword } from "./candidate-keyword-review";
-import { GROWTH_MOBILE_SCOPE, type GrowthDevice } from "./growth-collection";
+import { GROWTH_COLLECTION_SCOPE, GROWTH_MOBILE_SCOPE, GROWTH_SUPPLEMENT_SCOPE, type GrowthDevice } from "./growth-collection";
+import { isOwnedBrandKeyword } from "./keyword-market-policy";
+import { nextSerpPeriodKey } from "./serp-periods";
 import { discoveryMarkets } from "./seo-discovery-scope";
 import type { summarizeSavedRankings } from "./saved-ranking-coverage";
 
 export type RankingRow = { keyword: string; country: string; rank: number; url: string; checkedAt: string | null };
+type PairedCounts = Partial<Record<number, { size: number; previous: number; current: number }>>;
+type RankingPairs = Record<"all" | "brand" | "other", PairedCounts>;
 export type RankingSnapshot = {
   ranked: RankingRow[];
   collectedAt: string;
@@ -16,6 +20,7 @@ export type RankingSnapshot = {
   fullDepth?: number;
   shortMisses?: number;
   brandExcludedAtSource?: boolean;
+  paired?: RankingPairs;
 };
 
 // Candidate curation may disfavor competitors or short terms. Ranking
@@ -43,8 +48,7 @@ export function bestPositions(rows: RankingRow[]) {
 
 // Primary and supplemental tasks share one original period. A short result
 // without a hit is unknown, even when the provider finished the request.
-export function measuredSnapshot(periodKey: string, evidence: Measurement[], now: Date, device: GrowthDevice = "desktop",
-  depthGaps?: DepthGap[]): RankingSnapshot | null {
+function latestChecks(periodKey: string, evidence: Measurement[], now: Date, device: GrowthDevice) {
   const checks = new Map<string, Measurement[]>();
   let collectedAt = "";
   for (const row of evidence) {
@@ -57,8 +61,11 @@ export function measuredSnapshot(periodKey: string, evidence: Measurement[], now
     else if (row.checkedAt === previous[0].checkedAt) previous.push(row);
     if (row.checkedAt > collectedAt) collectedAt = row.checkedAt;
   }
-  if (!checks.size) return null;
-  const groups = [...checks.values()];
+  return { groups: [...checks.values()], collectedAt };
+}
+
+function summarizeChecks({ groups, collectedAt }: ReturnType<typeof latestChecks>, depthGaps?: DepthGap[]): RankingSnapshot | null {
+  if (!groups.length) return null;
   const ranked = bestPositions(groups.flatMap(rows => rows.flatMap(row =>
     row.exact && row.complete && row.captureState === "ranked" && row.url && row.rank !== null
       ? [{ keyword: row.keyword, country: row.country, rank: row.rank, url: row.url, checkedAt: row.checkedAt }] : [])));
@@ -85,6 +92,83 @@ export function measuredSnapshot(periodKey: string, evidence: Measurement[], now
   if (depthGaps) depthGaps.push(...misses.values());
   return { ranked, collectedAt, basis: "growth", markets: [...new Set(groups.map(([r]) => r.country))].sort(),
     outside, unconfirmed: words.size - ranked.length - outside, fullDepth: full.size, shortMisses: misses.size, complete: full.size === words.size };
+}
+
+export function measuredSnapshot(periodKey: string, evidence: Measurement[], now: Date, device: GrowthDevice = "desktop",
+  depthGaps?: DepthGap[]): RankingSnapshot | null {
+  return summarizeChecks(latestChecks(periodKey, evidence, now, device), depthGaps);
+}
+
+type Observation = Pick<Measurement, "country" | "language" | "rank"> & { depth: number };
+type Observations = Map<string, Observation | null>;
+
+// Only pair unambiguous markets. Several winning URLs from one task are
+// legitimate and use the same best organic position as the main snapshot.
+function observations(groups: Measurement[][], ranked: RankingRow[]): Observations {
+  const positions = new Map(ranked.map(row => [growthWordKey(row.keyword), row.rank]));
+  const result: Observations = new Map();
+  for (const rows of groups) {
+    const [first] = rows;
+    const { country, language, captureState, complete, coveredThroughRank: depth } = first;
+    const key = growthWordKey(first.keyword);
+    const multipleMarkets = result.has(key);
+    result.set(key, null);
+    if (multipleMarkets || !country || !rows.every(row => row.exact && row.language === language && row.evidenceId === first.evidenceId &&
+      row.captureState === captureState && row.complete === complete && row.period &&
+      [GROWTH_COLLECTION_SCOPE, GROWTH_SUPPLEMENT_SCOPE, GROWTH_MOBILE_SCOPE].includes(row.period.scope))) continue;
+    const rank = positions.get(key);
+    if (captureState === "ranked" && complete && rank !== undefined) {
+      result.set(key, { country, language, rank, depth: 100 });
+    } else if (rows.every(row => row.rank === null && row.url === null && row.coveredThroughRank === depth)) {
+      if (captureState === "outside100" && complete && (depth === undefined || depth === 100))
+        result.set(key, { country, language, rank: null, depth: 100 });
+      else if (captureState === "incomplete" && depth !== undefined && Number.isInteger(depth) && depth >= 3 && depth < 100)
+        result.set(key, { country, language, rank: null, depth });
+    }
+  }
+  return result;
+}
+
+function pairedCounts(previous: Observations, current: Observations): RankingPairs | undefined {
+  const paired: RankingPairs = { all: {}, brand: {}, other: {} };
+  for (const [key, after] of current) {
+    const before = previous.get(key);
+    if (!before || !after || before.country !== after.country || before.language !== after.language) continue;
+    const split = isOwnedBrandKeyword(key) ? paired.brand : paired.other;
+    for (const cutoff of [3, 10, 20, 50]) {
+      if (before.depth < cutoff || after.depth < cutoff) break;
+      for (const group of [paired.all, split]) {
+        const counts = group[cutoff] ??= { size: 0, previous: 0, current: 0 };
+        counts.size++;
+        if (before.rank !== null && before.rank <= cutoff) counts.previous++;
+        if (after.rank !== null && after.rank <= cutoff) counts.current++;
+      }
+    }
+  }
+  return paired.all[3] ? paired : undefined;
+}
+
+// Retain only the previous device-specific cohort in memory. Never expose
+// unranked keywords on the timeline or bridge a missing collection.
+export function measuredSeries(keys: string[], evidence: Measurement[], now: Date, device: GrowthDevice) {
+  const result = new Map<string, RankingSnapshot | null>();
+  let previous: { key: string; words: Observations } | undefined;
+  for (const key of keys) {
+    const checks = latestChecks(key, evidence, now, device);
+    const snapshot = summarizeChecks(checks);
+    result.set(key, snapshot);
+    if (!snapshot) {
+      previous = undefined;
+      continue;
+    }
+    const words = observations(checks.groups, snapshot.ranked);
+    if (previous && nextSerpPeriodKey(previous.key) === key) {
+      const paired = pairedCounts(previous.words, words);
+      if (paired) snapshot.paired = paired;
+    }
+    previous = { key, words };
+  }
+  return result;
 }
 
 export function indexSnapshot(discovery: ReturnType<typeof summarizeSavedRankings>): RankingSnapshot | null {

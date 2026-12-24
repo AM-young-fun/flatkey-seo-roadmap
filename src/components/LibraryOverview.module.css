@@ -231,3 +231,56 @@
   .rankSources button { padding:5px 6px; font-size:12px; }
   .heading:has(.rankSources) { flex-wrap:wrap; }
 }
+
+.panel button.rankKpi {
+  display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; margin:14px 0 12px; padding:10px 12px;
+  color:var(--ink); background:var(--wash); font-size:14px; font-weight:600; border-radius:8px;
+  border:1px solid transparent; text-align:left;
+}
+.panel .rankKpi:disabled { cursor:default; color:var(--muted); background:#f8f9fc; }
+.panel .rankKpi:is(:enabled:hover,[aria-pressed=true]) { border-color:#c9b9fc; }
+.rankKpi strong { font-size:24px; color:var(--accent); line-height:1.25; }
+.rankKpi small, .rankControls, .rankHint, .rankCaution, .comparison small {
+  font-size:12px; line-height:1.55; font-weight:400; color:var(--muted);
+}
+.rankKpi > span:last-child { margin-left:auto; color:var(--accent); font-size:12px; font-weight:500; }
+.rankControls { display:flex; align-items:center; gap:6px 10px; flex-wrap:wrap; margin:12px 0 0; }
+.rankControls .rankSources { margin-right:auto; }
+.rankControls > button { color:var(--accent); }
+.rankControls > button:hover { text-decoration:underline; }
+.rankControls + .tabs { margin:9px 0 6px; }
+.tabs button { display:flex; flex-direction:column; align-items:flex-start; font-size:13px; padding:10px clamp(4px,.53vw,10px); }
+.tabs[data-ranges=true] small > span { color:var(--muted); }
+.panel[data-rankings] { container-type:inline-size; }
+.tabs small { display:block; margin-top:3px; font-size:12px; }
+.tabs small > span { display:flex; flex-wrap:wrap; column-gap:3px; }
+.rankHint { margin-bottom:9px; }
+.rankHint b { color:var(--accent); }
+.root .rankCaution { margin-top:7px; }
+.comparison {
+  display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 10px;
+  padding:10px 12px; font-size:13px; border-left:3px solid #b6a1f4; background:#faf9ff;
+}
+.comparison small { width:100%; }
+@media (max-width:650px) {
+  .panel button.rankKpi { gap:3px 8px; font-size:13px; padding:8px 10px; }
+  .rankKpi strong { font-size:21px; }
+  .tabs button { align-items:center; font-size:11px; padding:8px 1px; }
+  .tabs small { font-size:11px; }
+  .tabs small > span { justify-content:center; }
+  .rankControls, .rankHint, .rankCaution, .comparison small { font-size:11px; }
+}
+@container (max-width:550px) {
+  .tabs small > span { flex-direction:column; }
+}
+@container (max-width:437px) {
+  .rankKpi small { order:1; flex-basis:100%; }
+  .table td:last-child { font-size:11px; }
+}
+@container (max-width:310px) {
+  .tabs[data-ranges=true] { grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.13fr); }
+  .tabs button, .tabs small { font-size:10px; letter-spacing:-.04em; }
+  .tabs button > span { white-space:nowrap; }
+  .table td:last-child span { display:block; word-break:keep-all; }
+  .table th:last-child { width:26%; }
+}
