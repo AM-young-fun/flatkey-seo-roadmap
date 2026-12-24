@@ -8,6 +8,7 @@ const original = Module._load;
 let library, liveSearch, libraryRequest, libraryResult, Competitors;
 try {
   Module._load = function(name, parent, ...args) {
+    if (name.endsWith("/ResearchTaskLink.module.css")) return {taskLink:"researchTaskLink"};
     if (name.endsWith(".module.css")) return {};
     if(parent?.filename.endsWith("/KeywordLibrary.tsx")){
       if(name==="next/navigation")return {useSearchParams:()=>liveSearch};
@@ -262,4 +263,23 @@ test("a wrapped original link keeps a single focusable hit area on a mobile view
   assert.match(rule,/display:\s*(?:inline-)?flex/);
   assert.match(rule,/max-width:\s*100%/);
   assert.match(rule,/min-height:\s*(?:3[2-9]|4[0-9])px/);
+});
+
+test("the secondary research link has one bounded hit area in both the drawer and competitor directory",async t=>{
+  const panel=evidencePanel(binding.siteDomain,[reviewedItem]);
+  const {html}=await exactDetail(t,panel,binding);
+  const scope={site:binding.siteDomain,country:"US",q:trainingQuery,planWeek:researchWeek};
+  const directory=renderToStaticMarkup(require("react").createElement(Competitors,{data:panel,initial:scope}));
+  for(const page of [html,directory]){
+    const anchors=page.match(/<a\b[^>]*class="[^"]*\bresearchTaskLink\b[^"]*"[^>]*>[\s\S]*?<\/a>/g)??[];
+    assert.equal(anchors.length,1);
+    assert.ok(anchors[0].includes('href="/work/'+binding.id+'?planWeek='+researchWeek+'"'));
+    assert.ok(anchors[0].includes("<span>"+binding.id+"</span>"));
+  }
+  const css=require("node:fs").readFileSync(require.resolve("../src/components/ResearchTaskLink.module.css"),"utf8");
+  const rule=css.match(/\.taskLink\s*\{([^}]+)\}/)?.[1];
+  assert.match(rule,/display:\s*inline-flex/);
+  assert.match(rule,/max-width:\s*100%/);
+  assert.match(rule,/min-height:\s*44px/);
+  assert.match(css,/\.taskLink\s*>\s*span\s*\{[^}]*min-width:\s*0[^}]*overflow-wrap:\s*anywhere/);
 });
