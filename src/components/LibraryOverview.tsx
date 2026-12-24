@@ -201,6 +201,10 @@ function Traffic({ data }: { data: OverviewReport }) {
           {metrics[key].current !== null && metrics[key].range && <small>{rangeText(metrics[key].range)}</small>}
         </button>)}
     </div>}
+    {currentWeek && data.metrics.totalRegistrations.range && data.metrics.totalRegistrations.current!==null &&
+      data.metrics.organicRegistrations.current!==null && sameRange(data.metrics.organicRegistrations.range ?? undefined,data.metrics.totalRegistrations.range) &&
+      <p className={ot.note}>Flatkey · {rangeText(data.metrics.totalRegistrations.range)} · {labels.totalRegistrations} {fmt(data.metrics.totalRegistrations.current)}
+        {" · "}{labels.organicRegistrations} {fmt(data.metrics.organicRegistrations.current)}</p>}
     {(currentWeek || current) && <Conversions current={current} previous={prior}/>}
     {(currentWeek || pages) && <LandingPages pages={pages ?? null} conversions={current}/>}
   </section>;

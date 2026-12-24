@@ -28,6 +28,7 @@ export type Evidence = {
   daily: Map<string, DailyMetrics>;
   periods: TrafficSummaryPeriod[];
   acquisitions?: AcquisitionPeriod[];
+  registrationPeriods?: Extract<import("./seo-signals").Signal,{channel:"registration"}>["periods"];
   keywords?: Map<string, PropertyLine[]>;
   positions?: Map<string, number | null>;
 };
@@ -101,10 +102,11 @@ function traffic(window: DateRange & { closed: string }, source: Evidence, scope
     // A period can exist even when individual report days are missing.
     const periods = name === "clicks" || name === "impressions" ? [] :
       source.periods.flatMap(row => row[name] ? [{ start: row.start, end: row.end, value: row[name].value }] : []);
-    const dates = scope === "whole" ? available : available.filter(date => read(date)[name] !== null ||
-      periods.some(p => p.start >= window.start && p.end <= window.closed && p.end <= window.end &&
-        p.start <= date && date <= p.end));
     const registration=name==="organicRegistrations"||name==="totalRegistrations";
+    const standalone=registration ? source.registrationPeriods??[] : [];
+    const dates = scope === "whole" ? available : available.filter(date => read(date)[name] !== null ||
+      [...periods,...standalone].some(p => p.start >= window.start && p.end <= window.closed && p.end <= window.end &&
+        p.start <= date && date <= p.end));
     const exactUsers=(r:DateRange)=>{
       if(!registration)return null;
       const row=exactRegistration(source.acquisitions??[],r,{domain:"flatkey.ai",ga4:"541304395",ga4TimeZone:"America/Los_Angeles"});
@@ -116,6 +118,12 @@ function traffic(window: DateRange & { closed: string }, source: Evidence, scope
     function total(r: DateRange) {
       const exact = periods.find(p => p.start === r.start && p.end === r.end);
       const users=exactUsers(r);
+      const direct=standalone.find(p=>p.start===r.start&&p.end===r.end);
+      if(direct){
+        const n=name==="organicRegistrations"?direct.organicRegistrations:direct.registrations;
+        if((users!==null&&users!==n)||periods.some(p=>p.start===r.start&&p.end===r.end&&p.value!==n))return null;
+        return n;
+      }
       if (exact) return users!==null && users!==exact.value ? null : exact.value;
       if(users!==null)return users;
       // A user registered on two different days may be one period user.
