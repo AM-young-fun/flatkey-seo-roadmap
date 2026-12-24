@@ -65,6 +65,48 @@ const registration=z.strictObject({...base,channel:z.literal("registration"),pro
     new Set(r.periods.flatMap(p=>[p.allSource,p.organicSource])).size===4;
 });
 
+// Keep channel addresses, publisher records and evidence files in the private
+// collector. The internal dashboard only accepts per-site grouped counts.
+export const channelGroups = {
+  ready:["verified"], completed:["live"],
+  pending:["evidence","account","expired","submitted","existing","safety","blocked","ambiguous"],
+  excluded:["fee","exchange","unavailable","product"],
+} as const;
+const domains = ["rackrate.org","modelfit.cc","rougecue.org"] as const;
+const day = date;
+
+const group = z.strictObject({
+  state:z.enum(["ready","pending","excluded","completed"]),
+  reason:z.enum([...channelGroups.ready,...channelGroups.pending,...channelGroups.excluded,...channelGroups.completed]),
+  count:count.positive(), lastObserved:day.nullable(), undated:count,
+}).refine(g=>(channelGroups[g.state] as readonly string[]).includes(g.reason) &&
+  g.undated<=g.count && (g.lastObserved===null)===(g.undated===g.count));
+const site = z.strictObject({
+  siteDomain:z.enum(domains), total:count.positive(), ready:count, pending:count, excluded:count, completed:count,
+  groups:z.array(group).min(1).max(20),
+}).refine(s=>new Set(s.groups.map(g=>g.reason)).size===s.groups.length &&
+  s.total===s.ready+s.pending+s.excluded+s.completed &&
+  (Object.keys(channelGroups) as (keyof typeof channelGroups)[]).every(state=>
+    s[state]===s.groups.filter(g=>g.state===state).reduce((sum,g)=>sum+g.count,0)) &&
+  s.groups.every(g=>g.state!=="ready" || g.undated===0) &&
+  s.groups.every(g=>g.reason!=="safety" || s.siteDomain==="rougecue.org"));
+export const coldStart = z.strictObject({
+  schema:z.literal("cluster-cold-start-v1"), day, checkedAt:z.iso.datetime(),
+  mode:z.enum(["daily","preview"]), status:z.enum(["verified","partial"]),
+  sites:z.array(site).length(3), releaseAllowed:z.literal(false), sendAllowed:z.literal(false), paidRequests:z.literal(0),
+}).refine(c=>new Set(c.sites.map(s=>s.siteDomain)).size===3 &&
+  c.sites.every(s=>s.total===c.sites[0].total && (c.status==="verified" || s.ready===0) &&
+    s.groups.every(g=>!g.lastObserved || g.lastObserved<=c.day)) &&
+  today(new Date(c.checkedAt))===c.day &&
+  (c.mode==="preview" || Date.parse(c.checkedAt)>=Date.parse(c.day+"T11:00:00+08:00")));
+
+export type ClusterColdStart = z.infer<typeof coldStart>;
+
+// A manual read is a separate, aggregate-only view. It cannot claim the daily lease.
+const coldReview=z.strictObject({...base,channel:z.literal("cold-start"),collection:hash,review:coldStart})
+  .refine(r=>r.review.mode==="preview"&&r.review.status==="verified"&&r.review.day===r.day&&
+    r.review.checkedAt===r.observedAt&&r.collection!==r.source);
+
 // This channel is display-only. Its date follows the actual LA close at
 // collection time, independently of the fixed daily job and its history.
 const observedSite=z.enum(["flatkey.ai","jev-llm.com","mochichatbot.com","modelfit.cc","rackrate.org","rougecue.org"]);
@@ -129,7 +171,15 @@ function retainOverview(old:BrowserOverview,next:BrowserOverview){
   const retains=(before:{source:string;at:string},after?:{source:string;at:string}|null)=>
     !!after&&(before.source===after.source ? JSON.stringify(before)===JSON.stringify(after) :
       Date.parse(after.at)>Date.parse(before.at));
-  if(old.cutoff!==next.cutoff || (old.week&&!retains(old.week,next.week)) || (old.landing&&!retains(old.landing,next.landing)) ||
+  if(old.cutoff!==next.cutoff){
+    // The existing 11:00 Beijing snapshot can precede LA midnight. The next
+    // version uses a different closed day and wholly new native reports.
+    const exportsOf=(v:BrowserOverview)=>[...v.gsc,...v.ga4,...(v.week?[v.week]:[]),...(v.landing?[v.landing]:[])].map(x=>x.source);
+    const previous=new Set(exportsOf(old));
+    if(next.cutoff!==offset(old.cutoff,1)||exportsOf(next).some(h=>previous.has(h)))throw Error("source_conflict");
+    return;
+  }
+  if((old.week&&!retains(old.week,next.week)) || (old.landing&&!retains(old.landing,next.landing)) ||
      old.gsc.some(x=>{const y=next.gsc.find(v=>v.site===x.site);
        return !retains(x,y)||(x.clicks!==null&&y?.clicks==null);}) ||
      old.ga4.some(x=>{const y=next.ga4.find(v=>gaKey(v)===gaKey(x));
@@ -147,9 +197,9 @@ export function overviewForDisplay(record:SignalRecord|null,closed:string){
 }
 export type BrowserOverviewView=NonNullable<ReturnType<typeof overviewForDisplay>>;
 
-export const signalSchema=z.discriminatedUnion("channel",[ahrefs,topics,ctr,registration,overview])
+export const signalSchema=z.discriminatedUnion("channel",[ahrefs,topics,ctr,registration,overview,coldReview])
   .refine(r=>today(new Date(r.observedAt))===r.day);
-export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["ahrefs","topics","ctr","registration","overview"])});
+export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["ahrefs","topics","ctr","registration","overview","cold-start"])});
 export const saveSignalArgs=z.strictObject({expectedRevision:count,report:signalSchema});
 export type Signal=z.infer<typeof signalSchema>;
 export type SignalRecord={revision:number;digest:string;report:Signal};
@@ -165,6 +215,8 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
     if(old.day!==report.day||old.channel!==report.channel||old.source===report.source||
       Date.parse(old.observedAt)>Date.parse(report.observedAt))throw Error("source_conflict");
     if(old.channel==="overview"&&report.channel==="overview")retainOverview(old,report);
+    if(old.channel==="cold-start"&&report.channel==="cold-start"&&
+       (old.collection===report.collection||Date.parse(old.observedAt)>=Date.parse(report.observedAt)))throw Error("source_conflict");
     if(old.channel==="registration")throw Error("source_conflict");
     if(old.channel==="ahrefs"&&report.channel==="ahrefs"&&old.rankings&&!report.rankings)throw Error("source_conflict");
     if(old.channel==="topics"&&report.channel==="topics"&&old.items.some(t=>

@@ -7,6 +7,8 @@ import { CLUSTER_SITES, clusterDomainForProperty } from "@/lib/seo-cluster-sites
 import { readAnalyticsEvidence } from "@/lib/seo-analytics-files";
 import { analyticsStorageKind, analyticsObservationSchema, type AnalyticsObservation } from "@/lib/seo-analytics";
 import { dashboardPeriods } from "@/lib/services/dashboard-periods";
+import { latestColdStart } from "@/lib/cluster-cold-start";
+import { readSignal } from "@/lib/services/seo-signals";
 import { prisma } from "@/lib/prisma";
 import { browserGscRows, mergeBrowserGscEvidence, readBrowserGscEvidence } from "@/lib/browser-gsc-evidence";
 
@@ -44,10 +46,12 @@ export async function GET(request: Request) {
       period = overviewPeriod(params.get("planWeek"));
     } catch { throw new WorkflowError("invalid_week","请选择有效的周五日期。",400); }
     const interval = clusterWindow(period);
-    const [evidence, plans, acquisitions] = await Promise.allSettled([
+    const [evidence, plans, acquisitions, review] = await Promise.allSettled([
       interval ? observations({start:interval.previous.start,end:interval.current.end},localPreview) : [],
       loadPanel("knowledge",localPreview),
       dashboardPeriods(localPreview,interval?[interval.current,interval.previous]:[]),
+      !localPreview && period.today>=period.start
+        ? readSignal(period.today<period.end?period.today:period.end,"cold-start",6) : null,
     ]);
     const workflow = plans.status === "fulfilled" ?
       plans.value?.workflow as {weeks?:ClusterPlan[]; day?:string; planStatus?:string} | undefined : undefined;
@@ -59,6 +63,7 @@ export async function GET(request: Request) {
     const report = clusterWeek(period,mergeBrowserGscEvidence(evidence.status === "fulfilled" ? evidence.value : [], fromBrowser), plan,
       acquisitions.status === "fulfilled" ? acquisitions.value : [],
       plans.status === "fulfilled" ? plans.value : null);
+    if(review.status==="fulfilled")report.channelReview=latestColdStart(report.channelReview,review.value,period);
     return Response.json(report,{headers:workflowHeaders});
   } catch (error) { return workflowErrorResponse(error); }
 }

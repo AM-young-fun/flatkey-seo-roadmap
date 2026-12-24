@@ -28,7 +28,7 @@ test("three-site aggregate renders dates, exclusions and accessible expandable c
  assert.equal(review.nextDay,"2025-01-02");
  const html=render(review);
  assert.equal(html.match(/<details/g).length,3);
- for(const word of ["RackRate","RougeCue","ModelFit","渠道总数 12","已核免费 1","已有收录 1","每日核查","日期待核","专项审核","2025-01-02 11:00"]) assert.ok(html.includes(word),word);
+ for(const word of ["RackRate","RougeCue","ModelFit","渠道总数 12","已核免费 1","已有条目 1","每日核查","日期待核","专项审核","2025-01-02 11:00"]) assert.ok(html.includes(word),word);
  assert.doesNotMatch(html,/<a |href=|<button|<img|<form|JEV|Mochain/);
  assert.match(render(null),/暂无可核实/);
  assert.match(render(coldStartWeek(data,day,{...week,today:week.end})),/较早/);
@@ -68,5 +68,39 @@ test("daily catalog covers all named workflows and the platform uses one global 
  assert.match(filters, /<UiSelect aria-label="优化市场"/);
  for(const page of [src,fs.readFileSync("src/components/WorkDirectory.tsx","utf8")]){
    for(const text of ["1 个工具的 1 种语言页面","其他语种分批完成","全站每周最多新增 2 个独立工具","多语种研究和监测照常进行"]) assert.ok(page.includes(text),text);
+ }
+});
+test("MCP manual channel accepts only complete private-to-aggregate projections and does not replace a later daily review",()=>{
+ const {advanceSignal,signalSchema,readSignalArgs}=require("../src/lib/seo-signals.ts");
+ const {latestColdStart}=require("../src/lib/cluster-cold-start.ts");
+ const review={...sample(),mode:"preview",checkedAt:"2025-01-01T04:00:00.000Z"};
+ const report={site:"flatkey.ai",channel:"cold-start",day,observedAt:review.checkedAt,releaseAllowed:false,
+  source:"a".repeat(64),collection:"b".repeat(64),review};
+ const now=new Date("2025-01-01T10:00:00.000Z");
+ assert.ok(readSignalArgs.safeParse({day,channel:report.channel}).success);
+ const rec=advanceSignal(null,{report,expectedRevision:0},now);
+ assert.equal(advanceSignal(rec,{report,expectedRevision:0},now),rec);
+ const daily=coldStartWeek(sample(),day,week);
+ assert.equal(latestColdStart(daily,rec,week).mode,"preview");
+ assert.equal(latestColdStart(null,rec,week).mode,"preview");
+ const recent=coldStartWeek({...sample(),checkedAt:"2025-01-01T05:00:00.000Z"},day,week);
+ assert.equal(latestColdStart(recent,rec,week),recent);
+ assert.equal(latestColdStart(daily,null,week),daily);
+ assert.equal(latestColdStart(null,rec,{...week,start:"2025-01-03",end:"2025-01-09",today:"2025-01-03"}),null);
+ const markup=render(latestColdStart(null,rec,week));
+ assert.match(markup,/手动核查/);
+ assert.match(markup,/已有条目按目录记录统计/);
+ assert.doesNotMatch(markup,/已有收录|href=|<form|<button/);
+ for(const v of [{mode:"daily"},{status:"partial"},{sendAllowed:true},{paidRequests:1},{releaseAllowed:true},
+   {day:"2024-12-31"},{checkedAt:"2025-01-01T04:02:00.000Z"},{sites:review.sites.slice(1)},
+   {sites:review.sites.map((x,i)=>i?x:{...x,ready:x.ready+1})},
+   {sites:review.sites.map((x,i)=>i?x:{...x,rows:[]})}]){
+    assert(!signalSchema.safeParse({...report,review:{...review,...v}}).success);
+ }
+ const later="2025-01-01T04:01:00.000Z";
+ const next={...report,source:"c".repeat(64),collection:"d".repeat(64),observedAt:later,review:{...review,checkedAt:later}};
+ assert.equal(advanceSignal(rec,{expectedRevision:1,report:next},now).revision,2);
+ for(const patch of [{...next,collection:report.collection},{...report,collection:next.collection,source:next.source}]){
+   assert.throws(()=>advanceSignal(rec,{expectedRevision:1,report:patch},now),/source_conflict/);
  }
 });

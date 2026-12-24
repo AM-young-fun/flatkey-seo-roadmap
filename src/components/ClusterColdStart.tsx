@@ -2,13 +2,13 @@ import type { ClusterWeek } from "@/lib/cluster-week";
 import s from "./ClusterColdStart.module.css";
 
 const names = {"rackrate.org":"RackRate","modelfit.cc":"ModelFit","rougecue.org":"RougeCue"};
-const labels = {total:"渠道总数",ready:"已核免费",pending:"待核实",completed:"已有收录",excluded:"已排除"};
+const labels = {total:"渠道总数",ready:"已核免费",pending:"待核实",completed:"已有条目",excluded:"已排除"};
 const reasons = {
   verified:"免费入口已核实，符合本站要求",live:"历史记录显示已上线，不重复提交",
   evidence:"需确认免费条件和本站适用范围",account:"需登录或验证身份",expired:"渠道条件需重新核实",
   submitted:"已提交或在审核中，不重复提交",existing:"可能已有条目，先核对原记录",
   safety:"需核实成人内容政策并完成专项审核",blocked:"入口访问异常",ambiguous:"多份记录的结论不一致",
-  fee:"存在付费要求或付费选项",exchange:"要求链接、徽章、投票或其他交换",
+  fee:"需付费或未核实独立免费入口",exchange:"要求链接、徽章、投票或其他交换",
   unavailable:"渠道已暂停、失效或名额已满",product:"产品类型或用途不符合要求",
 };
 const columns = ["total","ready","pending","completed","excluded"] as const;
@@ -37,7 +37,7 @@ export function ClusterColdStart({review}:{review:ClusterWeek["channelReview"]})
           </tr>)}</tbody>
         </table>
       </details>)}
-      <p>展开站点可查看核查依据。已有收录按历史记录统计，当前状态需单独复查。
+      <p>展开站点可查看核查依据。已有条目按目录记录统计，搜索引擎是否收录需另行核实。
         {!review.stale && <> 下次例行核查为 {review.nextDay} 11:00。</>}</p>
     </>}
   </section>;
