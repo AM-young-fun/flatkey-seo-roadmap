@@ -56,7 +56,7 @@ test("Ahrefs accepts complete market detail only and preserves previous summary-
  const t={keyword:"test",country:"US",rank:1,url:"https://flatkey.ai/blog/test",updated:"7天前"};
  const r={...base,channel:"ahrefs",urUrl:"https://flatkey.ai/",visibility:{prompts:2,pages:1,platforms:[]},
    metrics:{dr:40,ur:4.9,backlinks:8,referringDomains:5,organicTraffic:2,organicKeywords:3,top3OrganicKeywords:1}};
- assert(signalSchema.safeParse({...r,topRows:[t,{...t,country:"ES"}]}).success);
- for(const topRows of [[],[t,t],[{...t,rank:4}],[{...t,url:"https://example.org/"}],[t,{...t,keyword:"other"}]])
-   assert(!signalSchema.safeParse({...r,topRows}).success);
+ assert(signalSchema.safeParse({...r,rankings:[t,{...t,country:"ES"},{...t,keyword:"abc",rank:4},{...t,keyword:"def",rank:100}]}).success);
+ for(const rankings of [[],[t,t],[{...t,rank:4}],[{...t,url:"https://example.org/"}],[t,{...t,keyword:"other"}]])
+   assert(!signalSchema.safeParse({...r,rankings}).success);
 });

@@ -121,7 +121,7 @@ function Coverage({period,snapshot,showMovement}:{period:RankingPeriod;snapshot:
         {Boolean(excluded) && <> · 新实测已排除 {num(excluded)} 个旧名次</>}
         {database.brandExcludedAtSource && " · 原查询已排除自有品牌词"}
       </>:"本期暂无记录"}</div>
-      {snapshot.ranked.some(r=>r.source==="ahrefs")&&<div>Ahrefs · 前三名去重后补充 {snapshot.ranked.filter(r=>r.source==="ahrefs").length} 个词，显示采集日。</div>}
+      {snapshot.ranked.some(r=>r.source==="ahrefs")&&<div>Ahrefs · 去重后采用 {snapshot.ranked.filter(r=>r.source==="ahrefs").length} 个词，显示采集日。</div>}
     </details>
     {showMovement && movement && <p className={s.rankCaution}>
       桌面端上期在榜词中，{num(movement.retained)} 个仍在榜，{num(movement.lost)} 个确认跌出，{num(movement.unknown)} 个未确认，{num(movement.unchecked)} 个未查。本期另确认 {num(movement.added)} 个词。
@@ -197,7 +197,7 @@ function Results({data,latestEnd,signals}:{data:RankingTimeline}&RankProps) {
   const active=indexOfKey<0 ? periods.length-1 : indexOfKey;
   const ah=signals?.ahrefs;
   const combined=useMemo(()=>periods.map(p=>combinedSnapshot(p,
-    ah?.topRows&&serpPeriod(ah.day).key===p.periodKey?ah:undefined)),[periods,ah]);
+    ah?.rankings&&serpPeriod(ah.day).key===p.periodKey?ah:undefined)),[periods,ah]);
   const snapshot=combined[active], period=periods[active];
   const performance=useRankingPages(period,active===periods.length-1?latestEnd:undefined);
   const previous=periods[active-1];
