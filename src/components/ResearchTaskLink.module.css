@@ -1,0 +1,12 @@
+.taskLink {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 44px;
+  vertical-align: middle;
+}
+
+.taskLink > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
