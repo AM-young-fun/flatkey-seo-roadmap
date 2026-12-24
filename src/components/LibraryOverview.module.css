@@ -123,7 +123,7 @@
 }
 .filters {
   display:grid;
-  grid-template-columns:128px 128px minmax(0,1fr);
+  grid-template-columns:repeat(2, minmax(132px, 22%)) minmax(0,1fr);
   gap:10px;
 }
 .filters > span { width:100%; min-width:0; max-width:none; }
@@ -140,10 +140,15 @@
 .filters input:focus { border-color:#8a6beb; box-shadow:0 0 0 3px rgb(99 54 222 / 10%); }
 .filters input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .root .orderNote { margin:6px 0 2px; color:var(--muted); font-size:12px; line-height:1.55; }
-@container (max-width:480px) {
+@container (max-width:510px) {
   .filters { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
   .filters input { grid-column:1/-1; }
 }
+@container (max-width:246px) {
+  .filters { grid-template-columns:1fr; }
+}
+.filters input { width:100%; appearance:none; line-height:1.45; }
+.filters input::placeholder { color:#777992; opacity:1; }
 .paging { margin-top:12px; color:var(--muted); }
 .paging span:first-child { margin-right:auto; }
 .paging button:disabled { opacity:.5; cursor:default; }
@@ -310,6 +315,15 @@
 .coverage > div { margin-top:6px; }
 .coverage a { color:var(--accent); margin-left:6px; }
 .coverage + .comparison { margin-top:8px; }
+.changes { display:flex; gap:4px 10px; justify-content:space-between; flex-wrap:wrap; align-items:center;
+  font-size:12px; color:var(--muted); margin:5px 0 0; }
+.changes b { color:#04785a; }
+.panel .changes button { font-size:12px; padding:5px 10px; background:var(--wash); color:var(--accent); border-radius:6px; }
+.panel .changes button:is(:hover,[aria-pressed=true]) { background:var(--accent); color:#fff; }
+.newRank { background:#e6f8f0; color:#066747; border-radius:5px; font-size:11px; font-weight:550;
+  margin:2px 0 2px 5px; padding:2px 6px; display:inline-block; max-width:100%; }
+.panel .tabs button .cardNew { color:#04785a; font-size:11px; font-weight:600; }
+
 .rankPages { margin:14px 0 4px; color:var(--muted); font-size:12px; }
 .rankPages > div { display:flex; justify-content:space-between; gap:4px; flex-wrap:wrap; }
 .rankPages b { font-size:13px; color:var(--ink); }

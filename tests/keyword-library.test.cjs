@@ -782,3 +782,18 @@ test("per-site service caches keep concurrent reads, scoped GSC keys and non-goa
  }
  assert.equal(rouge.terms[0].language,"");assert.equal(rouge.terms[0].country,"?");
 });
+
+test("inline details match direct links and include only visible, sanitized, size-bounded records",()=>{
+ const d=days();
+ for(let i=0;i<40;i++)d[6].byProperty.rows.push(["usa","api "+i,0,i+1,15]);
+ d[6].byPage.rows.push(["usa","https://flatkey.ai/blog/foo?secret=hidden","api 1",0,2,15]);
+ const data=buildLibrary(d,source),q="country=US&page=2";
+ const page=view(data,q+"&details=page");
+ assert.deepEqual(Object.keys(page.details),page.rows.map(r=>r.id));
+ assert.ok(page.rows.length===15);
+ for(const r of page.rows)assert.deepEqual(page.details[r.id],view(data,q+"&entry="+r.id).detail);
+ assert.doesNotMatch(JSON.stringify(page.details),/secret=hidden/);
+ assert.deepEqual(view(data,q).details,{});
+ assert.deepEqual(view(data,"group=country&details=page").details,{});
+ assert.ok(Buffer.byteLength(JSON.stringify(page.details))<256*1024);
+});

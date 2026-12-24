@@ -296,6 +296,26 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
   const total=group?group.length:filtered.length, maxPage=Math.max(1,Math.ceil(total/size));
   const page=Math.min(f.page,maxPage), from=(page-1)*size;
   const chosen=f.entry?filtered.find(r=>r.id===f.entry):undefined;
+  const visible=group ? [] : filtered.sort(order(f.sort)).slice(from,from+size);
+  const entryDetail=(chosen:Term)=>({...detail(chosen,active || collection!=="assigned"),...statusFields(chosen),linkPages:links?destinations(chosen,matchesFor(chosen)):[],
+      placements:matchesFor(chosen).map(row=>{
+        const {id,name,status,reply,replyDate,replySummary}=row;
+        return {id,name,status,reply,replyDate,replySummary,url:exactTarget(row)};
+      }),
+    });
+  // Keep the list request bounded. Direct links and oversized records can
+  // still use the ordinary filtered, single-entry lookup.
+  const details:Record<string,ReturnType<typeof entryDetail>>={};
+  if(!params.has("entry") && params.get("details")==="page"){
+    let remaining=256*1024;
+    for(const term of visible){
+      const item=entryDetail(term);
+      const bytes=Buffer.byteLength(JSON.stringify(item))+term.id.length+4;
+      if(bytes>remaining)continue;
+      details[term.id]=item;
+      remaining-=bytes;
+    }
+  }
   const {end,start,dates,missing,observed,catalogAt,warnings,local}=data;
   return {
     site:data.site,traffic:data.traffic,collection,end,start,dates,missing,observed,catalogAt,warnings,local,plan:scoped.filter(t=>t.recorded).length,
@@ -304,14 +324,9 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
     languages:[...langCounts.entries()].sort((a,b)=>b[1]-a[1]),
     tree:tree(terms.filter(atStage),f.path),hot:preview.map(visibleSeries),hotCount:hot.length,
     totals:sum(filtered.map(t=>t.stats)),measured:filtered.filter(t=>t.stats).length,comparable:filtered.filter(t=>t.weeks[2] && t.weeks[3]).length,
-    rows:group ? [] : filtered.sort(order(f.sort)).slice(from,from+size).map(t=>({...visibleSeries(t),...statusFields(t)})),
+    rows:visible.map(t=>({...visibleSeries(t),...statusFields(t)})),
     groups:group?.slice(from,from+size)||[],page,maxPage,total,size,
-    detail:chosen ? {...detail(chosen,active || collection!=="assigned"),...statusFields(chosen),linkPages:links?destinations(chosen,matchesFor(chosen)):[],
-      placements:matchesFor(chosen).map(row=>{
-        const {id,name,status,reply,replyDate,replySummary}=row;
-        return {id,name,status,reply,replyDate,replySummary,url:exactTarget(row)};
-      }),
-    } : null,view:f.view,
+    details, detail:chosen ? entryDetail(chosen) : null,view:f.view,
   };
 }
 export type LibraryPage = ReturnType<typeof libraryPage>;

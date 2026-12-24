@@ -1,17 +1,19 @@
 import {Activity, CalendarDays, Files, Layers, RefreshCw, Zap} from "lucide-react";
 import {loopLabels as l} from "@/lib/loop-labels";
 import type {Marker,Channel} from "../../scripts/lib/flatkey-signals.cjs";
+import { matchesChannel,taskChannel,taskTypes } from "@/lib/directory-view";
+import type { DirectoryRow } from "@/lib/work-directory";
 import { SeoAnchor } from "./SeoAnchor";
 import m from "./EditorialMarker.module.css";
 export const channels:Channel[]=["regular","planned_hotspot","planned_model_series","rapid_hotspot","refresh"];
 const icons={regular:Files,planned_hotspot:Activity,planned_model_series:Layers,rapid_hotspot:Zap,refresh:RefreshCw,tool:CalendarDays,unverified:CalendarDays};
 const format=(v:string)=>new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",dateStyle:"medium",timeStyle:"short"}).format(new Date(v));
 export const planHref=(week?:string,params:Record<string,string>={})=>"/library?"+new URLSearchParams({view:"plan",...(week?{planWeek:week}:{}),...params});
-export function EditorialMarker({item,detail=false}:{item?:Marker;detail?:boolean}){
+export function EditorialMarker({item,detail=false,title}:{item?:Marker;detail?:boolean;title?:string}){
  if(!item)return null;
  const {channel,story}=item,Icon=icons[channel];
  return <>
-  <span className={m.tag} data-kind={channel}><Icon size={13} aria-hidden="true"/>{l[channel]}</span>
+  <span className={m.tag} data-kind={channel}><Icon size={13} aria-hidden="true"/>{title??l[channel]}</span>
   {item.expired?<span className={m.gap}>{l.expired}</span>:item.proofMissing?<span className={m.gap}>{l.waiting}</span>:null}
   {detail&&<div className={m.info}>
     {story&&<><p>{l.origin} · <SeoAnchor href={story.sourceUrl} target="_blank" rel="noreferrer">{l[story.origin]} ↗</SeoAnchor> · {item.burst?l.burst:l.extra}</p>
@@ -23,12 +25,18 @@ export function EditorialMarker({item,detail=false}:{item?:Marker;detail?:boolea
   </div>}
  </>;
 }
-export function ChannelPicker({items,value,onChange}:{items:{marker?:Marker}[];value:string;onChange:(v:string)=>void}){
+export function TaskBadge({row,detail=false}:{row:DirectoryRow;detail?:boolean}){
+ const kind=taskChannel(row);
+ const title=kind?taskTypes[kind]:undefined;
+ return row.marker?<EditorialMarker item={row.marker} detail={detail} title={title}/>:
+   <span className={m.tag} data-kind={kind}>{title||row.action}</span>;
+}
+
+export function ChannelPicker({items,value,onChange}:{items:DirectoryRow[];value:string;onChange:(v:string)=>void}){
+ const choices:Record<string,string>={"":l.all,...taskTypes};
+ if(value==="planned_hotspot"||value==="planned_model_series")choices[value]=l[value];
  return <div className={m.filter} role="group" aria-label={l.plan}>
-  {value==="trending" && <button type="button" aria-pressed="true" onClick={()=>onChange("")}>
-    热点博客 <b>{items.filter(i=>i.marker?.channel==="planned_hotspot"||i.marker?.channel==="planned_model_series").length}</b>
-  </button>}
-  {(["",...channels] as const).map(k=><button type="button" key={k} aria-pressed={value===k}
-    onClick={()=>onChange(k)} data-kind={k}>{k?l[k]:l.all} <b>{k?items.filter(i=>i.marker?.channel===k).length:items.length}</b></button>)}
+  {Object.entries(choices).map(([k,label])=><button type="button" key={k} aria-pressed={value===k}
+    onClick={()=>onChange(k)} data-kind={k}>{label} <b>{items.filter(i=>matchesChannel(i,k)).length}</b></button>)}
  </div>;
 }

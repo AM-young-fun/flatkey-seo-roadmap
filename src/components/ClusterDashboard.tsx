@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { ArrowRight, ChevronRight } from "lucide-react";
 import type { ClusterWeek } from "@/lib/cluster-week";
 import { loopLabels as labels } from "@/lib/loop-labels";
@@ -26,7 +26,22 @@ function Delta({ value, prior, position=false }: { value:number|null; prior:numb
   </small>;
 }
 
-type SiteMetric="sessions"|"clicks"|"impressions"|"position"|"registrations";
+const metricLabels = {
+  sessions: "自然会话", clicks: "GSC 点击", impressions: "展示", position: "平均位置", registrations: "自然注册",
+};
+type SiteMetric = keyof typeof metricLabels;
+const metrics = Object.keys(metricLabels) as SiteMetric[];
+type ClusterTab = SiteMetric | "plan" | "issues";
+type Select = (site: string, tab: ClusterTab) => void;
+const tabLabels = { ...metricLabels, plan: "内容进度", issues: labels.error };
+function clusterHref(week: string, site: string, tab: ClusterTab) {
+  return "/clusters?" + new URLSearchParams({planWeek: week, site, tab});
+}
+function clusterTab(value: string | null, monitor = false): ClusterTab {
+  if (value === "issues" || (value === "plan" && !monitor)) return value;
+  return metrics.find(id => id === value) ?? "sessions";
+}
+
 // A sparse archive is evidence only for its actual dates. Do not add across
 // holes or compare a partial subtotal with the preceding whole interval.
 function MetricValue({site,metric}:{site:Site;metric:SiteMetric}) {
@@ -61,7 +76,7 @@ function flatkeyRow(report: OverviewReport): Site {
       excess:target===null?null:Math.max(0,plan.reserved-target)}:null};
 }
 
-function Issues({site,blocked}:{site:Site;blocked?:number}) {
+function siteIssues(site: Site, blocked?: number) {
   const {current,previous,monitor,plan}=site;
   const issues:string[]=[];
   if (current.daily.length) {
@@ -69,13 +84,17 @@ function Issues({site,blocked}:{site:Site;blocked?:number}) {
     if (current.impressions===null) issues.push("GSC 缺 "+current.daily.filter(d=>d.clicks===null).map(d=>d.date.slice(5)).join("、"));
     else if (current.impressions>0 && current.position===null) issues.push("平均位置 · "+labels.review);
     if (current.registrations===null) issues.push("缺少区间去重注册");
-    if ((["sessions","clicks","impressions","position","registrations"] as const).some(k=>
+    if (metrics.some(k=>
       current[k]!==null && previous[k]===null)) issues.push("上期待核");
   }
   if (!monitor && plan?.target==null) issues.push("周计划待核");
   if (plan?.excess) issues.push("超额 "+fmt(plan.excess));
   if (blocked) issues.push(labels.waiting+" "+fmt(blocked));
-  return <span className={s.issues} data-label={labels.error}>{issues.length
+  return issues;
+}
+
+function Issues({issues}:{issues:string[]}) {
+  return <span className={s.issues}>{issues.length
     ? issues.map(issue=><small className={s.loss} key={issue}>{issue}</small>) : "—"}</span>;
 }
 
@@ -122,8 +141,83 @@ function ColdStart({site}:{site:Site}) {
   </div>;
 }
 
-function Detail({ site, week }: {site:Site; week:string}) {
-  const plan = site.plan;
+type Editorial = OverviewReport["editorial"];
+
+function Progress({site, editorial}: {site: Site; editorial?: Editorial}) {
+  const {plan} = site;
+  return <>{site.monitor ? "仅观察" : plan?.target != null ? fmt(plan.reserved) + " / " + fmt(plan.target) : "待核"}
+    {!!editorial?.burst && <small>{labels.burst} +{editorial.burst}</small>}
+  </>;
+}
+
+function OverviewRow({site, week, editorial}: {site: Site; week: string; editorial?: Editorial}) {
+  const href = (tab: ClusterTab) => clusterHref(week,site.domain,tab);
+  return <div className={s.line}>
+    <Link href={href("sessions")} className={s.identity} prefetch={false}>
+      <b>{site.name}</b><small>{site.domain}</small><ChevronRight size={16} aria-hidden="true"/>
+    </Link>
+    {metrics.map(id => <Link key={id} className={s.cell} href={href(id)} prefetch={false} data-label={metricLabels[id]}>
+      <span className={s.srOnly}>{site.name} · {metricLabels[id]} </span><MetricValue site={site} metric={id}/>
+    </Link>)}
+    {site.monitor ? <span data-label={tabLabels.plan}>仅观察</span> :
+      <Link className={s.cell} href={href("plan")} prefetch={false} data-label={tabLabels.plan}>
+        <span className={s.srOnly}>{site.name} · {tabLabels.plan} </span><Progress site={site} editorial={editorial}/>
+      </Link>}
+    <Link className={s.cell} href={href("issues")} prefetch={false} data-label={labels.error}>
+      <span className={s.srOnly}>{site.name} · {labels.error} </span><Issues issues={siteIssues(site,editorial?.blocked)}/>
+    </Link>
+  </div>;
+}
+
+function Plan({site, week, editorial}: {site: Site; week: string; editorial?: Editorial}) {
+  const {plan} = site;
+  return <div className={s.plan}>
+      <h3>{labels.plan} · {week}</h3>
+      {plan && plan.target != null ? <>
+        <p>配额 {fmt(plan.target)} 已占 {fmt(plan.reserved)} 空余 {fmt(plan.remaining)} 超额待核 {fmt(plan.excess)}</p>
+        {site.domain==="flatkey.ai" && editorial && <p>
+          {labels.research} {fmt(editorial.research)} · {labels.ready} {fmt(editorial.ready)} · {labels.waiting} {fmt(editorial.blocked)} · {labels.held} {fmt(editorial.held)}
+        </p>}
+        {!!plan.days.length && <div className={s.timeline}>{plan.days.map(day=><div key={day.date}>
+          <span>{day.date.slice(5)}</span>
+          <b>{fmt(day.reserved)}{day.target != null && " / " + day.target}</b>
+          {day.assigned!==null&&day.reserved!==null&&day.assigned>day.reserved&&
+            <small className={s.loss}>超额待核 {fmt(day.assigned-day.reserved)}</small>}
+        </div>)}</div>}
+        {site.domain!=="flatkey.ai" && plan.tasks.length===0 &&<p>{plan.reserved===0?"未排期":"周计划待核"}</p>}
+        {plan.tasks.length > 0 && <details><summary>原任务 · {plan.tasks.length}</summary>
+          {plan.tasks.map(task=><div className={s.record} key={task.id}>
+            <time>{task.date}</time><span>{task.kind}</span><span>{task.action}
+              <small className={task.counted?undefined:s.loss}> · {task.counted?"已占":labels.pending}</small></span>
+            <Link href={"/library?"+new URLSearchParams({site:site.domain,planWeek:week,q:task.id})}>{task.id}</Link>
+          </div>)}
+        </details>}
+      </> : <p>周计划待核</p>}
+    </div>;
+}
+
+function DailyMetric({site, metric}: {site: Site; metric: SiteMetric}) {
+  if (!site.current.daily.length) return <p className={s.note}>该周还没有完整统计日。</p>;
+  return <div className={s.days}>
+    {site.current.daily.map((row, i) => {
+      const prior = site.previous.daily[i]?.[metric] ?? null;
+      return <div key={row.date}>
+        <time dateTime={row.date}>{row.date.slice(5)}</time>
+        <strong>{fmt(row[metric])} <Delta value={row[metric]} prior={prior} position={metric==="position"}/></strong>
+        <small>{metric==="sessions" ? "自然搜索会话" : tabLabels[metric]}</small>
+        <p>上期 {fmt(prior)}</p>
+      </div>;
+    })}
+  </div>;
+}
+
+function Detail({site, week, tab, onSelect, editorial}: {
+  site: Site; week: string; tab: ClusterTab; onSelect?: Select; editorial?: Editorial;
+}) {
+  const tabs: ClusterTab[] = [...metrics];
+  if (!site.monitor) tabs.push("plan");
+  tabs.push("issues");
+  const issues = siteIssues(site,editorial?.blocked);
   const query = new URLSearchParams({site:site.domain,planWeek:week});
   return <section id="cluster-detail" className={s.detail} aria-label={site.name}>
     <header><div><h2>{site.name}</h2><small>{site.domain} · GA4 {site.timezone} · GSC America/Los_Angeles</small></div>
@@ -136,99 +230,99 @@ function Detail({ site, week }: {site:Site; week:string}) {
         </>}
       </div>
     </header>
-    {site.current.daily.length > 0 && <div className={s.days}>
-      {site.current.daily.map((row, i) => <div key={row.date}>
-        <time dateTime={row.date}>{row.date.slice(5)}</time>
-        <strong>{fmt(row.sessions)} <Delta value={row.sessions} prior={site.previous.daily[i]?.sessions ?? null}/></strong>
-        <small>自然搜索会话</small>
-        <p>点击 {fmt(row.clicks)} · 展示 {fmt(row.impressions)}</p>
-        <small>平均位置 {fmt(row.position)}{row.registrations!==null&&<> · 注册 {fmt(row.registrations)}</>}</small>
-      </div>)}
-    </div>}
-    {!site.monitor && <ColdStart site={site}/>}
-    {!site.monitor && <div className={s.plan}>
-      <h3>{labels.plan} · {week}</h3>
-      {plan && plan.target != null ? <>
-        <p>配额 {fmt(plan.target)} 已占 {fmt(plan.reserved)} 空余 {fmt(plan.remaining)} 超额待核 {fmt(plan.excess)}</p>
-        <div className={s.timeline}>{plan.days.map(day=><div key={day.date}>
-          <span>{day.date.slice(5)}</span>
-          <b>{fmt(day.reserved)}{day.target != null && " / " + day.target}</b>
-          {day.assigned!==null&&day.reserved!==null&&day.assigned>day.reserved&&
-            <small className={s.loss}>超额待核 {fmt(day.assigned-day.reserved)}</small>}
-        </div>)}</div>
-        {plan.tasks.length===0&&<p>{plan.reserved===0?"未排期":"周计划待核"}</p>}
-        {plan.tasks.length > 0 && <details><summary>原任务 · {plan.tasks.length}</summary>
-          {plan.tasks.map(task=><div className={s.record} key={task.id}>
-            <time>{task.date}</time><span>{task.kind}</span><span>{task.action}
-              <small className={task.counted?undefined:s.loss}> · {task.counted?"已占":labels.pending}</small></span>
-            <Link href={"/library?"+new URLSearchParams({site:site.domain,planWeek:week,q:task.id})}>{task.id}</Link>
-          </div>)}
-        </details>}
-      </> : <p>周计划待核</p>}
-    </div>}
+    <div className={s.tabs} role="tablist" aria-label={site.name}>
+      {tabs.map((id,index)=><button key={id} type="button" role="tab" id={"cluster-tab-"+id}
+        aria-selected={tab===id} tabIndex={tab===id?0:-1} aria-controls={"cluster-panel-"+id}
+        onClick={()=>onSelect?.(site.domain,id)}
+        onKeyDown={event=>{
+          const next = ({ArrowLeft:(index+tabs.length-1)%tabs.length, ArrowRight:(index+1)%tabs.length,
+            Home:0, End:tabs.length-1} as Record<string,number>)[event.key];
+          if (next===undefined) return;
+          event.preventDefault();
+          onSelect?.(site.domain,tabs[next]);
+          document.getElementById("cluster-tab-"+tabs[next])?.focus();
+        }}>
+        <span>{tabLabels[id]}</span>
+        <strong>{id==="issues" ? issues.length : id==="plan" ? <Progress site={site} editorial={editorial}/> :
+          <MetricValue site={site} metric={id}/>}</strong>
+      </button>)}
+    </div>
+    {tabs.map(id=><div key={id} role="tabpanel" id={"cluster-panel-"+id} aria-labelledby={"cluster-tab-"+id} hidden={tab!==id}>
+      {tab===id && (id==="issues" ? <Issues issues={issues}/> : id==="plan" ?
+        <Plan site={site} week={week} editorial={editorial}/> : <DailyMetric site={site} metric={id}/>)}
+    </div>)}
+    {!site.monitor && site.domain!=="flatkey.ai" && <ColdStart site={site}/>}
   </section>;
 }
 
-export function ClusterSummary({week, expanded=false, initialSite, primary, onSelect}: {week:string; expanded?:boolean; initialSite?:string; primary?:OverviewReport; onSelect?:(domain:string)=>void}) {
+export function ClusterSummary({week, expanded=false, initialSite="rackrate.org", tab="sessions", primary, onSelect}: {
+  week:string; expanded?:boolean; initialSite?:string; tab?:ClusterTab; primary?:OverviewReport; onSelect?:Select;
+}) {
   const {data, error, retry, pending} = useOverviewRead<ClusterWeek>("/api/seo/cluster-week?planWeek=" + encodeURIComponent(week));
-  const [selected, setSelected] = useState(initialSite || "rackrate.org");
-  const rows:Site[]=[...(data?.sites||[])].sort((a,b)=>Number(a.monitor)-Number(b.monitor));
-  if(primary)rows.unshift(flatkeyRow(primary));
-  const title=expanded?"五站表现":primary?"六站 SEO 成果":"集群站点";
-  const focus = data?.sites.find(site=>site.domain===selected) ?? data?.sites.find(site=>!site.monitor);
+  const rows: Site[] = [...(data?.sites||[])].sort((a,b)=>Number(a.monitor)-Number(b.monitor));
+  if (primary) rows.unshift(flatkeyRow(primary));
+  const cutoff=data?.interval?.current.end;
+  const latest=rows.map(site=>site.current.daily.find(day=>day.date===cutoff));
+  const sessionsReady=latest.filter(day=>day?.sessions!=null).length;
+  const searchReady=latest.filter(day=>day?.impressions!=null && day.clicks!=null).length;
+  const report=primary?.research;
+  const preview=report && report.cutoff===cutoff && report.day===primary?.window.today
+    ? report.daily.filter(row=>!expanded || row.site===initialSite) : [];
+  const title=expanded ? (primary ? "六站表现" : "五站表现") : primary ? "六站 SEO 成果" : "集群站点";
+  // Both requests settle independently. Never display a different site while the selected one loads.
+  const focus = rows.find(site=>site.domain===initialSite) ??
+    (initialSite==="flatkey.ai" ? undefined : data?.sites.find(site=>!site.monitor));
   return <section className={s.section} aria-busy={pending}>
     <header><h2>{title}</h2>
-      {!expanded && <Link href={"/clusters?planWeek=" + week}>查看全部 <ArrowRight size={15}/></Link>}
+      {cutoff && rows.length===6 && <small>{cutoff} · 已更新站点 · GA4 会话 {sessionsReady}/6 · GSC {searchReady}/6</small>}
     </header>
     {error && <p role="alert">{error} <button type="button" onClick={retry}>重新加载</button></p>}
     {!data && pending && <p role="status">正在读取各站流量…</p>}
     {(data||primary)&&<>
-      {data&&<p className={s.note}>{data.interval ? <>本期 {data.interval.current.start} 至 {data.interval.current.end} 对比上周同期 {data.interval.previous.start} 至 {data.interval.previous.end}</> : !primary&&"该周还没有完整统计日。"}</p>}
+      {data&&<p className={s.note}>{data.interval ? <>本期 {data.interval.current.start} 至 {data.interval.current.end} 对比上周同期 {data.interval.previous.start} 至 {data.interval.previous.end}</> : "该周还没有完整统计日。"}</p>}
       <div className={expanded?s.cards:s.table} role="group" aria-label={title}>
-        {!expanded && <div className={s.labels}>{["站点","自然会话","GSC 点击","展示","平均位置","自然注册","内容进度",labels.error].map(label=><span key={label}>{label}</span>)}</div>}
-        {rows.map(site=>{
-          const {plan}=site;
-          const main=site.domain==="flatkey.ai";
-          const content=<>
-            <span className={s.identity}><b>{site.name}</b><small>{site.domain}</small></span>
-            <span data-label="自然会话"><MetricValue site={site} metric="sessions"/></span>
-            <span data-label="GSC 点击"><MetricValue site={site} metric="clicks"/></span>
-            <span data-label="展示"><MetricValue site={site} metric="impressions"/></span>
-            <span data-label="平均位置"><MetricValue site={site} metric="position"/></span>
-            <span data-label="自然注册"><MetricValue site={site} metric="registrations"/></span>
-            <span data-label="内容进度">{site.monitor ? "仅观察" : plan?.target != null ? fmt(plan.reserved) + " / " + fmt(plan.target) : "待核"}
-              {main&&!!primary?.editorial?.burst&&<small>{labels.burst} +{primary.editorial.burst}</small>}
-            </span>
-            <Issues site={site} blocked={main?primary?.editorial?.blocked:undefined}/>
-            <ChevronRight size={16} aria-hidden="true"/>
-          </>;
-          return expanded ? <button key={site.domain} type="button" className={s.line}
-            aria-controls="cluster-detail" aria-pressed={site.domain===focus?.domain} onClick={()=>{
-              setSelected(site.domain);
-              onSelect?.(site.domain);
-              const detail=document.getElementById("cluster-detail");
-              if (detail && detail.getBoundingClientRect().top > window.innerHeight * .75)
-                detail.scrollIntoView({block:"start"});
-            }}>{content}</button> :
-            <Link className={s.line} key={site.domain} href={main?"/library?view=plan&planWeek="+week:"/clusters?planWeek="+week+"&site="+site.domain}>{content}</Link>;
-        })}
+        {!expanded && <div className={s.labels}>{["站点",...Object.values(metricLabels),tabLabels.plan,labels.error].map(label=><span key={label}>{label}</span>)}</div>}
+        {rows.map(site=>expanded ?
+          <button key={site.domain} type="button" className={s.selector}
+            aria-controls="cluster-detail" aria-pressed={site.domain===focus?.domain}
+            onClick={()=>onSelect?.(site.domain,clusterTab(tab,site.monitor))}>
+            <b>{site.name}</b><small>{site.domain}</small>
+          </button> :
+          <OverviewRow key={site.domain} site={site} week={week} editorial={site.domain==="flatkey.ai" ? primary?.editorial : undefined}/>
+        )}
       </div>
+      {!!preview.length && <details className={s.preview}>
+        <summary>{cutoff} · GSC 当日快报（待核，周汇总仅采用已核数据）</summary>
+        <table>
+          <thead><tr><th scope="col">站点</th><th scope="col">点击</th><th scope="col">展示</th><th scope="col">平均位置</th></tr></thead>
+          <tbody>{preview.map(row=><tr key={row.site}>
+            <th scope="row">{rows.find(site=>site.domain===row.site)?.name??row.site}</th>
+            <td>{fmt(row.clicks)}</td><td>{fmt(row.impressions)}</td><td>{fmt(row.position)}</td>
+          </tr>)}</tbody>
+        </table>
+      </details>}
       <p className={s.note}>会话按各站 GA4 时区统计。GSC 和整段去重注册按洛杉矶时间统计，缺项显示 —。内容进度按已占名额和当周配额计算。</p>
-      {expanded && focus && <Detail site={focus} week={week}/>}
+      {expanded && focus && <Detail site={focus} week={week} tab={clusterTab(tab,focus.monitor)}
+        onSelect={onSelect} editorial={focus.domain==="flatkey.ai" ? primary?.editorial : undefined}/>}
       {expanded && data && <ClusterColdStart review={data.channelReview}/>}
     </>}
   </section>;
 }
 
-export function ClusterDashboard({period,site}:{period:OverviewPeriod;site?:string}) {
-  return <DashboardWeek key={period.start+"-"+(site??"")} period={period} site={site}/>;
-}
-
-function DashboardWeek({period,site}:{period:OverviewPeriod;site?:string}) {
-  const [selected,setSelected] = useState(site);
+export function ClusterDashboard({period}: {period:OverviewPeriod}) {
+  const params = useSearchParams();
+  const site = params.get("site") || "rackrate.org";
+  const tab = clusterTab(params.get("tab"),site==="mochichatbot.com" || site==="jev-llm.com");
+  const {data:primary,error,retry,pending} = useOverviewRead<OverviewReport>("/api/seo/library-overview?planWeek="+period.start);
+  // Next synchronizes native history with useSearchParams without a server round-trip.
+  const select: Select = (domain,id) => {
+    if (site!==domain || tab!==id) window.history.pushState(null,"",clusterHref(period.start,domain,id));
+  };
   return <main className={overview.root}>
     <PageHeader active="clusters" planWeek={period.start}/>
-    <div className={overview.title}><h1>集群站点</h1><Weeks period={period} path="/clusters" site={selected}/></div>
-    <ClusterSummary key={period.start} week={period.start} expanded initialSite={selected} onSelect={setSelected}/>
+    <div className={overview.title}><h1>集群站点</h1><Weeks period={period} path="/clusters" site={site} tab={tab}/></div>
+    {error && <p role="alert">Flatkey · {error} <button type="button" onClick={retry}>重新加载</button></p>}
+    {!primary && pending && site==="flatkey.ai" && <p role="status">Flatkey · {labels.loading}</p>}
+    <ClusterSummary week={period.start} expanded initialSite={site} tab={tab} primary={primary??undefined} onSelect={select}/>
   </main>;
 }

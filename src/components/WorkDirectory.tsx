@@ -6,7 +6,7 @@ import {useEffect, useMemo, useState} from "react";
 import {useSearchParams} from "next/navigation";
 import {ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Filter, Search, X} from "lucide-react";
 import type {DirectoryData, DirectoryRow} from "@/lib/work-directory";
-import {directoryRecord, directoryUrl, directoryView, market, stageLabels, stageOf, targetLabel} from "@/lib/directory-view";
+import {taskTypes, directoryRecord, directoryUrl, directoryView, market, stageLabels, stageOf, targetLabel} from "@/lib/directory-view";
 import {firstWeek} from "@/lib/weekly-board";
 import {shiftDay} from "@/lib/seo-date-range";
 import {PageHeader} from "./PageHeader";
@@ -16,7 +16,7 @@ import Link from "./AppLink";
 import {SeoAnchor} from "./SeoAnchor";
 import s from "./KeywordLibrary.module.css";
 import d from "./WorkDirectory.module.css";
-import { EditorialMarker, ChannelPicker, planHref } from "./EditorialMarker";
+import { TaskBadge, ChannelPicker, planHref } from "./EditorialMarker";
 import { loopLabels as l } from "@/lib/loop-labels";
 import { channel } from "../../scripts/lib/flatkey-signals.cjs";
 import { seoToday,workWeekDateRange } from "@/lib/seo-date-range";
@@ -77,7 +77,7 @@ function Detail({r,work,selectTerm}:{r:DirectoryRow;work:boolean;selectTerm:Sele
     <h2 dir="auto">{r.name}</h2>
     <div className={s.byline}>{market(r.country)} · {r.business} · {r.action}</div>
     {work?<><div className={s.info}>{r.status} · {r.topic} › {r.intent}</div>
-      <EditorialMarker item={r.marker} detail/>
+      <TaskBadge row={r} detail/>
       {r.editorial&&!r.keyword&&<p>{copy.notQuery}</p>}
       {r.verification&&<p>复核任务单独统计，不占新稿或重写名额。</p>}
       <p>原词语言 {r.queryLanguage||"待核"} · 页面语言 {r.locale||"待核"}</p>
@@ -120,8 +120,8 @@ function Rows({work,rows,open,selectTerm}:{
         onClick={e=>{e.stopPropagation();open(r)}}>{r.status}<ChevronRight aria-hidden="true" size={13}/></button>;
       return <tr key={r.id} onClick={()=>open(r)}>
         <td><button className={d.name} dir="auto" onClick={event=>{event.stopPropagation();open(r)}}>{r.name}</button>
-          {work&&<EditorialMarker item={r.marker}/>}
-          <small>{work?[r.marker?null:r.action,r.articleType].filter(Boolean).join(" · "):market(r.country)+" · "+r.business}</small>
+          {work&&<TaskBadge row={r}/>}
+          {(!work||r.articleType)&&<small>{work?r.articleType:market(r.country)+" · "+r.business}</small>}
           {!work&&r.carried&&<small>{l.carried} · {r.original}</small>}
           {!work&&src&&r.name!==new URL(src).hostname&&<small className={d.domain}>{new URL(src).hostname}</small>}</td>
         <td data-name="关键词">{work||!r.keyword?<span dir="auto">{r.keyword||"未绑定原词"}</span>:
@@ -294,6 +294,8 @@ function Content({data,query}:{data:DirectoryData;query:string}) {
 export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?:string;library?:boolean}){
   const search=useSearchParams();
   const work=view==="work";
+  const selectedType=work?search.get("channel"):null;
+  const title=selectedType && Object.hasOwn(taskTypes,selectedType) ? taskTypes[selectedType as keyof typeof taskTypes] : null;
   const direct=["record","term","target","search","dir0"].some(k=>search.has(k));
   const week=search.get("planWeek")||planWeek||(!library&&(work||direct)?"all":workWeekDateRange(seoToday()).start);
   const [data,setData]=useState<DirectoryData|null>(null);
@@ -313,14 +315,14 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
     <PageHeader active={view} planWeek={week}/>
     <div className={s.canvas}>
       <header className={s.heading}>
-        <div><h1>{library?l.plan:work?"工作任务":"外链库"}</h1>
+        <div><h1>{title??(library?l.plan:work?"工作任务":"外链库")}</h1>
           <div className={s.sub}>
             {library?<>{l.historyNote} <Link href={/^\d{4}-\d\d-\d\d$/.test(week)?"/library?planWeek="+week:"/library"}>返回总词库</Link></>
               :work?"选择国家，再按工作类型、业务、话题和意图查看任务。":copy.limit}
           </div>
         </div>
         {data&&<DirectorySelect label="选择周次" value={week} icon={<CalendarDays size={16}/>} className={d.week}
-          onChange={value=>navigateDirectory({...reset,planWeek:value})}
+          onChange={value=>navigateDirectory({...reset,planWeek:value,...(selectedType?{channel:selectedType,stage:"all"}:{})})}
           options={[{value:"all",label:"全部周次"},...data.menu.map(value=>({value,label:
             value==="past"?firstWeek+" 以前":(value===data.current?"当前周 · ":"")+value+" ~ "+shiftDay(value,6)}))]}/>}
       </header>
@@ -329,8 +331,8 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
         !ready?<div className={s.loader} role="status">正在读取…</div>:<>
           {data.warnings.length>0&&<p className={s.warning}>{data.warnings.join(" · ")}</p>}
           {!work&&data.opportunities&&<div className={d.limit}><b>{data.opportunities.week} · 当前周</b> {data.opportunities.used} / {data.opportunities.limit} · {copy.limit}</div>}
-          {work&&data.schedule&&<Schedule plan={data.schedule} current={data.current}/>}
-          {work&&data.rows.some(r=>r.marker)&&<ChannelPicker items={data.rows} value={search.get("channel")||""} onChange={channel=>navigateDirectory({...reset,channel,stage:"all"})}/>}
+          {work&&<ChannelPicker items={data.rows} value={search.get("channel")||""} onChange={channel=>navigateDirectory({...reset,channel,stage:"all"})}/>}
+          {work&&data.schedule&&!search.get("channel")&&<Schedule plan={data.schedule} current={data.current}/>}
           <Content data={data} query={search.toString()}/>
         </>}
     </div>

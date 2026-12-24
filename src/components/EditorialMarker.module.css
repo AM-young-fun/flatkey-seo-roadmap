@@ -14,4 +14,7 @@
 .info code{display:block;word-break:break-all;font-size:12px}
 .info a{color:#5931c0}
 .filter button:focus-visible{outline:3px solid #9579ef;outline-offset:2px}
-@media(max-width:600px){.filter{display:flex;flex-wrap:nowrap;overflow:auto;scrollbar-width:thin;padding-bottom:7px}.filter button{flex:none}}
+.tag[data-kind=models],.filter [data-kind=models]{--tone:#5b31bd;--wash:#f0eaff}
+.tag[data-kind=trending],.filter [data-kind=trending]{--tone:#9b2948;--wash:#ffeef3}
+.filter button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--tone);font-weight:650}
+@media(max-width:600px){.filter{flex-wrap:wrap;overflow:visible;gap:5px}.filter button{font-size:12px;padding:6px 8px}}

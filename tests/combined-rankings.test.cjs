@@ -105,3 +105,16 @@ test("query and fragment URLs never inherit path conversions for sorting or disp
     assert.deepEqual(orderRankings([variant,plain],"registrationRate",new Map(),paths),[plain,variant]);
   }
 });
+
+test("band entries use chart identity and distinguish net changes from missing observations",()=>{
+ const {bandMovement}=require("../src/lib/combined-rankings.ts");
+ const before=[row("Ａ  API",2),row("rise",9),row("fall",1),row("absent",3)];
+ const after=[row("a api",1,{country:"BR"}),row("rise",3),row("fall",5),row("new",2)];
+ assert.equal(bandMovement(after,null,1,3),null);
+ const top=bandMovement(after,before,1,3);
+ assert.deepEqual([...top.entered.values()],[9,null]);
+ assert.equal(top.absent,2);
+ assert.equal(top.net,0);
+ assert.deepEqual([...bandMovement(after,before,1,10).entered.keys()],[after[3]]);
+ assert.deepEqual([...bandMovement(after,before,4,10).entered.values()],[1]);
+});

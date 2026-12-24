@@ -294,14 +294,14 @@ test("overview renders six domains, evidence gaps, monitoring-only and week navi
   rack.current.daily=[{date:"2026-12-18",sessions:7,registrations:2},{date:"2026-12-19",sessions:9,registrations:4},
     {date:"2026-12-20",sessions:null,registrations:null}].map(day=>({...day,clicks:null,impressions:null,position:null}));
   rack.current.gaDays=2;
-  const partial=render(React.createElement(ClusterSummary,{expanded:true,week:period.start,initialSite:"rackrate.org"}));
+  const partial=render(React.createElement(ClusterSummary,{expanded:true,week:period.start,initialSite:"rackrate.org",tab:"plan"}));
   assert.match(partial,/16<\/b><small[^>]*>12-18 – 12-19<\/small><small>GA4 2\/3 · 不完整/);
   assert.match(partial,/4<\/b><small[^>]*>12-19<\/small><small>GA4 1\/3 · 不完整/);
   assert.match(partial,/library\?site=rackrate\.org&amp;planWeek=2026-12-18&amp;q=task-id/);
   assert.doesNotMatch(partial,/work\/task-id/);
   const rouge=data.sites.find(s=>s.domain==="rougecue.org");
   rouge.plan={...rack.plan,siteDomain:rouge.domain,target:2,reserved:0,remaining:2,excess:0,tasks:[]};
-  const noListings=render(React.createElement(ClusterSummary,{expanded:true,week:period.start,initialSite:rouge.domain}));
+  const noListings=render(React.createElement(ClusterSummary,{expanded:true,week:period.start,initialSite:rouge.domain,tab:"plan"}));
   assert.match(noListings,/未排期/);assert.match(noListings,/空余 2/);
   const options=render(React.createElement(Weeks,{period}));
   assert.match(options,/下周 · 2026.12.25/);assert.match(options,/当前周 · 2026.12.18/);
