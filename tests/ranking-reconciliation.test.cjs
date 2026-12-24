@@ -47,3 +47,26 @@ test("the overview uses only the winning saved position, page, country and origi
    {keyword:"a100 rental",rank:23,country:"US",url,source:"database",checkedAt:"2026-09-20T00:00:00Z"},
  ]);
 });
+
+test('ranking history preserves period identity, misses, gaps and changing coverage',()=>{
+ const {historicalRankings,priorPeriods}=require('../src/lib/ranking-history.ts');
+ const keys=priorPeriods('2026-12-29');
+ assert.deepEqual(keys,['2026-10-20','2026-11-03','2026-11-17','2026-12-01','2026-12-15']);
+ const reports=keys.map((periodKey,i)=>({periodKey,complete:false,availableCountryCount:i===1?0:1,
+  countries:i===1?[]:[{country:'US',rawDistinctKeywords:1,collectedAt:date}],
+  items:i===1?[]:[discovery('a100 rental',21)]}));
+ const observations=[
+  {periodKey:'2026-11-17',check:check('a100 rental','US',7)},
+  {periodKey:'2026-12-15',check:{...check('a100 rental','US',null),checkedAt:'2026-12-22T10:00:00Z'}}
+ ];
+ const result=historicalRankings(reports,observations,new Date('2026-12-24'));
+ assert.deepEqual(result.map(p=>p.results?.ranked[0]?.rank),[21,undefined,7,7,undefined]);
+ assert.equal(result[1].results,null);
+ assert.equal(result[4].results.ranked.length,0);
+ assert.equal(result[0].combined,false);
+ assert.deepEqual(result[2].markets,['US']);
+ assert.equal(result[2].combined,true);
+ assert.equal(result[2].results.complete,false);
+ assert.equal(result[3].results.ranked[0].checkedAt,date);
+ assert.equal(priorPeriods('2027-12-28').length,11);
+});
