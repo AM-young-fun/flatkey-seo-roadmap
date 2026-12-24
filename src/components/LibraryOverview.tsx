@@ -5,15 +5,15 @@ import { useState } from "react";
 import { Weeks } from "./OverviewWeeks";
 import { ClusterSummary } from "./ClusterDashboard";
 import { ArrowRight } from "lucide-react";
-import { shiftDay, workWeekDateRange, type DateRange } from "@/lib/seo-date-range";
+import { shiftDay, type DateRange } from "@/lib/seo-date-range";
 import type { Metric, OverviewReport } from "@/lib/library-overview";
 import { editorialLabels as copy } from "@/lib/editorial-labels";
 import { PageHeader } from "./PageHeader";
 import Link from "./AppLink";
-import { SeoAnchor } from "./SeoAnchor";
 import s from "./LibraryOverview.module.css";
 import {loopLabels as l} from "@/lib/loop-labels";
-import {EditorialMarker,channels,planHref} from "./EditorialMarker";
+import {OverviewRankings} from "./OverviewRankings";
+import {planHref} from "./EditorialMarker";
 
 const labels = {
   organicSessions: "自然搜索会话", totalSessions: "全部会话", organicRegistrations: "自然搜索注册",
@@ -88,9 +88,8 @@ function Traffic({ data }: { data: OverviewReport }) {
     </p>
     <p className={s.range}>{copy.freshness} · {([
       ["GA4",metrics.organicSessions],["GSC",metrics.clicks],
-    ] as const).map(([label,v])=><span key={label}>{label} {v.current===null||!v.range?copy.partial:v.range.end}
-      {v.range&&v.current!==null&&(v.range.end<end||v.range.start>range.start)?" · "+copy.partial:""}{" · "}</span>)}
-      GSC Web · 关键词 {data.keywords?.range.end||copy.pending}
+    ] as const).map(([label,v])=><span key={label}>{label==="GSC"?" · ":""}{label} {v.current===null||!v.range?copy.partial:v.range.end}
+      {v.range&&v.current!==null&&(v.range.end<end||v.range.start>range.start)?" · "+copy.partial:""}</span>)}
     </p>
     <div className={s.cards}>
       {cards.map(key => {
@@ -123,97 +122,48 @@ function Traffic({ data }: { data: OverviewReport }) {
   </section>;
 }
 
-function Queries({ data }: { data: OverviewReport }) {
-  const { keywords } = data;
-  const [view, setView] = useState<"popular" | "rising" | "falling">("popular");
-  const rows = keywords?.[view];
-  return <section className={s.panel}>
+function Schedule({data}:{data:OverviewReport}) {
+  const {window:p,progress:q} = data;
+  const plan = (channel:string)=>planHref(p.start,{channel,stage:"all"});
+  const work = (action:string)=>"/work?"+new URLSearchParams({planWeek:p.start,stage:"all",search:action});
+  const items = [
+    ["常规博客",q.regular,"已上线 / 排期",plan("regular")],
+    ["热点博客",q.trending,"含模型专题",plan("trending")],
+    ["模型优化",q.models,"已验收 / 任务",work("模型验收")],
+    ["紧急热点",q.rapid,"已上线 / 排期",plan("rapid_hotspot")],
+    ["文章优化",q.refresh,"原页更新 / 排期",plan("refresh")],
+    ["外链建设",q.links,"首次纳入 / 周上限","/backlinks?planWeek="+p.start],
+    ["废弃页面回收",q.retirement,"410 生效 / 清单"+(q.retirementDay?" · "+md(q.retirementDay):""),"/retirements?tab=410"],
+    ["新增工具",q.tools,"已上线 / 周上限",work("新工具")],
+  ] as const;
+  const checks = [["多语交付",q.delivery],["增长复查",q.growth],["热点验收",q.hotfix]] as const;
+  return <section className={s.channels}>
     <div className={s.heading}>
-      <h2>关键词变化</h2>
-      <Link href={"/library?collection=observed&sort=clicks&planWeek="+data.window.start} className={s.more}>总词库 <ArrowRight size={14} aria-hidden="true" /></Link>
+      <h2>{l.plan} <small>已完成 / 总数</small></h2>
+      <Link className={s.more} href={planHref(p.start)}>查看排期 <ArrowRight size={14} aria-hidden="true"/></Link>
     </div>
-    {!keywords ? <p className={s.blank}>GSC Web · 本期暂无定稿数据</p> : <>
-      <p className={s.range}>{rangeText(keywords.range)}{" · "}对比 {rangeText(keywords.previous)} · GSC Web</p>
-      <div className={s.tabs}>
-        {([["popular","有展示的原词",keywords.count],["rising","点击上升",keywords.risingCount],
-          ["falling","点击下降",keywords.fallingCount]] as const).map(([key, label, count]) =>
-          <button type="button" key={key} aria-pressed={view === key} onClick={() => setView(key)}>
-            <span>{label}</span><strong className={key === "rising" ? s.up : key === "falling" ? s.down : ""}>{fmt(count)}</strong>
-          </button>)}
-      </div>
-
-      {!rows?.length ? <p className={s.blank}>{keywords.previousCount == null ? "暂无可比原词" : "暂无匹配记录"}</p> :
-        <table className={s.table}>
-          <thead><tr>{["搜索原词", "点击", "变化", "展示", "平均位置"].map(k => <th key={k} scope="col">{k}</th>)}</tr></thead>
-          <tbody>{rows.map(row => {
-            const params = new URLSearchParams({mode:"research", scope:"all", q:row.query, exact:"1", country:row.country});
-            return <tr key={JSON.stringify([row.country, row.query])}>
-              <th scope="row">
-                <Link href={"/library?" + params.toString()} prefetch={false} title={row.query}><bdi>{row.query}</bdi></Link>
-                <small>{row.market}</small>
-              </th>
-              <td>{fmt(row.clicks)}</td>
-              <td title={"上期 " + fmt(row.previousClicks)}><Change value={row.change} /></td>
-              <td>{fmt(row.impressions)}</td>
-              <td title={"上期 " + (row.previousPosition?.toFixed(1) ?? "—")}>{row.position.toFixed(1)}</td>
-            </tr>;
-          })}</tbody>
-        </table>}
-      <p className={s.note}>按原词和国家统计。涨跌仅比较两期都有记录的原词，每栏显示前 7 条。</p>
-    </>}
+    <div className={s.lanes}>{items.map(([label,item,detail,href])=>
+      <Link key={label} prefetch={false} href={href}>
+        <span>{label}</span><strong>{fmt(item.done)}<span> / {fmt(item.total)}</span></strong>
+        <small>{detail}</small>
+      </Link>)}</div>
+    <div className={s.checks}>
+      {checks.map(([name,item])=>item.total>0 && <span key={name}>{name} {item.done}/{item.total}</span>)}
+      {q.ctr && <span>点击率优化（{md(q.ctr.day)}）{q.ctr.done}/{q.ctr.total}</span>}
+      {q.checkedAt && <span>博客核验 {new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",month:"2-digit",day:"2-digit",
+        hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(q.checkedAt))} 北京时间</span>}
+    </div>
   </section>;
 }
 
-const reconciliationLabels = { binding: "缺少任务编号", receipt: "待回写发布记录", recheck: "待核对排期版本" };
-
-function BlogReadbacks({report}:{report:NonNullable<OverviewReport["blogReadback"]>}) {
-  const count=report.rows.length;
-  const fresh=report.rows.filter(r=>r.kind==="new").length;
-  const checked=new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",month:"long",day:"numeric",
-    hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(report.checkedAt));
-  return <details className={s.readbacks}>
-    <summary>官网已核实，平台待核对 <strong>{count} 篇</strong>
-      <span>新博客 {fresh} · 原页优化 {count-fresh}</span></summary>
-    <p className={s.note}>北京时间 {checked} 核对了 CMS 版本、电脑和手机页面、规范网址及站点地图。
-      下列版本单独列出，不计入上方统计。请沿原单核对，避免重复发布。</p>
-    <ul>{report.rows.map(r=><li key={r.orderId}>
-      <div><span>{r.locale} · {r.kind==="new"?"首发":"更新"} {md(r.date)}</span>
-        <small>原定 {md(r.planned)} · 独审 {r.score} 分</small></div>
-      <div><b dir="auto">{r.query}</b>
-        <SeoAnchor dir="ltr" target="_blank" rel="noopener noreferrer" href={r.url}>{r.url} ↗</SeoAnchor></div>
-      <div><span>{reconciliationLabels[r.state]}</span>
-        <Link prefetch={false} href={planHref(workWeekDateRange(r.planned).start,{stage:"all",record:r.orderId})}>
-          {r.orderId} ↗</Link></div>
-    </li>)}</ul>
-  </details>;
-}
-
 function Summary({ data }: { data: OverviewReport }) {
-  const { window: p, published } = data;
+  const { window: p } = data;
   return <>
     {data.unavailable.length > 0 && <p role="alert">{data.unavailable.join(" · ")} 读取失败，请重试。</p>}
     {p.closed < p.start && <p role="status">该周还没有完整统计日。</p>}
-    <section className={s.channels}>
-    {data.editorial?<>
-      <div className={s.heading}><h2>{l.plan}</h2><Link className={s.more} href={planHref(p.start)}>总词库 <ArrowRight size={14} aria-hidden="true"/></Link></div>
-      <div className={s.lanes}>{channels.map(key=><Link key={key} prefetch={false} href={planHref(p.start,{channel:key,stage:"all"})}>
-        <EditorialMarker item={{channel:key,orderId:"",sourceHash:"",proofMissing:false,expired:false,burst:false}}/>
-        <strong>{fmt(data.editorial?.byChannel[key]??0)}</strong></Link>)}</div>
-      <p className={s.note}>{l.research} {data.editorial.research} · {l.inProgress} {data.editorial.ready} · {l.held} {data.editorial.held} · {l.event} {data.editorial.rapidEvents} / 3 · {l.burst} +{data.editorial.burst}</p>
-    </>:<div className={s.heading}><h2>{l.plan}</h2><Link href={planHref(p.start)}>查看排期</Link></div>}
-    {p.start<=p.today&&<div className={s.footer}>
-      <div className={s.heading}>
-        <h2>{data.blogReadback?"平台发布记录":"实际上线"}</h2>
-        <Link className={s.more} href={"/work?planWeek=" + p.start}>{l.other} <ArrowRight size={14} aria-hidden="true" /></Link>
-      </div>
-      <dl>{([["新博客",published?.blogs],["落地页",published?.landings],["原页优化",published?.refresh],["语言版本",published?.languages]] as const)
-        .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{fmt(value)}</dd></div>)}</dl>
-      <p className={s.note}>按平台发布回执和网址去重，排期数量单独统计。语言版本单列，草稿、重复回写与补链不算新博客。</p>
-      {data.blogReadback&&<BlogReadbacks report={data.blogReadback}/>}
-    </div>}
-    </section>
+    <Schedule data={data}/>
     <ClusterSummary week={p.start} primary={data}/>
-    {(p.closed>=p.start||data.priorTraffic)&&<div className={s.layout}><Traffic data={data} /><Queries data={data} /></div>}
+    <div className={s.layout}><Traffic data={data} /><OverviewRankings/></div>
 
   </>;
 }

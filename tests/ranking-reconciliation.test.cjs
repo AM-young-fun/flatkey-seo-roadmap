@@ -34,3 +34,16 @@ test('unknown database language and offsite URLs cannot inflate the total',()=>{
  const input=base();input.discovery.items=[discovery('unknown shared identifier')];input.checks[0].pages.push({...input.checks[0].pages[0],keyword:'offsite',url:'https://example.com',rank:1});const r=reconcileRankings(input);
  assert.equal(r.total,1);assert.equal(r.languagePending.length,1);
 });
+
+test("the overview uses only the winning saved position, page, country and original evidence date",()=>{
+ const {rankingOverview}=require("../src/lib/ranking-overview.ts");
+ const input=base();
+ input.discovery={complete:false,items:[discovery("a100 rental"),discovery("never reviewed term")]};
+ input.checks.push(check("EXAMPLE pricing","JP",4),check("miss","US",null),check("flatkey","US",1));
+ const data=rankingOverview(reconcileRankings(input));
+ assert.equal(data.complete,false);
+ assert.deepEqual(data.ranked,[
+   {keyword:"EXAMPLE pricing",rank:4,country:"JP",url,source:"serp",checkedAt:date},
+   {keyword:"a100 rental",rank:23,country:"US",url,source:"database",checkedAt:"2026-09-20T00:00:00Z"},
+ ]);
+});

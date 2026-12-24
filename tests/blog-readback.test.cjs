@@ -67,3 +67,36 @@ test("only an exact observed version, original task and same-market receipt clos
  assert.equal(archive("live_verified"),undefined);
  assert.equal(archive("published_unverified").rows[0].state,"receipt");
 });
+
+const {overviewProgress}=require("../src/lib/overview-progress.ts");
+test("weekly progress counts the original order once with CMS evidence, a platform binding, or both",()=>{
+ const week={...withTask.flatkeyWeeks[0],agendaVersion:1,toolCap:2};
+ const progress=(changes={},blogReadback=report)=>overviewProgress(w,{...withTask,flatkeyWeeks:[week],...changes},
+   {blogReadback},null,0,new Date(v));
+ assert.deepEqual(progress().refresh,{done:1,total:1});
+ assert.deepEqual(progress({publications:[publication,publication]}).refresh,{done:1,total:1});
+ assert.deepEqual(progress({publications:[publication]},null).refresh,{done:1,total:1});
+ assert.equal(progress({},altered({sourceHash:"a".repeat(64)})).refresh.done,0);
+ assert.equal(progress({publications:[{...publication,status:"failed"}]},altered({query:"other"})).refresh.done,0);
+ assert.deepEqual(progress({flatkeyWeeks:[{...week,slots:[{...slot,gpuDeferred:true}]}]}).refresh,{done:0,total:0});
+ assert.deepEqual(progress({flatkeyWeeks:[{...week,slots:[slot]}]}).refresh,{done:1,total:1});
+ assert.deepEqual(progress({},null).refresh,{done:null,total:1});
+ assert.deepEqual(progress().links,{done:0,total:2});
+ assert.deepEqual(progress().retirement,{done:null,total:null});
+});
+test("series and planned hotspots are blogs, model reviews and the current 410 inventory stay separate",()=>{
+ const slots=["planned_model_series","planned_hotspot","rapid_hotspot"].map((kind,i)=>({
+  ...slot,kind:"new",date:w.end,order:{...slot.order,id:"order"+i,date:w.end,lane:i===2?"rapid":"extra",
+    story:{kind,observedAt:"2026-12-24T02:00:00Z",expiresAt:"2026-12-24T11:00:00Z"}}}));
+ const task={id:"a",siteDomain:"flatkey.ai",kind:"review",loopWork:{group:"models"},dueAt:v,status:"verified"};
+ const tasks=[task,task,{...task,id:"b",status:"planned"},{...task,id:"c",loopWork:{group:"models",withdrawn:true}},
+   {...task,id:"d",dueAt:"2026-12-24T16:01:00Z"},{...task,id:"e",siteDomain:"other.ai"}];
+ const panel={rows:[],sourceDay:w.end,productionChecks:[{path:"/blog/test",http:410,checkedAt:"2020-01-01T00:00:00Z"}]};
+ const result=overviewProgress(w,{...snapshot,tasks,flatkeyWeeks:[{...w,slots,agendaVersion:2}]},
+   {blogReadback:report},panel,null,new Date("2026-12-24T03:00:00Z"));
+ assert.deepEqual(result.models,{done:1,total:2});
+ assert.deepEqual(result.trending,{done:0,total:2});
+ assert.deepEqual(result.rapid,{done:0,total:1});
+ assert.deepEqual(result.retirement,{done:1,total:1});
+ assert.deepEqual(result.links,{done:null,total:2});
+});

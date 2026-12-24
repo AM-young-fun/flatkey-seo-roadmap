@@ -463,3 +463,12 @@ test("opening and closing a backlink pins the loaded week without losing the fil
   const work=directoryUrl("https://test.invalid/work",{record:"A"},{view:"work",planWeek:"all"});
   assert.equal(work.search,"?record=A");
 });
+
+test("overview trending blog link includes both planned channels without rapid or regular work",()=>{
+ const rows=["planned_model_series","planned_hotspot","rapid_hotspot","regular"].map(channel=>({
+   id:channel,marker:{channel},country:"US",name:channel,keyword:"word",business:"API",
+   topic:"API",intent:"pricing",action:"review",date:"2026-12-21",original:"2026-12-21"
+ }));
+ const view=directoryView({view:"work",rows},new URLSearchParams("view=plan&channel=trending&stage=all"));
+ assert.deepEqual(view.rows.map(row=>row.id).sort(),["planned_hotspot","planned_model_series"]);
+});

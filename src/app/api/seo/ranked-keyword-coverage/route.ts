@@ -14,7 +14,12 @@ export async function GET(request: Request) {
   if (params.get("reconciled") === "1") {
     try {
       const { loadRankingReconciliation } = await import("@/lib/services/ranking-reconciliation");
-      return Response.json(await retryDatabaseRead(loadRankingReconciliation), { headers });
+      const data = await retryDatabaseRead(loadRankingReconciliation);
+      if (params.get("view") === "overview") {
+        const { rankingOverview } = await import("@/lib/ranking-overview");
+        return Response.json(rankingOverview(data), { headers });
+      }
+      return Response.json(data, { headers });
     } catch { return Response.json({ message: "已有排名与页面关联暂时读取失败；未发起新采集或付费。" }, { status: 503, headers }); }
   }
   let selection;

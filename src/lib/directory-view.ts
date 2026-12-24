@@ -94,7 +94,9 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   let total=0;
   const channel=params.get("channel");
   for(const row of data.rows) {
-    if(work&&channel&&channel!==row.marker?.channel)continue;
+    if(work && channel && (channel==="trending"
+      ? row.marker?.channel!=="planned_hotspot" && row.marker?.channel!=="planned_model_series"
+      : channel!==row.marker?.channel))continue;
     const destination=work?"":exactTarget(row)||"unknown";
     if(target && destination!==target)continue;
     const stage=work?stageOf(row):linkStage(row);

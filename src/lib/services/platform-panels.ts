@@ -12,7 +12,19 @@ async function readPrivateFile(file: string) {
 
 // Deployments may mount the read-only output of platform-snapshots.cjs. A development
 // override must never become a fallback for an authenticated remote request.
-export async function loadPanel(kind: PlatformKind, localPreview: boolean) {
+async function databasePanels() {
+  const [{ displayPanels }, { prisma }] = await Promise.all([import("./platform-store"), import("../prisma")]);
+  return displayPanels(prisma);
+}
+
+// Share one verified display bundle only within this request.
+export function overviewPanels(localPreview:boolean) {
+  let bundle: ReturnType<typeof databasePanels> | undefined;
+  const read = () => bundle ??= databasePanels();
+  return [loadPanel("knowledge",localPreview,read),loadPanel("retirements",localPreview,read)] as const;
+}
+
+export async function loadPanel(kind: PlatformKind, localPreview: boolean, read = databasePanels) {
   const directory = localPreview ? process.env.SEO_PLATFORM_PREVIEW_DIR : process.env.SEO_PLATFORM_SNAPSHOT_DIR;
   const override = localPreview && ({
     knowledge: process.env.SEO_KNOWLEDGE_SNAPSHOT,
@@ -25,8 +37,7 @@ export async function loadPanel(kind: PlatformKind, localPreview: boolean) {
     return panel;
   }
   if (!localPreview && !directory && process.env.DATABASE_URL) {
-    const [{ displayPanels }, { prisma }] = await Promise.all([import("./platform-store"), import("../prisma")]);
-    const current = await displayPanels(prisma);
+    const current = await read();
     if (!current) return null;
     const panel = current.panels[kind];
     if ("observationUnavailable" in current || (panel.sourceDay && panel.sourceDay < seoToday())) {
