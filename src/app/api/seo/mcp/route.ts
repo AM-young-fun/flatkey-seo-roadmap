@@ -1,0 +1,52 @@
+import { z } from "zod";
+import { readWorkflowBody,workflowHeaders,workflowErrorResponse } from "@/lib/seo-workflow-http";
+import { authenticateImportToken } from "@/lib/services/import-tokens";
+import { readBatch,saveBatch } from "@/lib/services/seo-batch";
+import { readArgs,saveArgs } from "@/lib/seo-batch";
+
+export const dynamic="force-dynamic";
+export const runtime="nodejs";
+const versions=["2025-11-25","2025-06-18","2025-03-26"];
+const tools=[
+  {name:"seo_batch_read",description:"Read the separate browser research report and its revision for a Beijing day.",
+   inputSchema:z.toJSONSchema(readArgs),annotations:{readOnlyHint:true}},
+  {name:"seo_batch_record",description:"Append an evidence-bound partial research report. Never publishes or alters confirmed metrics and task quotas.",
+   inputSchema:z.toJSONSchema(saveArgs),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}}
+];
+const respond=(v:unknown,status=200)=>Response.json(v,{status,headers:workflowHeaders});
+const schema=z.object({jsonrpc:z.literal("2.0"),id:z.union([z.string().max(150),z.int()]).optional(),method:z.string(),params:z.record(z.string(),z.unknown()).optional()});
+export async function POST(req:Request){
+  try {
+    if(req.headers.has("origin")||!req.headers.has("authorization")||!await authenticateImportToken(req))
+      return respond({code:"collector_required"},403);
+    if(!/^application\/json\s*(;|$)/i.test(req.headers.get("content-type")||""))return respond({code:"invalid_content_type"},415);
+    const version=req.headers.get("mcp-protocol-version");
+    if(version&&!versions.includes(version))return respond({code:"unsupported_version"},400);
+    const msg=schema.safeParse(await readWorkflowBody(req,65536));
+    if(!msg.success)return respond({jsonrpc:"2.0",id:null,error:{code:-32600,message:"invalid_request"}},400);
+    const {id,method,params}=msg.data;
+    if(id===undefined)return new Response(null,{status:202,headers:workflowHeaders});
+    const reply=(result:unknown)=>respond({jsonrpc:"2.0",id,result});
+    if(method==="initialize"){
+      const requested=String(params?.protocolVersion);
+      return reply({protocolVersion:versions.includes(requested)?requested:versions[0],capabilities:{tools:{listChanged:false}},
+        serverInfo:{name:"flatkey-seo-platform",version:"1.0.0"}});
+    }
+    if(method==="ping")return reply({});
+    if(method==="tools/list")return reply({tools});
+    if(method!=="tools/call")return respond({jsonrpc:"2.0",id,error:{code:-32601,message:"method_not_found"}});
+    if(!tools.some(t=>t.name===params?.name))return respond({jsonrpc:"2.0",id,error:{code:-32602,message:"unknown_tool"}});
+    try {
+      let value;
+      if(params?.name==="seo_batch_read")value={record:await readBatch(readArgs.parse(params.arguments).day)};
+      else {
+        if(process.env.VERCEL_ENV!=="production"||!process.env.DATABASE_URL||process.env.SEO_PLATFORM_SNAPSHOT_DIR)throw Error("production_only");
+        value=await saveBatch(params?.arguments);
+      }
+      return reply({structuredContent:value,content:[{type:"text",text:JSON.stringify(value)}]});
+    } catch(e){
+      const text=e instanceof z.ZodError?"invalid_report":e instanceof Error&&["production_only","source_conflict","revision_conflict","invalid_date"].includes(e.message)?e.message:"check_readback";
+      return reply({isError:true,content:[{type:"text",text}]});
+    }
+  } catch(error){return workflowErrorResponse(error)}
+}

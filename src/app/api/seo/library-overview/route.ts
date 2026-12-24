@@ -1,3 +1,4 @@
+import { readBatch } from "@/lib/services/seo-batch";
 import {dashboardPeriods} from "@/lib/services/dashboard-periods";
 import {overviewPanels} from "@/lib/services/platform-panels";
 import {overviewProgress} from "@/lib/overview-progress";
@@ -115,6 +116,7 @@ export async function GET(request: Request) {
     } catch { throw new WorkflowError("invalid_week", "请选择有效的周五日期。", 400); }
     const range = { start: shiftDay(window.start, -7), end: window.end < window.closed ? window.end : window.closed };
     const live = window.start === window.current;
+    const research = live && !localPreview ? readBatch(window.today).catch(()=>null) : null;
     const trafficRange = live ? {start:shiftDay(latestClosed,-34),end:latestClosed} : range;
     const source: Evidence = { daily: new Map(), periods: [], positions: new Map() };
     const [traffic, workflow, registrations, evidence, retirements, backlinks] = await Promise.allSettled([
@@ -164,7 +166,7 @@ export async function GET(request: Request) {
       ...(evidence.status === "rejected" ? ["博客上线核对"] : []),
     ];
     return Response.json({
-      ...buildOverview(window, source), unavailable, latestClosed, rolling, landingPages, conversions,
+      ...buildOverview(window, source), research:(await research)?.report ?? null, unavailable, latestClosed, rolling, landingPages, conversions,
       priorConversions: priorConversions ? {...priorConversions,paths:[]} : null,
       published: workflow.status === "fulfilled" && window.start <= window.today ? workflow.value.published : null,
       editorial:workflow.status==="fulfilled"?workflow.value.editorial:undefined,

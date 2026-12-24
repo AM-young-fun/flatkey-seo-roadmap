@@ -57,6 +57,7 @@ export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === "/api/seo/growth/hotspots" && request.method === "GET") return NextResponse.next();
   // Saved conversion evidence uses the existing read-only cookie/SEO scope.
   if (request.nextUrl.pathname === "/api/seo/growth/conversion" && request.method === "GET") return NextResponse.next();
+  if (request.nextUrl.pathname === "/api/seo/mcp" && request.method === "POST") return NextResponse.next();
   // Only the import handler accepts collectors. Human panel reads retain normal session checks.
   if (request.nextUrl.pathname === "/api/seo/platform/snapshots" &&
       ["GET","POST"].includes(request.method)) return NextResponse.next();
