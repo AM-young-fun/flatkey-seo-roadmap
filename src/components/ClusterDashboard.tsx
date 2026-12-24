@@ -1,5 +1,8 @@
 "use client";
 
+import { useState } from "react";
+import type { BrowserOverviewView } from "@/lib/seo-signals";
+import { ObservationSwitch } from "./OverviewBrowser";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, ChevronRight } from "lucide-react";
 import type { ClusterWeek } from "@/lib/cluster-week";
@@ -150,21 +153,30 @@ function Progress({site, editorial}: {site: Site; editorial?: Editorial}) {
   </>;
 }
 
-function OverviewRow({site, week, editorial}: {site: Site; week: string; editorial?: Editorial}) {
+function daySnapshot(r:BrowserOverviewView,site:string) {
+  const day=r.gsc.find(x=>x.site===site);
+  const ga=r.ga4.find(x=>x.site===site&&x.start===r.cutoff&&x.end===r.cutoff&&x.kind==="organicSessions");
+  const sessions=ga?.value??null;
+  return {clicks:day?.clicks??null,impressions:day?.impressions??null,position:day?.position??null,
+    sessions, registrations:null, issues:[...(sessions===null?["GA4 待核"]:[]),...(day?.clicks==null?["GSC 未返回明细"]:[])]};
+}
+
+function OverviewRow({site, week, editorial, latest}: {site: Site; week: string; editorial?: Editorial; latest?:BrowserOverviewView|null}) {
+  const today=latest?daySnapshot(latest,site.domain):null;
   const href = (tab: ClusterTab) => clusterHref(week,site.domain,tab);
   return <div className={s.line}>
     <Link href={href("sessions")} className={s.identity} prefetch={false}>
       <b>{site.name}</b><small>{site.domain}</small><ChevronRight size={16} aria-hidden="true"/>
     </Link>
     {trafficMetrics.map(id => <Link key={id} className={s.cell} href={href(id)} prefetch={false} data-label={metricLabels[id]}>
-      <span className={s.srOnly}>{site.name} · {metricLabels[id]} </span><MetricValue site={site} metric={id}/>
+      <span className={s.srOnly}>{site.name} · {metricLabels[id]} </span>{today?fmt(today[id]):<MetricValue site={site} metric={id}/>}
     </Link>)}
     {site.monitor ? <span data-label={tabLabels.plan}>仅观察</span> :
       <Link className={s.cell} href={href("plan")} prefetch={false} data-label={tabLabels.plan}>
         <span className={s.srOnly}>{site.name} · {tabLabels.plan} </span><Progress site={site} editorial={editorial}/>
       </Link>}
-    <Link className={s.cell} href={href("issues")} prefetch={false} data-label={labels.error}>
-      <span className={s.srOnly}>{site.name} · {labels.error} </span><Issues issues={siteIssues(site,editorial?.blocked)}/>
+    <Link className={s.cell} href={href("issues")} prefetch={false} data-label={today?"数据状态":labels.error}>
+      <span className={s.srOnly}>{site.name} · {today?"数据状态":labels.error} </span>{today&&!today.issues.length?<small>初步数据</small>:<Issues issues={today?.issues??siteIssues(site,editorial?.blocked)}/>}
     </Link>
   </div>;
 }
@@ -262,6 +274,11 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
   const rows: Site[] = [...(data?.sites||[])].sort((a,b)=>Number(a.monitor)-Number(b.monitor));
   if (primary) rows.unshift(flatkeyRow(primary));
   const cutoff=data?.interval?.current.end;
+  const [archive,setArchive]=useState(false);
+  const browser=!expanded&&primary?.browserOverview&&(!cutoff||primary.browserOverview.cutoff>cutoff)
+    ?primary.browserOverview:null;
+  const fresh=archive?null:browser;
+  const snapshots=fresh?rows.map(s=>daySnapshot(fresh,s.domain)):null;
   const latest=rows.map(site=>site.current.daily.find(day=>day.date===cutoff));
   const sessionsReady=latest.filter(day=>day?.sessions!=null).length;
   const searchReady=latest.filter(day=>day?.impressions!=null && day.clicks!=null).length;
@@ -274,24 +291,28 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
     (initialSite==="flatkey.ai" ? undefined : data?.sites.find(site=>!site.monitor));
   return <section className={s.section} aria-busy={pending}>
     <header><h2>{title}</h2>
-      {cutoff && rows.length===6 && <small>{cutoff} · 已更新站点 · GA4 会话 {sessionsReady}/6 · GSC {searchReady}/6</small>}
+      {fresh&&snapshots?<small>{fresh.cutoff} · 已有数据 · GA4 会话 {snapshots.filter(x=>x.sessions!==null).length}/6 · GSC {snapshots.filter(x=>x.clicks!==null).length}/6</small>:
+        cutoff && rows.length===6 && <small>{cutoff} · 已更新站点 · GA4 会话 {sessionsReady}/6 · GSC {searchReady}/6</small>}
     </header>
     {error && <p role="alert">{error} <button type="button" onClick={retry}>重新加载</button></p>}
     {!data && pending && <p role="status">正在读取各站流量…</p>}
     {(data||primary)&&<>
-      {data&&<p className={s.note}>{data.interval ? <>本期 {data.interval.current.start} 至 {data.interval.current.end} 对比上周同期 {data.interval.previous.start} 至 {data.interval.previous.end}</> : "该周还没有完整统计日。"}</p>}
+      {browser&&<ObservationSwitch label="六站数据时间范围" showCurrent={!archive} onChange={value=>setArchive(!value)}
+        current={browser.cutoff.slice(5).replace("-",".")+" 当日快报"} prior="周汇总"/>}
+      {fresh?<p className={s.note}>单日数据仍在更新。GSC 按洛杉矶时间统计，GA4 按各站时区统计。周汇总保留已核实的数据。</p>:
+        data&&<p className={s.note}>{data.interval ? <>本期 {data.interval.current.start} 至 {data.interval.current.end} 对比上周同期 {data.interval.previous.start} 至 {data.interval.previous.end}</> : "该周还没有完整统计日。"}</p>}
       <div className={expanded?s.cards:s.table} role="group" aria-label={title}>
-        {!expanded && <div className={s.labels}>{["站点",...trafficMetrics.map(id=>metricLabels[id]),tabLabels.plan,labels.error].map(label=><span key={label}>{label}</span>)}</div>}
+        {!expanded && <div className={s.labels}>{["站点",...trafficMetrics.map(id=>metricLabels[id]),tabLabels.plan,fresh?"数据状态":labels.error].map(label=><span key={label}>{label}</span>)}</div>}
         {rows.map(site=>expanded ?
           <button key={site.domain} type="button" className={s.selector}
             aria-controls="cluster-detail" aria-pressed={site.domain===focus?.domain}
             onClick={()=>onSelect?.(site.domain,clusterTab(tab,site.domain,site.monitor))}>
             <b>{site.name}</b><small>{site.domain}</small>
           </button> :
-          <OverviewRow key={site.domain} site={site} week={week} editorial={site.domain==="flatkey.ai" ? primary?.editorial : undefined}/>
+          <OverviewRow key={site.domain} latest={fresh} site={site} week={week} editorial={site.domain==="flatkey.ai" ? primary?.editorial : undefined}/>
         )}
       </div>
-      {!!preview.length && <details className={s.preview}>
+      {!fresh&&!!preview.length && <details className={s.preview}>
         <summary>{cutoff} · GSC 当日快报（待核，周汇总仅采用已核数据）</summary>
         <table>
           <thead><tr><th scope="col">站点</th><th scope="col">点击</th><th scope="col">展示</th><th scope="col">平均位置</th></tr></thead>
@@ -301,7 +322,7 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
           </tr>)}</tbody>
         </table>
       </details>}
-      <p className={s.note}>会话按各站 GA4 时区统计。GSC 按洛杉矶时间统计，缺项显示 —。内容进度按已占名额和当周配额计算。</p>
+      <p className={s.note}>{fresh?"RackRate 和 ModelFit 的会话按北京时间统计，其余四站按洛杉矶时间统计。":"会话按各站 GA4 时区统计。GSC 按洛杉矶时间统计。"}缺项显示 —。内容进度按已占名额和当周配额计算。</p>
       {expanded && focus && <Detail site={focus} week={week} tab={clusterTab(tab,focus.domain,focus.monitor)}
         onSelect={onSelect} editorial={focus.domain==="flatkey.ai" ? primary?.editorial : undefined}/>}
       {expanded && data && <ClusterColdStart review={data.channelReview}/>}

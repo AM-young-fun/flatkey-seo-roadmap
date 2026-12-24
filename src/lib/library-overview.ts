@@ -239,6 +239,7 @@ export function buildOverview(window: OverviewPeriod, source: Evidence) {
 export type OverviewReport = ReturnType<typeof buildOverview> & {
   rolling?: ReturnType<typeof rollingTraffic>;
   latestClosed?: string;
+  browserOverview?: import("./seo-signals").BrowserOverviewView | null;
   landingPages?: import("./services/overview-landing-pages").OverviewLandingPages;
   conversions?: import("./services/overview-conversions").OverviewConversions | null;
   priorConversions?: import("./services/overview-conversions").OverviewConversions | null;

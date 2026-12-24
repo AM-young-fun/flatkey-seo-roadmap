@@ -3,6 +3,7 @@
 import { useOverviewRead } from "./useSeoAnalytics";
 import { useState } from "react";
 import { Weeks } from "./OverviewWeeks";
+import { BrowserTraffic, ObservationSwitch } from "./OverviewBrowser";
 import { ClusterSummary } from "./ClusterDashboard";
 import { ArrowRight } from "lucide-react";
 import { shiftDay, type DateRange } from "@/lib/seo-date-range";
@@ -137,6 +138,22 @@ function LandingPages({pages,conversions}:{pages:OverviewLandingPages;conversion
 function Traffic({ data }: { data: OverviewReport }) {
   const p = data.window;
   const currentWeek = p.start === p.current;
+  const [archived,setArchived]=useState(false);
+  const latest=currentWeek?data.browserOverview:null;
+  const end=data.rolling?.range.end;
+  const switcher=latest&&latest.week&&end&&end<latest.cutoff?
+    <ObservationSwitch label="流量数据时间范围" showCurrent={!archived} onChange={value=>setArchived(!value)}
+      current={md(latest.cutoff)+" 快报"} prior={md(end)+" 归档趋势"}/>:null;
+  if(latest?.week&&(!end||(switcher&&!archived)))return <section className={s.panel+" "+ot.traffic}>
+      <div className={s.heading}><h2>流量与转化</h2></div>
+      {switcher}<BrowserTraffic report={latest}/>
+    </section>;
+  return <ArchivedTraffic data={data} switcher={switcher}/>;
+}
+
+function ArchivedTraffic({data,switcher}:{data:OverviewReport;switcher:React.ReactNode}) {
+  const p = data.window;
+  const currentWeek = p.start === p.current;
   const report = currentWeek ? data.rolling : data;
   const cards: Metric[] = ["organicSessions", "totalSessions", "clicks", "impressions"];
   const [metric,setMetric] = useState<Metric>("organicSessions");
@@ -168,6 +185,7 @@ function Traffic({ data }: { data: OverviewReport }) {
       <h2>流量与转化</h2>
       <Link href={more} className={s.more}>查看趋势 <ArrowRight size={14} aria-hidden="true" /></Link>
     </div>
+    {switcher}
     <p className={s.range}>{currentWeek && <strong>最近 7 天 </strong>}{rangeText(matched)}
       {" · "}对比 {rangeText(previous)} · 洛杉矶时间
     </p>
