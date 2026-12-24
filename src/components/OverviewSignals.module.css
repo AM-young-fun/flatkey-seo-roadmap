@@ -1,0 +1,42 @@
+.signals { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; margin:0 0 18px; color:var(--ink); font-size:14px; line-height:1.55 }
+.signals :is(h2,summary,p,li,dd,a) { overflow-wrap:anywhere }
+.signals h2 { font-size:17px; line-height:1.45 }
+.signals summary { cursor:pointer; font-weight:600; color:var(--ink) }
+.signals summary::marker { color:var(--accent) }
+.signals a { text-decoration:none; color:var(--accent) }
+.signals a:hover,.signals summary:hover { text-decoration:underline }
+.signals .note,.sub,.list small,.list time,.metrics dt { font-size:13px; color:var(--muted); font-weight:400 }
+.signals .note { margin-top:8px }
+.filters { display:flex; gap:16px; flex-wrap:wrap; margin-top:14px; border-bottom:1px solid var(--line) }
+.signals .filters button { color:var(--muted); padding-bottom:7px; font-weight:500; border-bottom:2px solid transparent; font-size:13px }
+.signals .filters button[aria-pressed=true] { color:var(--accent); border-color:currentColor }
+.signals .list { margin:0; padding:0; list-style:none }
+.list li { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; padding:10px 0 }
+.list li+li { border-top:1px solid var(--line) }
+.list a { color:var(--ink); font-weight:600 }
+.list a:hover { color:var(--accent) }
+.list small { display:block }
+.list svg { vertical-align:middle; margin-left:4px; color:var(--accent) }
+.tag { display:inline-block; color:var(--accent); background:var(--wash); border-radius:5px; padding:2px 7px; font-size:12px; font-weight:500; white-space:nowrap }
+.tag[data-live=true] { color:#127058; background:#ebf9f4 }
+.signals .metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:20px 0 12px }
+.metrics div { padding:12px 10px; background:#f7f8fc; border-radius:8px }
+.metrics dd { font-size:23px; font-weight:600 }
+.sub b { color:var(--ink) }
+.geo,.case { border-top:1px solid var(--line); margin-top:14px; padding-top:12px }
+.geo .tag,.case .tag { margin-left:8px }
+.geo ul,.case ol { margin:8px 0; padding-left:22px }
+.case[open] > summary { margin-bottom:8px }
+.case dl { margin:12px 0 }
+.case dl div { display:grid; grid-template-columns:100px minmax(0,1fr); gap:10px; padding:7px 0 }
+.case dt { color:var(--muted) }
+.case p,.case details { margin-top:10px }
+.case details summary { color:var(--accent) }
+@media(max-width:1100px) { .signals .metrics { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+@media(max-width:560px) {
+ .filters { gap:10px }
+ .list li { gap:7px }
+ .case dl div { grid-template-columns:1fr; gap:2px }
+ .signals .filters button { font-size:12px }
+ .metrics dd { font-size:21px }
+}

@@ -3,6 +3,8 @@ import { readWorkflowBody,workflowHeaders,workflowErrorResponse } from "@/lib/se
 import { authenticateImportToken } from "@/lib/services/import-tokens";
 import { readBatch,saveBatch } from "@/lib/services/seo-batch";
 import { readArgs,saveArgs } from "@/lib/seo-batch";
+import { readSignalArgs,saveSignalArgs } from "@/lib/seo-signals";
+import { readSignal,saveSignal } from "@/lib/services/seo-signals";
 
 export const dynamic="force-dynamic";
 export const runtime="nodejs";
@@ -11,7 +13,11 @@ const tools=[
   {name:"seo_batch_read",description:"Read the separate browser research report and its revision for a Beijing day.",
    inputSchema:z.toJSONSchema(readArgs),annotations:{readOnlyHint:true}},
   {name:"seo_batch_record",description:"Append an evidence-bound partial research report. Never publishes or alters confirmed metrics and task quotas.",
-   inputSchema:z.toJSONSchema(saveArgs),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}}
+   inputSchema:z.toJSONSchema(saveArgs),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
+  {name:"seo_signals_read",description:"Read a dated Flatkey Ahrefs snapshot, industry leads or Top 10 CTR research by channel.",
+   inputSchema:z.toJSONSchema(readSignalArgs),annotations:{readOnlyHint:true}},
+  {name:"seo_signals_record",description:"Append a versioned overview observation. Never changes orders, published content or delivery totals.",
+   inputSchema:z.toJSONSchema(saveSignalArgs),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}}
 ];
 const respond=(v:unknown,status=200)=>Response.json(v,{status,headers:workflowHeaders});
 const schema=z.object({jsonrpc:z.literal("2.0"),id:z.union([z.string().max(150),z.int()]).optional(),method:z.string(),params:z.record(z.string(),z.unknown()).optional()});
@@ -39,9 +45,12 @@ export async function POST(req:Request){
     try {
       let value;
       if(params?.name==="seo_batch_read")value={record:await readBatch(readArgs.parse(params.arguments).day)};
-      else {
+      else if(params?.name==="seo_signals_read"){
+        const args=readSignalArgs.parse(params.arguments);
+        value={record:await readSignal(args.day,args.channel)};
+      }else {
         if(process.env.VERCEL_ENV!=="production"||!process.env.DATABASE_URL||process.env.SEO_PLATFORM_SNAPSHOT_DIR)throw Error("production_only");
-        value=await saveBatch(params?.arguments);
+        value=params?.name==="seo_signals_record"?await saveSignal(params.arguments):await saveBatch(params?.arguments);
       }
       return reply({structuredContent:value,content:[{type:"text",text:JSON.stringify(value)}]});
     } catch(e){

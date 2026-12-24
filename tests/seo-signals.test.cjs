@@ -1,0 +1,53 @@
+"use strict";
+require("./register-ui-modules.cjs");
+const test=require("node:test"),assert=require("node:assert/strict");
+const {advanceSignal,signalSchema}=require("../src/lib/seo-signals.ts");
+const {buildSignals}=require("../src/lib/overview-signals.ts");
+const hash="a".repeat(64),day="2026-12-24",now=new Date(day+"T07:00:00Z");
+const base={day,observedAt:now.toISOString(),source:hash,site:"flatkey.ai",releaseAllowed:false};
+const item={date:"2026-12-18",sourceHash:hash,sourceUrl:"https://ai.google.dev/gemini-api/docs/changelog",title:"New release"};
+const report={...base,items:[item],channel:"topics"};
+const args={expectedRevision:0,report};
+const range={start:"2026-12-18",end:day};
+const data={ahrefs:null,ctr:null,topics:[report],loops:[],missing:[]};
+test("topic sources bind publication date and a public origin; replay does not write",()=>{
+ const saved=advanceSignal(null,args,now);
+ assert.equal(advanceSignal(saved,args,now),saved);
+ for(const patch of [{date:"2026-12-17"},{date:"2026-12-25"},{sourceUrl:"https://user@ai.google.dev/releases"},{sourceUrl:"https://ai.google.dev.other.com/changelog"}])
+   assert(!signalSchema.safeParse({...report,items:[{...item,...patch}]}).success);
+ for(const patch of [{releaseAllowed:true},{items:[]},{items:[item,item]},{delivered:1}])
+   assert(!signalSchema.safeParse({...report,...patch}).success);
+ const changed={...report,items:[{...item,title:"Changed"}]};
+ assert.throws(()=>advanceSignal(saved,{...args,report:changed},now),/revision_conflict/);
+ assert.throws(()=>advanceSignal(saved,{expectedRevision:1,report:changed},now),/source_conflict/);
+ assert.throws(()=>advanceSignal(saved,{expectedRevision:1,report:{...changed,source:"b".repeat(64)}},now),/source_conflict/);
+ assert.throws(()=>advanceSignal(null,args,new Date(+now+86400000)),/invalid_date/);
+});
+test("dated topic leads age out. Repeated model observations, empty scans and stale event orders add no noise",()=>{
+ const loop={report:{id:"seo-loop-20261224-models-2",day,actions:[{id:"a",title:"recent",url:"https://flatkey.ai/models/recent"}]},publishedAt:base.observedAt};
+ const sources={...data,topics:[report,report],loops:[loop,loop,{...loop,report:{...loop.report,actions:[]}}]};
+ const slot={kind:"new",date:day,order:{id:"order",country:"US",date:day,lane:"extra",title:"Model title",state:"research"}};
+ const slots=[slot,{...slot,order:{...slot.order,id:"other",story:{kind:"planned_hotspot",expiresAt:day+"T00:00:00Z"}}}];
+ const snap={flatkeyWeeks:[{start:range.start,agendaVersion:1,slots,items:[]}],tasks:[]};
+ const feed=buildSignals(range,snap,null,sources,now);
+ assert.deepEqual(feed.topics.map(t=>t.kind),["lead","model","series"]);
+ assert.equal(feed.topics[0].status,"pending");
+ assert.equal(buildSignals(range,undefined,null,data,new Date(+now+86400000)).topics.length,0);
+});
+test("Ahrefs does not accept a different target or an all-time total as a second measure",()=>{
+ const r={...base,channel:"ahrefs",urUrl:"https://flatkey.ai/",visibility:{prompts:2,pages:1,platforms:[]},
+   metrics:{dr:40,ur:4.9,backlinks:8,referringDomains:5,organicTraffic:2,organicKeywords:3,top3OrganicKeywords:1}};
+ assert(signalSchema.safeParse(r).success);
+ for(const patch of [{urUrl:"https://example.org/"},{metrics:{...r.metrics,allTime:100}},{metrics:{...r.metrics,dr:101}}])
+   assert(!signalSchema.safeParse({...r,...patch}).success);
+});
+test("Top 10 uses the original CTR bands and distinct results, never credits a publication",()=>{
+ const comparison={intent:"a",titleSnippet:"b",structure:"c",internalLinks:"d",technical:"e"};
+ const result={rank:1,url:"https://www.example.org/path",bodyVerified:false,angle:"demo"};
+ const pair={path:"/blog/sample",query:"API",country:"US",queryLanguage:"unknown",impressions:100,clicks:0,position:9.4,
+   visits:null,pairVerified:false,finalityConfirmed:false,validThrough:null,comparison,hypotheses:[],gaps:[],results:[result]};
+ const check=patch=>signalSchema.safeParse({...base,channel:"ctr",start:"2026-11-25",end:"2026-12-22",items:[{...pair,...patch}]}).success;
+ assert(check({}));
+ for(const p of [{position:10.01},{impressions:99},{clicks:1},{position:2,clicks:3},{path:"//evil.ai"},
+   {results:[result,result]},{results:[{...result,url:"https://127.0.0.1/path"}]},{delivered:true}])assert(!check(p));
+});
