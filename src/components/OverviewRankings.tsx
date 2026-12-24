@@ -11,6 +11,11 @@ import {DirectorySelect} from "./DirectorySelect";
 import {SeoAnchor} from "./SeoAnchor";
 import {useOverviewRead} from "./useSeoAnalytics";
 import s from "./LibraryOverview.module.css";
+import m from "./OverviewSignals.module.css";
+import {CtrCases} from "./OverviewSignals";
+import type {OverviewSignals} from "@/lib/overview-signals";
+import {serpPeriod} from "@/lib/serp-periods";
+import {matchingCtr} from "@/lib/ctr-match";
 
 const url = "/api/seo/ranked-keyword-coverage?reconciled=1&view=overview";
 const cumulative = [
@@ -31,7 +36,7 @@ const orderLabels:Record<RankingOrder,string> = {
 };
 const orderOptions = Object.entries(orderLabels).map(([value,label])=>({value,label}));
 
-const sources = {serp:"Google 桌面端", mobile:"Google 移动端", database:"域名反查"} as const;
+const sources = {serp:"Google 桌面端", mobile:"Google 移动端", database:"域名反查",ahrefs:"Ahrefs"} as const;
 const format = (n:number) => n.toLocaleString("zh-CN");
 const num = (n?:number|null) => n==null?"—":format(n);
 const pct = (n?:number|null) => n==null?"—":(100*n).toFixed(2)+"%";
@@ -100,7 +105,7 @@ function Coverage({period,snapshot,showMovement}:{period:RankingPeriod;snapshot:
   const excluded=database?.ranked.filter(r=>r.superseded).length;
   return <>
     <details className={s.coverage}>
-      <summary>全榜 {format(snapshot.ranked.length)} 词 · Google 实测 {serp||mobile?format(snapshot.measured):"—"} · 反查补充 {database?format(snapshot.indexed):"—"}</summary>
+      <summary>全榜 {format(snapshot.ranked.length)} 词 · Google 实测 {serp||mobile?format(snapshot.measured):"—"} · 反查补充 {database||snapshot.indexed?format(snapshot.indexed):"—"}</summary>
       {(["serp","mobile"] as const).map(id=>{
         const v=period[id];
         return <div key={id}>{sources[id]} · {v ? <>
@@ -116,6 +121,7 @@ function Coverage({period,snapshot,showMovement}:{period:RankingPeriod;snapshot:
         {Boolean(excluded) && <> · 新实测已排除 {num(excluded)} 个旧名次</>}
         {database.brandExcludedAtSource && " · 原查询已排除自有品牌词"}
       </>:"本期暂无记录"}</div>
+      {snapshot.ranked.some(r=>r.source==="ahrefs")&&<div>Ahrefs · 去重后采用 {snapshot.ranked.filter(r=>r.source==="ahrefs").length} 个词，显示采集日。</div>}
     </details>
     {showMovement && movement && <p className={s.rankCaution}>
       桌面端上期在榜词中，{num(movement.retained)} 个仍在榜，{num(movement.lost)} 个确认跌出，{num(movement.unknown)} 个未确认，{num(movement.unchecked)} 个未查。本期另确认 {num(movement.added)} 个词。
@@ -169,7 +175,9 @@ function nonBrandTopTen(snapshot?:CombinedSnapshot|null) {
   return snapshot?.ranked.filter(row=>row.rank<=10 && !isOwnedBrandKeyword(row.keyword)).length ?? null;
 }
 
-function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
+type RankProps={latestEnd?:string;signals?:OverviewSignals|null};
+function Results({data,latestEnd,signals}:{data:RankingTimeline}&RankProps) {
+  const [focus,setFocus]=useState<number|null>(null);
   const [onlyNew,setOnlyNew]=useState(false);
   const [key,setKey] = useState("");
   const [byRange,setByRange] = useState(false);
@@ -187,7 +195,9 @@ function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
   const {periods}=data;
   const indexOfKey=periods.findIndex(p=>p.periodKey===key);
   const active=indexOfKey<0 ? periods.length-1 : indexOfKey;
-  const combined=useMemo(()=>periods.map(combinedSnapshot),[periods]);
+  const ah=signals?.ahrefs;
+  const combined=useMemo(()=>periods.map(p=>combinedSnapshot(p,
+    ah?.rankings&&serpPeriod(ah.day).key===p.periodKey?ah:undefined)),[periods,ah]);
   const snapshot=combined[active], period=periods[active];
   const performance=useRankingPages(period,active===periods.length-1?latestEnd:undefined);
   const previous=periods[active-1];
@@ -220,11 +230,15 @@ function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
   const index = Math.max(0,Math.min(page,pages-1));
   const ordered = orderRankings(selected,order,performance.pages,performance.paths);
   const shown = ordered.slice(index*perPage,(index+1)*perPage);
+  const low=active===periods.length-1&&signals?.ctr?.items.length?signals:null;
+  const show=low&&focus!==null;
   return <>
     <div className={s.heading}>
       <h2>关键词排名</h2>
-      <span className={s.sub}>DataForSEO · 去重总榜</span>
+      {show&&<button type="button" className={m.low} onClick={()=>setFocus(null)}>返回排名</button>}
+      <span className={s.sub}>{show?"GSC · 搜索表现":snapshot?.ranked.some(r=>r.source==="ahrefs")?"DataForSEO + Ahrefs · 去重总榜":"DataForSEO · 去重总榜"}</span>
     </div>
+    {show?<CtrCases data={low} focus={focus}/>:<>
     <button className={s.rankKpi} type="button" disabled={primary===null} aria-pressed={primaryActive}
       onClick={()=>{setBrand("other");setQuery("");choose(false,topTen);}}>
       <span>非品牌词前 10 名</span>
@@ -285,11 +299,13 @@ function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
     shown.length ? <table className={s.table}>
       <thead><tr>{["排名","关键词 / 排名页","国家","来源 / 日期"].map(name=><th key={name} scope="col">{name}</th>)}</tr></thead>
       <tbody>{shown.map(row=>{
+        const tag=matchingCtr(row,low?.ctr?.items);
         const page=performance.pages.get(row.url);
         const path=rankingPath(row.url,performance.paths);
         return <tr key={row.keyword}>
         <td><strong>#{row.rank}</strong></td>
         <th scope="row"><bdi>{row.keyword}</bdi>
+          {tag>=0&&<button type="button" className={m.low} onClick={event=>{event.currentTarget.closest("section")?.scrollIntoView({block:"start"});setFocus(tag)}}>{low?.ctr?.items[tag].pairVerified?"前十低点击":"低点击待核"}</button>}
           {movement?.entered.has(row)&&<span className={s.newRank}>
             新进 · {movement.entered.get(row)!=null?"上期 #"+movement.entered.get(row):"上期未见"}
           </span>}
@@ -303,7 +319,7 @@ function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
           </small>
         </th>
         <td>{countryLabel(row.country)}</td>
-        <td><span>{sources[row.source]}</span><small>{row.checkedAt?beijing.format(new Date(row.checkedAt)):"日期未知"}</small></td>
+        <td><span>{sources[row.source]}</span><small>{row.source==="ahrefs"&&"采集 "}{row.checkedAt?beijing.format(new Date(row.checkedAt)):"日期未知"}</small></td>
       </tr>;})}</tbody>
     </table> : <p className={s.blank}>{snapshot.ranked.length?"没有匹配的排名词":"暂未取得排名记录"}</p>}
     {pages>1 && <div className={s.paging}>
@@ -312,15 +328,15 @@ function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
       <span>{index+1} / {pages}</span>
       <button type="button" disabled={index+1>=pages} onClick={()=>setPage(index+1)}>下一页</button>
     </div>}
-    <p className={s.note}>新进指上期未在所选区间、本期进入的词。卡片显示净变化。上期未见可能与采集范围有关。同词优先采用当期 Google 桌面端和移动端的最佳自然名次。域名反查仅补充未重复且未被实测推翻的词，日期为原始排名更新日。排名日期按北京时间显示。页面表现包含该页所有自然搜索词，缺失数据以 — 表示。</p>
+    <p className={s.note}>新进指上期未在所选区间、本期进入的词。卡片显示净变化。上期未见可能与采集范围有关。同词优先采用当期 Google 桌面端和移动端的最佳自然名次。域名反查仅补充未重复且未被实测推翻的词，日期为原始排名更新日。排名日期按北京时间显示。页面表现包含该页所有自然搜索词，缺失数据以 — 表示。</p></>}
   </>;
 }
 
-export function OverviewRankings({latestEnd}:{latestEnd?:string}) {
+export function OverviewRankings({latestEnd,signals}:RankProps) {
   const {data,error,retry}=useOverviewRead<RankingTimeline>(url,60000);
   return <section className={s.panel} data-rankings>
     {!data?.periods?.length && <div className={s.heading}><h2>关键词排名</h2></div>}
-    {data?.periods?.length ? <Results data={data} latestEnd={latestEnd}/> : error || data ? <p role="alert">排名读取失败。<button type="button" onClick={retry}>重试</button></p> :
+    {data?.periods?.length ? <Results data={data} latestEnd={latestEnd} signals={signals}/> : error || data ? <p role="alert">排名读取失败。<button type="button" onClick={retry}>重试</button></p> :
       <p className={s.blank} role="status">正在读取已存排名…</p>}
   </section>;
 }

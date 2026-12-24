@@ -10,6 +10,10 @@ const copy = structuredClone;
 const rows = (db, kind) => [...db.rows.values()].filter(r => r.kind === kind);
 function client(db) {
   return {
+    seoReportVersion:{
+      async findFirst(){return copy(db.signal||null)},
+      async createMany({data}){db.signal=copy(data[0]);return {count:1}}
+    },
     async $executeRaw(parts) {
       assert.match(parts.join(""), /pg_advisory_xact_lock/);
       db.locked = true;
@@ -80,7 +84,7 @@ const prisma = {
 const load = Module._load;
 Module._load = function(name, ...args) {
   if (name === "server-only") return {};
-  if (name === "@/lib/prisma") return { prisma };
+  if (name === "@/lib/prisma"||name==="../prisma") return { prisma };
   if (name === "./services/import-tokens") return { authenticateImportToken: async req => req.headers.get("authorization") === "Bearer fixture" };
   if (name === "./seo-analytics-access") return {
     analyticsLocalPreview: () => false, privateAnalyticsHeaders: {},
@@ -93,6 +97,9 @@ const { updateSeoLoop, listSeoLoop, listLoopWork } = require("../src/lib/service
 const { workScopes, prepareLoopWork } = require("../src/lib/seo-loop-work.ts");
 const { prepareWorkflowMutation, workflowSnapshot } = require("../src/lib/seo-workflow-state.ts");
 const { workflowTaskSchema } = require("../src/lib/seo-workflow.ts");
+const { saveSignal } = require("../src/lib/services/seo-signals.ts");
+const { ctrReport } = require("../src/lib/ctr-work.ts");
+const { matchingCtr } = require("../src/lib/ctr-match.ts");
 const { editorialTaskType } = require("../src/lib/seo-workflow-list.ts");
 Module._load = load;
 
@@ -110,6 +117,50 @@ const decision = (version, item, value, report=issue()) => updateSeoLoop(false, 
   action:"decision", id:report.id, version, actionId:item.id, decision:value, note:"已核 " + item.id,
 });
 const tasks = () => rows(state,"task").map(r => r.payload);
+test("MCP signal commit and the linked growth task roll back together, then recover and replay exactly",async()=>{
+  const pair={country:"US",path:"/blog/api-pricing",query:"API pricing",impressions:400,clicks:0,position:8,
+    queryLanguage:"en",visits:null,pairVerified:true,finalityConfirmed:false,validThrough:null,results:[],hypotheses:[],gaps:[],
+    comparison:{intent:"intent",titleSnippet:"snippet",structure:"structure",technical:"check",internalLinks:"check"}};
+  const input={expectedRevision:0,report:{day,observedAt:now.toISOString(),site:"flatkey.ai",releaseAllowed:false,channel:"ctr",
+    source:"a".repeat(64),start:"2026-11-17",end:"2026-12-14",items:[pair]}};
+  failAt="events";
+  await assert.rejects(saveSignal(input),/event write failed/);
+  assert(!state.signal);assert.equal(tasks().length,0);
+  failAt=null;
+  const ack=await saveSignal(input);
+  assert.equal(ack.tasks[0].id,tasks()[0].id);assert.equal(ack.tasks[0].status,"researching");
+  assert.equal(ack.revision,1);assert.equal(ack.taskChanged,true);
+  const again=await saveSignal(input);
+  assert.equal(again.taskChanged,false);assert.deepEqual(again.tasks,ack.tasks);
+  assert.equal(tasks().length,1);assert.equal(state.events.size,1);
+});
+test("CTR scans resume the original page review, include every query and keep replays idempotent",async()=>{
+  const item={country:"US",path:"/blog/api-pricing",query:"API pricing",impressions:400,clicks:0,position:8,
+    pairVerified:true,comparison:{intent:"intent",titleSnippet:"snippet",structure:"structure"}};
+  const scan={day,start:"2026-11-17",end:"2026-12-14",items:[item,{...item,query:"free API pricing",pairVerified:false}]};
+  const row={country:"US",keyword:"api pricing",url};
+  assert.equal(matchingCtr(row,scan.items),0);
+  for(const patch of [{country:"ES"},{url:url+"-other"},{keyword:"api key"}])assert.equal(matchingCtr({...row,...patch},scan.items),-1);
+  await publish(issue());
+  const old=tasks()[0];
+  const r=ctrReport(scan);
+  assert((await publish(r)).changed);
+  assert.equal(tasks().length,1);
+  const work=tasks()[0];
+  assert.equal(work.id,old.id);assert.equal(work.owner,old.owner);
+  assert.equal(work.status,"researching");assert.equal(work.loopWork.signals.length,3);
+  assert(!((await publish(r)).changed));
+  assert.equal(tasks()[0].version,work.version);
+  await publish(ctrReport({...scan,day:tomorrow}));
+  assert.equal(tasks().length,1);assert.equal(tasks()[0].loopWork.signals.length,3);
+});
+test("a first CTR hit creates one actionable review, never a publication",async()=>{
+  const r=ctrReport({day,start:"2026-11-17",end:"2026-12-14",items:[{country:"US",query:"API pricing",path:"/blog/api-pricing",
+    impressions:400,clicks:1,position:9,comparison:{intent:"test",titleSnippet:"test",structure:"test"}}]});
+  await publish(r);
+  assert.equal(tasks().length,1);assert.equal(tasks()[0].kind,"review");assert.equal(tasks()[0].status,"researching");
+  assert.equal(rows(state,"publication").length,0);
+});
 const reports = () => rows(state,"seo_loop");
 const env = { NODE_ENV:process.env.NODE_ENV, VERCEL_ENV:process.env.VERCEL_ENV };
 beforeEach(t=>{

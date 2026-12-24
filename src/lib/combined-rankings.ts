@@ -1,7 +1,7 @@
 import type { RankingPeriod } from "./ranking-history";
 import type { RankingRow } from "./ranking-overview";
 
-export type CombinedRow = RankingRow & { source: "serp" | "mobile" | "database" };
+export type CombinedRow = RankingRow & { source: "serp" | "mobile" | "database" | "ahrefs"; updated?:string };
 export type CombinedSnapshot = {
   ranked: CombinedRow[];
   measured: number;
@@ -12,8 +12,9 @@ export type CombinedSnapshot = {
 // Match growthWordKey without pulling the server workspace into the browser.
 const normalize = (value: string) => value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
 
-export function combinedSnapshot(period: RankingPeriod | null | undefined): CombinedSnapshot | null {
-  if (!period || (!period.serp && !period.mobile && !period.database)) return null;
+export type AhrefsRows={observedAt:string;rankings?:Array<Omit<RankingRow,"checkedAt">&{updated:string}>};
+export function combinedSnapshot(period: RankingPeriod | null | undefined, extra?:AhrefsRows): CombinedSnapshot | null {
+  if (!period || (!period.serp && !period.mobile && !period.database && !extra?.rankings?.length)) return null;
   const best = new Map<string, CombinedRow>();
   for (const source of ["serp", "mobile", "database"] as const) {
     for (const row of period[source]?.ranked ?? []) {
@@ -28,8 +29,15 @@ export function combinedSnapshot(period: RankingPeriod | null | undefined): Comb
         Date.parse(row.checkedAt) > Date.parse(existing.checkedAt!))) best.set(key, { ...row, source });
     }
   }
+  const excluded=new Set(period.database?.ranked.filter(r=>r.superseded).map(r=>normalize(r.keyword)));
+  for(const row of extra?.rankings??[]){
+    const key=normalize(row.keyword), old=best.get(key);
+    if(!key||excluded.has(key)||row.rank<1||row.rank>100||!Number.isInteger(row.rank))continue;
+    if(old&&(old.source==="serp"||old.source==="mobile"||old.rank<=row.rank))continue;
+    best.set(key,{...row,source:"ahrefs",checkedAt:extra!.observedAt});
+  }
   const ranked = [...best.values()].sort((a,b) => a.rank - b.rank || a.keyword.localeCompare(b.keyword));
-  const indexed = ranked.filter(row => row.source === "database").length;
+  const indexed = ranked.filter(row => row.source === "database" || row.source==="ahrefs").length;
   const brandUnavailable = !period.serp && !period.mobile && Boolean(period.database?.brandExcludedAtSource);
   return { ranked, measured: ranked.length - indexed, indexed, brandUnavailable };
 }

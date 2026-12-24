@@ -118,3 +118,12 @@ test("band entries use chart identity and distinguish net changes from missing o
  assert.deepEqual([...bandMovement(after,before,1,10).entered.keys()],[after[3]]);
  assert.deepEqual([...bandMovement(after,before,4,10).entered.values()],[1]);
 });
+
+test("Ahrefs organic positions fill gaps once across markets and never override measured exclusions",()=>{
+ const period={serp:snapshot([row("ABC",7)]),mobile:null,database:snapshot([row("gone",5,{superseded:true}),row("known",2)])};
+ const result=combinedSnapshot(period,{observedAt:"2026-12-24T07:52:31Z",
+   rankings:[row("abc",1),row("gone",1),row("known",3),row("New",3),row("new",1,{country:"BR"}),row("tail",99)]});
+ assert.deepEqual(result.ranked.map(r=>[r.keyword,r.rank,r.source]),[["new",1,"ahrefs"],["known",2,"database"],["ABC",7,"serp"],["tail",99,"ahrefs"]]);
+ assert.equal(result.measured,1);
+ assert.equal(combinedSnapshot(period).ranked.length,2);
+});

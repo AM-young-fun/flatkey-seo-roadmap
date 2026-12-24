@@ -35,12 +35,12 @@ export function buildWeeklySeoTrafficReport(rows: TrafficRow[], periods: Periods
     const parsed = weeklyEvidenceSchema.safeParse(row?.analysis);
     return row && parsed.success && matchesTotals(parsed.data.totals.current, row) ? parsed.data : null;
   };
-  const pack = (evidence: WeeklyTrafficEvidence | null, period: "current" | "previous", meta: Metadata): SeoTrafficWeek | null => {
+  const pack = (siteDomain:string, evidence: WeeklyTrafficEvidence | null, period: "current" | "previous", meta: Metadata): SeoTrafficWeek | null => {
     const seo = projectWeeklySeoTrafficEvidence(evidence);
     if (!seo?.complete) return null;
     const totals = seo.totals[period];
     return { ...meta, ...totals, trafficScope: "organic_search", channelDimension: seo.channelDimension,
-      registrationRate: registrationRate(totals.newUsers, totals.newRegistrations) };
+      registrationRate: siteDomain==="flatkey.ai" ? registrationRate(totals.newUsers, totals.newRegistrations) : null };
   };
   const evidenceBySite = new Map<string, ReturnType<typeof projectWeeklySeoTrafficEvidence>>();
   const siteTraffic = domains.map(siteDomain => {
@@ -57,16 +57,16 @@ export function buildWeeklySeoTrafficReport(rows: TrafficRow[], periods: Periods
       currentEvidence = archived; usingArchive = true;
     }
     const currentMeta = usingArchive ? archiveMeta : currentRow ? metadata(currentRow) : null;
-    const current = currentMeta ? pack(currentEvidence, "current", currentMeta) : null;
+    const current = currentMeta ? pack(siteDomain, currentEvidence, "current", currentMeta) : null;
     const previousEvidence = validated(previousRow);
-    let previous = previousRow ? pack(previousEvidence, "current", metadata(previousRow)) : null;
+    let previous = previousRow ? pack(siteDomain, previousEvidence, "current", metadata(previousRow)) : null;
     // The current analysis already contains a complete, same-scope preceding week.
     // Reuse it only while it agrees with any separately saved preceding-week record.
     const sameRawScope = (currentEvidence?.trafficScope ?? "all_users") === (previousEvidence?.trafficScope ?? "all_users");
     if (!previous && currentEvidence && currentMeta && (!previousRow ||
       sameIdentity(currentMeta, metadata(previousRow)) && previousRow.collectedAt.getTime() <= Date.parse(currentMeta.collectedAt) &&
       (!sameRawScope || matchesTotals(currentEvidence.totals.previous, previousRow)))) {
-      previous = pack(currentEvidence, "previous", previousRow ? metadata(previousRow) : currentMeta);
+      previous = pack(siteDomain, currentEvidence, "previous", previousRow ? metadata(previousRow) : currentMeta);
     }
     const seo = projectWeeklySeoTrafficEvidence(currentEvidence);
     if (seo && current && previous && samePeriodScope(current, previous) && current.channelDimension === previous.channelDimension &&
@@ -81,7 +81,7 @@ export function buildWeeklySeoTrafficReport(rows: TrafficRow[], periods: Periods
     const newUsers = values.reduce((sum, row) => sum + row.newUsers, 0);
     const newRegistrations = values.reduce((sum, row) => sum + row.newRegistrations, 0);
     return { newUsers, newRegistrations, trafficScope: "organic_search" as const,
-      registrationRate: registrationRate(newUsers, newRegistrations), collectedAt: values.map(row => row.collectedAt).sort().at(-1),
+      registrationRate: domains.length === 1 && domains[0] === "flatkey.ai" ? values[0].registrationRate : null, collectedAt: values.map(row => row.collectedAt).sort().at(-1),
       sites: values.length, timezones: [...new Set(values.map(row => row.timezone))],
       registrationMetrics: [...new Set(values.map(row => row.registrationMetric))] };
   };

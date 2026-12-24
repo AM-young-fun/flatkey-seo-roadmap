@@ -14,8 +14,9 @@ import ot from "./OrganicTraffic.module.css";
 import { PageHeader } from "./PageHeader";
 import Link from "./AppLink";
 import s from "./LibraryOverview.module.css";
-import {loopLabels as l} from "@/lib/loop-labels";
+import m from "./OverviewSignals.module.css";
 import {OverviewRankings} from "./OverviewRankings";
+import {OverviewSignals} from "./OverviewSignals";
 import {planHref} from "./EditorialMarker";
 
 const labels = {
@@ -205,36 +206,6 @@ function Traffic({ data }: { data: OverviewReport }) {
   </section>;
 }
 
-function BrowserResearch({report:r}:{report:NonNullable<OverviewReport["research"]>}) {
-  return <details className={s.research}>
-    <summary>搜索初筛 · {md(r.day)} · {fmt(r.pages)} 个页面 · {fmt(r.queries)} 个查询 · <span>六站待核 {fmt(r.checks)} 项</span></summary>
-    <p>{shiftDay(r.cutoff,-27)} 至 {r.cutoff} 的搜索样本。初筛不计入优化交付，待核数据不计入正式统计。</p>
-    <p>已有任务 {r.owned} · 待核原词 {r.unconfirmed} · 归档语种 {r.archived} · 站点地图未收录 {r.unlisted}</p>
-    {r.focus.length>0 && <div className={s.researchScroll}><table>
-      <caption>优先核查的页面（{r.focus.length}）</caption>
-      <thead><tr><th>页面</th><th>展示</th><th>点击</th><th>点击率</th><th>平均排名</th><th>任务归属</th></tr></thead>
-      <tbody>{r.focus.map(row=><tr key={row.path}>
-        <th scope="row"><SeoAnchor href={"https://flatkey.ai"+row.path} target="_blank" rel="noopener noreferrer">{row.path}</SeoAnchor></th>
-        <td>{fmt(row.impressions)}</td><td>{fmt(row.clicks)}</td><td>{(100*row.clicks/row.impressions).toFixed(2)}%</td>
-        <td>{row.position}</td><td>{row.owner==="existing"?"已有原单":"待确认"}</td>
-      </tr>)}</tbody></table></div>}
-    {!!r.terms?.length && <div className={s.researchScroll}><table>
-      <caption>优先核查的搜索词（所有市场，尚未逐一确认落地页）</caption>
-      <thead><tr><th>搜索词</th><th>展示</th><th>点击</th><th>点击率</th><th>平均排名</th></tr></thead>
-      <tbody>{r.terms.map(row=><tr key={row.query}>
-        <th scope="row"><bdi>{row.query}</bdi></th>
-        <td>{fmt(row.impressions)}</td><td>{fmt(row.clicks)}</td><td>{(100*row.clicks/row.impressions).toFixed(2)}%</td>
-        <td>{row.position}</td>
-      </tr>)}</tbody></table></div>}
-    <p>六站待核项中，注册统计 {r.missingPeriods} 项，站点日汇总 {r.missingSiteDays} 项，页面及查询报表 {r.missingReports} 项。</p>
-    {!!r.daily.length && <div className={s.researchScroll}><table>
-      <caption>搜索表现 · {r.cutoff}（浏览器导出，待核定）</caption>
-      <thead><tr><th>站点</th><th>展示</th><th>点击</th><th>平均排名</th></tr></thead>
-      <tbody>{r.daily.map(row=><tr key={row.site}><th scope="row">{row.site}</th><td>{fmt(row.impressions)}</td>
-        <td>{fmt(row.clicks)}</td><td>{row.position??"—"}</td></tr>)}</tbody></table></div>}
-  </details>;
-}
-
 function Schedule({data}:{data:OverviewReport}) {
   const {window:p,progress:q} = data;
   const plan = (channel:string)=>planHref(p.start,{channel,stage:"all"});
@@ -249,24 +220,19 @@ function Schedule({data}:{data:OverviewReport}) {
     ["废弃页面回收",q.retirement,"410 生效 / 清单"+(q.retirementDay?" · "+md(q.retirementDay):""),"/retirements?tab=410"],
     ["新增工具",q.tools,"已上线 / 周上限",work("tool")],
   ] as const;
-  const checks = [["多语交付",q.delivery],["增长复查",q.growth],["热点验收",q.hotfix]] as const;
-  return <section className={s.channels}>
+  return <section className={s.panel+" "+m.week}>
     <div className={s.heading}>
-      <h2>{l.plan} <small>已完成 / 总数</small></h2>
+      <h2>周进度</h2>
       <Link className={s.more} href={planHref(p.start)}>查看排期 <ArrowRight size={14} aria-hidden="true"/></Link>
     </div>
-    <div className={s.lanes}>{items.map(([label,item,detail,href])=>
-      <Link key={label} prefetch={false} href={href}>
-        <span>{label}</span><strong>{fmt(item.done)}<span> / {fmt(item.total)}</span></strong>
-        <small>{detail}</small>
+    <p className={m.note}>{rangeText(p)} · 已完成 / 总数</p>
+    <div className={m.lanes}>{items.map(([label,item,detail,href])=>
+      <Link key={label} prefetch={false} href={href} title={detail}>
+        <span>{label}</span>
+        <span className={m.track} aria-hidden="true"><i style={{width:Math.min(100,item.total&&item.done?100*item.done/item.total:0)+"%"}}/></span>
+        <strong>{fmt(item.done)}<span> / {fmt(item.total)}</span></strong>
+
       </Link>)}</div>
-    <div className={s.checks}>
-      {checks.map(([name,item])=>item.total>0 && <span key={name}>{name} {item.done}/{item.total}</span>)}
-      {q.ctr && <span>点击率优化（{md(q.ctr.day)}）{q.ctr.done}/{q.ctr.total}</span>}
-      {q.checkedAt && <span>博客核验 {new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",month:"2-digit",day:"2-digit",
-        hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(q.checkedAt))} 北京时间</span>}
-    </div>
-    {data.research && <BrowserResearch report={data.research}/>}
   </section>;
 }
 
@@ -275,9 +241,12 @@ function Summary({ data }: { data: OverviewReport }) {
   return <>
     {data.unavailable.length > 0 && <p role="alert">{data.unavailable.join(" · ")} 读取失败，请重试。</p>}
     {p.closed < p.start && <p role="status">该周还没有完整统计日。</p>}
-    <Schedule data={data}/>
+    <div className={m.signals}>
+      <Schedule data={data}/>
+      {data.signals&&<OverviewSignals data={data.signals}/>}
+    </div>
     <ClusterSummary week={p.start} primary={data}/>
-    <div className={s.layout}><Traffic data={data} /><OverviewRankings latestEnd={data.rolling?.range.end}/></div>
+    <div className={s.layout}><Traffic data={data} /><OverviewRankings signals={data.signals} latestEnd={data.rolling?.range.end}/></div>
 
   </>;
 }

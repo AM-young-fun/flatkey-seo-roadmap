@@ -53,7 +53,8 @@ test("HTTP MCP checks the collector and ignores notifications; readback uses sto
   assert.equal((await call("initialize",{}, {authorization:"Bearer invalid"})).status,403);
   assert.equal((await call("initialize",{}, {origin:"https://example.com"})).status,403);
   assert.equal((await call("tools/call",args,{},null)).status,202);
-  assert.equal((await (await call("tools/list")).json()).result.tools.length,2);
+  assert.deepEqual((await (await call("tools/list")).json()).result.tools.map(t=>t.name),
+    ["seo_batch_read","seo_batch_record","seo_signals_read","seo_signals_record"]);
   process.env.VERCEL_ENV="preview";
   assert((await (await call("tools/call",args)).json()).result.isError);
   assert.equal(rows.length,0);

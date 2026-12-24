@@ -368,9 +368,9 @@ test("five accessible selectors drill into the chosen site's pre-readback measur
   assert.equal(rouge.match(/aria-pressed=/g)?.length,5);
   assert.equal(rouge.match(/aria-pressed="true"/g)?.length,1);
   for(const text of ["冷启动基线","2026-11-22 至 2026-12-19 · 核验前","1 / 3","前 10 名 —",
-    "UTM 到站会话 32","关联注册 —","转化率 —","2026-12-22","发布后效果待验证","专项安全审核","调整建议 · 只读","原排期 0"])
+    "UTM 到站会话 32","2026-12-22","发布后效果待验证","专项安全审核","调整建议 · 只读","原排期 0"])
     assert.ok(rouge.includes(text),text);
-  assert.doesNotMatch(rouge,/转化率 0|关联注册 0|private/);
+  assert.doesNotMatch(rouge,/转化率|关联注册|会话来源注册|private/);
   const rack=view("rackrate.org");
   assert.match(rack,/自然会话 0/);assert.match(rack,/前 10 名 0/);
   assert.match(rack,/保留原单 7（超额 4）/);assert.doesNotMatch(rack,/专项安全审核|到站会话 32/);
