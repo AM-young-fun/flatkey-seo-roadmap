@@ -104,7 +104,8 @@ export function competitorLinks(input:Scope,exact=true):Partial<Record<"library"
   }
   if(q&&exact){
     library.set("mode","research");library.set("q",q);library.set("exact","1");
-    topics.set("q",q);topics.set("exact","1");topics.set("collection","observed");
+    // Topic membership is independent of a recent search observation.
+    topics.set("mode","research");topics.set("q",q);topics.set("exact","1");
     links.set("term",q);
   } else if(q) {
     library.set("q",q);topics.set("q",q);links.set("search",q);

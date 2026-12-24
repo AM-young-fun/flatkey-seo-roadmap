@@ -502,6 +502,12 @@ function queryString(value:URLSearchParams){
   const out=new URLSearchParams();
   const research=value.get("mode")==="research"&&value.get("exact")==="1"&&!!value.get("q");
   for(const k of research?["site","q","exact","country","entry","page","planWeek"]:queryKeys)if(value.get(k))out.set(k,value.get(k)!);
+  // An exact competitor lookup can open its topic, then drill into that
+  // same topic. Keep unrelated directory and assignment filters out.
+  if(research){
+    if(value.get("group")==="topic")out.set("group","topic");
+    else if(!value.has("group")&&value.get("topic"))out.set("topic",value.get("topic")!);
+  }
   out.set("mode",research?"research":"active");
   if(out.get("collection")==="global"&&librarySite(out.get("site"))==="flatkey.ai")out.set("collection","observed");
   if(!["candidates","overdue","history","observed","global"].includes(out.get("collection")||""))out.delete("collection");
