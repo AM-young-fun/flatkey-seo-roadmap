@@ -773,7 +773,7 @@ function isCodexTrackedTask(task: WorkflowTask) {
 }
 
 type BoardDates = { preset: ListDatePreset; customRange: DateRange };
-export type WorkflowSnapshotOptions = { agendas?:EditorialWeeks;week?: string; pageUrl?: string; allHistory?: boolean; operational?: boolean; workList?: boolean; boardDates?: BoardDates;
+export type WorkflowSnapshotOptions = { clusterWaitlist?:ReadonlySet<string>; agendas?:EditorialWeeks;week?: string; pageUrl?: string; allHistory?: boolean; operational?: boolean; workList?: boolean; boardDates?: BoardDates;
   reservedOriginalAdmissions?: ReadonlyMap<string, ReservedOriginalIdentity> };
 
 function workBoardPlan(plans: WorkflowPlan[], tasks: WorkflowTask[], dates: BoardDates, today: string): WorkflowWorkBoardPlan | undefined {
@@ -850,11 +850,11 @@ export function workflowSnapshot(all: WorkflowStoredRow[], options: WorkflowSnap
     openIssues: issues.filter(issue => issue.status !== "resolved").length, lastRunAt: runs[0]?.startedAt ?? null,
   } };
   if (!options.operational) return snapshot;
-  return operationalWorkflowSnapshot(snapshot, all, options.workList === true, now, options.boardDates, options.reservedOriginalAdmissions);
+  return operationalWorkflowSnapshot(snapshot, all, options.workList === true, now, options.boardDates, options.reservedOriginalAdmissions, options.clusterWaitlist);
 }
 
 function operationalWorkflowSnapshot(snapshot: WorkflowSnapshot, all: WorkflowStoredRow[], workList: boolean, now: Date, boardDates?: BoardDates,
-  reservedOriginalAdmissions?: ReadonlyMap<string, ReservedOriginalIdentity>): WorkflowSnapshot {
+  reservedOriginalAdmissions?: ReadonlyMap<string, ReservedOriginalIdentity>, clusterWaitlist?:ReadonlySet<string>): WorkflowSnapshot {
   const today = seoToday(now);
   const range = workWeekDateRange(today);
   const finalPlanWeek = workflowWeek(new Date(range.end + "T00:00:00+08:00"));
@@ -889,6 +889,7 @@ function operationalWorkflowSnapshot(snapshot: WorkflowSnapshot, all: WorkflowSt
     .map(item => JSON.stringify([item.taskId, item.contentVersion, approval.siteDomain, item.pageUrl, item.language]))));
   const execution=executionMap(snapshot.flatkeyWeeks||[]);
   const scheduledTasks = tasks.filter(task => {
+    if(clusterWaitlist?.has(task.id)) return false;
     if(seoToday(now)>=START && managed(task) && ["ready","drafting"].includes(task.status)){
       const item=execution.get(task.id);
       if(!item?.date || item.reason || (!workList && item.date!==today))return false;
