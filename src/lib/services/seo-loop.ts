@@ -36,6 +36,12 @@ function decode(value: unknown) {
 
 function apply(previous: Row | undefined, command: SeoLoopCommand): Row {
   if (command.action === "publish") {
+    // Check before even the identical-content fast path. A reader may have
+    // recorded a decision between preview and confirmation.
+    if (command.expectedVersion !== undefined && (
+      command.expectedVersion !== (previous?.version ?? 0) ||
+      previous?.payload.rankingsHash || previous?.payload.taskLinks
+    )) conflict();
     const { rankings, ...report } = command.report;
     const rankingsHash = rankings?.length ? workflowHash(rankings) : undefined;
     if (previous && previous.payload.rankingsHash === rankingsHash
