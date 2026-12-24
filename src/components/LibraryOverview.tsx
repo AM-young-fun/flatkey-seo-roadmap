@@ -16,6 +16,7 @@ import Link from "./AppLink";
 import s from "./LibraryOverview.module.css";
 import {loopLabels as l} from "@/lib/loop-labels";
 import {OverviewRankings} from "./OverviewRankings";
+import {OverviewSignals} from "./OverviewSignals";
 import {planHref} from "./EditorialMarker";
 
 const labels = {
@@ -276,6 +277,7 @@ function Summary({ data }: { data: OverviewReport }) {
     {data.unavailable.length > 0 && <p role="alert">{data.unavailable.join(" · ")} 读取失败，请重试。</p>}
     {p.closed < p.start && <p role="status">该周还没有完整统计日。</p>}
     <Schedule data={data}/>
+    {data.signals&&<OverviewSignals data={data.signals}/>}
     <ClusterSummary week={p.start} primary={data}/>
     <div className={s.layout}><Traffic data={data} /><OverviewRankings latestEnd={data.rolling?.range.end}/></div>
 
