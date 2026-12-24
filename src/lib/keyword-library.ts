@@ -9,6 +9,7 @@ import type { KeywordDay } from "../../scripts/lib/keyword-day.cjs";
 import { shift, validDay } from "../../scripts/lib/keyword-day.cjs";
 import type { LibrarySite } from "./keyword-library-sites";
 import type { PlatformPanel } from "./platform-snapshot";
+import { researchEntries } from "./competitor-view";
 import type { AnalyticsObservation } from "./seo-analytics";
 import { clusterDomainForProperty } from "./seo-cluster-sites";
 import type { GrowthTarget } from "./growth-types";
@@ -62,7 +63,7 @@ type Identity = {
   evidence: ContentEvidence[];
 };
 type CompetitorEvidence = {
-  id:string; queryLanguage:string|null; pageUrl:string; relatedPages:string[]; volume:number|null;
+  id:string|null; taskLink:boolean; queryLanguage:string|null; pageUrl:string; relatedPages:string[]; volume:number|null;
   difficulty:number|null; metricDate:string|null; reviewedAt:string|null; organic:number|null; analysis:number|null;
 };
 export type Term = {
@@ -559,14 +560,14 @@ export function withExactResearch(data:Library, panel:PlatformPanel|null, query:
   const number=(n:unknown,max=Infinity)=>typeof n==="number"&&Number.isFinite(n)&&n>=0&&n<=max?n:null;
   const date=(d:unknown)=>typeof d==="string"&&Number.isFinite(Date.parse(d))?d:null;
   const safe=(url:unknown)=>typeof url==="string"?owned(data.site,url):"";
-  for(const item of sections[0].items) {
-    if (item?.query!==query || typeof item.id!=="string" || !item.id.trim())continue;
+  for(const {item,id,task} of researchEntries(sections[0],panel.sourceDay)) {
+    if (item.query!==query)continue;
     const country=item.country || "?";
     if (typeof country!=="string" || !/^(?:[A-Z]{2}|\?|zzz)$/.test(country) || market&&country!==market)continue;
     const pageUrl=safe(item.pageUrl);
     if(item.pageUrl&&!pageUrl)continue;
     const group=groups.get(country)||[];
-    group.push({id:item.id,queryLanguage:typeof item.queryLanguage==="string"?item.queryLanguage:null,pageUrl,
+    group.push({id,taskLink:!!task,queryLanguage:typeof item.queryLanguage==="string"?item.queryLanguage:null,pageUrl,
       relatedPages:Array.isArray(item.relatedPages)?item.relatedPages.map(safe).filter(Boolean):[],
       volume:number(item.volume),difficulty:number(item.difficulty,100),metricDate:date(item.metricDate),reviewedAt:date(item.reviewedAt),
       organic:Array.isArray(item.organic10)?number(item.organic10.length,10):null,analysis:number(item.analysis5,5)});

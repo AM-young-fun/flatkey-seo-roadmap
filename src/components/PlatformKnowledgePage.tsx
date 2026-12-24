@@ -157,9 +157,10 @@ export function Competitors({ data, initial, update }: { data: PlatformPanel; in
           const href=competitorLinks({site,q:query,country,planWeek:scope.planWeek}).library;
           return <div key={i} className={s.sample}>
             <div className={s.chips}>{href&&<Link dir="auto" href={href} prefetch={false}>{query}</Link>}
-              <span>{country} · {value(item.language,"语种待核")}</span></div>
+              <span>{country} · {item.language==="unknown"?"语种待核":value(item.language,"语种待核")}</span></div>
+            {item.reviewedAt?<span>{labels.sourceDate} {value(item.reviewedAt)}</span>:null}
             {item.page?<External url={item.page}/>:<span>{labels.destination} · {labels.gap}</span>}
-            {item.task?<ResearchTaskLink id={value(item.task)}/>:null}
+            {item.task?<ResearchTaskLink id={value(item.task)} planWeek={scope.planWeek}/>:null}
           </div>;
         }}/>
       </details>}

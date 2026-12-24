@@ -111,6 +111,9 @@
 .byline{color:var(--muted);font-size:13px;margin:7px 0 15px;flex-wrap:wrap}
 .binding{border:1px solid var(--edge);border-radius:10px;padding:12px 14px;margin:10px 0;font-size:13px}
 .binding summary{cursor:pointer;padding-block:5px;color:var(--violet)}
+.originalLink{display:flex;align-items:center;gap:4px;width:fit-content;max-width:100%;min-height:36px}
+.originalLink>span{min-width:0;overflow-wrap:anywhere}
+.originalLink>svg{flex:none}
 .weeks{font-size:12px;margin:12px 0}
 .weeks :is(th,td):first-child{width:29%;text-align:left}
 .drawer .apply{display:block;width:100%;color:#fff;background:var(--violet);padding:12px;border-radius:8px;position:sticky;bottom:7px}
