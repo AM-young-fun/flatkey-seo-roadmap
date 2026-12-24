@@ -143,7 +143,8 @@ const gscDay=z.strictObject({...capture,site:observedSite,clicks:count.nullable(
     x.clicks===null&&x.position===null : x.impressions>0&&x.clicks!==null&&x.clicks<=x.impressions&&x.position!==null);
 const gaDay=z.strictObject({...capture,site:observedSite,start:date,end:date,
   kind:z.enum(["organicSessions","totalSessions","registrations","organicRegistrations","users","registeredUsers","payers","purchaseEvents","purchaseAmount"]),
-  value:z.number().finite().nonnegative().max(1e9).nullable(),freshness:z.enum(["intraday","observed","empty"])})
+  value:z.number().finite().nonnegative().max(1e9).nullable(),freshness:z.enum(["intraday","observed","empty"]),
+  sameBytesEvidence:z.strictObject({firstUser:hash,session:hash}).optional()})
   .refine(r=>r.value===null?r.freshness==="empty":r.freshness!=="empty"&&(r.kind==="purchaseAmount"||Number.isInteger(r.value)));
 const gscRange=z.strictObject({...capture,days:z.array(z.strictObject({date,clicks:count,impressions:count})
   .refine(v=>v.clicks<=v.impressions)).length(7)});
@@ -169,14 +170,24 @@ const overview=z.strictObject({...base,channel:z.literal("overview"),status:z.li
      new Set([...r.gsc,...(r.week?[r.week]:[])].map(x=>x.source)).size!==6+Number(!!r.week)||
      r.ga4.some(x=>r.gsc.some(y=>x.source===y.source)||x.source===r.week?.source)||
      (r.week && (!r.week.days.every((d,i)=>d.date===offset(end,i-6))||last?.clicks!==main?.clicks||last?.impressions!==main?.impressions)))return false;
-  const origins=new Map<string,string[]>();
-  for(const x of r.ga4){
-    const peers=origins.get(x.source)??[];
-    // Only the three measures of one purchase observation may share a CSV.
-    if(peers.length&&(!["payers","purchaseAmount","purchaseEvents"].includes(x.kind)||
-      !peers.every(kind=>["payers","purchaseAmount","purchaseEvents"].includes(kind))||
-      !r.ga4.every(y=>y.source!==x.source||y.site===x.site&&y.start===x.start&&y.end===x.end&&y.at===x.at)))return false;
-    origins.set(x.source,[...peers,x.kind]);
+  const evidence=new Set([r.source,...all.map(x=>x.source)]);
+  for(const source of new Set(r.ga4.map(x=>x.source))){
+    const group=r.ga4.filter(x=>x.source===source);
+    const x=group.find(row=>row.sameBytesEvidence);
+    if(x?.sameBytesEvidence){
+      // GA4 omits acquisition filters in CSV. Require two separately verified
+      // browser receipts when distinct reports happen to be byte-identical.
+      const first=group.find(y=>y.kind==="organicRegistrations"&&!y.sameBytesEvidence);
+      if(group.length!==2||!first||x.kind!=="registeredUsers"||x.site!=="flatkey.ai"||
+        x.start!==fridayOf(x.end)||x.start!==first.start||x.end!==first.end||x.site!==first.site||
+        x.freshness!=="observed"||first.freshness!=="observed"||x.value==null||x.value!==first.value||
+        Date.parse(x.at)===Date.parse(first.at))return false;
+      for(const proof of Object.values(x.sameBytesEvidence)){
+        if(evidence.has(proof))return false;
+        evidence.add(proof);
+      }
+    }else if(group.length>1&&!group.every(y=>["payers","purchaseAmount","purchaseEvents"].includes(y.kind)&&
+      y.site===group[0].site&&y.start===group[0].start&&y.end===group[0].end&&y.at===group[0].at))return false;
   }
   if(r.landing&&(!r.ga4.some(x=>x.site==="flatkey.ai"&&x.kind==="organicSessions"&&x.start===offset(end,-6)&&
     x.end===end&&x.value===r.landing?.sessions)||all.some(x=>x!==r.landing&&x.source===r.landing?.source)))return false;

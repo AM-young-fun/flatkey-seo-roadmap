@@ -65,6 +65,29 @@ test("the exception covers only exact matched Flatkey user windows and preserves
  assert.throws(()=>advanceSignal(prev,{report:appended,expectedRevision:0},now),/revision_conflict/);
  assert.throws(()=>advanceSignal(next,{report:{...report,source:"e".repeat(64)},expectedRevision:2},now),/source_conflict/);
 });
+test("identical GA4 event bytes need two verified, independent acquisition scopes",()=>{
+ const pair={firstUser:"d".repeat(64),session:"e".repeat(64)};
+ const acquired={...matched[1],kind:"organicRegistrations",at:"2026-12-24T11:34:45Z"};
+ const registered={...matched[1],sameBytesEvidence:pair};
+ const accept=(list)=>signalSchema.safeParse({...report,ga4:list}).success;
+ for(const rows of [[acquired,registered,matched[0]],[matched[0],registered,acquired]]){
+  const v=matchedView(rows);
+  assert.equal(v.sessionPeriods[0].rate,.08);
+  assert(!JSON.stringify(v).includes(pair.firstUser));
+  assert(!JSON.stringify(v).includes(pair.session));
+ }
+ for(const change of [{sameBytesEvidence:undefined},{sameBytesEvidence:{...pair,session:pair.firstUser}},
+  {sameBytesEvidence:{...pair,session:registered.source}},{sameBytesEvidence:{...pair,firstUser:report.source}},
+  {at:acquired.at},{at:acquired.at.replace("45Z","45.000Z")},{value:63},{kind:"registrations"},
+  {source:"f".repeat(64)},{freshness:"intraday"},{site:"modelfit.cc"},{start:"2026-12-17"}]){
+   assert(!accept([acquired,{...registered,...change},matched[0]]),JSON.stringify(change));
+ }
+ assert(!accept([registered,matched[0]]));
+ assert.equal(matchedView([acquired,registered]).sessionPeriods[0].rate,null);
+ assert(!accept([acquired,registered,{...acquired,kind:"registrations"},matched[0]]));
+ assert(!accept([acquired,{...registered,kind:"users"}]));
+ assert(!accept([{...acquired,kind:"registrations"},registered,matched[0]]));
+});
 test("a Friday cutoff uses single days and a Thursday shares the original seven-day exports",()=>{
  const friday="2026-12-18",thursday="2026-12-17";
  for(const cutoff of [friday,thursday]){
