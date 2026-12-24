@@ -35,25 +35,27 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
   const receipts = [...releases,...history];
   const blogs = {regular:zero(),trending:zero(),rapid:zero(),refresh:zero()};
   const seen = new Set<string>(), urls = new Set<string>();
-  // A deferred slot remains outside the scheduled denominator, but a matching
-  // verified CMS readback still contributes to the completed count. Capacity
-  // deferral describes when work was scheduled, not whether delivered work is
-  // real.
-  const deferredReadbacks = new Set((knowledge?.blogReadback?.rows??[]).flatMap(r=>{
-    const date = seoToday(new Date(r.kind==="new"?r.firstPublished:r.version));
-    if(date<range.start || date>range.end)return [];
-    const matches = (week?.slots??[]).filter(s=>s.gpuDeferred && s.order?.id===r.orderId && s.order.sourceHash===r.sourceHash &&
+  // A real delivery from a deferred slot is visible, but must never fill an active slot.
+  const deferred=new Map<string,{channel:TaskChannel;done:boolean}>();
+  const deferredBlogs=zero();
+  // A small number of historical GPU rewrites predate explicit query languages.
+  // Accept only the original, exact readback here. Never infer a language or authorize work.
+  const legacyReadbacks = new Set((knowledge?.blogReadback?.rows??[]).flatMap(r=>{
+    if(r.kind!=="refresh" || !inside(seoToday(new Date(r.version))))return [];
+    const matches = (snapshot?.flatkeyWeeks??[]).flatMap(w=>w.slots.filter(s=>s.order?.id===r.orderId));
+    if(matches.length!==1)return [];
+    const s=matches[0],o=s.order;
+    return s.gpuDeferred && o && (!o.queryLanguage || o.queryLanguage==="unknown") &&
+      o.sourceHash===r.sourceHash && (!o.draftHash || o.draftHash===r.contentHash) &&
       s.date===r.planned && s.kind===r.kind && s.country===blogLocale[r.locale].market &&
-      s.language===r.locale && s.order.country===blogLocale[r.locale].market &&
-      s.order.pageUrl===r.url && s.order.keyword===r.query &&
-      (!s.order.queryLanguage || s.order.queryLanguage==="unknown" || s.order.queryLanguage.split("-")[0]===blogLocale[r.locale].language));
-    return matches.length===1 ? [r.orderId] : [];
+      s.language===r.locale && o.country===s.country && o.pageUrl===r.url && o.keyword===r.query
+      ? [r.orderId] : [];
   }));
   if(week?.agendaVersion) for(const slot of week.slots) {
     const order = slot.order, id = slot.taskId || order?.taskId;
     const task = id ? tasks.get(id) : undefined;
     const key = order?.id || id;
-    if(!key || seen.has(key) || !inside(slot.date) || slot.gpuDeferred || slot.kind==="tool" ||
+    if(!key || seen.has(key) || !inside(slot.date) || slot.kind==="tool" ||
       task?.deletedAt || task?.loopWork?.withdrawn || (task && task.siteDomain!=="flatkey.ai") ||
       (slot.taskId && order?.taskId && slot.taskId!==order.taskId))continue;
     const kind = order ? channel(order) : slot.lane;
@@ -63,7 +65,7 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
     if(!type)continue;
     const lane=blogs[type==="rapid_hotspot"?"rapid":type];
     const url = order?.pageUrl || task?.pageUrl;
-    const done = live.has(key) || (!!id && !!url && receipts.some(p=>
+    const done = live.has(key) || (slot.gpuDeferred && legacyReadbacks.has(key)) || (!!id && !!url && receipts.some(p=>
       p.taskId===id && p.pageUrl===url && p.country===slot.country &&
       (p.language===slot.language || p.language===slot.language.split("-")[0]) &&
       p.kind===(slot.kind==="refresh"?"optimization":"source_blog") &&
@@ -72,22 +74,13 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
     // An expired lead is no longer work to do. A proven delivery stays in history.
     if(!done && ((task && userCancelled(task)) || (order?.story && !current(order,now))))continue;
     seen.add(key);
-    assignments.set(key,{channel:type,done});
-    lane.total++;
-    if(done && url && !urls.has(url)) { lane.done++; urls.add(url); }
-  }
-  for(const key of deferredReadbacks) {
-    const slot = week?.slots.find(s=>s.gpuDeferred && (s.order?.id===key || s.taskId===key));
-    const order = slot?.order;
-    if(!slot || !order || seen.has(key))continue;
-    const kind = channel(order) as string;
-    const type = slot.kind==="refresh" ? "refresh" : kind==="regular" ? "regular" :
-      kind==="planned_hotspot" || kind==="planned_model_series" || kind==="extra" ? "trending" :
-      kind==="rapid_hotspot" ? "rapid_hotspot" : null;
-    if(!type)continue;
-    const lane=blogs[type==="rapid_hotspot"?"rapid":type];
-    const url=order.pageUrl;
-    if(url && !urls.has(url)) { lane.done++; urls.add(url); }
+    const counted=Boolean(done && url && !urls.has(url));
+    if(counted && url)urls.add(url);
+    const cohort=slot.gpuDeferred ? deferred : assignments;
+    const count=slot.gpuDeferred ? deferredBlogs : lane;
+    cohort.set(key,{channel:type,done:counted});
+    count.total++;
+    if(counted)count.done++;
   }
   const blog = (item:ReturnType<typeof zero>):Progress => !week?.agendaVersion ? empty() :
     {total:item.total,done:range.start>today || (!knowledge?.blogReadback && !item.done && item.total) ? null : item.done};
@@ -110,12 +103,31 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
     assignments.set(task.id,{channel:"tool",done});
     if(done && task.pageUrl)tools.add(task.pageUrl.replace(/^https:\/\/flatkey\.ai(\/[a-z]{2})?\//,"/"));
   }
-  return {assignments,week,checks,tools,blogs,blog};
+  const progress = {regular:blog(blogs.regular),trending:blog(blogs.trending),rapid:blog(blogs.rapid),
+    refresh:blog(blogs.refresh),deferredBlogs:blog(deferredBlogs)};
+  return {assignments,deferred,week,checks,tools,blogs,blog,progress};
+}
+
+// The collector sees only progress and existing identifiers from the same calculation as the UI.
+export function weeklyProgressReport(range:DateRange,snapshot:Snapshot,knowledge:PlatformPanel|null,now:Date) {
+  const {assignments,deferred,week,progress}=weeklyAssignments(range,snapshot,knowledge,now);
+  const future=range.start>seoToday(now);
+  const rows=[assignments,deferred].flatMap(group=>Array.from(group).flatMap(([id,item])=>{
+    if(item.channel==="models" || item.channel==="tool")return [];
+    const done=future || (!item.done && !knowledge?.blogReadback) ? null : item.done;
+    return [{id,channel:item.channel,deferred:group===deferred,done}];
+  }));
+  return {schema:"seo-week-progress-v1",storage:"database",start:range.start,end:range.end,
+    planIds:week?.planIds??[],agendaVersion:week?.agendaVersion??null,
+    checkedAt:future?null:knowledge?.blogReadback?.checkedAt??null,
+    sourceDay:future?null:knowledge?.sourceDay??null,
+    ...progress,rows,write:false,claimAllowed:false,releaseAllowed:false};
+
 }
 
 export function overviewProgress(range:DateRange, snapshot:Snapshot|undefined, knowledge:PlatformPanel|null,
   retirements:PlatformPanel|null, links:number|null, now=new Date()) {
-  const {week,checks,tools,blogs,blog}=weeklyAssignments(range,snapshot,knowledge,now);
+  const {week,checks,tools,progress}=weeklyAssignments(range,snapshot,knowledge,now);
   const inside = (day?:string|null) => !!day && day>=range.start && day<=range.end;
   const today=seoToday(now);
   const inventory = retirements && inside(retirements.sourceDay) && retirements.status!=="absent" &&
@@ -127,7 +139,7 @@ export function overviewProgress(range:DateRange, snapshot:Snapshot|undefined, k
   },0);
   const ctr = knowledge?.ctr;
   return {
-    regular:blog(blogs.regular), trending:blog(blogs.trending), rapid:blog(blogs.rapid), refresh:blog(blogs.refresh),
+    ...progress,
     models:snapshot ? checks.models : empty(), delivery:checks.delivery, growth:checks.growth, hotfix:checks.hotfix,
     links:{done:links,total:2},
     tools:week ? {done:range.start<=today ? tools.size : null,total:week.toolCap} : empty(),

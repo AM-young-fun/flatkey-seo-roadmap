@@ -94,8 +94,9 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
   const cancelled=new Set(eligible.filter(userCancelled).map(t=>t.id));
   const effective=snapshot.flatkeyWeeks&&executionMap(snapshot.flatkeyWeeks);
   const selected=snapshot.flatkeyWeeks?.find(w=>w.start===(planWeek==="all"?window.current:planWeek));
-  const weekly=/^\d{4}-\d{2}-\d{2}$/.test(planWeek)
-    ? weeklyAssignments({start:planWeek,end:shift(planWeek,6)},snapshot,knowledge,now).assignments : null;
+  const selection=/^\d{4}-\d{2}-\d{2}$/.test(planWeek)
+    ? weeklyAssignments({start:planWeek,end:shift(planWeek,6)},snapshot,knowledge,now) : null;
+  const weekly=selection?.assignments;
   // Match the library's country + verbatim query identity. Conflicting labels
   // stay unresolved instead of depending on whichever task was read last.
   const terms = new Map<string, { topics: Map<string, string>; businesses: Set<string> }>();
@@ -202,7 +203,16 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
   }
   for(const row of rows){
     const task=tasks.get(row.id);
-    const assignment=weekly?.get(row.marker?.orderId??row.id);
+    const originalId=row.marker?.orderId??row.id;
+    const assignment=weekly?.get(originalId);
+    if(selection?.deferred.get(originalId)?.done){
+      row.status="已上线";
+      row.done=true;
+      row.archived=false;
+      row.plannedTarget=false;
+      row.taskChannel=null;
+      continue;
+    }
     if(assignment){
       row.taskChannel=assignment.channel;
       if(assignment.done && !row.done){

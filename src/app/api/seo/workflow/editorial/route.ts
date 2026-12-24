@@ -1,3 +1,7 @@
+import { weeklyProgressReport } from "@/lib/overview-progress";
+import { seoToday, shiftDay, validRange } from "@/lib/seo-date-range";
+import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
+import { loadPanel } from "@/lib/services/platform-panels";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { workflowErrorResponse, readWorkflowBody, workflowHeaders } from "@/lib/seo-workflow-http";
@@ -19,6 +23,20 @@ async function auth(request:Request){
 export async function GET(request:Request){
   try{
     await auth(request);
+    const params=new URL(request.url).searchParams;
+    if(params.has("progressWeek")){
+      const start=params.get("progressWeek")!;
+      if(params.size!==1 || !validRange({start,end:start}) || new Date(start).getUTCDay()!==5)
+        throw new WorkflowError("invalid_date","请选择有效的周五日期。",400);
+      const now=new Date();
+      const [snapshot,knowledge]=await Promise.all([loadWorkflowSnapshot({allHistory:true},false),
+        start>seoToday(now)?null:loadPanel("knowledge",false)]);
+      const range={start,end:shiftDay(start,6)};
+      const weeks=snapshot.flatkeyWeeks?.filter(w=>w.start===start && w.end===range.end);
+      if(weeks?.length!==1 || weeks[0].policy!=="flatkey-editorial-v2" || !weeks[0].agendaVersion ||
+         weeks[0].planIds.length!==1 || weeks[0].releaseAllowed!==false)conflict();
+      return respond(weeklyProgressReport(range,snapshot,knowledge,now));
+    }
     const rows=await prisma.seoWorkflowRecord.findMany({where:{kind:agendaKind,siteDomain},select:{payload:true},orderBy:{weekStart:"desc"},take:8});
     const agendas=rows.map(r=>r.payload as unknown as Agenda);
     return respond({storage:"database",agendas,receipts:agendas.map(agendaReceipt),releaseAllowed:false});

@@ -5,7 +5,7 @@ import {ResearchTaskLink} from "./ResearchTaskLink";
 import {ArrowUpRight, CalendarDays, SlidersHorizontal, ChevronLeft, ChevronRight, CircleHelp, Filter, Search, Sparkles, TrendingUp, X} from "lucide-react";
 import {useSeoRead} from "./useSeoAnalytics";
 import type {LibraryPage} from "@/lib/keyword-library-view";
-import { librarySites, librarySite, type LibrarySite } from "@/lib/keyword-library-sites";
+import { librarySites, librarySite, libraryDirectory, restrictLibraryScope, type LibrarySite } from "@/lib/keyword-library-sites";
 import type {Dimension, Measure} from "@/lib/keyword-library";
 import {shift} from "@/lib/weekly-board";
 import {backlinkStages, targetLabel} from "@/lib/directory-view";
@@ -38,11 +38,11 @@ const queryKeys=["site","collection","mode","channel","planWeek","links","scope"
 const reset=Object.fromEntries(queryKeys.filter(k=>!["site","collection","planWeek"].includes(k)).map(k=>[k,""]));
 const collections={assigned:loopLabels.words,observed:"按国家查看原词",global:"全球搜索原词",candidates:"研究候选词",overdue:"延期记录",history:"历史原词"};
 
-function SitePicker({value,change}:{value:LibrarySite|null;change:Change}){
+function SitePicker({value,change,collection}:{value:LibrarySite|null;change:Change;collection:string|null}){
   return <div className={s.sites} role="group" aria-label="站点">
-    {Object.entries(librarySites).map(([site,label])=><button key={site} type="button" aria-pressed={site===value}
-      onClick={()=>change({...reset,site,collection:site==="flatkey.ai"?"observed":"global"})}>
-      {label}<ChevronRight size={14} aria-hidden="true"/>
+    {libraryDirectory(collection).map(site=><button key={site} type="button" aria-pressed={site===value}
+      onClick={()=>change({...reset,site,collection:collection==="global"&&site==="flatkey.ai"?"observed":collection||""})}>
+      {librarySites[site]}<ChevronRight size={14} aria-hidden="true"/>
     </button>)}
   </div>;
 }
@@ -407,7 +407,7 @@ function Body({initial,week}:{initial:string;week:string}){
         </div>
         <div className={s.headingTools}>
           {!research&&<DirectorySelect label="词库目录" value={p.get("collection")||"assigned"}
-            options={Object.entries(collections).filter(([v])=>!(primary&&v==="global")&&!(v==="assigned"&&["mochichatbot.com","jev-llm.com"].includes(site||""))).map(([value,label])=>({value,label}))}
+            options={Object.entries(collections).filter(([v])=>!(primary&&v==="global")&&site&&libraryDirectory(v).includes(site)).map(([value,label])=>({value,label}))}
             onChange={value=>change({...reset,collection:value==="assigned"?"":value})}/>}
           {research?<Link prefetch={false} href={primary?"/library":"/library?site="+site}>返回总词库</Link>:assigned&&data&&<DirectorySelect className={s.weekPicker} label="选择计划周" icon={<CalendarDays size={16}/>}
             value={data.planWeek} onChange={planWeek=>change({planWeek,stage:"pending"})}
@@ -415,7 +415,7 @@ function Body({initial,week}:{initial:string;week:string}){
           <div className={s.actions}>
           <button onClick={()=>setDialog("rules")} disabled={!data}><CircleHelp size={15}/>数据口径</button></div></div>
       </header>
-      {!research&&<SitePicker value={site} change={change}/>}
+      {!research&&<SitePicker value={site} collection={p.get("collection")} change={change}/>}
       {error?<div className={s.warning} role="alert">词库读取失败，请检查登录状态。<button onClick={retry}>重试</button></div>:
         !data?<div className={s.loader} role="status">正在读取原词和最近四周的表现…</div>:<>
           <SiteTraffic data={data} change={change}/>
@@ -500,7 +500,8 @@ function queryString(value:URLSearchParams){
   out.set("mode",research?"research":"active");
   if(out.get("collection")==="global"&&librarySite(out.get("site"))==="flatkey.ai")out.set("collection","observed");
   if(!["candidates","overdue","history","observed","global"].includes(out.get("collection")||""))out.delete("collection");
-  if(!research&&!out.has("collection")&&["mochichatbot.com","jev-llm.com"].includes(out.get("site")||""))out.set("collection","global");
+  const site=librarySite(out.get("site"));
+  if(site)restrictLibraryScope(out,site);
   if(out.has("collection")){out.delete("stage");out.delete("channel");}
   if(librarySite(out.get("site"))!=="flatkey.ai"){
     out.delete("links");out.delete("channel");out.set("scope","all");

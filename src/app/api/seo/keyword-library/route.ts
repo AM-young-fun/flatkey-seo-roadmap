@@ -5,7 +5,7 @@ import {weeklyBacklinks} from "@/lib/services/backlinks";
 import {backlinkDirectory} from "@/lib/work-directory";
 import {loadPanel} from "../../../../lib/services/platform-panels";
 import {withExactResearch} from "../../../../lib/keyword-library";
-import {librarySite} from "../../../../lib/keyword-library-sites";
+import {librarySite,restrictLibraryScope} from "../../../../lib/keyword-library-sites";
 import {libraryPage} from "@/lib/keyword-library-view";
 
 export const dynamic="force-dynamic";
@@ -23,6 +23,7 @@ export async function GET(request: Request) {
       throw new WorkflowError("invalid_record","站点参数无效",400);
     if (params.has("entry") && !/^[a-f0-9]{32}$/.test(params.get("entry")||""))
       throw new WorkflowError("invalid_record","请选择有效的原词。",400);
+    restrictLibraryScope(params,site);
     const query=params.get("q")||"";
     const research=params.get("mode")==="research" && params.get("exact")==="1" && !!query && !params.has("collection");
     const withLinks=site==="flatkey.ai" && (params.get("mode")==="active" || research);
