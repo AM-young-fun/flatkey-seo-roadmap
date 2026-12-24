@@ -551,6 +551,22 @@ test("planned URLs, approved drafts, live pages and updates retain independent l
  assert.equal(detail.bindings[0].planned,true);
 });
 
+test("production and research directories stay separate from six-site monitoring",()=>{
+ const {libraryDirectory,restrictLibraryScope}=require("../src/lib/keyword-library-sites.ts");
+ for(const collection of [null,"assigned","candidates","overdue","history"]){
+  assert.deepEqual(libraryDirectory(collection),["flatkey.ai","rackrate.org","modelfit.cc","rougecue.org"]);
+ }
+ for(const collection of ["global","observed"])assert.equal(libraryDirectory(collection).length,6);
+ for(const site of ["mochichatbot.com","jev-llm.com"]){
+  const p=new URLSearchParams("collection=candidates&stage=pending&planWeek=2026-12-25&channel=blog");
+  restrictLibraryScope(p,site);
+  assert.equal(p.toString(),"collection=global");
+  const q=new URLSearchParams("mode=research&exact=1&q=+Raw+");
+  restrictLibraryScope(q,site);
+  assert.equal(q.toString(),"mode=research&exact=1&q=+Raw+");
+ }
+});
+
 test("site directory validates exact ownership, preserves legacy Flatkey IDs and never borrows sibling records",()=>{
  const {librarySites,librarySite}=require("../src/lib/keyword-library-sites.ts");
  assert.deepEqual(Object.values(librarySites),["Flatkey","RackRate","ModelFit","RougeCue","Mochain","JEV"]);
