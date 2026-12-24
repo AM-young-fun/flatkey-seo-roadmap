@@ -1,5 +1,8 @@
 import { planningKeyword, isSeoKeywordWork } from "./seo-keyword-scope";
 import { userCancelled } from "./flatkey-target";
+import { toolNeedsResearch } from "../../scripts/lib/flatkey-tool-day.cjs";
+import { executionMap } from "../../scripts/lib/flatkey-weekly.cjs";
+import { loopLabels } from "./loop-labels";
 import { groupApprovalPages, pendingTaskApproval } from "./seo-approval-display";
 import { dateInListRange, listDateRange, seoToday, validRange, type ListDatePreset } from "./seo-date-range";
 import { GROWTH_COUNTRIES, GROWTH_LANGUAGES } from "./seo-growth-markets";
@@ -42,6 +45,7 @@ export const workTaskStatusOptions = [
   { value: "active", label: "未验收" },
   { value: "all", label: "全部状态" },
   { value: "scheduled", label: "排期" },
+  { value: "research", label: loopLabels.research },
   { value: "accepted", label: "进行中" },
   { value: "review", label: "待审核" },
   { value: "rejected", label: "已拒绝" },
@@ -88,7 +92,7 @@ export function parseWorkflowWorkPageQuery(params: URLSearchParams) {
 
 // Original task-list rules run against the canonical snapshot. Their output is
 // presentation data and is never an input to an approval or write transaction.
-export function workTaskStatus(task: WorkflowTask, data?: Pick<WorkflowSnapshot, "approvals" | "publications" | "workWeek"> | null) {
+export function workTaskStatus(task: WorkflowTask, data?: Pick<WorkflowSnapshot, "approvals" | "publications" | "workWeek" | "flatkeyWeeks"> | null) {
   if (userCancelled(task)) {
     const completed = ["verified", "observing"].includes(task.status) || data?.publications.some(row =>
       row.siteDomain === task.siteDomain && row.taskId === task.id && row.contentVersion === task.contentVersion &&
@@ -111,6 +115,8 @@ export function workTaskStatus(task: WorkflowTask, data?: Pick<WorkflowSnapshot,
   const publication = data?.publications.find(row => row.taskId === task.id && row.contentVersion === task.contentVersion && row.status === "verified"
     && !["translation", "backfill_translation"].includes(row.kind));
   if (publication) return "completed";
+  if (task.kind==="landing" && ["planned","ready","researching"].includes(task.status) &&
+      toolNeedsResearch(task,data?.flatkeyWeeks && executionMap(data.flatkeyWeeks).get(task.id))) return "research";
   return workflowTaskHasProgress(task) ? "accepted" : "scheduled";
 }
 
@@ -165,7 +171,7 @@ export function workflowWorkPage(snapshot: WorkflowSnapshot, filter: NonNullable
   const signalMatches = new Set(snapshot.tasks.filter(task => task.loopWork?.signals.some(s =>
     [s.title,s.kind,s.reason,s.next,s.taskId].some(v => v?.toLowerCase().includes(filter.query.toLowerCase())))).map(t=>t.id));
   const scoped = list.tasks.filter(task => (task.loopGroup || isContentWorkBoardTask(task))
-    && (!outOfScope.has(task.id) || task.displayStatus === "completed" || task.review || pendingRollback.has(task.id))
+    && (!outOfScope.has(task.id) || task.displayStatus === "research" || task.displayStatus === "completed" || task.review || pendingRollback.has(task.id))
     && (filter.site === "all" || task.siteDomain === filter.site)
     && (filter.country === "all" || task.country === filter.country) && (filter.language === "all" || task.language === filter.language)
     && (filter.business === "all" || task.business === filter.business));

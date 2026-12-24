@@ -2,6 +2,7 @@ import {editorialLabels as copy} from "./editorial-labels";
 import {blogReadbackSchema} from "./blog-readback";
 import {weeklyAssignments} from "./overview-progress";
 import {executionMap,managed} from "../../scripts/lib/flatkey-weekly.cjs";
+import {toolNeedsResearch} from "../../scripts/lib/flatkey-tool-day.cjs";
 import {pendingNewPage,userCancelled} from "./flatkey-target";
 import {createHash} from "node:crypto";
 import type { KeywordDay } from "../../scripts/lib/keyword-day.cjs";
@@ -307,8 +308,7 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
       // Preserve the original tool reservation, but do not promote it using
       // the page locale or a different task's language for the same phrase.
       const tool=slot?.kind==="tool" && t.kind==="landing";
-      const needsResearch=tool && (slot.country!==t.country || slot.language!==t.language ||
-        !explicitLanguage(t.wordLanguage) || t.wordLanguage.split(/[-_]/)[0]!==t.language?.split(/[-_]/)[0]);
+      const needsResearch=tool && toolNeedsResearch(t,slot);
       entry.evidence.push({...scheduled,status:needsResearch?"research":t.status,rewrite:refresh,
         ...(tool?{tool:true}:{}),version:t.contentVersion||undefined});
       plans.weeks.add(scheduled.week!);
