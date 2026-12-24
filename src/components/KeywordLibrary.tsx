@@ -2,6 +2,7 @@
 import {useCallback, useEffect, useState} from "react";
 import {useSearchParams} from "next/navigation";
 import {ResearchTaskLink} from "./ResearchTaskLink";
+import {competitorQuery} from "@/lib/competitor-view";
 import {ArrowUpRight, CalendarDays, SlidersHorizontal, ChevronLeft, ChevronRight, CircleHelp, Filter, Search, Sparkles, TrendingUp, X} from "lucide-react";
 import {useSeoRead} from "./useSeoAnalytics";
 import type {LibraryPage} from "@/lib/keyword-library-view";
@@ -140,7 +141,7 @@ function Delivery({r}:{r:Raw}){
   const state={planned:"已排期",review:loopLabels.needsReview,working:loopLabels.inProgress,
     research:loopLabels.research,blocked:loopLabels.waiting};
   return <><span className={s.status} data-stage={r.stage}>
-    {r.stage==="cancelled"?"用户已取消":r.delivery==="published"?"已上线":r.delivery==="reviewed"?"审核通过":r.delivery==="draft"?"草稿待审":state[r.progress]}
+    {r.stage==="cancelled"?"用户已取消":r.stage==="research"?loopLabels.research:r.stage==="deferred"&&r.delivery!=="published"?"GPU · 暂缓":r.delivery==="published"?"已上线":r.delivery==="reviewed"?"审核通过":r.delivery==="draft"?"草稿待审":state[r.progress]}
   </span>{r.plannedDate&&<small>{r.plannedDate}</small>}</>;
 }
 function RawTable({rows,open,research,primary}:{rows:Raw[];open:(id:string)=>void;research:boolean;primary:boolean}){
@@ -226,7 +227,8 @@ function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Chan
     {!!r.evidence.length&&(data.collection==="assigned"||data.collection==="overdue")&&<div className={s.byline}><Delivery r={r}/></div>}
     <div className={s.termActions}>
       <button className={s.textLink} onClick={()=>change({...reset,mode:"research",scope:"all",q:r.text,exact:"1"})}>跨市场搜索同一原词 <ChevronRight size={13}/></button>
-      <Link href={"/competitors?"+new URLSearchParams({site:data.site,country:r.country,q:r.text})}>{loopLabels.competitors} ↗</Link>
+      <Link href={"/competitors?"+competitorQuery({site:data.site,country:r.country,q:r.text,
+        planWeek:r.planRecord?.week||week,record:r.planRecord?.id})}>{loopLabels.competitors} ↗</Link>
       {r.planRecord&&<Link prefetch={false} href={planHref(r.planRecord.week,{stage:"all",record:r.planRecord.id})}>{loopLabels.plan} ↗</Link>}
     </div>
     <KeywordPerformance r={r} data={data}/>
@@ -245,7 +247,9 @@ function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Chan
     </section>)}
     <p>页面数据只用于核对落点，不能与站点数据相加。锚点保留在明细里。</p>
     <h3>计划与交付</h3>
-    {[...new Set(r.evidence.map(item=>({assignment:"已指派",plan:"已纳入周计划",inventory:"已核实线上页面",publication:"已验收发布",history:"历史发布记录",review:"审核通过"})[item.basis]))].map(label=><p key={label}>{label}</p>)}
+    {[...new Set(r.evidence.map(item=>item.basis==="history"&&item.originalWeek?
+      item.deferred?"GPU · 暂缓":loopLabels.expired:item.status==="research"?loopLabels.research:
+      ({assignment:"已指派",plan:"已纳入周计划",inventory:"已核实线上页面",publication:"已验收发布",history:"历史发布记录",review:"审核通过"})[item.basis]))].map(label=><p key={label}>{label}</p>)}
     {!r.boundPages.length&&<p>尚未绑定目标页。</p>}
     {r.boundPages.map((u,i)=><div key={i}>{!u.planned&&<small>目标页 </small>}<PageLink item={u}/></div>)}
     {!!r.related.length&&<details className={s.binding}><summary>词库中另有 {r.related.length} 个相关网址</summary>
@@ -290,7 +294,8 @@ function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Chan
 function Rules({data}:{data:Result}){
   return <div className={s.more}>
     <h2>制作状态</h2>
-    <p>待处理只计所选周已排期、尚未完成的关键词。已制作包含各周已上线的内容和独立审核通过的稿件。每个国家的同一原词只计一次，已有成果的词归入已制作。切换周次只改变待处理范围。</p>
+    <p>待处理只计所选周已排期、尚未完成的关键词。已制作包含各周已上线的内容和独立审核通过的稿件。每个国家的同一原词只计一次。</p>
+    <p>{loopLabels.historyNote}</p>
     {data.site==="flatkey.ai"&&<><h3>外链进度</h3>
     <p>按国家、原词和目标网址精确关联。同词其他页的记录单列，投稿或收到回复后仍需验收才计入已上线。数字代表外链条数，筛选框里的数字代表关键词数。一个词可以同时有多种外链状态。自动回复与对方直接回复分开统计。</p></>}
     <h3>怎样判断热门</h3>
@@ -409,9 +414,9 @@ function Body({initial,week}:{initial:string;week:string}){
           {!research&&<DirectorySelect label="词库目录" value={p.get("collection")||"assigned"}
             options={Object.entries(collections).filter(([v])=>!(primary&&v==="global")&&site&&libraryDirectory(v).includes(site)).map(([value,label])=>({value,label}))}
             onChange={value=>change({...reset,collection:value==="assigned"?"":value})}/>}
-          {research?<Link prefetch={false} href={primary?"/library":"/library?site="+site}>返回总词库</Link>:assigned&&data&&<DirectorySelect className={s.weekPicker} label="选择计划周" icon={<CalendarDays size={16}/>}
-            value={data.planWeek} onChange={planWeek=>change({planWeek,stage:"pending"})}
-            options={data.weeks.map(({start,end,pending})=>({value:start,label:(start===data.currentWeek?"当前周 · "+shortDate(start,end):start.slice(0,4)+"."+shortDate(start,end))+" · 待处理 "+pending}))}/>}
+          {research?<Link prefetch={false} href={"/library?"+new URLSearchParams({site:site||"flatkey.ai",...(week?{planWeek:week}:{})})}>返回总词库</Link>:data&&(assigned||data.collection==="overdue")&&<DirectorySelect className={s.weekPicker} label="选择计划周" icon={<CalendarDays size={16}/>}
+            value={data.planWeek} onChange={planWeek=>change({planWeek,stage:!assigned?"":data.stage==="research"?"research":"pending"})}
+            options={data.weeks.map(({start,end,pending})=>({value:start,label:(start===data.currentWeek?"当前周 · "+shortDate(start,end):start.slice(0,4)+"."+shortDate(start,end))+(assigned?" · 待处理 "+pending:"")}))}/>}
           <div className={s.actions}>
           <button onClick={()=>setDialog("rules")} disabled={!data}><CircleHelp size={15}/>数据口径</button></div></div>
       </header>
@@ -426,8 +431,8 @@ function Body({initial,week}:{initial:string;week:string}){
             {!research&&<aside className={s.side} aria-label="词库目录"><Directory data={data} p={p} change={change}/></aside>}
             <section className={s.panel} aria-busy={waiting}>
               {!research&&<>
-              {assigned&&<StageTabs label="制作状态" choices={{all:"全部",pending:"待处理",made:"已制作"}}
-                counts={data.stageCounts} active={data.stage==="pending"||data.stage==="made"?data.stage:"all"}
+              {assigned&&<StageTabs label="制作状态" choices={{all:"全部",pending:"待处理",research:loopLabels.research,made:"已制作"}}
+                counts={{...data.stageCounts,research:data.stageCounts.research??0}} active={data.stage==="pending"||data.stage==="research"||data.stage==="made"?data.stage:"all"}
                 change={stage=>change({stage})}/>}
               <div className={s.toolsRow}>
                 <div className={s.crumbs}>
@@ -496,7 +501,7 @@ function Body({initial,week}:{initial:string;week:string}){
 function queryString(value:URLSearchParams){
   const out=new URLSearchParams();
   const research=value.get("mode")==="research"&&value.get("exact")==="1"&&!!value.get("q");
-  for(const k of research?["site","q","exact","country","entry","page"]:queryKeys)if(value.get(k))out.set(k,value.get(k)!);
+  for(const k of research?["site","q","exact","country","entry","page","planWeek"]:queryKeys)if(value.get(k))out.set(k,value.get(k)!);
   out.set("mode",research?"research":"active");
   if(out.get("collection")==="global"&&librarySite(out.get("site"))==="flatkey.ai")out.set("collection","observed");
   if(!["candidates","overdue","history","observed","global"].includes(out.get("collection")||""))out.delete("collection");
@@ -507,7 +512,7 @@ function queryString(value:URLSearchParams){
     out.delete("links");out.delete("channel");out.set("scope","all");
   }
   if(!out.has("scope"))out.set("scope","all");
-  if(!["pending","made"].includes(out.get("stage")||""))out.set("stage","all");
+  if(!["pending","made","research"].includes(out.get("stage")||""))out.set("stage","all");
   if(["recorded","discovered"].includes(out.get("filter")||""))out.delete("filter");
   return out.toString();
 }

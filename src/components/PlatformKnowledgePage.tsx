@@ -6,7 +6,9 @@ import { useSeoRead } from "./useSeoAnalytics";
 import { lifecycleLists } from "@/lib/retirement-view";
 import { SeoAnchor } from "./SeoAnchor";
 import { brandTerms } from "@/lib/brand-terms";
-import { competitorDirectory, matchingCompetitors } from "@/lib/competitor-view";
+import { competitorDirectory, competitorLinks, competitorQuery, competitorResearch, matchingCompetitors } from "@/lib/competitor-view";
+import { libraryDirectory, librarySites } from "@/lib/keyword-library-sites";
+import { ResearchTaskLink } from "./ResearchTaskLink";
 import Link from "@/components/AppLink";
 import { PageHeader } from "./PageHeader";
 import { UiSelect } from "./UiSelect";
@@ -29,7 +31,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 function Metrics({ data, items }: { data: Row; items: [string, string][] }) {
   return <div className={s.metrics}>{items.map(([label, key]) => <div className={s.metric} key={key}><b>{number(data[key])}</b><span>{label}</span></div>)}</div>;
 }
-type Context = { site: string; country: string; q: string; tab: string; planWeek?: string };
+type Context = { site: string; country: string; q: string; tab: string; planWeek?: string; record?: string };
 const flatkey = "flatkey.ai";
 
 function External({ url, children }: { url: unknown; children?: ReactNode }) {
@@ -114,21 +116,53 @@ function WorkflowEvidence({ data }: {data: PlatformPanel}) {
 }
 
 export function Competitors({ data, initial, update }: { data: PlatformPanel; initial: Context; update?:(v:Partial<Context>)=>void }) {
-  const { peers, countries } = useMemo(() => competitorDirectory(data), [data]);
-  const [q, setQ] = useState(initial.q);
-  const [country, setCountry] = useState(initial.country);
+  const [scope,setScope]=useState(initial);
+  const sites=libraryDirectory(null);
+  const scoped=data.kind==="competitors" || rows(data.research).some(m=>sites.some(site=>m.siteDomain===site));
+  const site=scoped?scope.site:"";
+  const {q,country}=scope;
+  const { peers, countries } = useMemo(() => competitorDirectory(data,site), [data,site]);
+  const research=useMemo(()=>competitorResearch(data,scope),[data,scope]);
+  const links=competitorLinks({...scope,site},!!scope.record || research.some(r=>r.query===q));
+  function change(next:Partial<Context>) {
+    const changed={...scope,...next,record:""};
+    setScope(changed);
+    update?.(changed);
+  }
   const visible = matchingCompetitors(peers, q, country);
   const samples = visible.reduce((count, peer) => count + peer.samples.size, 0);
   return <div className={s.stack}>
+    {scoped && <div className={s.tabs}>{["",...sites].map(domain=>
+      <button type="button" key={domain} className={site===domain?s.tabActive:s.tab} aria-pressed={site===domain}
+        onClick={()=>change({site:domain,q:"",country:""})}>{domain?librarySites[domain as keyof typeof librarySites]:labels.all}</button>)}</div>}
     <Metrics data={{sites:visible.length, samples}} items={[["竞品站点", "sites"], ["公开样本页", "samples"]]}/>
     <Card title="竞品公开样本">
       <div className={s.toolbar}>
         <input type="search" aria-label="搜索竞品" placeholder="竞品名称、域名、标题或关键词" value={q}
-          onChange={e => { setQ(e.target.value); update?.({q:e.target.value}); }}/>
-        <UiSelect aria-label="关键词市场" value={country} onChange={country=>{setCountry(country);update?.({country});}}
+          onChange={e => change({q:e.target.value})}/>
+        <UiSelect aria-label="关键词市场" value={country} onChange={country=>change({country})}
           options={[{value:"",label:"所有国家"}, ...[...new Set([...countries,country])].filter(Boolean).map(name=>({value:name,label:name}))]}/>
-        <button onClick={() => {setQ("");setCountry("");update?.({q:"",country:""});}}>重置</button>
+        <button onClick={() => change({q:"",country:""})}>重置</button>
       </div>
+      {links.library && <div className={s.chips}>
+        <Link href={links.library} prefetch={false}>总词库</Link>
+        {links.topics && <Link href={links.topics} prefetch={false}>查看 TopicMap</Link>}
+        {links.plan && <Link href={links.plan} prefetch={false}>{labels.plan}</Link>}
+        {links.backlinks && <Link href={links.backlinks} prefetch={false}>外链库</Link>}
+      </div>}
+      {!!research.length && <details className={s.details}>
+        <summary>{labels.query} · {number(research.length)}</summary>
+        <Records key={JSON.stringify([site,country,q])} list={research} render={(item,i)=>{
+          const query=value(item.query,""), country=value(item.country,"");
+          const href=competitorLinks({site,q:query,country,planWeek:scope.planWeek}).library;
+          return <div key={i} className={s.sample}>
+            <div className={s.chips}>{href&&<Link dir="auto" href={href} prefetch={false}>{query}</Link>}
+              <span>{country} · {value(item.language,"语种待核")}</span></div>
+            {item.page?<External url={item.page}/>:<span>{labels.destination} · {labels.gap}</span>}
+            {item.task?<ResearchTaskLink id={value(item.task)}/>:null}
+          </div>;
+        }}/>
+      </details>}
       {!visible.length && <p className={s.empty}>当前条件下没有匹配的竞品。</p>}
       <div className={s.competitorGrid}>{visible.map(peer => {
         const pages = [...peer.samples.values()];
@@ -492,7 +526,7 @@ export function Knowledge({ data, initial, update }: {data: PlatformPanel; initi
   const fields = {who:"面向谁", where:"市场", doWhat:"用户任务", how:"实现方式", why:"选择理由"};
   return <div className={s.stack}>
     {tab!=="rules" ? <>
-      <SiteTabs sites={brands} site={site} change={site=>{choose(site);update?.({site,q:"",country:""});}}/>
+      <SiteTabs sites={brands} site={site} change={site=>{choose(site);update?.({site,q:"",country:"",record:""});}}/>
       <BrandTerms site={site} data={data}/>
       {site===flatkey && <Card title="已核品牌事实"><div className={s.factGrid}>{rows(brand.facts).map(fact=>
         <article key={value(fact.id)} className={s.fact}>
@@ -503,8 +537,8 @@ export function Knowledge({ data, initial, update }: {data: PlatformPanel; initi
         <div className={s.pmfGrid}>{Object.entries(fields).map(([id,name])=>
           <div key={id}><span>{name}</span><p>{strings(pmf[id]).join(" · ") || value(pmf[id],"待核")}</p></div>)}</div>
         <div className={s.chips}>
-          <Link href={"/library?site="+encodeURIComponent(site)}>查看 TopicMap</Link> ·
-          <Link href="/knowledge?tab=competitors">竞品分析</Link>
+          <Link href={competitorLinks({...initial,site,q:"",country:""}).topics||"/library?site="+encodeURIComponent(site)}>查看 TopicMap</Link> ·
+          <Link href={"/knowledge?tab=competitors&"+competitorQuery({...initial,site,q:initial.q||"",country:initial.country||""})}>竞品分析</Link>
         </div>
         <p className={s.note}>来源 · {value(pmf.source,site===flatkey?"品牌资料与官网目录":"待核")}</p>
         {rows(selected?.sources).map((src,i)=><details key={i} className={s.details}>
@@ -674,7 +708,13 @@ export function Retirements({data, initialTab}: {data: PlatformPanel; initialTab
 
 export function PlatformKnowledgePage({ kind, initial }: { kind: PlatformKind; initial: Context }) {
   const [context,setContext] = useState(initial);
-  const update = (next:Partial<Context>)=>setContext(prev=>({...prev,...next}));
+  const update = (next:Partial<Context>)=>{
+    const scope={...context,...next};
+    setContext(scope);
+    const params=competitorQuery(scope);
+    params.set("tab",tab);
+    window.history.replaceState(null,"","/knowledge?"+params);
+  };
   const retirement = kind==="retirements";
   const tab = kind==="competitors" ? "competitors" : ["daily","competitors","rules"].includes(context.tab) ? context.tab : "brand";
   const daily = !retirement && tab==="daily";
@@ -691,8 +731,8 @@ export function PlatformKnowledgePage({ kind, initial }: { kind: PlatformKind; i
       </header>
       {!retirement && <nav className={s.sections} aria-label="SEO 研究与运营">
         {Object.entries({brand:"品牌知识库",competitors:"竞品分析",rules:"数据与规范",daily:"每日 SEO 事项"}).map(([id,label])=>{
-          const params=new URLSearchParams({tab:id});
-          for(const key of ["site","country","q","planWeek"] as const) if(context[key] && !(id==="competitors" && key==="site"))params.set(key,context[key]);
+          const params=competitorQuery(context);
+          params.set("tab",id);
           return <Link key={id} href={"/knowledge?"+params} aria-current={tab===id?"page":undefined}>{label}</Link>;
         })}
       </nav>}

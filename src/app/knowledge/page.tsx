@@ -7,6 +7,6 @@ export default async function Page({ searchParams }: {
 }) {
   const params = await searchParams;
   const field = (key: string) => typeof params[key] === "string" ? params[key] : "";
-  const initial = { site: field("site"), country: field("country"), q: field("q"), tab: field("tab"), planWeek: field("planWeek") };
+  const initial = { site: field("site"), country: field("country"), q: field("q"), tab: field("tab"), planWeek: field("planWeek"), record: field("record") };
   return <PlatformKnowledgePage key={JSON.stringify(initial)} kind="knowledge" initial={initial} />;
 }

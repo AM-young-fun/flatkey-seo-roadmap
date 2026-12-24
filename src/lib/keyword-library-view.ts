@@ -39,7 +39,7 @@ export function readFilters(params: URLSearchParams) {
   return {
     path, exact:params.get("exact")==="1", scope:fixed(params.get("scope"),["priority","all","history"]), search:(params.get("q")||"").slice(0,500),
     status:fixed(params.get("filter"),["all",...statusKeys]) as "all" | Filter, language:params.get("lang")?.slice(0,24)||"",
-    stage:fixed(params.get("stage"),["all","recorded","pending","made","discovered"]) as "all" | "recorded" | Stage,
+    stage:fixed(params.get("stage"),["all","recorded","pending","made","research","discovered"]) as "all" | "recorded" | Stage,
     page:Math.max(1, Math.floor(Number(params.get("page"))) || 1),
     view:fixed(params.get("group"),["terms",...dimensionKeys]) as "terms" | Dimension,
     sort:fixed(params.get("sort"),["impressions","clicks","position","growth","heat","ctr","priority"]),
@@ -181,7 +181,8 @@ function destinations(t: Term, rows: DirectoryRow[]) {
 // A suggestion is backed by an observed query in the same site, market,
 // topic and intent. Never copy its metrics into the candidate or assign a slot.
 function researchCandidates(data:Library, now:Date) {
-  const candidates=data.terms.filter(t=>t.stage!=="cancelled" && t.source?.catalog && !t.source.evidence.length || progress(t)==="research");
+  const candidates=data.terms.filter(t=>t.stage!=="cancelled" &&
+    (t.source?.catalog && !t.source.evidence.length || progress(t)==="research"));
   const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"}).format(now);
   if (!data.end || data.end<shiftDay(today,-3) || data.end>=today || data.missing.length) return candidates;
   const strongest=new Map<string,NonNullable<Term["priority"]>>();
@@ -199,8 +200,18 @@ function researchCandidates(data:Library, now:Date) {
   return candidates.map(t=>({...t,priority:t.conflict?undefined:strongest.get(key(t))}));
 }
 
-function overdue(terms:Term[],currentWeek:string) {
-  return terms.flatMap(term=>{
+function overdue(terms:Term[],currentWeek:string,planWeek:string) {
+  return terms.flatMap((term):Term[]=>{
+    const src=term.source;
+    const held=src?.evidence.filter(p=>p.originalWeek===planWeek&&p.deferred&&!p.marker?.expired);
+    if(src&&held?.length){
+      const first=held[0],termIds=new Set(held.map(p=>p.taskId));
+      const bindings=new Map([...src.bindings].filter(([,b])=>held.some(p=>p.taskId===b.taskId&&p.url===b.url)));
+      return [{...term,stage:"deferred",delivery:held.some(p=>p.basis==="publication")?"published":"none",
+        plannedDate:first.date,marker:first.marker,planRecord:{week:planWeek,id:first.taskId},
+        source:{...src,termIds,bindings,evidence:held,planned:new Set(),pendingPages:new Set(),
+          delivered:new Set(held.filter(p=>p.basis==="publication").map(p=>p.url))}}];
+    }
     const last=term.source?.evidence.flatMap(e=>e.week?[e.week]:[]).sort().at(-1);
     if (!last || last>=currentWeek) return [];
     const original=activeTerm(term,last);
@@ -235,48 +246,71 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
     requested>="2000-01-01" && requested<=shiftDay(currentWeek,730) ? requested : currentWeek;
   const choices=new Map([...data.planWeeks,currentWeek,planWeek].map(d=>[d,0]));
   const inScope=(r:Term)=>data.site!=="flatkey.ai" || f.scope==="all" || markets.includes(r.country)===(f.scope==="priority");
+  const channel=active && data.site==="flatkey.ai" && params.get("channel");
+  const inChannel=(t:Term)=>!channel||t.marker?.channel===channel;
+  const inSearch=(t:Term)=>f.exact && f.search ? t.text===f.search : !query || matches(t,query);
+  const inPath=(t:Term)=>dimensionKeys.every(key=>!f.path[key] || f.path[key]===t[key]);
+  const statesFor=(t:Term)=>{
+    const all=matchesFor(t), rows=attributed(t,all);
+    const states=new Set<string>(["all",rows.length?"any":"none",...rows.map(linkStage)]);
+    if(rows.length<all.length)states.add("other");
+    return states;
+  };
+  const included=(t:Term)=>inScope(t)&&inChannel(t)&&inSearch(t)&&inPath(t)&&
+    (!f.language || f.language===(t.language||"?"))&&(f.status==="all" || flags(t)[f.status])&&
+    (linkFilter==="all" || statesFor(t).has(linkFilter));
   const activeRows:Term[]=[];
+  // The week selector and the pending tab must apply the same projection.
+  // A published page may have a distinct, later rewrite or research order.
+  // Count the keyword once in All while retaining its original proof in Made.
+  const totals={all:0,pending:0,made:0,discovered:0,research:0};
   if(active)for(const term of data.terms) {
     if(!term.source?.evidence.length)continue;
     const projected=activeTerm(term,planWeek);
-    if(projected)activeRows.push(projected);
-    if(projected?.stage==="made" || !inScope(term))continue;
+    const made=projected&&projected.stage!=="made"?activeTerm(term,""):projected;
+    const complete=made?.stage==="made"&&included(made);
+    const match=projected&&included(projected);
+    if(complete)totals.made++;
+    if(match||complete)totals.all++;
+    if(match&&projected.stage==="pending")totals.pending++;
+    if(match&&projected.stage==="research")totals.research++;
+    const row=made && (f.stage==="made" || f.stage==="all"&&!match&&complete)?made:projected;
+    if(row)activeRows.push(row);
     const planned=new Set(term.source.evidence.flatMap(p=>p.week?[p.week]:[]));
-    for(const week of planned)choices.set(week,(choices.get(week)||0)+1);
+    for(const week of planned){
+      const other=week===planWeek?projected:activeTerm(term,week);
+      if(other?.stage==="pending"&&included(other))choices.set(week,(choices.get(week)||0)+1);
+    }
   }
-  const weeks=active?[...choices.keys()].sort().map(start=>({start,end:shiftDay(start,6),pending:choices.get(start)!})):[];
+  const weeks=active || collection==="overdue"?[...choices.keys()].sort().map(start=>({start,end:shiftDay(start,6),pending:choices.get(start)!})):[];
   // Research-only catalog entries and raw search evidence remain available
   // without making either a weekly assignment. Preserve exact research links.
   const universe=active ? activeRows : collection==="observed" || collection==="global"
     ? data.terms.filter(t=>t.pages.size || t.stats || t.weeks.some(Boolean))
     : collection==="candidates"
     ? researchCandidates(data,now)
-    : collection==="overdue" ? overdue(data.terms,currentWeek)
+    : collection==="overdue" ? overdue(data.terms,currentWeek,planWeek)
     : collection==="history"
       ? data.terms.filter(t=>!t.recorded || t.source?.evidence.some(e=>e.basis==="history" || e.week && e.week<currentWeek)
         || t.source?.bindings.size && !t.source.evidence.length)
       : data.terms;
-  const channel=active && data.site==="flatkey.ai" && params.get("channel");
-  const scoped=universe.filter(t=>inScope(t)&&(!channel||t.marker?.channel===channel));
+  const scoped=universe.filter(t=>inScope(t)&&inChannel(t));
   const langCounts = new Map<string,number>();
   const searched = scoped.filter(r=>{
-    if (f.exact && f.search ? r.text!==f.search : query && !matches(r,query)) return false;
+    if (!inSearch(r)) return false;
     const lang=r.language||"?";
     langCounts.set(lang,(langCounts.get(lang)||0)+1);
     return !f.language || f.language===lang;
   });
   const atStage=(t:Term)=>f.stage==="all" || (f.stage==="recorded" ? t.recorded : t.stage===f.stage);
-  const inPath=(t:Term)=>dimensionKeys.every(key=>!f.path[key] || f.path[key]===t[key]);
   // Count unique terms, not placements. A term may have more than one status.
   const terms=links?searched.filter(t=>{
-    const all=matchesFor(t), rows=attributed(t,all);
-    const states=new Set<string>(["all",rows.length?"any":"none",...rows.map(linkStage)]);
-    if(rows.length<all.length)states.add("other");
+    const states=statesFor(t);
     if(inPath(t)&&atStage(t)&&(f.status==="all"||flags(t)[f.status]))
       for(const state of states)linkCounts[state]++;
     return states.has(linkFilter);
   }):searched;
-  const stageCounts:{all:number;pending:number;made:number;discovered:number;cancelled?:number}={all:0,pending:0,made:0,discovered:0};
+  const stageCounts:{all:number;pending:number;made:number;discovered:number;cancelled?:number;research?:number;deferred?:number}={all:0,pending:0,made:0,discovered:0};
   const counts = Object.fromEntries(statusKeys.map(k=>[k,0])) as Record<Filter,number>;
   let selected=0;
   const filtered=terms.filter(t=>{
@@ -289,6 +323,12 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
     for (const key of statusKeys) if (fs[key]) counts[key]++;
     return match;
   });
+  if(active){
+    stageCounts.all=totals.all;
+    stageCounts.pending=totals.pending;
+    stageCounts.made=totals.made;
+    if(totals.research)stageCounts.research=totals.research;
+  }
   const hot = filtered.filter(hasHeat).sort((a,b)=>Number(b.signals.growth)-Number(a.signals.growth)
     || Number(b.signals.hot)-Number(a.signals.hot) || order("growth")(a,b));
   const preview=hot.length ? [hot[0], hot.find(t=>t.text!==hot[0].text) || hot[1]].filter(Boolean) : [];
