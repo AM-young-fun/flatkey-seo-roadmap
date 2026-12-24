@@ -17,7 +17,7 @@ export type RankingTimeline = {
 
 export function priorPeriods(latest: string) {
   const keys: string[] = [];
-  for (let date = shiftDay(latest, -14); date >= "2026-10-20" && keys.length < 11; date = shiftDay(date, -14))
+  for (let date = shiftDay(latest, -14); date >= "2026-11-03" && keys.length < 11; date = shiftDay(date, -14))
     keys.unshift(date);
   return keys;
 }

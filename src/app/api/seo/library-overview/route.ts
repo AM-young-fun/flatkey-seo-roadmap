@@ -10,12 +10,14 @@ import { WorkflowError } from "@/lib/seo-workflow-state";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
 import { searchRows } from "@/lib/weekly-board";
 import { analyticsObservationSchema, scopedAnalytics } from "@/lib/seo-analytics";
-import { shiftDay, type DateRange } from "@/lib/seo-date-range";
+import { loadOverviewConversions } from "@/lib/services/overview-conversions";
+import { loadOverviewLandingPages, loadOverviewPageMetrics } from "@/lib/services/overview-landing-pages";
+import { latestClosedLa7DayRange, previousRange, shiftDay, validRange, type DateRange } from "@/lib/seo-date-range";
 import {
   TRAFFIC_SUMMARY_KIND, TRAFFIC_SUMMARY_PERIOD, trafficSummaryDaySchema,
   trafficSummaryPeriodKind, trafficSummaryPeriodSchema,
 } from "@/lib/seo-traffic-summary";
-import { buildOverview, emptyDay, overviewPeriod, type Evidence, type OverviewPeriod } from "@/lib/library-overview";
+import { buildOverview, emptyDay, overviewPeriod, rollingTraffic, type Evidence, type OverviewPeriod } from "@/lib/library-overview";
 
 import {channel, current} from "../../../../../scripts/lib/flatkey-signals.cjs";
 export const dynamic = "force-dynamic";
@@ -56,8 +58,7 @@ async function readTraffic(range: DateRange, local: boolean, source: Evidence) {
     const date = row.date;
     if (row.kind.startsWith(TRAFFIC_SUMMARY_PERIOD + ":")) {
       const result = trafficSummaryPeriodSchema.safeParse(row.payload);
-      if (result.success && result.data.end === date && trafficSummaryPeriodKind(result.data) === row.kind &&
-        result.data.totalSessions && result.data.organicSessions && result.data.totalRegistrations && result.data.organicRegistrations)
+      if (result.success && result.data.end === date && trafficSummaryPeriodKind(result.data) === row.kind)
         source.periods.push(result.data);
       continue;
     }
@@ -96,13 +97,25 @@ export async function GET(request: Request) {
     if (actor !== "human" || process.env.NODE_ENV === "development" && !localPreview)
       throw new WorkflowError("human_required", "请使用网页登录。", 403);
     const params = new URL(request.url).searchParams;
+    const latestClosed = latestClosedLa7DayRange().end;
+    if (params.has("rankEnd")) {
+      const end = params.get("rankEnd")!;
+      if ([...params].length !== 1 || !validRange({start:end,end}) || end > latestClosed || end < "2026-11-01")
+        throw new WorkflowError("invalid_date", "请选择已结束的洛杉矶日期。", 400);
+      const range = {start:shiftDay(end,-6),end};
+      const [metrics, conversions] = await Promise.all([
+        loadOverviewPageMetrics(localPreview, range), loadOverviewConversions(localPreview, range),
+      ]);
+      return Response.json({metrics, paths: conversions?.paths ?? []}, {headers:workflowHeaders});
+    }
     let window: OverviewPeriod;
     try {
       if (params.getAll("planWeek").length > 1) throw Error("duplicate_week");
       window = overviewPeriod(params.get("planWeek"));
     } catch { throw new WorkflowError("invalid_week", "请选择有效的周五日期。", 400); }
     const range = { start: shiftDay(window.start, -7), end: window.end < window.closed ? window.end : window.closed };
-    const trafficRange = window.start === window.current ? { ...range, start: shiftDay(window.start, -14) } : range;
+    const live = window.start === window.current;
+    const trafficRange = live ? {start:shiftDay(latestClosed,-34),end:latestClosed} : range;
     const source: Evidence = { daily: new Map(), periods: [], positions: new Map() };
     const [traffic, workflow, registrations, evidence, retirements, backlinks] = await Promise.allSettled([
       window.start <= window.current && trafficRange.start <= trafficRange.end && readTraffic(trafficRange, localPreview, source),
@@ -134,6 +147,15 @@ export async function GET(request: Request) {
         countOpportunities(await weeklyBacklinks(localPreview),new Date(window.start+"T12:00:00+08:00"))) : null,
     ]);
     if(registrations.status==="fulfilled")source.acquisitions=registrations.value;
+    // The rolling range belongs only to Flatkey traffic, never the planning board or the six-site table.
+    const rolling = live ? rollingTraffic(source, latestClosed) : null;
+    const observed = rolling?.range ?? (!live && window.end <= latestClosed ? {start:window.start,end:window.end} : null);
+    const archive = workflow.status === "fulfilled" ? workflow.value.snapshot : undefined;
+    const [landingPages, conversions, priorConversions] = observed ? await Promise.all([
+      loadOverviewLandingPages(localPreview, observed, archive?.publications, archive?.historicalImports).catch(()=>null),
+      loadOverviewConversions(localPreview, observed).catch(()=>null),
+      loadOverviewConversions(localPreview, previousRange(observed)).catch(()=>null),
+    ]) : [null,null,null];
     const unavailable = [
       ...(traffic.status === "rejected" ? ["GA4 / GSC"] : []),
       ...(workflow.status === "rejected" ? ["周排期"] : []),
@@ -142,7 +164,8 @@ export async function GET(request: Request) {
       ...(evidence.status === "rejected" ? ["博客上线核对"] : []),
     ];
     return Response.json({
-      ...buildOverview(window, source), unavailable,
+      ...buildOverview(window, source), unavailable, latestClosed, rolling, landingPages, conversions,
+      priorConversions: priorConversions ? {...priorConversions,paths:[]} : null,
       published: workflow.status === "fulfilled" && window.start <= window.today ? workflow.value.published : null,
       editorial:workflow.status==="fulfilled"?workflow.value.editorial:undefined,
       progress:overviewProgress(window,workflow.status==="fulfilled"?workflow.value.snapshot:undefined,

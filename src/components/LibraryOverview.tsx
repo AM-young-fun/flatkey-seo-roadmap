@@ -7,7 +7,10 @@ import { ClusterSummary } from "./ClusterDashboard";
 import { ArrowRight } from "lucide-react";
 import { shiftDay, type DateRange } from "@/lib/seo-date-range";
 import type { Metric, OverviewReport } from "@/lib/library-overview";
-import { editorialLabels as copy } from "@/lib/editorial-labels";
+import { SeoAnchor } from "./SeoAnchor";
+import type { OverviewLandingPages } from "@/lib/services/overview-landing-pages";
+import type { OverviewConversions } from "@/lib/services/overview-conversions";
+import ot from "./OrganicTraffic.module.css";
 import { PageHeader } from "./PageHeader";
 import Link from "./AppLink";
 import s from "./LibraryOverview.module.css";
@@ -16,7 +19,7 @@ import {OverviewRankings} from "./OverviewRankings";
 import {planHref} from "./EditorialMarker";
 
 const labels = {
-  organicSessions: "自然搜索会话", totalSessions: "全部会话", organicRegistrations: "自然搜索注册",
+  organicSessions: "自然搜索会话", totalSessions: "全部会话", organicRegistrations: "首次来自自然搜索的注册人数",
   totalRegistrations: "全部注册", clicks: "GSC 点击", impressions: "GSC 展示",
 };
 const fmt = (n?: number | null) => n == null ? "—" : n.toLocaleString("zh-CN");
@@ -33,27 +36,28 @@ function Change({ value, base }: { value: number | null; base?: number | null })
 function Trend({ daily, metric }: { daily: OverviewReport["daily"]; metric: Metric }) {
   const [index, setIndex] = useState<number | null>(null);
   const all = daily.flatMap(d => [d.current[metric], d.previous[metric]]).filter(n => n !== null);
-  if (!all.length) return <p className={s.blank}>暂无统计记录</p>;
+  if (!all.length) return <p className={ot.emptyTrend}>暂无统计记录</p>;
   const interval = Math.max(1, Math.ceil(Math.max(...all) / 4));
   const y = (value: number) => 100 - value / interval * 25;
   const active = index ?? daily.reduce((latest, d, i) => d.current[metric] === null ? latest : i, -1);
-  const point = daily[active < 0 ? daily.length - 1 : active];
-  return <div className={s.chart} onMouseLeave={() => setIndex(null)}>
+  const point = daily[active] ?? daily[daily.length - 1];
+  const x = (i: number) => daily.length === 1 ? 50 : i * 100 / (daily.length - 1);
+  return <div className={s.chart + " " + ot.trend} onMouseLeave={() => setIndex(null)}>
     <div className={s.legend}>
       <span>本期 {md(point.date)} <b>{fmt(point.current[metric])}</b></span>
       <span>上期 {md(point.previousDate)} <b>{fmt(point.previous[metric])}</b></span>
     </div>
     <div className={s.plot}>
       {[0, 1, 2, 3, 4].map(i => <span key={i} className={s.gridline} style={{top: (4 - i) * 25 + "%"}}><span>{fmt(i * interval)}</span></span>)}
-      <svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         {(["previous", "current"] as const).map(key => <g key={key} className={s[key]}>
           {daily.map((d, i) => {
             const a = d[key][metric], b = daily[i + 1]?.[key][metric];
-            return a == null || b == null ? null : <line key={d.date} x1={100 * i} y1={y(a)} x2={100 * (i + 1)} y2={y(b)} vectorEffect="non-scaling-stroke" />;
+            return a == null || b == null ? null : <line key={d.date} x1={x(i)} y1={y(a)} x2={x(i + 1)} y2={y(b)} vectorEffect="non-scaling-stroke" />;
           })}
         </g>)}
       </svg>
-      {daily.map((d, i) => <button type="button" key={d.date} className={s.day} style={{left: i / 6 * 100 + "%"}}
+      {daily.map((d, i) => <button type="button" key={d.date} className={s.day} style={{left: x(i) + "%"}}
         onClick={() => setIndex(i)} onMouseEnter={() => setIndex(i)} onFocus={() => setIndex(i)} onBlur={() => setIndex(null)}
         aria-label={labels[metric] + " " + d.date + " " + fmt(d.current[metric]) + " 对比 " + d.previousDate + " " + fmt(d.previous[metric])}
         data-current={index === i}>
@@ -67,30 +71,104 @@ function Trend({ daily, metric }: { daily: OverviewReport["daily"]; metric: Metr
   </div>;
 }
 
+const pct = (n?: number | null) => n == null ? "—" : (n * 100).toFixed(2) + "%";
+const sameRange = (a: DateRange | undefined, b: DateRange) => a?.start === b.start && a.end === b.end;
+const amount = (n?: number | null) => n == null ? "—" : n.toLocaleString("zh-CN", {minimumFractionDigits:2,maximumFractionDigits:2});
+
+function Conversions({current,previous}:{current?: OverviewConversions|null; previous?: OverviewConversions|null}) {
+  const period = current?.organicPeriod;
+  const prior = previous?.organicPeriod;
+  const comparable = prior?.registrationEvent === period?.registrationEvent;
+  const orders = current?.transactions != null;
+  const metrics = [
+    ["自然搜索访客", period?.users, prior?.users, "count"],
+    ["注册人数", period?.registrations, comparable ? prior?.registrations : null, "count"],
+    ["注册率", period?.registrationRate, comparable ? prior?.registrationRate : null, "rate"],
+    ["付费人数", current?.payers, previous?.payers, "count"],
+    [orders ? "交易笔数" : "购买事件次数", orders ? current?.transactions : current?.purchases, orders ? previous?.transactions : previous?.purchases, "count"],
+    ["购买收入" + (current?.currency ? " · " + current.currency : ""), current?.revenue,
+      previous?.currency === current?.currency ? previous?.revenue : null, "money"],
+  ] as const;
+  return <div className={ot.section}>
+    <div className={s.heading}><h3>自然搜索带来的注册和付费</h3><span className={s.sub}>GA4 · 按会话来源统计</span></div>
+    <dl className={ot.metrics}>
+      {metrics.map(([label,value,last,kind])=><div key={label}>
+        <dt>{label}</dt>
+        <dd>{kind==="rate" ? pct(value) : kind==="money" ? amount(value) : fmt(value)}</dd>
+        {value!=null && last!=null && <dd className={ot.delta}>上期 {kind==="rate" ? pct(last) : kind==="money" ? amount(last) : fmt(last)}</dd>}
+      </div>)}
+    </dl>
+    <p className={ot.note}>注册率按本期注册人数除以自然搜索访客数计算，人数在整个期间去重。缺少数据时显示 —。</p>
+    {!period && current?.registrations!=null && <p className={ot.note}>含路由服务在内的业务域名共记录 {fmt(current.registrations)} 名自然搜索注册用户，入口域名的注册率待核实。</p>}
+  </div>;
+}
+
+function LandingPages({pages,conversions}:{pages:OverviewLandingPages;conversions?:OverviewConversions|null}) {
+  const [expanded,setExpanded]=useState(false);
+  const paths = new Map(conversions?.paths?.map(item=>[item.path,item]));
+  return <div className={ot.section}>
+    <div className={s.heading}>
+      <h3>自然搜索热门着陆页</h3>
+      {pages && <span className={s.sub}>{rangeText(pages.range)} · {pages.partial ? "仅有 "+pages.days+" 天数据" : "按会话数排序"}</span>}
+    </div>
+    {!pages?.items.length ? <p className={ot.note}>本期暂无可核实的着陆页数据。</p> : <>
+      <table className={ot.pages}>
+        <thead><tr><th scope="col">页面内容</th><th scope="col">自然会话</th><th scope="col">注册人数</th><th scope="col">注册率</th></tr></thead>
+        <tbody>{pages.items.slice(0,expanded ? undefined : 5).map(page=>{
+          const path=new URL(page.url).pathname;
+          const conversion=paths.get(path);
+          return <tr key={page.url}>
+            <th scope="row"><SeoAnchor href={page.url} target="_blank" rel="noopener noreferrer" title={page.title ?? page.url}>
+              <bdi>{page.title ?? page.topic ?? page.kind}</bdi>
+              <small>{page.title || page.topic ? page.kind+" · " : ""}{path} ↗</small>
+            </SeoAnchor></th>
+            <td>{fmt(page.sessions)}</td><td>{fmt(conversion?.registrations)}</td><td>{pct(conversion?.registrationRate)}</td>
+          </tr>;
+        })}</tbody>
+      </table>
+      {pages.items.length>5 && <button className={ot.expand} type="button" aria-expanded={expanded}
+        onClick={()=>setExpanded(!expanded)}>{expanded ? "收起" : "查看全部 "+pages.items.length+" 个页面"}</button>}
+      <p className={ot.note}>会话按官网着陆页统计。注册人数和注册率按 GA4 各入口域名的相同路径合并统计，无法归因到单个关键词。不同路径的注册人数可能重叠。</p>
+    </>}
+  </div>;
+}
+
 function Traffic({ data }: { data: OverviewReport }) {
   const p = data.window;
-  const { metrics, daily } = data.priorTraffic ?? data;
-  const range = data.priorTraffic?.range ?? p;
+  const currentWeek = p.start === p.current;
+  const report = currentWeek ? data.rolling : data;
   const cards: Metric[] = ["organicSessions", "totalSessions", "clicks", "impressions"];
-  const [metric, setMetric] = useState<Metric>(() => cards.find(key => daily.some(day => day.current[key] !== null)) ?? "organicSessions");
-  const end = p.closed < range.end ? p.closed : range.end;
-  if (end < range.start) return null;
-  const matched = {start:range.start,end};
-  const selected = metrics[metric];
-  const more = "/?view=analysis&planWeek=" + p.start + (range.start <= end ? "&start=" + range.start + "&end=" + end : "");
-  return <section className={s.panel}>
+  const [metric,setMetric] = useState<Metric>("organicSessions");
+  const range = currentWeek ? data.rolling?.range : p;
+  const closed = data.latestClosed ?? p.closed;
+  if (!report || !range || range.start > closed || currentWeek && range.end > closed) {
+    return <section className={s.panel}><h2>流量与转化</h2>
+      <p className={ot.note}>{currentWeek ? "暂未取得连续七个完整自然日的自然搜索会话数据。" : "该周还没有完整统计日。"}</p>
+    </section>;
+  }
+  const matched = {start:range.start,end:range.end < closed ? range.end : closed};
+  const previous = {start:shiftDay(matched.start,-7),end:shiftDay(matched.end,-7)};
+  const daily = report.daily.filter(day=>day.date>=matched.start && day.date<=matched.end);
+  const {metrics} = report;
+  const current = sameRange(data.conversions?.range,matched) ? data.conversions : null;
+  const prior = sameRange(data.priorConversions?.range,previous) ? data.priorConversions : null;
+  const pages = sameRange(data.landingPages?.range,matched) ? data.landingPages : null;
+  const coverage = (name: Metric) => {
+    const recorded = daily.filter(day=>day.current[name]!==null);
+    if (!recorded.length && metrics[name].current!=null) return "仅有区间汇总";
+    return recorded.length + "/" + daily.length + " 天" +
+      (recorded.length && recorded.length<daily.length ? "，截至 "+md(recorded.at(-1)!.date) : "");
+  };
+  const more = "/?view=analysis&planWeek="+p.start+"&start="+matched.start+"&end="+matched.end;
+  return <section className={s.panel+" "+ot.traffic}>
     <div className={s.heading}>
       <h2>流量与转化</h2>
       <Link href={more} className={s.more}>查看趋势 <ArrowRight size={14} aria-hidden="true" /></Link>
     </div>
-    <p className={s.range}>{data.priorTraffic && <strong>当前周流量待更新，显示上周 </strong>}{rangeText(matched)}
-      {" · "}对比上周同期 {rangeText({ start: shiftDay(matched.start, -7), end: shiftDay(matched.end, -7) })} · 洛杉矶时间
+    <p className={s.range}>{currentWeek && <strong>最近 7 天 </strong>}{rangeText(matched)}
+      {" · "}对比 {rangeText(previous)} · 洛杉矶时间
     </p>
-    <p className={s.range}>{copy.freshness} · {([
-      ["GA4",metrics.organicSessions],["GSC",metrics.clicks],
-    ] as const).map(([label,v])=><span key={label}>{label==="GSC"?" · ":""}{label} {v.current===null||!v.range?copy.partial:v.range.end}
-      {v.range&&v.current!==null&&(v.range.end<end||v.range.start>range.start)?" · "+copy.partial:""}</span>)}
-    </p>
+    <p className={s.range}>逐日数据覆盖 · GA4 {coverage("organicSessions")} · GSC {coverage("clicks")}</p>
     <div className={s.cards}>
       {cards.map(key => {
         const { current, previous, range } = metrics[key];
@@ -98,17 +176,17 @@ function Traffic({ data }: { data: OverviewReport }) {
           <span>{labels[key]}</span>
           <strong>{fmt(current)}</strong>
           <small>{current !== null && previous !== null
-            ? <Change value={current - previous} base={previous} /> : "缺少完整对比"}</small>
-          <small>{range ? rangeText(range) : "暂无数据"}</small>
+            ? <Change value={current - previous} base={previous} /> : current===null ? "数据不完整" : "上期数据不完整"}</small>
+          {!currentWeek && range && <small>{rangeText(range)}</small>}
         </button>;
       })}
     </div>
     <div className={s.heading}>
       <h3>{labels[metric]}</h3>
-      <span className={s.sub}>{selected.range ? rangeText(selected.range) : "暂无统计记录"}</span>
+      <span className={s.sub}>{rangeText(matched)}</span>
     </div>
     <Trend daily={daily} metric={metric} />
-    <div className={s.totals}>
+    {!currentWeek && <div className={s.totals}>
       {(["organicRegistrations","totalRegistrations"] as const).map(key =>
         <button key={key} type="button" aria-pressed={key === metric} onClick={() => setMetric(key)}>
           <span>{labels[key]}</span> <b>{fmt(metrics[key].current)}</b>
@@ -116,9 +194,9 @@ function Traffic({ data }: { data: OverviewReport }) {
             ? <Change value={metrics[key].current-metrics[key].previous} base={metrics[key].previous}/> : "缺少完整对比"}</small>
           {metrics[key].current !== null && metrics[key].range && <small>{rangeText(metrics[key].range)}</small>}
         </button>)}
-    </div>
-    <p className={s.note}>{selected.range && <>本期 {rangeText(selected.range)} · 上期 {rangeText({start:shiftDay(selected.range.start, -7),end:shiftDay(selected.range.end, -7)})} </>}
-      注册人数按所示区间去重，不能逐日相加。缺少完整数据时显示 —。</p>
+    </div>}
+    {(currentWeek || current) && <Conversions current={current} previous={prior}/>}
+    {(currentWeek || pages) && <LandingPages pages={pages ?? null} conversions={current}/>}
   </section>;
 }
 
@@ -163,7 +241,7 @@ function Summary({ data }: { data: OverviewReport }) {
     {p.closed < p.start && <p role="status">该周还没有完整统计日。</p>}
     <Schedule data={data}/>
     <ClusterSummary week={p.start} primary={data}/>
-    <div className={s.layout}><Traffic data={data} /><OverviewRankings/></div>
+    <div className={s.layout}><Traffic data={data} /><OverviewRankings latestEnd={data.rolling?.range.end}/></div>
 
   </>;
 }

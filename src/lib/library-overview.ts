@@ -91,7 +91,7 @@ function queryChanges(source: Evidence, available: string[]) {
   };
 }
 
-function traffic(window: OverviewPeriod, source: Evidence) {
+function traffic(window: DateRange & { closed: string }, source: Evidence, scope: "available" | "whole" = "available") {
   const available = days(window).filter(d => d <= window.closed);
   const read = (date: string) => date <= window.closed ? source.daily.get(date) ?? emptyDay() : emptyDay();
   const daily = days(window).map(date => ({
@@ -101,7 +101,7 @@ function traffic(window: OverviewPeriod, source: Evidence) {
     // A period can exist even when individual report days are missing.
     const periods = name === "clicks" || name === "impressions" ? [] :
       source.periods.flatMap(row => row[name] ? [{ start: row.start, end: row.end, value: row[name].value }] : []);
-    const dates = available.filter(date => read(date)[name] !== null ||
+    const dates = scope === "whole" ? available : available.filter(date => read(date)[name] !== null ||
       periods.some(p => p.start >= window.start && p.end <= window.closed && p.end <= window.end &&
         p.start <= date && date <= p.end));
     const registration=name==="organicRegistrations"||name==="totalRegistrations";
@@ -110,7 +110,7 @@ function traffic(window: OverviewPeriod, source: Evidence) {
       const row=exactRegistration(source.acquisitions??[],r,{domain:"flatkey.ai",ga4:"541304395",ga4TimeZone:"America/Los_Angeles"});
       return (name==="organicRegistrations"?row?.organicRegistrations:row?.registrations)??null;
     };
-    if(available.length && exactUsers({start:available[0],end:available.at(-1)!})!==null)dates.splice(0,dates.length,...available);
+    if(scope === "available" && available.length && exactUsers({start:available[0],end:available.at(-1)!})!==null)dates.splice(0,dates.length,...available);
     if (!dates.length) return { current: null, previous: null, range: null };
     const range = { start: dates[0], end: dates.at(-1)! };
     function total(r: DateRange) {
@@ -128,7 +128,8 @@ function traffic(window: OverviewPeriod, source: Evidence) {
       }
       return value;
     }
-    return { current: total(range), previous: total(previous(range)), range };
+    const current = total(range);
+    return { current, previous: total(previous(range)), range: scope === "whole" && current === null ? null : range };
   };
   return {
     daily,
@@ -138,6 +139,23 @@ function traffic(window: OverviewPeriod, source: Evidence) {
       clicks: metric("clicks"), impressions: metric("impressions"),
     },
   };
+}
+
+// The dashboard follows completed organic-search observations, independently
+// of the planning week. A missing date breaks a run, a reported zero does not.
+export function rollingTraffic(source: Evidence, latestClosed: string) {
+  if (!validRange({ start: latestClosed, end: latestClosed })) return null;
+  const exact = new Set(source.periods
+    .filter(row => row.organicSessions && row.start === shiftDay(row.end, -6))
+    .map(row => row.end));
+  const ends = new Set([...source.daily.keys(), ...exact]);
+  for (const end of [...ends].sort().reverse()) {
+    if (end > latestClosed) continue;
+    const range = { start: shiftDay(end, -6), end };
+    if (!exact.has(end) && !days(range).every(date => source.daily.get(date)?.organicSessions != null)) continue;
+    return { range, ...traffic({ ...range, closed: end }, source, "whole") };
+  }
+  return null;
 }
 
 // All six rows use exactly the same closed dates. A shorter receipt may
@@ -194,6 +212,11 @@ export function buildOverview(window: OverviewPeriod, source: Evidence) {
 }
 
 export type OverviewReport = ReturnType<typeof buildOverview> & {
+  rolling?: ReturnType<typeof rollingTraffic>;
+  latestClosed?: string;
+  landingPages?: import("./services/overview-landing-pages").OverviewLandingPages;
+  conversions?: import("./services/overview-conversions").OverviewConversions | null;
+  priorConversions?: import("./services/overview-conversions").OverviewConversions | null;
   progress: ReturnType<typeof import("./overview-progress").overviewProgress>;
   editorial?: { target:number|null; reserved:number; blocked:number; byChannel:Record<string,number>; research:number; ready:number; held:number; burst:number; rapidEvents:number; missing:number };
   published: { blogs: number; landings: number; refresh: number; languages: number } | null;

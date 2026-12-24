@@ -284,3 +284,21 @@
   .table td:last-child span { display:block; word-break:keep-all; }
   .table th:last-child { width:26%; }
 }
+.coverage { background:#f8f9fc; color:var(--muted); border-radius:7px; padding:8px 10px; font-size:12px; line-height:1.6; }
+.coverage summary { cursor:pointer; color:var(--accent); font-weight:500; }
+.coverage > div { margin-top:6px; }
+.coverage a { color:var(--accent); margin-left:6px; }
+.coverage + .comparison { margin-top:8px; }
+.rankPages { margin:14px 0 4px; color:var(--muted); font-size:12px; }
+.rankPages > div { display:flex; justify-content:space-between; gap:4px; flex-wrap:wrap; }
+.rankPages b { font-size:13px; color:var(--ink); }
+.rankPages dl { display:grid; grid-template-columns:1.4fr 1fr 1fr 1fr; margin:9px 0 6px; }
+.rankPages dd { font-weight:600; font-size:18px; color:var(--ink); }
+.rankPages small { font-size:11px; line-height:1.5; }
+.table .rowStats { display:flex; gap:2px 9px; flex-wrap:wrap; margin-top:5px; }
+.rowStats span { white-space:nowrap; }
+@container (max-width:410px) {
+  .rankPages dd { font-size:15px; }
+  .rankPages, .coverage { font-size:11px; }
+  .table .rowStats { gap:2px 6px; }
+}

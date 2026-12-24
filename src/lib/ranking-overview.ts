@@ -6,7 +6,7 @@ import { nextSerpPeriodKey } from "./serp-periods";
 import { discoveryMarkets } from "./seo-discovery-scope";
 import type { summarizeSavedRankings } from "./saved-ranking-coverage";
 
-export type RankingRow = { keyword: string; country: string; rank: number; url: string; checkedAt: string | null };
+export type RankingRow = { keyword: string; country: string; rank: number; url: string; checkedAt: string | null; superseded?: true };
 type PairedCounts = Partial<Record<number, { size: number; previous: number; current: number }>>;
 type RankingPairs = Record<"all" | "brand" | "other", PairedCounts>;
 export type RankingSnapshot = {
@@ -21,6 +21,7 @@ export type RankingSnapshot = {
   shortMisses?: number;
   brandExcludedAtSource?: boolean;
   paired?: RankingPairs;
+  movement?: { retained: number; added: number; lost: number; unknown: number; unchecked: number };
 };
 
 // Candidate curation may disfavor competitors or short terms. Ranking
@@ -148,11 +149,75 @@ function pairedCounts(previous: Observations, current: Observations): RankingPai
   return paired.all[3] ? paired : undefined;
 }
 
+// Keep the latest check for each original market. A partial no-hit can
+// disprove an old position, but cannot establish a loss from the top 100.
+type MarketCheck = { checkedAt: number; hit: boolean; missedThrough: number };
+function marketChecks(groups: Measurement[][]) {
+  const result = new Map<string, Map<string, MarketCheck>>();
+  for (const rows of groups) {
+    const [first] = rows;
+    const key = growthWordKey(first.keyword);
+    const markets = result.get(key) ?? new Map<string, MarketCheck>();
+    const hit = rows.some(row => row.exact && row.complete && row.captureState === "ranked"
+      && row.rank !== null && Number.isInteger(row.rank) && row.rank >= 1 && row.rank <= 100
+      && row.url && growthPublicUrl(row.url, "flatkey.ai"));
+    const missedThrough = Math.min(...rows.map(row => {
+      if (!row.exact || row.rank !== null || row.url !== null || !row.period ||
+        ![GROWTH_COLLECTION_SCOPE, GROWTH_SUPPLEMENT_SCOPE, GROWTH_MOBILE_SCOPE].includes(row.period.scope)) return 0;
+      const depth = row.coveredThroughRank;
+      if (row.captureState === "outside100" && row.complete && (depth === undefined || depth === 100)) return 100;
+      return row.captureState === "incomplete" && depth !== undefined && Number.isInteger(depth)
+        && depth > 0 && depth < 100 ? depth : 0;
+    }));
+    markets.set(first.country, { checkedAt: Date.parse(first.checkedAt!), hit, missedThrough });
+    result.set(key, markets);
+  }
+  return result;
+}
+
+function movement(previous: RankingRow[], ranked: RankingRow[], checks: ReturnType<typeof marketChecks>) {
+  const prior = new Set(previous.map(row => growthWordKey(row.keyword)));
+  const added = ranked.filter(row => !prior.has(growthWordKey(row.keyword))).length;
+  const counts = { retained: 0, added, lost: 0, unknown: 0, unchecked: 0 };
+  for (const row of previous) {
+    const markets = checks.get(growthWordKey(row.keyword));
+    const original = markets?.get(row.country);
+    if (!markets) counts.unchecked++;
+    else if (original?.hit) counts.retained++;
+    else if (original && [...markets.values()].every(check => check.missedThrough === 100)) counts.lost++;
+    else counts.unknown++;
+  }
+  return counts;
+}
+
+type IndexSnapshot = RankingSnapshot & { candidates?: RankingRow[] };
+
+function flagSuperseded(index: IndexSnapshot, checks: ReturnType<typeof marketChecks>): RankingSnapshot {
+  const disproved = (row: RankingRow) => {
+    const check = checks.get(growthWordKey(row.keyword))?.get(row.country);
+    return check && row.checkedAt && check.checkedAt > Date.parse(row.checkedAt) && check.missedThrough >= row.rank;
+  };
+  // A miss in one market cannot discard a valid position in another. Only
+  // retain the old winner as excluded evidence if no dated position survives.
+  const alternatives = bestPositions((index.candidates ?? []).filter(row => row.checkedAt && !disproved(row)));
+  const winners = new Map(alternatives.map(row => [growthWordKey(row.keyword), row]));
+  const ranked = index.ranked.map(row => winners.get(growthWordKey(row.keyword)) ??
+    (disproved(row) ? { ...row, superseded: true as const } : row));
+  return { ...index, ranked };
+}
+
+export function publicIndex(snapshot?: IndexSnapshot | null): RankingSnapshot | null {
+  if (!snapshot) return null;
+  const { candidates: _candidates, ...result } = snapshot;
+  return result;
+}
+
 // Retain only the previous device-specific cohort in memory. Never expose
 // unranked keywords on the timeline or bridge a missing collection.
-export function measuredSeries(keys: string[], evidence: Measurement[], now: Date, device: GrowthDevice) {
+export function measuredSeries(keys: string[], evidence: Measurement[], now: Date, device: GrowthDevice,
+  index?: Map<string, RankingSnapshot | null> | null) {
   const result = new Map<string, RankingSnapshot | null>();
-  let previous: { key: string; words: Observations } | undefined;
+  let previous: { key: string; words: Observations; ranked: RankingRow[] } | undefined;
   for (const key of keys) {
     const checks = latestChecks(key, evidence, now, device);
     const snapshot = summarizeChecks(checks);
@@ -162,23 +227,28 @@ export function measuredSeries(keys: string[], evidence: Measurement[], now: Dat
       continue;
     }
     const words = observations(checks.groups, snapshot.ranked);
+    const markets = marketChecks(checks.groups);
+    const database = index?.get(key);
+    if (index && device === "desktop" && database?.basis === "index") index.set(key, flagSuperseded(database, markets));
     if (previous && nextSerpPeriodKey(previous.key) === key) {
+      snapshot.movement = movement(previous.ranked, snapshot.ranked, markets);
       const paired = pairedCounts(previous.words, words);
       if (paired) snapshot.paired = paired;
     }
-    previous = { key, words };
+    previous = { key, words, ranked: snapshot.ranked };
   }
   return result;
 }
 
-export function indexSnapshot(discovery: ReturnType<typeof summarizeSavedRankings>): RankingSnapshot | null {
+export function indexSnapshot(discovery: ReturnType<typeof summarizeSavedRankings>): IndexSnapshot | null {
   const markets = discovery.countries.filter(c => c.rawDistinctKeywords !== null);
   const collectedAt = markets.flatMap(c => c.collectedAt ? [c.collectedAt] : []).sort().at(-1);
   if (!collectedAt) return null;
-  const ranked = bestPositions([...discovery.items, ...(discovery.excludedOwnBrandItems ?? [])].flatMap(item => item.observations.flatMap(row =>
+  const candidates = [...discovery.items, ...(discovery.excludedOwnBrandItems ?? [])].flatMap(item => item.observations.flatMap(row =>
     row.hostScope === "public_website" ? [{ keyword: row.rawKeyword, country: row.country, rank: row.rank,
-      url: row.url, checkedAt: row.sourceSerpUpdatedAt }] : [])));
-  return { ranked, collectedAt, basis: "index", markets: markets.map(c => c.country),
+      url: row.url, checkedAt: row.sourceSerpUpdatedAt }] : []));
+  const ranked = bestPositions(candidates);
+  return { ranked, candidates, collectedAt, basis: "index", markets: markets.map(c => c.country),
     outside: null, unconfirmed: null, complete: discovery.complete || discoveryMarkets.every(([code]) =>
       markets.some(c => c.country === code && c.complete)) };
 }

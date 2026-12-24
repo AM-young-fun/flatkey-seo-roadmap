@@ -55,7 +55,7 @@ test("a Labs snapshot has independent totals and original index dates even for a
   assert.equal(measuredSnapshot(periodKey,[evidence],now).ranked[0].rank,12);
 });
 test("archived periods preserve native matches, fixed-capture boundaries and gaps",()=>{
-  assert.deepEqual(priorPeriods("2026-12-29"),["2026-10-20","2026-11-03","2026-11-17",earlier,periodKey]);
+  assert.deepEqual(priorPeriods("2026-12-29"),["2026-11-03","2026-11-17",earlier,periodKey]);
   assert.equal(priorPeriods("2027-12-28").length,11);
   const selected={...hit,site:"flatkey.ai"};
   const snapshot=archivedSnapshot({uniqueWords:3,excludedBrandWords:0,rawRuns:[{country:"US"}],words:[
@@ -109,11 +109,15 @@ test("the overview loads completed primary and supplemental ledgers, verifying q
   } finally {Module._load=load;}
 });
 
-test("the initial dashboard uses measured rows only, including a blank when only the index exists",()=>{
+test("the dashboard shows one deduplicated ranking with measured and dated index rows and precise source labels",()=>{
   let current;
   const load=Module._load;
   Module._load=function(name,parent,...args){
-    if(name==="./useSeoAnalytics")return {useOverviewRead:()=>({data:current})};
+    if(name==="./useSeoAnalytics")return {useOverviewRead:url=>({data:url?.includes("rankEnd=")?{
+      metrics:{range:{start:"2026-12-16",end:"2026-12-22"},gaDays:7,gscDays:7,
+        items:[{url:"https://flatkey.ai/blog/sample",sessions:39,clicks:12,impressions:130}]},
+      paths:[{path:"/blog/sample",registrationRate:0.125}],
+    }:current})};
     if(name==="./SeoAnchor")return {SeoAnchor:"a"};
     if(name.endsWith(".module.css"))return {};
     return load.call(this,name,parent,...args);
@@ -122,21 +126,29 @@ test("the initial dashboard uses measured rows only, including a blank when only
     const {OverviewRankings}=require("../src/components/OverviewRankings.tsx");
     const {renderToStaticMarkup}=require("react-dom/server");
     const React=require("react");
-    const render=()=>renderToStaticMarkup(React.createElement(OverviewRankings));
+    const render=()=>renderToStaticMarkup(React.createElement(OverviewRankings,{latestEnd:"2026-12-22"}));
     const serp=measuredSnapshot(periodKey,[evidence,{...miss,keyword:"checked miss"}],now);
     const database={...serp,basis:"index",ranked:[{...hit,keyword:"only indexed",rank:1}]};
-    current={periods:[{periodKey:earlier,serp:null,database},{periodKey,serp,database}]};
+    current={periods:[{periodKey:earlier,serp:null,database:null},{periodKey,serp,database}]};
     const html=render();
-    assert.match(html,/aria-pressed="true">Google 桌面端/);
+    assert.match(html,/Google 桌面端/);
+    assert.doesNotMatch(html,/aria-label="DataForSEO 排名来源"/);
+    assert.match(html,/全榜 2 词 · Google 实测 1 · 反查补充 1/);
+    assert.match(html,/所选 1 个排名页/);
+    assert.match(html,/自然搜索会话<\/dt><dd>39/);
+    assert.match(html,/注册率 12.50%/);
+    assert.match(html,/点击 12.*展示 130/);
     assert.match(html,/Google 移动端/);
     assert.match(html,/域名反查/);
     assert.match(html,/全部关键词.*品牌词.*非品牌词/);
     assert.match(html,/GPU rental/);
-    assert.match(html,/2026-12-15 · 1 个词/);
+    assert.match(html,/2026-12-15 · 2 个词/);
     assert.match(html,/2026-12-01 · 暂无数据/);
-    assert.doesNotMatch(html,/only indexed|全部来源|实测与索引|GSC/);
+    assert.match(html,/only indexed/);
     current.periods[1].serp=null;
-    assert.match(render(),/本期暂无 Google 桌面端记录/);
+    assert.match(render(),/only indexed/);
+    current.periods[1].database=null;
+    assert.match(render(),/本期暂无排名数据/);
     assert.doesNotMatch(render(),/only indexed|<strong>0<\/strong>/);
 
     const snapshot=(ranks)=>({...serp,ranked:ranks.map(rank=>({...hit,rank,keyword:rank===1?"Flatkey":"GPU rental "+rank}))});

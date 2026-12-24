@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { approvedSnapshot, archivedSnapshot, priorPeriods, type RankingTimeline } from "@/lib/ranking-history";
-import { indexSnapshot, measuredSeries, measuredSnapshot, type DepthGap, type RankingSnapshot } from "@/lib/ranking-overview";
+import { indexSnapshot, publicIndex, measuredSeries, measuredSnapshot, type DepthGap, type RankingSnapshot } from "@/lib/ranking-overview";
 import { coverageSelection, summarizeSavedRankings } from "@/lib/saved-ranking-coverage";
 import { serpPeriod } from "@/lib/serp-periods";
 import { serpCheckTrendFrames } from "@/lib/ranking-trends";
@@ -33,7 +33,7 @@ async function readArchive() {
 let archive: ReturnType<typeof readArchive> | undefined;
 function archivedPeriods() {
   return archive ??= readArchive().then(result => {
-    if (!result.get("2026-10-20") || !result.get("2026-11-03")) archive = undefined;
+    if (!result.get("2026-11-03")) archive = undefined;
     return result;
   }, error => { archive = undefined; throw error; });
 }
@@ -58,7 +58,7 @@ async function indexPeriods(keys: string[], now: Date) {
 }
 
 // The period comes from the SERP calendar, never the newest Labs download.
-// Missing periods stay empty. Each source has its own table, totals and dates.
+// Missing periods stay empty. Preserve original dates for the combined table.
 export async function loadRankingTimeline(): Promise<RankingTimeline> {
   const now = new Date(), latest = serpPeriod(now).key;
   const keys = [...priorPeriods(latest), latest];
@@ -69,7 +69,7 @@ export async function loadRankingTimeline(): Promise<RankingTimeline> {
     keys.includes(fixedKey) ? loadNovemberSecondKeywordCapture(now).then(approvedSnapshot).catch(() => null) : null,
     indexPeriods(keys, now).catch(() => null),
   ]);
-  const desktop = measuredSeries(growthKeys, growth, now, "desktop");
+  const desktop = measuredSeries(growthKeys, growth, now, "desktop", index);
   const mobile = measuredSeries(growthKeys, growth, now, "mobile");
   return {
     periods: keys.map(periodKey => ({
@@ -77,7 +77,7 @@ export async function loadRankingTimeline(): Promise<RankingTimeline> {
       serp: periodKey < fixedKey ? history?.get(periodKey) ?? null
         : periodKey === fixedKey ? approved : desktop.get(periodKey) ?? null,
       mobile: mobile.get(periodKey) ?? null,
-      database: index?.get(periodKey) ?? null,
+      database: publicIndex(index?.get(periodKey)),
     })),
     historyUnavailable: history === null || (keys.includes(fixedKey) && !approved),
     indexUnavailable: index === null,

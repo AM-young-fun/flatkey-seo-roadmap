@@ -8,6 +8,7 @@ Module._load = function(name, ...rest) { return name === "server-only" ? {} : lo
 require.extensions[".ts"] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, file);
 const { fetchGa4Journey, fetchGa4Engagement } = require("../src/lib/services/ga4-journeys.ts");
 const { fetchGa4Business, fetchGa4RegistrationDays } = require("../src/lib/services/ga4-business.ts");
+const { fetchOrganicPerformance } = require("../src/lib/services/ga4-organic-performance.ts");
 const { fetchGa4ApiCohorts } = require("../src/lib/services/ga4-api-cohorts.ts");
 const { matureCohortWindows, cohortCoverageStart } = require("../src/lib/seo-api-cohorts.ts");
 const { resolveCohortCollectionGate, collectOptionalApiCohorts } = require("./seo-cohort-capability.cjs");
@@ -77,6 +78,11 @@ async function run() {
       if (!queries.has(queryKey(query))) queries.set(queryKey(query), query);
     }
   }
+  // Optional extension of the existing rolling-week read. Keep the old
+  // payload if the deployment, capability probe or independent read fails.
+  const performanceReady = !importResults || await platformRead("/api/seo/business?" + new URLSearchParams({
+    ...reportingWindows[1], country: "all", scope: "session-organic-search",
+  })).then(result => result?.capabilities?.organicPerformance === 1).catch(() => false);
   let fetched = 0, imported = 0;
   const failures = [], registrations = [];
   for (const query of queries.values()) {
@@ -85,6 +91,12 @@ async function run() {
       const record = await collectOptionalApiCohorts(await fetchGa4Business(query, new Date(), { registrationCompatibility: registrationGate.enabled }), query, cohortGate, fetchGa4ApiCohorts);
       record.engagement = await fetchGa4Engagement(query);
       if (scope === "all-channels") record.journeys = await Promise.all([fetchGa4Journey(query, "gpu"), fetchGa4Journey(query, "api")]);
+      if (performanceReady && scope === "session-organic-search" && country === "all" &&
+          start === reportingWindows[1].start && end === reportingWindows[1].end) {
+        const performance = await fetchOrganicPerformance({ start, end }).catch(() => null);
+        if (performance && businessAnalyticsSchema.safeParse({ ...record, organicPerformance: performance }).success)
+          record.organicPerformance = performance;
+      }
       businessAnalyticsSchema.parse(record); fetched++;
       if (!importResults) continue;
       const response = await fetch("https://flatkey-seo-roadmap.vercel.app/api/seo/business", { method: "POST", redirect: "error", signal: AbortSignal.timeout(60000), headers: { "content-type": "application/json", authorization: "Bearer " + process.env.SEO_IMPORT_TOKEN }, body: JSON.stringify(record) });
