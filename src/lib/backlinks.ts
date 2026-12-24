@@ -209,7 +209,7 @@ function reject(message: string): never { throw new BacklinkError(message); }
 
 // Shared intake forms can serve several domains. Never use an arbitrary contact
 // note or a provider's homepage as a key for a whole channel.
-function intakeKey(item: Backlink) {
+export function intakeKey(item: Backlink) {
   const contact=item.contact?.trim()??"";
   if (item.channel==="editorial" || item.profile?.method==="email") {
     const email=contact.replace(/^mailto:/i,"").toLowerCase();
