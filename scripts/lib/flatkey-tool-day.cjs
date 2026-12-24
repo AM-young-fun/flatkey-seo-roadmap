@@ -3,6 +3,7 @@
 // blog language selection do not share this capacity.
 const { isSeoWorkday } = require("./seo-workday.cjs");
 const FROM = "2026-12-23";
+const KEYWORD_FROM = "2026-12-24";
 const date = new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Shanghai"});
 const day = t => Number.isFinite(Date.parse(t)) ? date.format(new Date(t)) : "";
 const supported = ["en","es","pt","zh","ja","fr","ru","de","id","vi"];
@@ -15,6 +16,21 @@ function isToolPage(t) {
       !["landing","optimization","translation","backfill_translation"].includes(t.kind)) return false;
   const path = (t.pageUrl || "").replace(/^https:\/\/flatkey\.ai(?:\/[a-z]{2})?(?=\/)/,"");
   return t.pageType === "tool" || path.startsWith("/tools/") || path === calculator;
+}
+
+// A reserved day still consumes capacity. It is not evidence of query language.
+// Use the execution day for claims, and the original date for historical views.
+function toolNeedsResearch(t, binding, asOf) {
+  if (!isToolPage(t) || t.kind !== "landing" || t.pageFollowUp || t.maintenance?.refresh) return false;
+  const on = asOf || binding?.date || day(t.dueAt);
+  if (on && on < KEYWORD_FROM) return false;
+  const word = t.wordLanguage;
+  return typeof t.keyword !== "string" || !t.keyword.trim() ||
+    typeof t.country !== "string" || !/^[A-Z]{2}$/.test(t.country) || t.country === "ZZ" ||
+    t.languageStatus === "mismatch" || typeof word !== "string" ||
+    !/^[a-z]{2,3}(?:[-_][a-zA-Z]{2,4})?$/.test(word) || /^(?:unknown|und|mul|zxx|zzz)(?:$|[-_])/i.test(word) ||
+    !supported.includes(base(t.language)) || base(word) !== base(t.language) ||
+    !!binding && (binding.taskId !== t.id || binding.country !== t.country || binding.language !== t.language);
 }
 
 function toolUnit(t) {
@@ -35,7 +51,7 @@ function toolDayAllowed(task, records, now) {
   const today = date.format(now);
   if (today < FROM || !isToolPage(task)) return true;
   const unit = toolUnit(task);
-  if (!unit || !isSeoWorkday(now) || Date.parse(task.dueAt) > +now ||
+  if (!unit || toolNeedsResearch(task, undefined, today) || !isSeoWorkday(now) || Date.parse(task.dueAt) > +now ||
       +now < Date.parse(today + "T10:15:00+08:00")) return false;
   return !records.some(t => isToolPage(t) && day(t.draftStartedAt) === today &&
     (t.id !== task.id || t.language !== task.language || t.pageUrl !== task.pageUrl));
@@ -55,4 +71,4 @@ function remainingLocales(source, version, verified, requests) {
   return {taskId:unit.taskId, sourceVersion:version, next:next ?? null,
     pending:queue.filter(lang => lang !== next), releaseAllowed:false};
 }
-module.exports = {FROM, isToolPage, toolUnit, toolDayAllowed, remainingLocales};
+module.exports = {FROM, isToolPage, toolNeedsResearch, toolUnit, toolDayAllowed, remainingLocales};

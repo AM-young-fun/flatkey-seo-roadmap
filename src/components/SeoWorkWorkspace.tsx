@@ -78,7 +78,7 @@ export function WorkflowStatus({ status }: { status: string }) {
 }
 
 function TaskStatus({ status }: { status: string }) {
-  const tone = { scheduled: "planned", accepted: "running", review: "review_pending", rejected: "failed", failed: "failed", completed: "completed" }[status];
+  const tone = { scheduled: "planned", research: "researching", accepted: "running", review: "review_pending", rejected: "failed", failed: "failed", completed: "completed" }[status];
   return <span className={styles.badge} data-state={tone}>{taskStatusLabel(status)}</span>;
 }
 
@@ -258,6 +258,8 @@ function TaskDetail({ task, tasks, approvals, publications, optimizations, onSav
     </dl>
     <section className={styles.taskContent} aria-label="任务内容">
       <h3>任务内容</h3>
+      {!published && !cancelled && workTaskStatus(task,{approvals,publications})==="research" &&
+        <p className={styles.currentRules}>请核对原单的排期、语言、市场、搜索词和目标网址。核实前暂停发布。</p>}
       {planned ? <p className={styles.plannedPage}><strong>{cancelled?"原定目标页":"计划页 · 尚未验收"}</strong><code>{task.pageUrl}</code></p>
         : task.pageUrl ? <p>目标页面：<SeoAnchor href={task.pageUrl} target="_blank" rel="noreferrer">{task.pageUrl} ↗</SeoAnchor></p> : null}
       {cancelled ? <p className={styles.currentRules}>用户已取消，原单和交付记录保留供查阅。</p>

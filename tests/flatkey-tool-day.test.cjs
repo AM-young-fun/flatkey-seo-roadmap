@@ -37,7 +37,8 @@ test("a started original wins over an unstarted tool that sorts first",()=>{
  assert.equal(allowedToday(resumed,weeks,pm),true);
  assert.equal(toolDayAllowed(es,[resumed],pm),false);
  assert.equal(toolDayAllowed(a,[{...resumed,status:"verified"}],pm),false);
- assert.equal(toolDayAllowed(a,[resumed],next),true);
+ assert.equal(toolDayAllowed(a,[resumed],next),false);
+ assert.equal(toolDayAllowed({...a,wordLanguage:"en"},[resumed],next),true);
 });
 test("language identity, source version, staged batches, holidays and existing monitoring remain separate",()=>{
  assert.equal(toolUnit({...a,language:"ja"}),null);

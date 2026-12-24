@@ -36,7 +36,7 @@ export type DirectoryData = {
   current: string; planWeek: string; warnings: string[]; today?: string;
   opportunities?:{week:string;used:number;limit:number};
   schedule?:Pick<FlatkeyWeek,"start"|"end"|"dates"|"toolCap"|"summary"|"slots">&{
-    tools:{id:string;date:string;keyword:string}[];
+    tools:{id:string;date:string;keyword:string;research?:boolean}[];
     cancelledIds?:string[];
   };
 };
@@ -114,6 +114,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
     for (const days of [7, 14, 28]) effects.set(o.id + "-" + days, o.taskId);
   }
   const rows: DirectoryRow[] = [];
+  const researchTools=new Set<string>();
   const dates = eligible.flatMap(t => [day(t.dueAt),effective?.get(t.id)?.completed||""].filter(Boolean));
   // A withdrawn or deleted original cannot produce a new follow-up task.
   const optimizations = snapshot.optimizations.filter(o => tasks.has(o.taskId));
@@ -156,11 +157,13 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
     const action = r.kind !== "effect" && task && (task.loopWork || task.workClass)
       ? taskLabels.get(editorialTaskType(task)) || r.action : r.action;
     if (r.kind === "effect") dates.push(r.original);
+    const toolResearch=assigned?.kind==="tool"&&r.level==="blocked"&&r.toolResearch;
+    if(toolResearch)researchTools.add(r.id);
     rows.push({
       id: r.id, name: task?.title || r.name, keyword, keywords: keyword.trim() ? [keyword] : [],
       country, business: labels.category, topic: labels.topic, intent: labels.intent, action,
-      ...(r.kind==="effect"||task?.kind==="review"||task?.loopWork?.group==="delivery"?{verification:true}:{}),
-      ...(assigned?.date&&!assigned.reason ? {executionWeek:assigned.week} : {}),
+      ...(toolResearch||r.kind==="effect"||task?.kind==="review"||task?.loopWork?.group==="delivery"?{verification:true}:{}),
+      ...(assigned?.date&&!assigned.reason&&!toolResearch ? {executionWeek:assigned.week} : {}),
       ...(task && r.kind==="keyword" && cancelled.has(task.id) && r.level==="archived" ? {cancelledTarget:true} : {}),
       ...(task && r.kind==="keyword" && !cancelled.has(task.id) && pendingNewPage(task) && !assigned?.completed &&
         assigned?.reason!=="existing" && r.level!=="done" ? {plannedTarget:true} : {}),
@@ -215,6 +218,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
     }
     if(assignment){
       row.taskChannel=assignment.channel;
+      if(assignment.done)researchTools.delete(row.id);
       if(assignment.done && !row.done){
         row.status=assignment.channel==="models"?"已验收":"已上线";
         row.done=true;
@@ -235,7 +239,8 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
     }),
     toolCap:selected.toolCap,summary:selected.summary,
     tools:selected.items.flatMap(item=>item.kind==="tool" && item.date && tasks.has(item.taskId) && !cancelled.has(item.taskId)
-      ? [{id:item.taskId,date:item.date,keyword:tasks.get(item.taskId)!.keyword||tasks.get(item.taskId)!.title}]:[])
+      ? [{id:item.taskId,date:item.date,keyword:tasks.get(item.taskId)!.keyword||tasks.get(item.taskId)!.title,
+          ...(researchTools.has(item.taskId)?{research:true}:{})}]:[])
       .sort((a,b)=>a.date.localeCompare(b.date))};
   return { view: "work", today:day(now), ...(schedule?{schedule}:{}), rows, total: rows.length, menu: menu(window.current, dates, planWeek),
     current: window.current, planWeek, warnings: [] };

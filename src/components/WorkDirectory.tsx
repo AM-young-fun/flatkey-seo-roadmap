@@ -150,6 +150,7 @@ function Rows({work,rows,open,selectTerm}:{
 
 function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;current:string}) {
   const {summary,dates,slots,start,end,toolCap}=plan;
+  const toolResearch=plan.tools.filter(tool=>tool.research).length;
   const targets=[["US","英语"],["ES","西语"],["BR","葡语"]];
   const recordHref=(id:string)=>planHref(start,{stage:"all",record:id});
   const label=(date:string)=>["周日","周一","周二","周三","周四","周五","周六"][new Date(date).getUTCDay()];
@@ -161,7 +162,7 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
       <span>{l.rapid_hotspot} <strong>{summary.rapidEvents??0}</strong> / 3 · {l.burst} +{summary.burst??0}</span>
       <span>重写 <strong>{summary.refresh}</strong> / {summary.refreshTarget}</span>
       <span>{copy.research} <strong>{summary.research}</strong></span>
-      <span>新工具 <strong>{summary.tool}</strong> / {toolCap}</span>
+      <span>新工具 <strong>{summary.tool}</strong> / {toolCap}{toolResearch>0&&<> · {l.research} {toolResearch}</>}</span>
       <span className={d.draft}>{copy.release}</span>
       <span className={d.expand}>每日安排 <ChevronRight size={15}/></span>
     </summary>
@@ -185,7 +186,7 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
           </td>)}</tr>)}</tbody>
       </table>
       <p>{copy.regular} {summary.regular} · {copy.extra} {summary.extra} · {copy.rewrite} {summary.refresh} · {copy.cancelled} {summary.superseded}</p>
-      {plan.tools.map(tool=><p key={tool.id}><strong>新工具</strong> · {dayLabel(tool.date)} · <Link prefetch={false}
+      {plan.tools.map(tool=><p key={tool.id}><strong>新工具</strong>{tool.research&&<> · {l.research}</>} · {dayLabel(tool.date)} · <Link prefetch={false}
         href={recordHref(tool.id)}><bdi>{tool.keyword}</bdi> <ArrowUpRight size={12}/></Link></p>)}
     </div>
   </details>;

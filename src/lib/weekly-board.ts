@@ -1,4 +1,6 @@
 import { executionMap } from "../../scripts/lib/flatkey-weekly.cjs";
+import { toolNeedsResearch } from "../../scripts/lib/flatkey-tool-day.cjs";
+import { loopLabels } from "./loop-labels";
 import { userCancelled } from "./flatkey-target";
 import type { ReviewSnapshot as WorkflowSnapshot } from "./flatkey-editorial";
 import { blogPage, editorialState, validBlogMarket } from "./flatkey-editorial";
@@ -38,7 +40,7 @@ type Period=ReturnType<typeof period>;
 type Level="done"|"open"|"blocked"|"review"|"active"|"archived";
 export type Detail={label:string;value:string;url?:string};
 export type Row={id:string;kind:"keyword"|"link"|"issue"|"effect"|"asset";name:string;action:string;date:string;
-  original:string;status:string;level:Level;carried:boolean;country:string;locale:string;queryLanguage?:string;
+  original:string;status:string;level:Level;carried:boolean;country:string;locale:string;queryLanguage?:string;toolResearch?:boolean;
   url?:string;source?:string;keyword?:string;tags?:string[];detail:Detail[];href?:string};
 export function summary(rows:Row[]){
   const active=rows.filter(r=>r.level!=="archived");
@@ -219,10 +221,12 @@ export function searchRows(snapshot:WorkflowSnapshot,p:Period){
     if(!cancelled&&item?.date&&!item.completed)slot.carried=item.date!==original;
     const review=editorialState(t);
     const r=review==="invalid"||review==="stale"?undefined:t.editorialReview;
-    const rawLanguage=r?.queryLanguage||(t as {wordLanguage?:string}).wordLanguage||undefined;
+    const needsResearch=!slot.finished&&!cancelled&&["planned","ready","researching"].includes(t.status)&&
+      toolNeedsResearch(t,item);
+    const rawLanguage=needsResearch?undefined:r?.queryLanguage||t.wordLanguage||undefined;
     const reviewLabel={held:"AI 已通过 · 待确认",pending:"待独立审核",invalid:"审核记录无效",stale:"内容变更 · 待复审",revise:"退回修改"}[review];
-    const blocked=missing||["failed","blocked"].includes(t.status)||["invalid","stale","revise"].includes(review);
-    const status=slot.finished?"已完成":cancelled?"用户已取消":old?"仅保留历史":missing?"核对语言与市场":closed&&closed>p.end?"已顺延":review!=="pending"?reviewLabel:labels[t.status]||t.status;
+    const blocked=missing||needsResearch||["failed","blocked"].includes(t.status)||["invalid","stale","revise"].includes(review);
+    const status=slot.finished?"已完成":cancelled?"用户已取消":old?"仅保留历史":missing?"核对语言与市场":closed&&closed>p.end?"已顺延":needsResearch?loopLabels.research:review!=="pending"?reviewLabel:labels[t.status]||t.status;
     const level:Level=old&&p.start!=="past"?"archived":slot.finished?"done":old||cancelled?"archived":blocked?"blocked":review==="held"||["approved","review_pending"].includes(t.status)?"review":["drafting","researching","published"].includes(t.status)?"active":"open";
     const detail=[entry("原任务",t.id),entry("原定日期",slot.original),entry("原词语言",rawLanguage),entry("页面语言",t.language),entry("市场",t.country),entry("任务",t.title)];
     if(t.topicId)detail.push(entry("选题",t.topicId));
@@ -233,7 +237,8 @@ export function searchRows(snapshot:WorkflowSnapshot,p:Period){
     if(t.contentVersion)detail.push(entry("当前版本",t.contentVersion));
     if(r)detail.push(entry("目标读者",r.audience),entry("独有内容",r.contribution),entry("写稿",r.writer),entry("审核",r.reviewer+" · "+day(r.reviewedAt)),
       entry("AI 评分",Object.values(r.scores).reduce((a,b)=>a+b,0)+" / 100"),entry("意见",r.feedback),...r.blockers.map(s=>entry("否决项",s)));
-    if(!old&&!cancelled&&!slot.finished)detail.push(entry("下一步",review==="held"?"保留草稿，等待确认":blog?(missing?"核实原词、语言、市场和对应网址":review==="pending"?"完善草稿并提交独立审核":review==="revise"?"按审核意见修订并重新送审":"重新核对当前版本并送审"):desc(t.nextAction||"待核")));
+    if(needsResearch)detail.push(entry("下一步","核实原词、语言、市场和对应网址"));
+    else if(!old&&!cancelled&&!slot.finished)detail.push(entry("下一步",review==="held"?"保留草稿，等待确认":blog?(missing?"核实原词、语言、市场和对应网址":review==="pending"?"完善草稿并提交独立审核":review==="revise"?"按审核意见修订并重新送审":"重新核对当前版本并送审"):desc(t.nextAction||"待核")));
     detail.push(...(byTask.get(t.id)||[]));
     if(t.pageUrl)detail.push(...(history.get(t.pageUrl)||[]));
     if(t.keyword&&t.country&&t.language){
@@ -245,6 +250,7 @@ export function searchRows(snapshot:WorkflowSnapshot,p:Period){
       detail.push(entry(issue.priority+" · "+(issue.resolvedAt&&day(issue.resolvedAt)<=p.end?"已解决":"待处理"),desc(issue.title)));
     }
     rows.push({id:t.id,kind:"keyword",name:t.keyword||t.title,keyword:t.keyword||undefined,locale:language(t.language),country:t.country||"待核",
+      ...(needsResearch?{toolResearch:true}:{}),
       queryLanguage:rawLanguage,url:safeHref(t.pageUrl),action:t.capacityClass==="authorized_hotspot_extra"?"追热点":t.capacityClass==="authorized_weekly_growth_extra"||t.capacityClass==="authorized_uncensored_extra"?"加推":t.pageType==="tool"?"工具页":kinds[t.kind]||t.kind,
       tags:[t.topicId,t.capacityClass,t.title].filter(Boolean) as string[],date:slot.date,original:slot.original,carried:slot.carried,status,level,detail,
       href:"/work/"+encodeURIComponent(t.id)+"?planWeek="+p.start});

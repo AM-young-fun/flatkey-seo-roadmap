@@ -1,6 +1,6 @@
 "use strict";
 const { isSeoWorkday }=require("./seo-workday.cjs");
-const { FROM:toolFrom, toolUnit }=require("./flatkey-tool-day.cjs");
+const { FROM:toolFrom, toolUnit, toolNeedsResearch }=require("./flatkey-tool-day.cjs");
 const {burstSlots,current}=require("./flatkey-signals.cjs");
 const {weeklyMix, classify}=require("./flatkey-editorial-mix.cjs");
 const START="2026-12-18";
@@ -314,7 +314,8 @@ function allowedToday(t,weeks,now=new Date()) {
   if(order?.story&&!current(order,now))return false;
   const row=executionMap(source).get(t.id);
   if(row?.kind==="tool" && stamp.format(now)>=toolFrom &&
-     (!toolUnit(t)||source[0].items.filter(i=>i.kind==="tool"&&i.date===row.date).length!==1))return false;
+     (!toolUnit(t)||toolNeedsResearch(t,row,stamp.format(now))||
+      source[0].items.filter(i=>i.kind==="tool"&&i.date===row.date).length!==1))return false;
   return !!row&&!row.reason&&row.date===stamp.format(now)&&Date.parse(t.dueAt)<=now.getTime()&&
     row.kind===category(t)&&row.country===t.country&&row.original===day(t.dueAt)&&!qualification(t)&&
     row.language===(row.kind==="tool"?t.language:localeFor(t))&&isSeoWorkday(now)&&
