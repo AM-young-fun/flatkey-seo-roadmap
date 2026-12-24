@@ -1,0 +1,38 @@
+.switcher {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 3px;
+  max-width: 100%;
+  padding: 3px;
+  margin-top: 12px;
+  background: #f3f4f8;
+  border-radius: 9px;
+}
+.switcher button {
+  background: none;
+  padding: 7px 12px;
+  min-height: 34px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  cursor: pointer;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+}
+.switcher button[aria-pressed="true"] {
+  background: white;
+  border-color: var(--line);
+  color: var(--accent);
+  box-shadow: 0 1px 2px #1218300a;
+}
+.switcher button:hover { color: var(--accent); }
+.totals { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; margin-top: 14px; }
+.totals > div { background: #f8f9fc; padding: 12px 10px; border-radius: 8px; }
+.totals dt, .totals dd:last-child { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.totals dd { font-weight: 600; font-size: 22px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; margin: 3px 0; }
+.totals dd:last-child { font-weight: 400; }
+.history { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.history summary { color: var(--accent); font-size: 13px; cursor: pointer; }
+@container (max-width: 510px) { .totals { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 640px) { .switcher button { min-height: 42px; padding-inline: 9px; } }

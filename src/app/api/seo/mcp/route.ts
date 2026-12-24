@@ -14,7 +14,7 @@ const tools=[
    inputSchema:z.toJSONSchema(readArgs),annotations:{readOnlyHint:true}},
   {name:"seo_batch_record",description:"Append an evidence-bound partial research report. Never publishes or alters confirmed metrics and task quotas.",
    inputSchema:z.toJSONSchema(saveArgs),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
-  {name:"seo_signals_read",description:"Read a dated Flatkey Ahrefs snapshot, industry leads or Top 10 CTR research by channel.",
+  {name:"seo_signals_read",description:"Read a dated overview including provisional browser totals, registration, Ahrefs, topics or CTR.",
    inputSchema:z.toJSONSchema(readSignalArgs),annotations:{readOnlyHint:true}},
   {name:"seo_signals_record",description:"Append an overview observation. CTR scans also create or resume growth reviews by landing page. No publication or delivery credit.",
    inputSchema:z.toJSONSchema(saveSignalArgs),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}}

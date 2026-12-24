@@ -64,9 +64,92 @@ const registration=z.strictObject({...base,channel:z.literal("registration"),pro
   return r.periods.every((p,i)=>p.start===offset(start,-7*i)&&p.end===offset(end,-7*i))&&
     new Set(r.periods.flatMap(p=>[p.allSource,p.organicSource])).size===4;
 });
-export const signalSchema=z.discriminatedUnion("channel",[ahrefs,topics,ctr,registration])
+
+// This channel is display-only. Its date follows the actual LA close at
+// collection time, independently of the fixed daily job and its history.
+const observedSite=z.enum(["flatkey.ai","jev-llm.com","mochichatbot.com","modelfit.cc","rackrate.org","rougecue.org"]);
+const capture={source:hash,at:z.iso.datetime()};
+const gscDay=z.strictObject({...capture,site:observedSite,clicks:count.nullable(),impressions:count.nullable(),
+  position:z.number().positive().max(100000).nullable()}).refine(x=>x.impressions===null ?
+    x.clicks===null&&x.position===null : x.impressions>0&&x.clicks!==null&&x.clicks<=x.impressions&&x.position!==null);
+const gaDay=z.strictObject({...capture,site:observedSite,start:date,end:date,
+  kind:z.enum(["organicSessions","totalSessions","registrations","organicRegistrations","users","registeredUsers","payers","purchaseEvents","purchaseAmount"]),
+  value:z.number().finite().nonnegative().max(1e9).nullable(),freshness:z.enum(["intraday","observed","empty"])})
+  .refine(r=>r.value===null?r.freshness==="empty":r.freshness!=="empty"&&(r.kind==="purchaseAmount"||Number.isInteger(r.value)));
+const gscRange=z.strictObject({...capture,days:z.array(z.strictObject({date,clicks:count,impressions:count})
+  .refine(v=>v.clicks<=v.impressions)).length(7)});
+const laDate=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
+const gaKey=(r:z.infer<typeof gaDay>)=>[r.site,r.start,r.end,r.kind].join("/");
+const landingPath=z.string().max(220).regex(/^\/(?:(?:en|es|pt|ja|ko|de|fr|ru|zh|id|vi)(?:\/|$))?(?:(?:blog|tools|prompts|models|compute|pricing|providers|docs|collections|compare|use-cases|error-library|rankings)(?:\/[a-z0-9_-]+){0,3}|[a-z0-9-]+-api)?$/)
+  .refine(v=>!/(?:[0-9]{9,}|[0-9a-f]{20,}|[a-z0-9]{32,}|(?:sk|pk|fk-ak)-[\w-]{8,}|\/\/(?:.|$)|\/(?:user|users|oauth|private|token|account|dashboard|session|profile|reset|invite|checkout|password|callback|workspace|settings|logout)(?:\/|$))/.test(v));
+const landingRows=z.strictObject({...capture,rows:count.positive(),sessions:count,visibleSum:count,
+  items:z.array(z.strictObject({path:landingPath,sessions:count.positive()})).min(1).max(20)})
+  .refine(r=>r.rows>=r.items.length&&new Set(r.items.map(p=>p.path)).size===r.items.length&&
+    r.items.reduce((s,t)=>s+t.sessions,0)<=r.visibleSum&&r.items.every((x,i)=>i===0||r.items[i-1].sessions>=x.sessions));
+const overview=z.strictObject({...base,channel:z.literal("overview"),status:z.literal("preliminary"),cutoff:date,
+  gsc:z.array(gscDay).length(6),ga4:z.array(gaDay).max(32),week:gscRange.nullable(),landing:landingRows.optional()}).refine(r=>{
+  const all=[...r.gsc,...r.ga4,...(r.week?[r.week]:[]),...(r.landing?[r.landing]:[])];
+  const end=r.cutoff,prior=offset(end,-7),start=offset(end,-((new Date(end).getUTCDay()+2)%7));
+  const main=r.gsc.find(x=>x.site==="flatkey.ai"),last=r.week?.days.at(-1);
+  if(offset(laDate.format(new Date(r.observedAt)),-1)!==end ||
+     !all.every(x=>Date.parse(x.at)<=Date.parse(r.observedAt)&&laDate.format(new Date(x.at))>end)||
+     new Set(r.gsc.map(x=>x.site)).size!==6||!r.gsc.some(x=>x.impressions!==null)||
+     new Set(r.ga4.map(gaKey)).size!==r.ga4.length ||
+     new Set([...r.gsc,...(r.week?[r.week]:[])].map(x=>x.source)).size!==6+Number(!!r.week)||
+     r.ga4.some(x=>r.gsc.some(y=>x.source===y.source)||x.source===r.week?.source)||
+     (r.week && (!r.week.days.every((d,i)=>d.date===offset(end,i-6))||last?.clicks!==main?.clicks||last?.impressions!==main?.impressions)))return false;
+  const origins=new Map<string,string[]>();
+  for(const x of r.ga4){
+    const peers=origins.get(x.source)??[];
+    // Only the three measures of one purchase observation may share a CSV.
+    if(peers.length&&(!["payers","purchaseAmount","purchaseEvents"].includes(x.kind)||
+      !peers.every(kind=>["payers","purchaseAmount","purchaseEvents"].includes(kind))||
+      !r.ga4.every(y=>y.source!==x.source||y.site===x.site&&y.start===x.start&&y.end===x.end&&y.at===x.at)))return false;
+    origins.set(x.source,[...peers,x.kind]);
+  }
+  if(r.landing&&(!r.ga4.some(x=>x.site==="flatkey.ai"&&x.kind==="organicSessions"&&x.start===offset(end,-6)&&
+    x.end===end&&x.value===r.landing?.sessions)||all.some(x=>x!==r.landing&&x.source===r.landing?.source)))return false;
+  return r.ga4.every(x=>{
+    const session=x.kind==="organicSessions"||x.kind==="totalSessions";
+    const reg=x.kind==="registrations"||x.kind==="organicRegistrations";
+    if(x.site!=="flatkey.ai" && !(x.kind==="organicSessions"&&x.start===end&&x.end===end))return false;
+    if(![end,prior].includes(x.end))return false;
+    if(reg ? x.start!==offset(start,x.end===end?0:-7) :
+      x.start!==offset(x.end,-6)&&!(session&&x.start===end&&x.end===end))return false;
+    const bound={organicSessions:"totalSessions",organicRegistrations:"registrations",registeredUsers:"users"} as Record<string,string>;
+    const other=r.ga4.find(y=>y.site===x.site&&y.start===x.start&&y.end===x.end&&y.kind===bound[x.kind]);
+    return x.value===null||other?.value==null||x.value<=other.value;
+  });
+});
+export type BrowserOverview=z.infer<typeof overview>;
+
+function retainOverview(old:BrowserOverview,next:BrowserOverview){
+  // A newer export may reflect an intraday revision. Never silently change
+  // the interpretation of a pinned export or erase a captured measurement.
+  const retains=(before:{source:string;at:string},after?:{source:string;at:string}|null)=>
+    !!after&&(before.source===after.source ? JSON.stringify(before)===JSON.stringify(after) :
+      Date.parse(after.at)>Date.parse(before.at));
+  if(old.cutoff!==next.cutoff || (old.week&&!retains(old.week,next.week)) || (old.landing&&!retains(old.landing,next.landing)) ||
+     old.gsc.some(x=>{const y=next.gsc.find(v=>v.site===x.site);
+       return !retains(x,y)||(x.clicks!==null&&y?.clicks==null);}) ||
+     old.ga4.some(x=>{const y=next.ga4.find(v=>gaKey(v)===gaKey(x));
+       return !retains(x,y)||(x.value!==null&&y?.value==null);}))throw Error("source_conflict");
+}
+export function overviewForDisplay(record:SignalRecord|null,closed:string){
+  const r=record?.report;
+  if(r?.channel!=="overview"||r.cutoff!==closed)return null;
+  // Neither browser URLs nor private evidence locations belong in the UI.
+  return {cutoff:r.cutoff,at:r.observedAt,status:r.status,
+    gsc:r.gsc.map(({site,clicks,impressions,position})=>({site,clicks,impressions,position})),
+    ga4:r.ga4.map(({site,start,end,kind,value,freshness})=>({site,start,end,kind,value,freshness})),
+    landing:r.landing?{items:r.landing.items,rows:r.landing.rows,sessions:r.landing.sessions,visibleSum:r.landing.visibleSum}:null,
+    week:r.week?.days??null};
+}
+export type BrowserOverviewView=NonNullable<ReturnType<typeof overviewForDisplay>>;
+
+export const signalSchema=z.discriminatedUnion("channel",[ahrefs,topics,ctr,registration,overview])
   .refine(r=>today(new Date(r.observedAt))===r.day);
-export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["ahrefs","topics","ctr","registration"])});
+export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["ahrefs","topics","ctr","registration","overview"])});
 export const saveSignalArgs=z.strictObject({expectedRevision:count,report:signalSchema});
 export type Signal=z.infer<typeof signalSchema>;
 export type SignalRecord={revision:number;digest:string;report:Signal};
@@ -81,6 +164,7 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
     const old=previous.report;
     if(old.day!==report.day||old.channel!==report.channel||old.source===report.source||
       Date.parse(old.observedAt)>Date.parse(report.observedAt))throw Error("source_conflict");
+    if(old.channel==="overview"&&report.channel==="overview")retainOverview(old,report);
     if(old.channel==="registration")throw Error("source_conflict");
     if(old.channel==="ahrefs"&&report.channel==="ahrefs"&&old.rankings&&!report.rankings)throw Error("source_conflict");
     if(old.channel==="topics"&&report.channel==="topics"&&old.items.some(t=>

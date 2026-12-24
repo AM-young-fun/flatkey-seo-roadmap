@@ -1,6 +1,7 @@
 import { readBatch } from "@/lib/services/seo-batch";
 import { buildSignals } from "@/lib/overview-signals";
 import { overviewSources } from "@/lib/services/overview-signals";
+import {overviewForDisplay} from "@/lib/seo-signals";
 import {readSignal} from "@/lib/services/seo-signals";
 import {dashboardPeriods} from "@/lib/services/dashboard-periods";
 import {overviewPanels} from "@/lib/services/platform-panels";
@@ -119,6 +120,10 @@ export async function GET(request: Request) {
     } catch { throw new WorkflowError("invalid_week", "请选择有效的周五日期。", 400); }
     const range = { start: shiftDay(window.start, -7), end: window.end < window.closed ? window.end : window.closed };
     const live = window.start === window.current;
+    // Independent display-only evidence. Leave the fixed job's period, workflow
+    // identities, formal comparisons and search/registration ledgers untouched.
+    const latest = live && !localPreview
+      ? readSignal(window.today,"overview",1).then(r=>overviewForDisplay(r,latestClosed)).catch(()=>null) : null;
     const research = live && !localPreview ? readBatch(window.today).catch(()=>null) : null;
     const registration = !localPreview && window.start<=range.end ? readSignal(shiftDay(range.end,2),"registration").catch(()=>null) : null;
     const signals = live && !localPreview ? overviewSources(window.today).catch(()=>null) : null;
@@ -177,7 +182,7 @@ export async function GET(request: Request) {
     if(feed)unavailable.push(...feed.missing);
     else if(live&&!localPreview)unavailable.push("近期热门话题与搜索表现");
     return Response.json({
-      ...buildOverview(window, source), research:(await research)?.report ?? null, unavailable, latestClosed, rolling, landingPages, conversions,
+      ...buildOverview(window, source), browserOverview:await latest, research:(await research)?.report ?? null, unavailable, latestClosed, rolling, landingPages, conversions,
       signals:feed?buildSignals(window,archive,evidence.status==="fulfilled"?evidence.value:null,feed):null,
       priorConversions: priorConversions ? {...priorConversions,paths:[]} : null,
       published: workflow.status === "fulfilled" && window.start <= window.today ? workflow.value.published : null,
