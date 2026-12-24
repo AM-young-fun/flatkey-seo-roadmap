@@ -17,6 +17,8 @@
 .heading h1 small{font-weight:550;background:#efeff7;padding:3px 9px;border-radius:6px}
 .sub,.footer{color:var(--muted);font-size:13px}
 .sub{margin-top:6px}
+.heading .sub > a{display:inline-flex;align-items:center;white-space:nowrap}
+.heading .sub > a:hover{text-decoration:underline}
 .actions{flex-wrap:wrap}
 .actions a,.actions button,.pager button,.icon,.crumbs button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 12px;min-height:36px;background:white;border:1px solid var(--edge);border-radius:9px;color:#474463;font-size:13px;font-weight:540}
 .actions :is(a,button):hover,.pager button:not(:disabled):hover,.icon:hover,.crumbs button:hover{color:var(--violet);border-color:#c4b9f7}
@@ -229,6 +231,7 @@
 
 @media(max-width:545px){
  .sub{max-width:100%;font-size:11px}
+ .heading .sub > a{display:flex;width:fit-content;min-height:44px;white-space:nowrap;font-size:13px;font-weight:540}
  .heading{gap:8px}
  .list tbody tr td:nth-child(7){grid-column:1/-1}
  .list tbody tr td:nth-child(8){grid-column:1/-1;text-align:left}

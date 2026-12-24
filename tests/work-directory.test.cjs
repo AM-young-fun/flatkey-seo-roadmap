@@ -485,3 +485,14 @@ test("typed schedule tabs include unmarked tasks and exclude carryovers and look
  assert.equal(result.counts.all,1);
  assert.equal(directoryView(data,new URLSearchParams("channel=rapid_hotspot&stage=all")).rows.length,0);
 });
+
+test("mobile weekly directory keeps the return link in one full touch target",()=>{
+  const components=require("node:path").resolve(__dirname,"../src/components");
+  const css=fs.readFileSync(components+"/KeywordLibrary.module.css","utf8");
+  const source=fs.readFileSync(components+"/WorkDirectory.tsx","utf8");
+  assert.match(source,/className=\{s\.sub\}>\s*\{library\?<>{l\.historyNote} <Link href=\{[^\n]*\/library\?planWeek=/);
+  const target=css.match(/@media\s*\(max-width:545px\)\s*\{[^@]*?\.heading \.sub > a\{([^}]+)\}/);
+  assert.ok(target,"weekly library return must not split into separate text fragments");
+  for(const value of ["display:flex","width:fit-content","min-height:44px","white-space:nowrap"])
+    assert.ok(target[1].includes(value),value);
+});
