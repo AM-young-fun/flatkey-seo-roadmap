@@ -47,7 +47,16 @@ test("all six overview rows open the requested cluster site, week and metric", a
   };
   for (const {domain,name,monitor} of sites) {
     const row = links.filter(url=>url.searchParams.get("site")===domain);
-    const tabs = ["sessions","sessions","clicks","impressions","position","registrations",...monitor?[]:["plan"],"issues"];
+    const legacy = new URL(row[0]);
+    legacy.searchParams.set("tab","registrations");
+    const legacyHtml = await visit(legacy);
+    if(domain==="flatkey.ai"){
+      assert.match(legacyHtml,/cluster-tab-registrations" aria-selected="true"/);
+    }else{
+      assert.match(legacyHtml,/cluster-tab-sessions" aria-selected="true"/);
+      assert.doesNotMatch(legacyHtml,/cluster-tab-registrations|缺少区间去重注册|注册率/);
+    }
+    const tabs = ["sessions","sessions","clicks","impressions","position",...monitor?[]:["plan"],"issues"];
     assert.deepEqual(row.map(url=>url.searchParams.get("tab")),tabs,domain);
     for (const url of row) {
       const tab = url.searchParams.get("tab");
