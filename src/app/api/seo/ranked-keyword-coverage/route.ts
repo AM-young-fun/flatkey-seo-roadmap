@@ -13,6 +13,17 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   if (params.get("reconciled") === "1") {
     try {
+      if (params.get("view") === "depth-gaps") {
+        const device = params.get("device"), period = params.get("periodKey");
+        if (!period || !/^\d{4}-\d{2}-\d{2}$/.test(period) || (device !== "desktop" && device !== "mobile")
+          || params.getAll("device").length !== 1 || params.getAll("periodKey").length !== 1)
+          return Response.json({ message:"请选择一个期次和设备" }, { status:400, headers });
+        const { loadDepthGapCsv } = await import("@/lib/services/ranking-history");
+        const csv = await retryDatabaseRead(() => loadDepthGapCsv(period, device));
+        if (!csv) return Response.json({ message:"本期暂无该设备的实测记录" }, { status:404, headers });
+        return new Response(csv, { headers: { ...headers, "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="flatkey-' + period + '-' + device + '-depth.csv"' } });
+      }
       if (params.get("view") === "overview") {
         const { loadRankingTimeline } = await import("@/lib/services/ranking-history");
         return Response.json(await retryDatabaseRead(loadRankingTimeline), { headers });

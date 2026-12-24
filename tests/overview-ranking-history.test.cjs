@@ -15,7 +15,7 @@ test("the latest SERP count cannot inherit earlier words or unrelated sources, m
   const older = { ...evidence, period: {periodKey:earlier}, keyword: "prior result", checkedAt: "2026-12-10T12:00:00Z" };
   const rows = [older, evidence, {...evidence, keyword: "other site", site:"rackrate.org"},
     {...evidence, keyword:"old index", source:"database"}, {...evidence, keyword:"search term", source:"gsc"},
-    {...evidence, keyword:"Flat Key setup"}, {...evidence, keyword:"future", checkedAt:"2026-12-26T12:00:00Z"}];
+    {...evidence, keyword:"ai invoice reconciliation"}, {...evidence, keyword:"future", checkedAt:"2026-12-26T12:00:00Z"}];
   assert.deepEqual(measuredSnapshot(periodKey, rows, now).ranked, [hit]);
   assert.equal(measuredSnapshot(earlier, rows, now).ranked[0].keyword, older.keyword);
   assert.equal(measuredSnapshot(periodKey, [older], now), null);
@@ -46,9 +46,9 @@ test("supplementary captures count once per term with the winning rank, market, 
 test("a Labs snapshot has independent totals and original index dates even for a term also measured in SERP",()=>{
   const obs={rawKeyword:hit.keyword, country:hit.country, url, rank:5, sourceSerpUpdatedAt:"2026-12-03T00:00:00Z",hostScope:"public_website"};
   const snapshot=indexSnapshot({complete:false,countries:[{country:"US",rawDistinctKeywords:2,collectedAt:checkedAt},
-    {country:"BR",rawDistinctKeywords:null}],items:[{observations:[obs,{...obs,rawKeyword:"Flatkey"},{...obs,rawKeyword:"different term",sourceSerpUpdatedAt:null}]}]});
+    {country:"BR",rawDistinctKeywords:null}],excludedOwnBrandItems:[{observations:[{...obs,rawKeyword:"Flatkey"}]}],items:[{observations:[obs,{...obs,rawKeyword:"ai invoice reconciliation"},{...obs,rawKeyword:"different term",sourceSerpUpdatedAt:null}]}]});
   assert.deepEqual(snapshot.ranked.find(r=>r.keyword===hit.keyword),{...hit,rank:5,checkedAt:obs.sourceSerpUpdatedAt});
-  assert.equal(snapshot.ranked.length,2);
+  assert.deepEqual(snapshot.ranked.map(r=>r.keyword).sort(), ["Flatkey","GPU rental","different term"]);
   assert.equal(snapshot.complete,false);
   assert.deepEqual(snapshot.markets,["US"]);
   assert.equal(indexSnapshot({countries:[]}),null);
@@ -93,10 +93,19 @@ test("the overview loads completed primary and supplemental ledgers, verifying q
     const results=await overviewSerpEvidence([earlier,periodKey]);
     assert(sql.values.includes("GROWTH_APPROVED") && sql.values.includes("GROWTH_APPROVED_SUPPLEMENT"));
     assert.match(sql.text,/r.status = 'COMPLETED'/);
+    assert.ok(sql.values.includes("GROWTH_APPROVED_MOBILE"));
     assert.equal(results.length,5);
     assert.deepEqual(results.map(r=>r.complete),[true,false,false,false,true]);
     assert.deepEqual(results.map(r=>r.captureState).slice(-2),["incomplete","outside100"]);
     assert.deepEqual(measuredSnapshot(periodKey,results,now).ranked,[hit]);
+    const phone={...base,scope:"GROWTH_APPROVED_MOBILE",
+      requestJson:{...base.requestJson,device:"mobile",depth:150,os:"android",max_crawl_pages:15},
+      normalizedJson:{...base.normalizedJson,device:"mobile",organicResults:[{rankGroup:6,url}]}};
+    rows.splice(0,rows.length,base,phone,{...phone,requestJson:base.requestJson},{...phone,normalizedJson:base.normalizedJson});
+    const split=await overviewSerpEvidence([periodKey]);
+    assert.deepEqual(split.map(row=>row.exact),[true,true,false,false]);
+    assert.deepEqual(measuredSnapshot(periodKey,split,now,"mobile").ranked,[{...hit,rank:6}]);
+    assert.deepEqual(measuredSnapshot(periodKey,split,now).ranked,[hit]);
   } finally {Module._load=load;}
 });
 
@@ -118,13 +127,41 @@ test("the initial dashboard uses measured rows only, including a blank when only
     const database={...serp,basis:"index",ranked:[{...hit,keyword:"only indexed",rank:1}]};
     current={periods:[{periodKey:earlier,serp:null,database},{periodKey,serp,database}]};
     const html=render();
-    assert.match(html,/aria-pressed="true">SERP 实测/);
+    assert.match(html,/aria-pressed="true">Google 桌面端/);
+    assert.match(html,/Google 移动端/);
+    assert.match(html,/域名反查/);
+    assert.match(html,/全部关键词.*品牌词.*非品牌词/);
     assert.match(html,/GPU rental/);
     assert.match(html,/2026-12-15 · 1 个词/);
     assert.match(html,/2026-12-01 · 暂无数据/);
     assert.doesNotMatch(html,/only indexed|全部来源|实测与索引|GSC/);
     current.periods[1].serp=null;
-    assert.match(render(),/本期暂无SERP 实测记录/);
+    assert.match(render(),/本期暂无 Google 桌面端记录/);
     assert.doesNotMatch(render(),/only indexed|<strong>0<\/strong>/);
   } finally {Module._load=load;}
+});
+
+test("only exact, short, unranked terms for the selected period and device enter the gap export",()=>{
+  const gaps=[];
+  const phone={...evidence,period:{periodKey,scope:"GROWTH_APPROVED_MOBILE"},rank:4,coveredThroughRank:80};
+  const short={...miss,complete:false,captureState:"incomplete",coveredThroughRank:90};
+  const desktop=[{...evidence,coveredThroughRank:74}, {...evidence,keyword:"Flat Key setup",rank:22},
+    {...evidence,keyword:"OpenRouter API",rank:20}, {...short,keyword:"GPU price"},
+    {...short,keyword:"GPU price",checkedAt:"2026-12-21T10:00:00.000Z",coveredThroughRank:22},
+    {...short,keyword:"corrected",exact:false}, {...short,keyword:"invalid",coveredThroughRank:3.5},
+    {...miss,keyword:"outside",coveredThroughRank:100}, {...short,keyword:"ai invoice reconciliation"},
+    {...short,country:"ES"}];
+  const rows=[...desktop,phone];
+  const snapshot=measuredSnapshot(periodKey,rows,now,"desktop",gaps);
+  assert.deepEqual(snapshot.ranked.map(r=>r.keyword),[hit.keyword,"OpenRouter API","Flat Key setup"]);
+  assert.equal(snapshot.complete,false);
+  assert.equal(snapshot.shortMisses,1);
+  assert.equal(snapshot.fullDepth,1);
+  assert.equal(snapshot.outside,1);
+  assert.equal(snapshot.unconfirmed,3);
+  assert.deepEqual(gaps,[{keyword:"GPU price",country:"US",checkedAt,covered:90}]);
+  assert.equal(measuredSnapshot(periodKey,desktop,now,"mobile"),null);
+  const mobile=measuredSnapshot(periodKey,rows,now,"mobile");
+  assert.deepEqual(mobile.ranked,[{...hit,rank:4}]);
+  assert.equal(mobile.shortMisses,0);
 });

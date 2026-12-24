@@ -9,7 +9,7 @@ import { authorizeSavedRankingCoverage } from "@/lib/services/ranking-coverage-a
 import { readImportJson } from "@/lib/ranking-import";
 import { GROWTH_COLLECTION_KIND,GrowthCollectionError,growthCollectionCommandSchema } from "@/lib/growth-collection";
 import { remainingApproval } from "@/lib/growth-cost-review";
-import { approveRemainingCost,loadGrowthCollection,loadGrowthCollectionScopeGaps,loadGrowthSupplementResults,saveGrowthCollection } from "@/lib/services/growth-collection";
+import { approveRemainingCost,previewFlatkeyCollection,loadGrowthCollection,loadGrowthCollectionScopeGaps,loadGrowthSupplementResults,saveGrowthCollection } from "@/lib/services/growth-collection";
 import { resumeGrowthCollectionRun } from "@/lib/services/serp-monitor";
 
 export const dynamic="force-dynamic";
@@ -19,6 +19,15 @@ const response=(value:unknown,status=200)=>Response.json(value,{status,headers:p
 async function humanCookie(){return isAuthEnabled()&&await isValidAuthToken((await cookies()).get(AUTH_COOKIE_NAME)?.value);}
 function failure(error:unknown){return error instanceof GrowthCollectionError?response({code:error.code,message:error.message},error.status):response({code:`${GROWTH_COLLECTION_KIND}-unavailable`,message:"采集清单操作未完成，请读取原版本/账本后重试；不要重复提交采集"},503);}
 export async function GET(request:Request){try{if(!await authorizeAnalyticsRead(request)&&!await authorizeSavedRankingCoverage(request))return response({message:"请先登录或使用只读采集凭据"},401);const params=new URL(request.url).searchParams;
+  const device=params.get("device")??"desktop";
+  if(params.getAll("device").length>1 || (device!=="desktop"&&device!=="mobile") ||
+    (device==="mobile" && ["supplement","results","reviewedResults","marketRequestId"].some(k=>params.has(k))))
+    return response({message:"采集设备与所选记录不匹配"},400);
+  if(params.has("preview")){
+    if(params.get("preview")!=="next"||params.getAll("preview").length!==1||
+      [...params.keys()].some(key=>!["device","preview"].includes(key)))return response({message:"请选择下期和设备"},400);
+    return response(await previewFlatkeyCollection(device));
+  }
   if(params.has("reviewedResults"))return response(await loadGrowthReviewedResults(reviewedResultsPage(params)));
   if(params.has("marketRequestId")){const id=params.get("marketRequestId")!;if(!/^[\w.:-]{1,160}$/.test(id))return response({message:"原请求号无效"},400);return response(await readGrowthMarketCompletion(id));}const period=params.get("periodKey")??undefined;
   const supplement=params.get("supplement")==="1";
@@ -26,7 +35,7 @@ export async function GET(request:Request){try{if(!await authorizeAnalyticsRead(
     if(!supplement||!period)return response({message:"需要指定补采期次"},400);
     return response(await loadGrowthSupplementResults(period));
   }
-  return response(params.get("scopeGaps")==="1"&&!supplement?await loadGrowthCollectionScopeGaps(period):await loadGrowthCollection(period,supplement));}catch(error){return failure(error);}}
+  return response(params.get("scopeGaps")==="1"&&!supplement?await loadGrowthCollectionScopeGaps(period,device):await loadGrowthCollection(period,supplement,device));}catch(error){return failure(error);}}
 export async function POST(request:Request){try{
   const cookie=await humanCookie(),origin=request.headers.get("origin"),sameOrigin=origin===new URL(request.url).origin;
   const collector=!cookie&&await authorizeSavedRankingCoverage(request);

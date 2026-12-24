@@ -100,7 +100,7 @@ function OriginalPage({ periodKey, country }: { periodKey: string; country: stri
     <FeedbackButton pending={busy} pendingLabel="正在读取原版本…" onClick={() => void load()}>刷新已保存清单</FeedbackButton>
     {scope ? <>
       <p className={styles.identity}>原记录 {scope.id} · 版本 {scope.version} · hash {scope.manifest.hash}</p>
-      <p>站点 {scope.manifest.site} · 国家/语言 {scope.manifest.country}/{scope.manifest.language} · limit {scope.manifest.limit} · maxPages {scope.manifest.maxPages} · offset {scope.manifest.pages.map(page => page.offset).join(", ")} · 有效至 {scope.manifest.expiresAt}</p>
+      <p>站点 {scope.manifest.site} · {scope.manifest.includeOwnBrand?"品牌词和非品牌词":"仅非品牌词"} · 国家/语言 {scope.manifest.country}/{scope.manifest.language} · limit {scope.manifest.limit} · maxPages {scope.manifest.maxPages} · offset {scope.manifest.pages.map(page => page.offset).join(", ")} · 有效至 {scope.manifest.expiresAt}</p>
       {scope.approval ? <p>此确切首批清单已批准，上限 {dollars(scope.approval.maxCostMicros)}。</p> : identity ? <>
         <label className={styles.confirm}><input type="checkbox" disabled={busy} checked={confirmation === identity} onChange={event => setConfirmation(event.target.checked ? identity : null)}/>我已核对 {country} 原首批清单和 hash，批准上限 {dollars(scope.manifest.maxCostMicros)}。</label>
         <FeedbackButton pending={busy} pendingLabel="正在保存独立 Labs 批准…" disabled={busy || confirmation !== identity} onClick={() => void approve()}>批准 {country} Labs 首批费用</FeedbackButton>

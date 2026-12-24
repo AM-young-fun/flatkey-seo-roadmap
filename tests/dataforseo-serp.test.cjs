@@ -96,10 +96,11 @@ const db = {
     catch (error) { state = before; throw error; }
     finally { inTransaction = false; release(); }
   },
-  $queryRaw: async (strings,start,end) => {
+  $queryRaw: async (strings,start,end,device) => {
     assert.equal(inTransaction,true);
     assert.match(strings.join("?"),/FROM "SerpMonitorTask"/);
     return state.tasks.filter(row=>row.providerTaskId&&row.checkedAt>=start&&row.checkedAt<end&&
+      (!row.requestJson?.device || row.requestJson.device===device) &&
       row.normalizedJson?.queryStatus==="EXACT"&&row.normalizedJson?.captureComplete===true&&row.normalizedJson.rankingVerified===true)
       .map(row=>({...row,providerLanguage:row.normalizedJson.languageCode,providerLocation:row.normalizedJson.locationCode,normalizedKeyword:row.normalizedJson.keyword}));
   },
@@ -602,7 +603,7 @@ test("an anomalous per-query paid receipt stops later batches while retaining ID
   respond = async (url, init) => {
     const response = await originalRespond(url, init);
     if (init.method !== "POST") return response;
-    const value = await response.json(); value.tasks[0].cost = 0.007;
+    const value = await response.json(); value.tasks[0].cost = 0.009001;
     value.cost = value.tasks.reduce((sum, task) => sum + task.cost, 0);
     return new Response(JSON.stringify(value));
   };
@@ -623,12 +624,12 @@ test("a batch total above its maximum preserves the greater actual cost and rese
   respond = async (url, init) => {
     const response = await originalRespond(url, init);
     if (init.method !== "POST") return response;
-    const value = await response.json(); value.cost = 0.7;
+    const value = await response.json(); value.cost = 0.900001;
     return new Response(JSON.stringify(value));
   };
   const result = await start();
-  assert.equal(result.run.status, "UNKNOWN"); assert.equal(result.run.actualCostMicros, 700000);
-  assert.equal(result.run.reservedCostMicros, 2424000);
+  assert.equal(result.run.status, "UNKNOWN"); assert.equal(result.run.actualCostMicros, 900001);
+  assert.equal(result.run.reservedCostMicros, 404 * 9000);
   assert.equal((await start()).duplicate, true);
   assert.equal((await runWorker()).status, "NEEDS_REVIEW");
   assert.equal(fetches.filter(row => row.method === "POST").length, 1);
@@ -846,7 +847,7 @@ test("completed GET settles a lower fee after unused-depth refunds without chang
     result.tasks[0].cost = 0.0012; return new Response(JSON.stringify(result));
   };
   const result = await mutateSerpMonitor({ action: "resume", runId: created.run.id });
-  assert.equal(result.run.actualCostMicros, 9600); assert.equal(result.run.reservedCostMicros, 48000);
+  assert.equal(result.run.actualCostMicros, 9600); assert.equal(result.run.reservedCostMicros, 8 * 9000);
   assert.ok(state.tasks.every(task => task.costMicros === 1200));
   assert.ok(state.tasks.every(task => JSON.parse(task.submissionRaw).tasks.every(receipt => receipt.cost === 0.006)), "original prepayment receipts remain unchanged");
   assert.equal(fetches.filter(row => row.method === "POST").length, 1);
@@ -894,7 +895,7 @@ test("local replay lowers an already completed run's stale actual total even whe
   const completedAt = state.runs[0].completedAt, dueAt = state.config.nextDueAt;
   for (const task of state.tasks) { const raw = JSON.parse(task.rawResponse); raw.tasks[0].cost = 0.0012; task.rawResponse = JSON.stringify(raw); }
   const before = fetches.length, result = await mutateSerpMonitor({ action: "replay", runId: created.run.id });
-  assert.equal(result.run.status, "COMPLETED"); assert.equal(result.run.actualCostMicros, 9600); assert.equal(result.run.reservedCostMicros, 48000);
+  assert.equal(result.run.status, "COMPLETED"); assert.equal(result.run.actualCostMicros, 9600); assert.equal(result.run.reservedCostMicros, 8 * 9000);
   assert.equal(result.run.completedAt, completedAt.toISOString()); assert.equal(state.config.nextDueAt?.toISOString() ?? null, dueAt?.toISOString() ?? null); assert.equal(fetches.length, before);
 });
 
@@ -990,4 +991,88 @@ test("management routes require a logged-in session and only accept disabled set
   t.mock.timers.setTime(Date.parse("2026-11-17T02:15:00Z"));
   assert.equal((await cronRoute(new Request("https://flatkey.test/api/cron/serp-monitor", { headers: { Authorization: "Bearer fictional-serp-cron-secret" } }))).status, 200);
   assert.equal(fetches.length, 0);
+});
+
+test("a separate exact mobile approval sends Android only, stops at 100 organic ranks, and cannot authorize desktop",async()=>{
+  const periodKey=serpPeriod().key;
+  const mobile={device:"mobile",periodKey};
+  const prepared=await saveGrowthCollection({...mobile,action:"prepare",requestId:"mobile:prepare",expectedVersion:0},"collector");
+  const manifest=prepared.state.manifest;
+  const desktop=await saveGrowthCollection({periodKey,action:"prepare",requestId:"desktop:prepare",expectedVersion:0},"collector");
+  assert.notEqual(desktop.state.manifest.hash,manifest.hash);
+  const action={...mobile,action:"approve",requestId:"mobile:approve",expectedVersion:1,manifestHash:manifest.hash,
+    maxCostMicros:manifest.maxCostMicros,reason:"Test Android only"};
+  await assert.rejects(saveGrowthCollection({...action,device:"desktop"},"human"),e=>e.code==="manifest_changed");
+  await assert.rejects(saveGrowthCollection(action,"collector"),e=>e.code==="human_required");
+  await saveGrowthCollection(action,"human");
+  const result=await saveGrowthCollection({...mobile,action:"reserve",requestId:"mobile:reserve",expectedVersion:2,manifestHash:manifest.hash},"collector");
+  assert.equal(fetches.length,0);
+  const runId=result.state.runId;
+  assert.match(runId,/^serp-growth-mobile-/);
+  assert.equal(state.runs[0].scope,"GROWTH_APPROVED_MOBILE");
+  assert.equal(state.runs[0].reservedCostMicros,9000*state.tasks.length);
+  assert.ok(state.tasks.length>0);
+  const fake=respond;
+  respond=async (url,init)=>{
+    if(init.method==="POST") return fake(url,init);
+    const task=state.tasks.find(t=>url.endsWith(t.providerTaskId));
+    const raw=advanced(task,150);
+    raw.tasks[0].cost=0.009;
+    return new Response(JSON.stringify(raw));
+  };
+  await resumeGrowthCollectionRun(runId,{allowSubmit:true});
+  await resumeGrowthCollectionRun(runId,{allowSubmit:false});
+  const sent=fetches.filter(r=>r.method==="POST");
+  assert.equal(sent.length,1);
+  for(const task of JSON.parse(sent[0].body)){
+    assert.equal(task.device,"mobile"); assert.equal(task.os,"android");
+    assert.equal(task.depth,150); assert.equal(task.max_crawl_pages,15);
+    assert.equal(task.resolve_poisoned_results,false);
+  }
+  assert.ok(state.tasks.every(t=>t.state==="COMPLETE" && t.normalizedJson.device==="mobile" &&
+    t.normalizedJson.completeDepth && t.normalizedJson.organicCount===100 && t.normalizedJson.coveredThroughRank===100));
+  assert.equal(state.runs[0].status,"COMPLETED");
+  assert.equal(state.config.paidEnabled,false);
+  assert.equal(state.config.nextDueAt,null);
+});
+
+test("legacy desktop scope cannot be upgraded and a crossed device response cannot prove any rank",()=>{
+  const {buildGrowthCollectionManifest,assertGrowthCollectionManifest,buildGrowthCollectionRequest,collectionHash}=require("../src/lib/growth-collection.ts");
+  const {normalizeSerpAtExplicitMarket}=require("../src/lib/dataforseo-serp.ts");
+  const config={revision:1,connectionVersion:1,depth:100};
+  const old=buildGrowthCollectionManifest(growthFixtureWorkspace(),serpPeriod().key,config);
+  assertGrowthCollectionManifest(old);
+  const oldQuery=old.queries.find(q=>q.country==="US");
+  assert.equal(old.maxCostMicros,old.queries.length*6000);
+  const oldRequest=buildGrowthCollectionRequest(oldQuery,"legacy-task");
+  assert.equal(oldRequest.depth,100);assert.equal(oldRequest.max_crawl_pages,10);
+  assert.equal(oldRequest.device,"desktop");assert.equal(oldRequest.os,"windows");
+  const {hash:_hash,...altered}=old;altered.device="mobile";
+  assert.throws(()=>assertGrowthCollectionManifest({...altered,hash:collectionHash(altered)}));
+  const request=buildGrowthCollectionRequest({...oldQuery,device:"mobile",depth:150,maxCrawlPages:15,maxCostMicros:9000},"mobile-task");
+  const task={keyword:oldQuery.keyword,requestJson:request,providerTaskId:"mobile-fake"};
+  const expected={...task,config:{device:"mobile",depth:150,locationCode:request.location_code,languageCode:request.language_code},searchDomain:request.se_domain};
+  for(const change of [{device:"desktop"},{os:"windows"},{depth:100},{max_crawl_pages:10}]){
+    const raw=advanced(task);raw.tasks[0].data={...request,...change};
+    assert.throws(()=>normalizeSerpAtExplicitMarket(raw,expected),/SCOPE_MISMATCH/);
+  }
+  const raw=advanced(task,150);raw.tasks[0].result[0].items.splice(73,1);
+  const short=normalizeSerpAtExplicitMarket(raw,expected);
+  assert.equal(short.coveredThroughRank,73);
+  assert.equal(short.completeDepth,false);
+  assert.equal(short.organicResults.at(-1).rankGroup,100);
+});
+
+test("read-only future coverage uses the candidate selection without preparing a paid ledger",async()=>{
+  const {previewFlatkeyCollection}=require("../src/lib/services/growth-collection.ts");
+  targets=[target("Flatkey API"),target("OpenRouter alternatives"),target("other API","rackrate.org")];
+  const desktop=await previewFlatkeyCollection("desktop"),phone=await previewFlatkeyCollection("mobile");
+  assert.equal(phone.periodKey,"2026-12-29");
+  assert.equal(phone.paidRequests,0);
+  assert.equal(phone.candidates.length,8);
+  assert.deepEqual(landingTerms(desktop),landingTerms(phone));
+  assert.equal(phone.maxCostMicros,72000);
+  assert.equal(desktop.maxCostMicros,72000);
+  assert.deepEqual(state.records,[]);assert.deepEqual(state.runs,[]);assert.deepEqual(fetches,[]);
+  function landingTerms(data){return data.candidates.map(t=>[t.keyword,t.country,t.publishedUrls]);}
 });

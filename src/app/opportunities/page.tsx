@@ -25,11 +25,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   }
   if (params.view === "collection") {
     const period = collectionPeriod(params);
-    if (!period) notFound();
+    if (!period || (params.device !== undefined && (params.device !== "mobile" && params.device !== "desktop"
+      || params.periodKey !== undefined || params.supplement !== undefined))) notFound();
     return <main className={workspace.shell}><PageHeader active="opportunities" /><div className={workspace.pageSection}>
       {params.periodKey !== undefined
         ? <OriginalLabsReview key={period.key} periodKey={period.key} />
-        : <GrowthCollectionReview key={period.key + String(params.supplement === "1")} supplement={params.supplement === "1"} />}
+        : <GrowthCollectionReview key={period.key + String(params.supplement === "1") + String(params.device)} device={params.device === "mobile" ? "mobile" : "desktop"} supplement={params.supplement === "1"} />}
     </div></main>;
   }
   if (params.view === "priority") return <main className={workspace.shell}>

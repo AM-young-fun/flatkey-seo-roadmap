@@ -100,7 +100,7 @@ function dateFromProvider(value: unknown): string {
   if (!Number.isFinite(date.getTime()) || date.getTime() > Date.now() + 5 * 60_000) throw new Error("INVALID_SERP_TIMESTAMP");
   return date.toISOString();
 }
-type SerpResultScope = { device: "desktop"; locationCode: number; languageCode: string; depth: 100 };
+type SerpResultScope = { device: "desktop" | "mobile"; locationCode: number; languageCode: string; depth: 100 | 150 };
 /** A frozen, separately approved exact-market ledger may use a new locale.
  * This parser verifies the actual provider response; it grants no spending. */
 export function normalizeSerpAtExplicitMarket(raw: unknown, expected: { providerTaskId: string; keyword: string; config: SerpResultScope; searchDomain: string }): SerpNormalizedResult {
@@ -111,6 +111,8 @@ function normalizeSerpWithMarket(raw: unknown, expected: { providerTaskId: strin
   if (task.status_code !== 20000 || results.length !== 1) throw new Error("SERP_NOT_READY");
   const result = results[0], config = expected.config;
   if (data.device !== config.device || (data.location_code !== undefined && data.location_code !== config.locationCode) ||
+      (config.depth===150 && (data.depth!==150 || data.os!==(config.device==="mobile"?"android":"windows")
+        || (data.max_crawl_pages!==undefined && data.max_crawl_pages!==15))) ||
       (data.language_code !== undefined && data.language_code !== config.languageCode) || (data.depth !== undefined && data.depth !== config.depth) ||
       (data.se_domain !== undefined && data.se_domain !== searchDomain) ||
       (data.se !== undefined && data.se !== "google") || (data.se_type !== undefined && data.se_type !== "organic") ||

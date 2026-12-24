@@ -18,12 +18,22 @@ import type { SerpTarget } from "@/lib/serp-targets";
 import { APPROVED_KEYWORD_REVIEW_SCOPE, APPROVED_KEYWORD_REVIEW_RUN_ID, assertApprovedKeywordReviewRun } from "@/lib/approved-keyword-review";
 import { APPROVED_OTHER_KEYWORD_REVIEW_SCOPE, APPROVED_OTHER_KEYWORD_REVIEW_RUN_ID,
   assertApprovedOtherKeywordReviewRun, getApprovedOtherKeywordReviewPlan, approvedOtherTask, normalizeApprovedOtherSerpResult, type ApprovedOtherCountry } from "@/lib/approved-other-keyword-review";
-import { GROWTH_COLLECTION_MARKETS, GROWTH_SUPPLEMENT_SCOPE, growthRunScope, assertGrowthCollectionApproval, buildGrowthCollectionRequest, collectionHash, type GrowthCollectionCountry, type GrowthCollectionQuery } from "@/lib/growth-collection";
+import { EXTENDED_GROWTH_REQUEST, GROWTH_COLLECTION_MARKETS, GROWTH_MOBILE_SCOPE, GROWTH_SUPPLEMENT_SCOPE, growthRunScope, assertGrowthCollectionApproval, buildGrowthCollectionRequest, collectionHash, type GrowthCollectionCountry, type GrowthCollectionQuery } from "@/lib/growth-collection";
 import { growthPageAuditChecks } from "@/lib/growth-live-page-evidence";
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 const OPEN_RUNS = ["PLANNED", "RUNNING", "UNKNOWN"];
 const TERMINAL_TASKS = ["COMPLETE", "INCOMPLETE", "FAILED"];
+// A new depth is authorized only on its own growth ledger. Legacy/SAMPLE
+// and one-off approvals retain their original prices and validation.
+function growthCapture(configJson: unknown) {
+  const config=rawRecord(configJson);
+  if (config.growthCollection && config.depth===EXTENDED_GROWTH_REQUEST.depth &&
+      config.maxCrawlPages===EXTENDED_GROWTH_REQUEST.maxCrawlPages &&
+      (config.device==="mobile"||config.device==="desktop"))
+    return {device:config.device as "desktop"|"mobile",...EXTENDED_GROWTH_REQUEST};
+  return {device:"desktop",depth:100,maxCrawlPages:10,maxCostMicros:SERP_PRICE_PER_QUERY_MICROS} as const;
+}
 const hasTime = (deadline: number | undefined, reserveMs = 15_000) => deadline === undefined || Date.now() + reserveMs < deadline;
 const requestTimeout = (deadline: number | undefined, maximum: number) => Math.max(1, Math.min(maximum, (deadline ?? Infinity) - Date.now() - 10_000));
 // All 402xx account/limit failures stop further paid submission. Keep the
@@ -136,7 +146,7 @@ async function submitOneBatch(runId: string, sampleAuthorizationHash?: string, d
           ? error.message : error instanceof Error ? error.name : "UnknownError";
         console.warn("DataForSEO balance check failed before paid SERP submission", { runId, reason });
       }
-      if (available === null || available < planned * SERP_PRICE_PER_QUERY_MICROS + SERP_SAMPLE_SAFETY_MARGIN_MICROS) {
+      if (available === null || available < planned * growthCapture(run.configJson).maxCostMicros + SERP_SAMPLE_SAFETY_MARGIN_MICROS) {
         await prisma.serpMonitorRun.updateMany({ where: { id: runId, status: { in: ["PLANNED", "RUNNING"] }, errorCode: null },
           data: { status: "UNKNOWN", errorCode: available === null ? "ACCOUNT_BALANCE_UNVERIFIED" : "ACCOUNT_BALANCE_INSUFFICIENT" } });
         return 0;
@@ -204,7 +214,8 @@ async function submitOneBatch(runId: string, sampleAuthorizationHash?: string, d
       const {growthCollectionRecordKey,readGrowthCollection}=await import("./growth-collection");
       const meta=rawRecord(rawRecord(run.configJson).growthCollection),periodKey=typeof meta.periodKey==="string"?meta.periodKey:"";
       const supplement=meta.supplement===true;
-      const approval=await readGrowthCollection(periodKey,tx,supplement);
+      const device=run.scope===GROWTH_MOBILE_SCOPE?"mobile":"desktop";
+      const approval=await readGrowthCollection(periodKey,tx,supplement,device);
       if(!approval)throw new ImportRequestError("本轮缺少真实人工批准的冻结清单",403);
       // New charges consume current normal QA counterevidence too. A REVIEW
       // may retain old READY/targetUrls, so inventory flags cannot bypass it.
@@ -219,7 +230,12 @@ async function submitOneBatch(runId: string, sampleAuthorizationHash?: string, d
       const ceiling=corrected?.maxCostMicros??manifest.maxCostMicros;
       const revision=corrected?.configRevision??manifest.configRevision;
       growthQueries=new Map(manifest.queries.map(query=>[query.key,query]));
-      if(approval.runId!==runId||run.scope!==growthRunScope(supplement)||meta.recordKey!==growthCollectionRecordKey(periodKey,supplement)||meta.manifestHash!==manifest.hash||run.cohortHash!==manifest.hash||run.queryCount!==manifest.queries.length||run.reservedCostMicros!==ceiling||run.estimatedCostMicros!==ceiling||allTasks.length!==manifest.queries.length||config?.revision!==revision)throw new ImportRequestError("执行账本与已批清单、版本或费用不一致",409);
+      const frozen=rawRecord(run.configJson);
+      if(approval.runId!==runId||run.periodKey!==periodKey||run.scope!==growthRunScope(supplement,device)||
+        frozen.device!==manifest.device||frozen.depth!==manifest.depth||frozen.maxCrawlPages!==manifest.maxCrawlPages||
+        meta.recordKey!==growthCollectionRecordKey(periodKey,supplement,device)||meta.manifestHash!==manifest.hash||
+        run.cohortHash!==manifest.hash||run.queryCount!==manifest.queries.length||run.reservedCostMicros!==ceiling||run.estimatedCostMicros!==ceiling||
+        allTasks.length!==manifest.queries.length||config?.revision!==revision)throw new ImportRequestError("执行账本与已批清单、版本或费用不一致",409);
       for(const task of allTasks){
         const query=manifest.queries.find(query=>query.key===task.queryKey);
         if(!query||task.id!==serpTaskId(runId,query.key)||task.keyword!==query.keyword||task.region!==query.country)throw new ImportRequestError("任务国家或原词扩大了人工批准范围",409);
@@ -304,11 +320,12 @@ async function enforceCostBoundsInTransaction(tx: Prisma.TransactionClient, runI
     const batchTotal = batchIds ? (await tx.serpMonitorTask.aggregate({ where: { id: { in: batchIds } }, _sum: { costMicros: true } }))._sum.costMicros ?? 0 : 0;
     const observed = Math.max(total, run.actualCostMicros ?? 0, batchIds && batchReportedCost != null ? total - batchTotal + batchReportedCost : 0);
     const amendment=verifiedPriceReview(run);
+    const taskLimit=growthCapture(run.configJson).maxCostMicros;
     const excessiveTask = await tx.serpMonitorTask.findFirst({ where: amendment ? {runId, OR:[
       {id:{in:amendment.paidIds},costMicros:{gt:6600}},
       {id:{notIn:amendment.paidIds},costMicros:{gt:SERP_PRICE_PER_QUERY_MICROS}}
-    ]}:{ runId, costMicros: { gt: SERP_PRICE_PER_QUERY_MICROS } }, select: { id: true } });
-    if (excessiveTask || observed > run.reservedCostMicros || (batchIds && batchReportedCost != null && batchReportedCost > batchIds.length * SERP_PRICE_PER_QUERY_MICROS) || run.errorCode?.startsWith("COST_")) {
+    ]}:{ runId, costMicros: { gt: taskLimit } }, select: { id: true } });
+    if (excessiveTask || observed > run.reservedCostMicros || (batchIds && batchReportedCost != null && batchReportedCost > batchIds.length * taskLimit) || run.errorCode?.startsWith("COST_")) {
       // Keep every accepted provider ID available for free retrieval. Preserve
       // the original reservation, raising it if the already-paid receipt is
       // higher; no subsequent paid batch may proceed without manual review.
@@ -371,7 +388,7 @@ async function markUnknown(runId: string, ids: string[], errorCode: string) {
   });
 }
 type ResultChange = { id: string; cost: number | null; normalized: Prisma.InputJsonValue | null; checkedAt: Date | null; state: string; errorCode: string | null };
-async function saveNormalizedResults(runId: string, changes: ResultChange[], marker = "serp-monitor:normalized-results") {
+async function saveNormalizedResults(runId: string, changes: ResultChange[], marker = "serp-monitor:normalized-results", taskLimit=SERP_PRICE_PER_QUERY_MICROS) {
   if (!changes.length) return;
   const values = Prisma.join(changes.map(change => Prisma.sql`(${change.id}::text, ${change.cost}::integer,
     ${change.normalized === null ? null : JSON.stringify(change.normalized)}::jsonb, ${change.checkedAt}::timestamp,
@@ -389,10 +406,11 @@ async function saveNormalizedResults(runId: string, changes: ResultChange[], mar
         OR task."checkedAt" IS DISTINCT FROM settled.checked_at OR task.state IS DISTINCT FROM settled.state
         OR task."errorCode" IS DISTINCT FROM settled.error)
   `), { maxWait: 5_000, timeout: 10_000 });
-  if (changes.some(change => change.cost !== null && change.cost > SERP_PRICE_PER_QUERY_MICROS)) await enforceCostBounds(runId);
+  if (changes.some(change => change.cost !== null && change.cost > taskLimit)) await enforceCostBounds(runId);
 }
 async function replayTasks(tasks: SerpMonitorTask[], config: SerpMonitorConfiguration) {
   if (!tasks.length) return;
+  const capture=growthCapture(config);
   const changes: ResultChange[] = [];
   for (const task of tasks) {
     if (!task.rawResponse || !task.providerTaskId) continue;
@@ -404,7 +422,10 @@ async function replayTasks(tasks: SerpMonitorTask[], config: SerpMonitorConfigur
       cost = (receipt.status_code === 20000 ? providerCostMicros(receipt.cost) : null) ?? cost;
       const growthMarket=rawRecord(config).growthCollection?GROWTH_COLLECTION_MARKETS[task.region as GrowthCollectionCountry]:null;
       if(rawRecord(config).growthCollection&&!growthMarket)throw new Error("GROWTH_MARKET_UNSUPPORTED");
-      const normalized = growthMarket ? normalizeSerpAtExplicitMarket(raw,{providerTaskId:task.providerTaskId,keyword:task.keyword,config:{device:"desktop",depth:100,locationCode:growthMarket.locationCode,languageCode:growthMarket.languageCode},searchDomain:growthMarket.searchDomain}) : task.runId === APPROVED_OTHER_KEYWORD_REVIEW_RUN_ID
+      const request=rawRecord(task.requestJson);
+      if(growthMarket && (request.device!==capture.device||request.depth!==capture.depth||
+        request.max_crawl_pages!==capture.maxCrawlPages))throw new Error("GROWTH_CAPTURE_MISMATCH");
+      const normalized = growthMarket ? normalizeSerpAtExplicitMarket(raw,{providerTaskId:task.providerTaskId,keyword:task.keyword,config:{device:capture.device,depth:capture.depth,locationCode:growthMarket.locationCode,languageCode:growthMarket.languageCode},searchDomain:growthMarket.searchDomain}) : task.runId === APPROVED_OTHER_KEYWORD_REVIEW_RUN_ID
         ? normalizeApprovedOtherSerpResult(raw, { providerTaskId: task.providerTaskId, keyword: task.keyword, region: task.region as ApprovedOtherCountry })
         : normalizeSerpAdvanced(raw, { providerTaskId: task.providerTaskId, keyword: task.keyword,
           config: configForSerpRegion((task.region ?? config.region) as SerpMonitorConfiguration["region"], config) });
@@ -414,7 +435,7 @@ async function replayTasks(tasks: SerpMonitorTask[], config: SerpMonitorConfigur
       changes.push({ id: task.id, cost, normalized: null, checkedAt: null, state: "INCOMPLETE", errorCode: "RESULT_VALIDATION_FAILED_V2" });
     }
   }
-  await saveNormalizedResults(tasks[0].runId, changes);
+  await saveNormalizedResults(tasks[0].runId, changes, undefined, capture.maxCostMicros);
 }
 
 async function repairCachedSampleResults(run: SerpMonitorRun) {
@@ -500,17 +521,18 @@ async function pollResults(runId: string, config: SerpMonitorConfiguration, limi
   if (!tasks.length) return 0;
   const authorization = basicHeader(await credentials());
   const changes: PollChange[] = [];
+  const taskLimit=growthCapture(config).maxCostMicros;
   // Gather at most 40 known-ID responses with eight requests in flight. Save
   // the group in two SQL statements instead of two writes for every keyword.
   // If a free response is lost before caching, only its free GET is retried.
   for (let index = 0; index < tasks.length && hasTime(deadline, 30_000); index += 8) {
     const wave = await Promise.all(tasks.slice(index, index + 8).map(task => fetchResult(task, authorization, deadline)));
     changes.push(...wave);
-    if (wave.some(change => change.accountError || (change.cost !== null && change.cost > SERP_PRICE_PER_QUERY_MICROS))) break;
+    if (wave.some(change => change.accountError || (change.cost !== null && change.cost > taskLimit))) break;
   }
   if (!changes.length) return 0;
   const accountError = changes.find(change => change.accountError)?.accountError;
-  const costAnomaly = changes.some(change => change.cost !== null && change.cost > SERP_PRICE_PER_QUERY_MICROS);
+  const costAnomaly = changes.some(change => change.cost !== null && change.cost > taskLimit);
   const values = Prisma.join(changes.map(change => Prisma.sql`(${change.task.id}::text, ${change.state}::text,
     ${change.raw}::text, ${change.cost}::integer, ${change.error}::text)`));
   // Raw evidence is durable before parsing. Only an exceptional account/fee
@@ -624,7 +646,7 @@ export async function resumeApprovedOtherKeywordReviewRun(allowSubmit: boolean, 
  * submit/poll/receipt machinery. No Labs dependency or scheduled switch change. */
 export async function resumeGrowthCollectionRun(runId:string,options:{allowSubmit?:boolean;deadline?:number}={}){
   const run=await prisma.serpMonitorRun.findUniqueOrThrow({where:{id:runId}});
-  if(run.scope!==growthRunScope()&&run.scope!==GROWTH_SUPPLEMENT_SCOPE)throw new ImportRequestError("不是本轮增长清单的原采集账本",409);
+  if(run.scope!==growthRunScope()&&run.scope!==GROWTH_SUPPLEMENT_SCOPE&&run.scope!==GROWTH_MOBILE_SCOPE)throw new ImportRequestError("不是本轮增长清单的原采集账本",409);
   await resumeSerpMonitorRun(runId,{deadline:options.deadline,allowSubmit:false});
   let paidRequests=0;const worker:BatchContext={};
   while(options.allowSubmit&&hasTime(options.deadline,75000)){

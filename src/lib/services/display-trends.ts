@@ -65,11 +65,11 @@ export async function buildDisplayTrends(site: string, range: ReturnType<typeof 
 
 // The overview and the original four-market history must pick exactly the
 // same word, language, market and landing page from each archived run.
-export function projectSavedMarkets(markets: Parameters<typeof projectHistoricalWordLanguage>[0]) {
+export function projectSavedMarkets(markets: Parameters<typeof projectHistoricalWordLanguage>[0], excludeBrand = true) {
   const proofs = new Map(approvedDiagnosticWordLanguages().map(proof => [`${proof.site}:${proof.keywordId}:${proof.keyword.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase()}`, proof]));
   return projectHistoricalWordLanguage(markets, (target, country) => {
     const language = GROWTH_MARKET_LANGUAGES[country];
     const proof = proofs.get(`${target.siteDomain}:${target.keywordId}:${target.keyword.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase()}`);
     return { ...reviewGrowthLanguage(target.keyword, country, language, undefined, proof), queryLanguage: language };
-  }, isOwnedBrandKeyword);
+  }, excludeBrand ? isOwnedBrandKeyword : () => false);
 }

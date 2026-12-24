@@ -1,4 +1,5 @@
 import { assignedGrowthMarkets,growthPublicUrl,growthTargetId,growthWordKey,type GrowthWorkspaceInput,type GrowthRankEvidence } from "./growth-workspace";
+import keywordAudit from "./data/keyword-okr-audit.json";
 import type { GrowthTarget,GrowthWorkspace } from "./growth-types";
 const record=(x:unknown):Record<string,unknown>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,unknown>:{};
 const list=(x:unknown)=>Array.isArray(x)?x.map(record):[];
@@ -6,6 +7,24 @@ const languageFor=(country:string|null,language:string|null)=>{const expected:Re
 // Recover only from the recorded language of the original target, never
 // a page locale, an observed country or a translated query. Chinese needs an
 // already explicit CN/SG choice.
+export const originalManifestHash="453dafced8c62de5b385c8786a43a959e5f0a0237b041c97196fd7e6b72421eb";
+export const originalSupplementHash="19ba13faa3e7054589980cbc9fc775f24da496ecb78a0be2bb959453653ecddb";
+const trustedReviewedHashes=new Set([originalManifestHash, originalSupplementHash]);
+
+// Use only retained terms from the independent, reviewed task. A legacy
+// /cloud/blog plan and the actual published blog share a slug, not a redirect.
+// The exact public URL and original market must also occur in the reviewed
+// worksheet and the URL in first-party inventory before this can be used.
+const blogTasks=new Map(keywordAudit.tasks.flatMap(task=>{
+ const path=/^https:\/\/flatkey\.ai\/(?:cloud\/)?blog\/([a-z0-9-]+)$/.exec(task.plannedUrl??"");
+ if(!path)return [];
+ return task.keywords.map(word=>[JSON.stringify(["https://flatkey.ai/blog/"+path[1],word]),task.number] as const);
+}));
+export function originalBlogAssignment(row:PublishedCollectionEvidence) {
+ if(row.site!=="flatkey.ai"||row.language!=="en"||row.country!=="US"||!row.source.startsWith("verified-serp:"))return null;
+ const task=blogTasks.get(JSON.stringify([row.url,row.keyword]));
+ return task ? "published:original-blog-task:"+task : null;
+}
 const countryByLanguage:ReadonlyMap<string,string>=new Map(Object.entries({
  en:"US",ja:"JP",pt:"BR",es:"ES",fr:"FR",de:"DE",vi:"VN",id:"ID"
 }));
@@ -116,4 +135,75 @@ export function publishedCollectionTargets(input:GrowthWorkspaceInput,workspace:
   }
  }
  return{targets:[...targets.values()].sort((a,b)=>a.id.localeCompare(b.id)),evidence,coverage:{rawMemberships:input.memberships.length,recoveredPublicationIdentities,recoveredRankIdentities,publishedTargetIdentities:targets.size,noPageEvidence,unassignedPages,observedQueries}};
+}
+
+/**
+ * A previously audited page may vanish from the active membership or rank
+ * under a different URL. Recover its original binding only where the exact
+ * first-party page is still present. Observations are never page assignments.
+ * Callers supply authenticated, reviewed worksheets, never SERP result rows.
+ */
+export function restoreReviewedCollection(
+ current: ReturnType<typeof publishedCollectionTargets>,
+ rows: PublishedCollectionEvidence[],
+ input: Pick<GrowthWorkspaceInput, "inventory" | "memberships" | "wordLanguageEvidence">,
+) {
+ const inventory=new Set(input.inventory.map(x=>x.url));
+ const evidence=[...current.evidence];
+ const unassignedPages=[...current.coverage.unassignedPages];
+ const targets=new Map(current.targets.map(t=>[t.id,t]));
+ const id=(site:string,key:string|null)=>JSON.stringify([site,key]);
+ const edge=(e:PublishedCollectionEvidence)=>JSON.stringify([e.targetId,e.keywordId,e.keyword,e.url]);
+ const existing=new Set(evidence.filter(e=>e.primarySource&&!e.primaryConflict).map(edge));
+ const byId=new Map(input.memberships.map(m=>[id(m.site,m.keywordId),m]));
+ const veto=new Set(evidence.filter(e=>e.primaryConflict).map(e=>JSON.stringify([e.targetId,e.keywordId])));
+ const vetoTargets=new Set(evidence.filter(e=>e.primaryConflict).map(e=>e.targetId));
+ const languages=new Map<string,Set<string>>();
+ for(const p of input.wordLanguageEvidence??[]){
+  const key=JSON.stringify([p.site,p.keywordId,growthWordKey(p.keyword)]),proofs=languages.get(key)??new Set<string>();
+  proofs.add(p.language.split("-")[0]);
+  languages.set(key,proofs);
+ }
+ for(const row of rows){
+  const {site,keyword,keywordId,country,language,targetId,url,source}=row;
+  if(site!=="flatkey.ai"||!country||!language||!row.reviewedPrimaryHash||
+    !trustedReviewedHashes.has(row.reviewedPrimaryHash)||
+    !/^(?:page-audit|member-inventory|source-sync|publication|task|published):/.test(source)||
+    targetId!==growthTargetId(site,keyword,country,language)||growthPublicUrl(url,site)!==url||
+    existing.has(edge(row)))continue;
+  // A verified page-audit is an independent live first-party proof. It can
+  // recover a page that a stale sitemap or inventory snapshot omitted.
+  if(!inventory.has(url)&&!source.startsWith("page-audit:")){
+   unassignedPages.push({site,url,source,reason:"reviewed_page_inventory_required"});
+   continue;
+  }
+  const member=byId.get(id(site,keywordId));
+  const market=assignedGrowthMarkets(member?.marketAssignment)[0];
+  const proof=languages.get(JSON.stringify([site,keywordId,growthWordKey(keyword)]));
+  if(veto.has(JSON.stringify([targetId,keywordId]))||(!keywordId&&vetoTargets.has(targetId))||
+     member&&growthWordKey(member.keyword)!==growthWordKey(keyword)||
+     market&&(market.country!==country||languageFor(market.country,market.language)!==language)||
+     proof&&(proof.size!==1||!proof.has(language.split("-")[0]))){
+   unassignedPages.push({site,url,source,reason:"reviewed_identity_conflict"});
+   continue;
+  }
+  const prior=targets.get(targetId);
+  // An archived source-sync or published-page worksheet can predate keyword
+  // IDs. Keep its null ID, never borrow an ID from a different observation.
+  const base:GrowthTarget=prior??{
+   id:targetId,site,keyword,keywordId,country,language,topicId:null,topicName:null,
+   membership:"review",pageState:"published",publishedUrls:[],plannedUrls:[],workState:"unknown",
+   rank:null,rankUrl:null,rankSource:null,checkedAt:null,captureState:"unqueried",languageStatus:"unknown",
+   languageReason:"",reason:"",rankEligible:false,observationEligible:false,monitoringEligible:true,taskIds:[],
+  };
+  const aliases=new Set(base.aliasKeywordIds);
+  if(base.keywordId)aliases.add(base.keywordId);
+  if(keywordId)aliases.add(keywordId);
+  targets.set(targetId,{...base,keywordId:keywordId===null?null:base.keywordId??keywordId,
+   aliasKeywordIds:[...aliases].sort(),publishedUrls:[...new Set([...base.publishedUrls,url])].sort()});
+  existing.add(edge(row));
+  evidence.push({...row,primarySource:"reviewed"});
+ }
+ return {targets:[...targets.values()].sort((a,b)=>a.id.localeCompare(b.id)),evidence,
+  coverage:{...current.coverage,unassignedPages,publishedTargetIdentities:targets.size}};
 }

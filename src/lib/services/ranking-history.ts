@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { approvedSnapshot, archivedSnapshot, priorPeriods, type RankingTimeline } from "@/lib/ranking-history";
-import { indexSnapshot, measuredSnapshot, type RankingSnapshot } from "@/lib/ranking-overview";
+import { indexSnapshot, measuredSnapshot, type DepthGap, type RankingSnapshot } from "@/lib/ranking-overview";
 import { coverageSelection, summarizeSavedRankings } from "@/lib/saved-ranking-coverage";
 import { serpPeriod } from "@/lib/serp-periods";
 import { serpCheckTrendFrames } from "@/lib/ranking-trends";
@@ -24,7 +24,7 @@ async function readArchive() {
     region,
     frames: serpCheckTrendFrames([], tasks.filter(t => t.runScope === "SCHEDULED" && t.region === region),
       start, end, { site: "flatkey.ai", cohorts: cohorts.filter(c => c.runScope === "SCHEDULED" && (!c.regions || c.regions.includes(region))) }),
-  })));
+  })), false);
   return new Map(projection.periods.map(p => [p.periodKey, archivedSnapshot(p)]));
 }
 
@@ -42,9 +42,19 @@ async function indexPeriods(keys: string[], now: Date) {
   const selections = keys.map(periodKey => coverageSelection(new URLSearchParams({ periodKey })));
   const runs = await prisma.dataForSeoRun.findMany({
     where: { siteDomain: "flatkey.ai", requestId: { in: selections.flatMap(s => s.runIds) } },
-    select: { requestId: true, siteDomain: true, status: true, normalized: true, collectedAt: true, completedAt: true },
+    select: { requestId: true, requestJson: true, siteDomain: true, status: true, normalized: true, collectedAt: true, completedAt: true },
   });
-  return new Map(selections.map(s => [s.periodKey, indexSnapshot(summarizeSavedRankings(s, runs, now))]));
+  const excluded = new Set(runs.filter(run =>
+    Array.isArray(run.requestJson) && run.requestJson.some(task =>
+      task && typeof task === "object" && !Array.isArray(task) && Array.isArray(task.filters) &&
+      task.filters.some(filter => Array.isArray(filter) && filter[0] === "keyword_data.keyword" &&
+        filter[1] === "not_regex" && typeof filter[2] === "string" && filter[2].includes("flat"))
+    )).map(run => run.requestId));
+  return new Map(selections.map(s => {
+    const snapshot=indexSnapshot(summarizeSavedRankings(s, runs, now));
+    if(snapshot && s.runIds.some(id=>excluded.has(id)))snapshot.brandExcludedAtSource=true;
+    return [s.periodKey,snapshot];
+  }));
 }
 
 // The period comes from the SERP calendar, never the newest Labs download.
@@ -63,9 +73,25 @@ export async function loadRankingTimeline(): Promise<RankingTimeline> {
       periodKey,
       serp: periodKey < fixedKey ? history?.get(periodKey) ?? null
         : periodKey === fixedKey ? approved : measuredSnapshot(periodKey, growth, now),
+      mobile: measuredSnapshot(periodKey, growth, now, "mobile"),
       database: index?.get(periodKey) ?? null,
     })),
     historyUnavailable: history === null || (keys.includes(fixedKey) && !approved),
     indexUnavailable: index === null,
   };
+}
+
+// Resolve the full comparison only on demand. Do not send thousands of
+// private, unranked terms with each overview response or submit a new task.
+export async function loadDepthGapCsv(period: string, device: "desktop" | "mobile") {
+  const gaps: DepthGap[] = [];
+  const evidence = await overviewSerpEvidence([period]);
+  if (!measuredSnapshot(period, evidence, new Date(), device, gaps)) return null;
+  const cell = (text: string) => {
+    const safe = /^[\s\uFEFF]*[=+\-@]/u.test(text) ? "'" + text : text;
+    return '"' + safe.replaceAll('"', '""') + '"';
+  };
+  const rows = gaps.sort((a,b) => b.covered - a.covered || a.keyword.localeCompare(b.keyword))
+    .map(g => [period,device,g.keyword,g.country,String(g.covered),g.checkedAt].map(cell).join(","));
+  return "\uFEFF期次,设备,原词,市场,连续查到的自然名次,实测时间（UTC）\r\n" + rows.join("\r\n");
 }
