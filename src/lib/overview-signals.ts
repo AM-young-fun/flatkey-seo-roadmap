@@ -14,6 +14,7 @@ type Row = {
 };
 type Inputs=Parameters<typeof weeklyAssignments>;
 type Signals={
+  tasks?:{index:number;id:string;week:string;status:string;version:number}[];
   ahrefs:Extract<Signal,{channel:"ahrefs"}>|null;
   ctr:Extract<Signal,{channel:"ctr"}>|null;
   topics:Extract<Signal,{channel:"topics"}>[];
@@ -64,6 +65,6 @@ export function buildSignals(range:DateRange,snapshot:Inputs[1],panel:Inputs[2],
   }
   const priority={hot:0,lead:1,planned:2,model:3,series:4};
   rows.sort((a,b)=>priority[a.kind]-priority[b.kind]||b.date.localeCompare(a.date));
-  return {start,day,asOf:now.toISOString(),topics:rows,missing:sources.missing,ahrefs:sources.ahrefs,ctr:sources.ctr};
+  return {start,day,asOf:now.toISOString(),topics:rows,missing:sources.missing,ahrefs:sources.ahrefs,ctr:sources.ctr,tasks:sources.tasks??[]};
 }
 export type OverviewSignals=ReturnType<typeof buildSignals>;

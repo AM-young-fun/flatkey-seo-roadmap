@@ -338,7 +338,7 @@
   .table .rowStats { gap:2px 6px; }
 }
 
-.research { min-width:0; border-top:1px solid var(--line); margin-top:14px; padding-top:12px; font-size:13px; }
+.research { min-width:0; border:1px solid var(--line); margin-bottom:16px; background:white; border-radius:10px; padding:9px 16px; font-size:13px; }
 .research summary { cursor:pointer; font-weight:600; line-height:1.85; }
 .research summary span { color:var(--muted); font-weight:400; }
 .research p { margin:10px 0; color:var(--muted); line-height:1.65; }

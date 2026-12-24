@@ -41,9 +41,10 @@ const pair = z.strictObject({
   queryLanguage:text,impressions:count.min(100),clicks:count,position:z.number().min(1).max(10),visits:count.nullable(),
   pairVerified:z.boolean(),finalityConfirmed:z.boolean(),validThrough:z.iso.datetime().nullable(),comparison,
   hypotheses:z.array(text).max(10),gaps:z.array(text).max(12),results:z.array(result).max(10)
-}).refine(r=>r.clicks/r.impressions<(r.position<=3 ? .03 : r.position<=5 ? .02 : .01) &&
+}).refine(r=>(r.clicks/r.impressions<(r.position<=3 ? .03 : r.position<=5 ? .02 : .01) ||
+  r.impressions>=1000 && r.clicks/r.impressions<.015) &&
   r.results.every((v,i)=>v.rank===i+1)&&new Set(r.results.map(v=>v.url)).size===r.results.length);
-const ctr = z.strictObject({...base,channel:z.literal("ctr"),start:date,end:date,items:z.array(pair).min(1).max(15)})
+const ctr = z.strictObject({...base,channel:z.literal("ctr"),start:date,end:date,items:z.array(pair).min(1).max(60)})
   .refine(r=>r.start===offset(r.end,-27)&&r.end<r.day&&r.end>=offset(r.day,-7)&&
     new Set(r.items.map(t=>JSON.stringify([t.path,t.query,t.country]))).size===r.items.length);
 export const signalSchema=z.discriminatedUnion("channel",[ahrefs,topics,ctr])

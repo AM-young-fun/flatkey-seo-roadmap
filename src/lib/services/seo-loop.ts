@@ -147,9 +147,10 @@ async function mirrorWork(tx: Prisma.TransactionClient, next: Row, previous?: Ro
   next.payload.taskLinks=links;
 }
 
-async function saveDatabase(command: SeoLoopCommand) {
+export async function saveDatabase(command: SeoLoopCommand, transaction?:Prisma.TransactionClient) {
+  const db=transaction??prisma;
   const recordId = idOf(command), key = kind + ":" + recordId;
-  const row = await prisma.seoWorkflowRecord.findUnique({
+  const row = await db.seoWorkflowRecord.findUnique({
     where: { key, kind, siteDomain }, select: { recordId: true, status: true, version: true, payload: true },
   });
   const previous = row ? decode(row) : undefined;
@@ -164,7 +165,7 @@ async function saveDatabase(command: SeoLoopCommand) {
   if (next === previous) return { id: recordId, version: next.version, changed: false };
   if (command.action === "publish" && command.report.actions.length) {
     await verifyTaskLinks(command.report);
-    const history = await prisma.seoWorkflowRecord.findMany({
+    const history = await db.seoWorkflowRecord.findMany({
       where: { kind, siteDomain, recordId: period(command.report.day), payload: { path: ["decisions"], not: {} } },
       select: { recordId: true, status: true, version: true, payload: true },
     });
@@ -180,7 +181,10 @@ async function saveDatabase(command: SeoLoopCommand) {
     if (result.count !== 1) conflict();
   };
   const changeRanks=command.action === "publish" && previous?.payload.rankingsHash !== next.payload.rankingsHash;
-  if (shouldSync || changeRanks) {
+  if(transaction){
+    if(changeRanks)throw Error("unexpected_rank_write");
+    await save(transaction);
+  }else if (shouldSync || changeRanks) {
     await prisma.$transaction(async tx => {
       await save(tx);
       if (!changeRanks || command.action !== "publish") return;

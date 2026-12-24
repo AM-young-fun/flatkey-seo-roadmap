@@ -1,4 +1,8 @@
 import { prisma } from "../prisma";
+import type { Prisma } from "@prisma/client";
+import { ctrActionId, ctrReport, ctrReportId, type Ctr } from "../ctr-work";
+import { seoLoopStoredSchema } from "../seo-loop";
+import type { WorkflowTask } from "../seo-workflow";
 import { shiftDay } from "../seo-date-range";
 import { advanceSignal, saveSignalArgs, signalDigest, signalSchema, type Signal, type SignalRecord } from "../seo-signals";
 
@@ -7,8 +11,8 @@ type Channel=Signal["channel"];
 const kind=(channel:Channel)=>"SEO_OVERVIEW_V1_"+channel.toUpperCase();
 const key=(r:Signal,revision:number)=>[kind(r.channel),r.day,String(revision).padStart(10,"0")].join(":");
 
-export async function readSignal(day:string,channel:Channel,lookback=0):Promise<SignalRecord|null>{
-  const row=await prisma.seoReportVersion.findFirst({
+export async function readSignal(day:string,channel:Channel,lookback=0,db:Prisma.TransactionClient=prisma):Promise<SignalRecord|null>{
+  const row=await db.seoReportVersion.findFirst({
     where:{siteDomain,kind:kind(channel),periodStart:{gte:new Date(shiftDay(day,-lookback)),lte:new Date(day)}},
     orderBy:{id:"desc"},select:{id:true,payload:true}
   });
@@ -20,20 +24,52 @@ export async function readSignal(day:string,channel:Channel,lookback=0):Promise<
   return {report,revision,digest:signalDigest(report)};
 }
 
+export async function ctrTasks(report:Ctr,db:Prisma.TransactionClient=prisma){
+  const recordId=ctrReportId(report.day);
+  const loop=await db.seoWorkflowRecord.findUnique({where:{key:"seo_loop:"+recordId,siteDomain,kind:"seo_loop"},select:{payload:true}});
+  if(!loop)return [];
+  const links=seoLoopStoredSchema.parse(loop.payload).taskLinks??{};
+  const rows=await db.seoWorkflowRecord.findMany({where:{kind:"task",siteDomain,recordId:{in:[...new Set(Object.values(links))]}},
+    select:{payload:true}});
+  const tasks=rows.map(row=>row.payload as unknown as WorkflowTask);
+  return report.items.flatMap((t,index)=>{
+    const id=ctrActionId(t);
+    const task=tasks.find(a=>a.id===links[id]&&a.pageUrl==="https://flatkey.ai"+t.path&&a.loopWork?.group==="growth"&&
+      !a.loopWork.withdrawn&&!a.deletedAt&&a.loopWork.signals.some(s=>s.id===id&&s.reportId===recordId));
+    return task?[{index,id:task.id,status:task.status,week:task.weekStart,version:task.version}]:[];
+  });
+}
+
 export async function saveSignal(input:unknown){
   const args=saveSignalArgs.parse(input);
+  if(args.report.channel!=="ctr")return persist(args,prisma);
+  return prisma.$transaction(async tx=>{
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('flatkey-seo-workflow-claims-v1'))`;
+    return persist(args,tx);
+  },{maxWait:10000,timeout:30000});
+}
+
+async function persist(args:ReturnType<typeof saveSignalArgs.parse>,db:Prisma.TransactionClient){
   const {report}=args;
   const {day,channel}=report;
-  const previous=await readSignal(day,channel);
+  const previous=await readSignal(day,channel,0,db);
   const next=advanceSignal(previous,args);
+  if(channel==="ctr"&&previous===next&&args.expectedRevision!==previous.revision&&args.expectedRevision!==previous.revision-1)
+    throw Error("revision_conflict");
   if(next!==previous){
     // Appending one revision per channel and day prevents stale or concurrent overwrites.
-    await prisma.seoReportVersion.createMany({data:[{
+    await db.seoReportVersion.createMany({data:[{
       id:key(report,next.revision),siteDomain,kind:kind(channel),periodStart:new Date(day),
       periodEnd:new Date(day),payload:next.report
     }],skipDuplicates:true});
   }
-  const stored=await readSignal(day,channel);
+  const stored=await readSignal(day,channel,0,db);
   if(stored?.revision!==next.revision||stored.digest!==next.digest)throw Error("revision_conflict");
-  return {day,channel,revision:stored.revision,digest:stored.digest,releaseAllowed:false};
+  const receipt={day,channel,revision:stored.revision,digest:stored.digest,releaseAllowed:false};
+  if(report.channel!=="ctr")return receipt;
+  const {saveDatabase}=await import("./seo-loop");
+  const result=await saveDatabase({action:"publish",report:ctrReport(report)},db);
+  const tasks=await ctrTasks(report,db);
+  if(tasks.length!==report.items.length)throw Error("task_binding_failed");
+  return {...receipt,tasks,taskChanged:result.changed};
 }

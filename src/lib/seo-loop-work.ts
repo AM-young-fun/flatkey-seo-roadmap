@@ -101,14 +101,17 @@ export function prepareLoopWork(scope:Scope,payload:SeoLoopStored,prior:Workflow
   }
   const withdrawn=!combined.size;
   const signals=(withdrawn ? [...old] : [...combined.values()]).sort((a,b)=>b.day.localeCompare(a.day)||a.id.localeCompare(b.id));
-  const first=signals.find(s=>s.decision!=="done") ?? signals[0];
+  const first=signals.find(s=>s.id.startsWith("ctr10-")&&s.decision!=="done") ??
+    signals.find(s=>s.decision!=="done") ?? signals[0];
   const loopWork={group,signals,...(withdrawn && {withdrawn:true as const})};
   if (current && workflowHash(current.loopWork)===workflowHash(loopWork)) return {id};
   const pageUrl=actions[0]?.url ?? current?.pageUrl ?? null;
   const deliveryDate=nextSeoWorkdayDate(now);
   const dueAt=current?.dueAt ?? deliveryDate+"T14:15:00+08:00";
   const done=signals.every(s=>s.decision==="done" && !!s.note.trim());
-  const status=withdrawn ? "blocked" : done ? "verified" : signals.some(s=>s.decision!=="pending") ? "researching" : "planned";
+  const keepBlock=current?.status==="blocked"&&!current.loopWork?.withdrawn&&incoming.some(s=>s.id.startsWith("ctr10-"));
+  const status=withdrawn||keepBlock ? "blocked" : done ? "verified" :
+    signals.some(s=>s.decision!=="pending"||s.id.startsWith("ctr10-")) ? "researching" : "planned";
   const keyword=first.title.replace(targetSuffix,"").replace(/[「」]/g,"").slice(0,350);
   const country=group==="growth" ? reviewMarket(first.title,pageUrl) : null;
   const language=country ? targetLocale[country] : null;
@@ -131,6 +134,7 @@ export function prepareLoopWork(scope:Scope,payload:SeoLoopStored,prior:Workflow
     brief:{reason:reason.slice(0,2400),problem:"工作台仍需核实信号对应的具体原因和处理结果。",plan:change,
       actions:[{target:pageUrl ?? first.title,change,verify}],evidence:proof},
     ...(withdrawn && {failureReason:change}),
+    ...(keepBlock && {failureReason:current?.failureReason}),
     ...(current?.progress && {progress:current.progress})
   };
   const input={action:"save_task",record,expectedVersion:current?.version ?? 0,
