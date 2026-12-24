@@ -78,11 +78,20 @@ test("weekly progress counts the original order once with CMS evidence, a platfo
  assert.deepEqual(progress({publications:[publication]},null).refresh,{done:1,total:1});
  assert.equal(progress({},altered({sourceHash:"a".repeat(64)})).refresh.done,0);
  assert.equal(progress({publications:[{...publication,status:"failed"}]},altered({query:"other"})).refresh.done,0);
- // A verified production readback still counts when the original slot was
- // capacity-deferred. The deferred slot remains outside the active denominator.
- assert.deepEqual(progress({flatkeyWeeks:[{...week,slots:[{...slot,gpuDeferred:true}]}]}).refresh,{done:1,total:0});
+ // A deferral never fills an active slot. Confirmed delivery remains independently visible.
+ const deferred=progress({flatkeyWeeks:[{...week,slots:[{...slot,gpuDeferred:true}]}]});
+ assert.deepEqual(deferred.refresh,{done:0,total:0});
+ assert.deepEqual(deferred.deferredBlogs,{done:1,total:1});
  const legacyUnknown={...slot,gpuDeferred:true,order:{...slot.order,queryLanguage:undefined}};
- assert.deepEqual(progress({flatkeyWeeks:[{...week,slots:[legacyUnknown]}]}).refresh,{done:1,total:0});
+ const legacyProgress=(s=legacyUnknown,readback=report)=>progress({flatkeyWeeks:[{...week,slots:[s]}]},readback);
+ assert.deepEqual(legacyProgress().refresh,{done:0,total:0});
+ assert.deepEqual(legacyProgress().deferredBlogs,{done:1,total:1});
+ assert.deepEqual(legacyProgress(legacyUnknown,null).deferredBlogs,{done:null,total:1});
+ for(const p of [{draftHash:"a".repeat(64)},{queryLanguage:"es"},{sourceHash:"a".repeat(64)},{keyword:"preco"}]){
+  assert.equal(legacyProgress({...legacyUnknown,order:{...legacyUnknown.order,...p}}).deferredBlogs.done,0);
+ }
+ assert.equal(legacyProgress({...legacyUnknown,taskId:"task",order:{...legacyUnknown.order,taskId:"other"}}).deferredBlogs.total,0);
+ assert.equal(legacyProgress(legacyUnknown,altered({version:"2026-12-24T16:00:00Z"})).deferredBlogs.done,0);
  assert.deepEqual(progress({flatkeyWeeks:[{...week,slots:[slot]}]}).refresh,{done:1,total:1});
  assert.deepEqual(progress({},null).refresh,{done:null,total:1});
  assert.deepEqual(progress().links,{done:0,total:2});
@@ -103,4 +112,33 @@ test("series and planned hotspots are blogs, model reviews and the current 410 i
  assert.deepEqual(result.rapid,{done:0,total:1});
  assert.deepEqual(result.retirement,{done:1,total:1});
  assert.deepEqual(result.links,{done:null,total:2});
+});
+
+test("weekly progress counts deferred and in-scope work as disjoint sets and distinguishes unavailable receipts",()=>{
+ const {weeklyProgressReport}=require("../src/lib/overview-progress.ts");
+ const slots=Array.from({length:24},(_,i)=>({...slot,gpuDeferred:i>=18,
+   order:{...slot.order,id:"ed-"+String(i).padStart(24,"0"),date:slot.date,pageUrl:row.url+"-"+i,
+     queryLanguage:i===19?undefined:"pt",lane:"refresh"}}));
+ const published=slots.filter((s,i)=>i<15 || [18,19].includes(i));
+ const knowledge={sourceDay:w.end,blogReadback:{...report,rows:published.map(s=>({...row,orderId:s.order.id,url:s.order.pageUrl}))}};
+ const data={...snapshot,flatkeyWeeks:[{...w,slots,items:[],agendaVersion:3,planIds:["weekly-test"]}]};
+ const result=overviewProgress(w,data,knowledge,null,0,new Date(v));
+ assert.deepEqual(result.refresh,{done:15,total:18});
+ assert.deepEqual(result.deferredBlogs,{done:2,total:6});
+ const summary=weeklyProgressReport(w,data,knowledge,new Date(v));
+ assert.equal(summary.rows.filter(r=>r.done).length,17);
+ assert.equal(summary.rows.filter(r=>r.done&&!r.deferred).length,15);
+ assert.equal(summary.rows.filter(r=>!r.done&&!r.deferred).length,3);
+ assert.equal(summary.rows.filter(r=>!r.done&&r.deferred).length,4);
+ assert.equal(new Set(summary.rows.map(r=>r.id)).size,24);
+ assert.deepEqual(summary.refresh,result.refresh);assert.deepEqual(summary.deferredBlogs,result.deferredBlogs);
+ assert.equal(summary.releaseAllowed,false);assert.equal(summary.write,false);
+ assert.equal(JSON.stringify(summary).includes(row.url),false);
+ assert.equal(JSON.stringify(summary).includes(row.query),false);
+ const missing=weeklyProgressReport(w,data,null,new Date(v));
+ assert.equal(missing.refresh.done,null);assert.equal(missing.deferredBlogs.done,null);
+ assert.ok(missing.rows.every(r=>r.done===null));
+ const next=weeklyProgressReport(w,data,knowledge,new Date("2026-12-17T02:00:00Z"));
+ assert.ok(next.rows.every(r=>r.done===null));
+ assert.equal(next.deferredBlogs.done,null);
 });

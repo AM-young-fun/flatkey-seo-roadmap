@@ -237,6 +237,9 @@ function Schedule({data}:{data:OverviewReport}) {
         <strong>{fmt(item.done)}<span> / {fmt(item.total)}</span></strong>
 
       </Link>)}</div>
+    {!!q.deferredBlogs?.total && <p className={m.note}>
+      另有 {fmt(q.deferredBlogs.total)} 篇 GPU 文章暂缓排期{q.deferredBlogs.done===null?"，上线情况待核":"，其中已核实上线 "+fmt(q.deferredBlogs.done)+" 篇"}。
+    </p>}
   </section>;
 }
 

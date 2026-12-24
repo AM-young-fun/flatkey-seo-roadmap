@@ -51,7 +51,7 @@ export function pendingBlogReadbacks(report:BlogReadback|undefined, data:Evidenc
     // production readback for the original order.
     const bound = Boolean(slot && o && o.sourceHash===r.sourceHash &&
       slot.date===r.planned && slot.kind===r.kind && slot.country===market && slot.language===r.locale &&
-      o.country===market && o.keyword===r.query && o.pageUrl===r.url &&
+      o.country===market && o.keyword===r.query && o.pageUrl===r.url && (!o.draftHash || o.draftHash===r.contentHash) &&
       o.queryLanguage?.split("-")[0]===language && (!o.taskId || !slot.taskId || slot.taskId===o.taskId));
     const taskId=bound ? slot?.taskId || o?.taskId : undefined;
     const sameVersion=(x:{pageUrl:string;contentVersion:string;kind:string;publishedAt:string;language?:string|null;country?:string|null})=>
