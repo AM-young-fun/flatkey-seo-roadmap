@@ -51,3 +51,12 @@ test("Top 10 uses the original CTR bands and distinct results, never credits a p
  for(const p of [{position:10.01},{impressions:99},{clicks:1},{position:2,clicks:3},{path:"//evil.ai"},
    {results:[result,result]},{results:[{...result,url:"https://127.0.0.1/path"}]},{delivered:true}])assert(!check(p));
 });
+
+test("Ahrefs accepts complete market detail only and preserves previous summary-only records",()=>{
+ const t={keyword:"test",country:"US",rank:1,url:"https://flatkey.ai/blog/test",updated:"7天前"};
+ const r={...base,channel:"ahrefs",urUrl:"https://flatkey.ai/",visibility:{prompts:2,pages:1,platforms:[]},
+   metrics:{dr:40,ur:4.9,backlinks:8,referringDomains:5,organicTraffic:2,organicKeywords:3,top3OrganicKeywords:1}};
+ assert(signalSchema.safeParse({...r,topRows:[t,{...t,country:"ES"}]}).success);
+ for(const topRows of [[],[t,t],[{...t,rank:4}],[{...t,url:"https://example.org/"}],[t,{...t,keyword:"other"}]])
+   assert(!signalSchema.safeParse({...r,topRows}).success);
+});
