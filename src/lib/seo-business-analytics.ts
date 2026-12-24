@@ -1,3 +1,4 @@
+import { organicPerformanceSchema } from "./organic-performance";
 import { z } from "zod";
 import { GA4_HOST_SCOPE, GA4_HOST_UNVERIFIED, GA4_REGISTRATION_METRIC } from "./ga4-host-scope";
 import { createHash } from "node:crypto";
@@ -18,9 +19,13 @@ export const businessAnalyticsSchema = z.object({
   distinctOverWholePeriod: z.literal(true), complete: z.boolean(), reasons: z.array(z.string().max(500)).max(30),
   journeys: z.array(journeySchema).max(2).optional(), engagement: engagementSchema.optional(),
   apiCohorts: z.array(apiCohortSchema).length(2).optional(),
+  organicPerformance: organicPerformanceSchema.optional(),
   rows: z.array(z.object({ event: businessEventSchema, events: z.number().int().nonnegative(), users: z.number().int().nonnegative() }).strict()).max(11),
 }).strict().superRefine((row, ctx) => {
   const issue = (message: string) => ctx.addIssue({ code: "custom", message });
+  if (row.organicPerformance && (row.country !== "all" || row.scope !== "session-organic-search" ||
+    row.hostScope !== GA4_HOST_SCOPE || row.organicPerformance.start !== row.start || row.organicPerformance.end !== row.end))
+    issue("organic_performance_scope_mismatch");
   if (row.end < row.start || Date.parse(row.end) - Date.parse(row.start) > 366 * 86400000) issue("日期区间无效");
   if (row.end >= new Intl.DateTimeFormat("en-CA", { timeZone: row.timezone }).format(new Date(row.observedAt)) || Date.parse(row.observedAt) > Date.now() + 300000) issue("仅归档已结束且非未来的区间");
   if (new Set(row.rows.map(value => value.event)).size !== row.rows.length) issue("事件重复");

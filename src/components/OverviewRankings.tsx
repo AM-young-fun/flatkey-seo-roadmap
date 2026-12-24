@@ -1,10 +1,12 @@
 "use client";
 
-import {useState} from "react";
+import {useMemo,useState} from "react";
 import {isOwnedBrandKeyword} from "@/lib/keyword-market-policy";
 import {countryLabel} from "@/lib/keyword-topics";
-import type {RankingSnapshot} from "@/lib/ranking-overview";
-import type {RankingTimeline} from "@/lib/ranking-history";
+import {combinedSnapshot, type CombinedSnapshot, type CombinedRow} from "@/lib/combined-rankings";
+import type {OverviewPageMetrics} from "@/lib/services/overview-landing-pages";
+import type {OverviewConversions} from "@/lib/services/overview-conversions";
+import type {RankingTimeline,RankingPeriod} from "@/lib/ranking-history";
 import {SeoAnchor} from "./SeoAnchor";
 import {useOverviewRead} from "./useSeoAnalytics";
 import s from "./LibraryOverview.module.css";
@@ -22,13 +24,19 @@ const ranges = [
 ] as const;
 const brandLabels = {all:"全部关键词", brand:"品牌词", other:"非品牌词"};
 type Brand = keyof typeof brandLabels;
-type Source = "serp" | "mobile" | "database";
+
 const sources = {serp:"Google 桌面端", mobile:"Google 移动端", database:"域名反查"} as const;
 const format = (n:number) => n.toLocaleString("zh-CN");
-const total = (s:RankingSnapshot) => s.ranked.length + (s.unconfirmed ?? 0) + (s.outside ?? 0);
-function changed(a:RankingSnapshot, b:RankingSnapshot) {
-  return a.basis!==b.basis || a.brandExcludedAtSource!==b.brandExcludedAtSource || a.markets.join()!==b.markets.join() ||
-    (a.basis!=="index" && total(a)!==total(b));
+const num = (n?:number|null) => n==null?"—":format(n);
+const pct = (n?:number|null) => n==null?"—":(100*n).toFixed(2)+"%";
+function changed(a:RankingPeriod, b:RankingPeriod) {
+  return (["serp","mobile","database"] as const).some(key=>{
+    const x=a[key],y=b[key];
+    if (!x || !y) return Boolean(x)!==Boolean(y);
+    const total=(v:typeof x)=>v.ranked.length+(v.unconfirmed??0)+(v.outside??0);
+    return x.basis!==y.basis || x.brandExcludedAtSource!==y.brandExcludedAtSource ||
+      x.markets.join()!==y.markets.join() || (key!=="database" && total(x)!==total(y));
+  });
 }
 const perPage = 7;
 
@@ -37,32 +45,28 @@ const beijing = new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai"});
 
 const scrollLatest = (node:HTMLDivElement|null)=>{if(node)node.scrollLeft=node.scrollWidth;};
 
-function Timeline({data,source,counts,index,select,label,top100}:{data:RankingTimeline;source:Source;counts:(number|null)[];
-  index:number;select:(i:number)=>void;label:string;top100:boolean}) {
+function Timeline({data,counts,index,select,label}:{data:RankingTimeline;counts:(number|null)[];
+  index:number;select:(i:number)=>void;label:string}) {
   const {periods}=data;
   const peak=Math.max(1,...counts.map(n=>n??0));
   const scale=10**Math.floor(Math.log10(peak/3));
   const step=Math.max(1,Math.ceil(peak/(3*scale))*scale);
   const x=(i:number)=>(i+.5)*100/periods.length;
   const y=(n:number)=>100-n*100/(3*step);
-  const period=periods[index];
-  const snapshot=period[source];
-  const measured=source!=="database";
-  const day=snapshot && beijing.format(new Date(snapshot.collectedAt));
-  if (!counts.some(n=>n!==null) && !snapshot) return null;
+  if (!counts.some(n=>n!==null)) return null;
   return <div className={s.history}>
     <div className={s.historyTitle}>
       <b>{label} · 词数趋势</b>
-      <span>{measured?"虚线表示实测范围有变化":"虚线表示索引市场有变化"}</span>
+      <span>虚线表示采集范围有变化</span>
     </div>
-    {measured && data.historyUnavailable && <p className={s.note}>部分往期实测记录暂时无法读取</p>}
+    {data.historyUnavailable && <p className={s.note}>部分往期实测记录暂时无法读取</p>}
       <div className={s.axis} role="group" aria-label="选择排名期次">
         {[0,1,2,3].map(t=><div key={t} className={s.gridline} style={{top:y(step*t)+"%"}}><span>{step*t}</span></div>)}
         <div className={s.historyScroll} ref={scrollLatest}>
           <div className={s.historyPlot} style={{minWidth:periods.length*46}}>
             <svg preserveAspectRatio="none" viewBox="0 0 100 100" aria-hidden="true">
               {counts.map((n,i)=>{
-                const prev=counts[i-1], current=periods[i][source], prior=periods[i-1]?.[source];
+                const prev=counts[i-1], current=periods[i], prior=periods[i-1];
                 if(n==null||prev==null||!current||!prior)return null;
                 return <line key={i} x1={x(i-1)} y1={y(prev)} x2={x(i)} y2={y(n)} vectorEffect="non-scaling-stroke"
                   stroke="var(--accent)" strokeWidth={2}
@@ -81,20 +85,68 @@ function Timeline({data,source,counts,index,select,label,top100}:{data:RankingTi
           </div>
         </div>
       </div>
-    {snapshot && day && <div className={s.scope}>
-      <span>{short(period.periodKey)} 期 · {short(day)} {measured?"实测":"采集"}</span>
-      {measured ? <>
-        <span>整批 {format(total(snapshot))} 词 · 前 100 外 {format(snapshot.outside!)} · 未确认 {format(snapshot.unconfirmed!)}</span>
-        {snapshot.fullDepth !== undefined && <span>完整查到第 100 名 {format(snapshot.fullDepth)} 词</span>}
-        {Boolean(snapshot.shortMisses) && <SeoAnchor download href={"/api/seo/ranked-keyword-coverage?reconciled=1&view=depth-gaps&periodKey="+period.periodKey+"&device="+(source==="mobile"?"mobile":"desktop")}>
-          下载深度不足的未确认词（{format(snapshot.shortMisses!)}）
-        </SeoAnchor>}
-      </>
-        : <span>索引市场 {snapshot.markets.join(" / ")}{!snapshot.complete && " · 覆盖不完整"}
-          {snapshot.brandExcludedAtSource && " · 原查询排除了自有品牌词"}</span>}
-    </div>}
-    {snapshot && measured && top100 && Boolean(snapshot.unconfirmed) &&
-      <p className={s.rankCaution}>未确认的词可能仍有排名，仅凭已确认词数的变化无法判断有多少词跌出前 100。</p>}
+  </div>;
+}
+
+function Coverage({period,snapshot,showMovement}:{period:RankingPeriod;snapshot:CombinedSnapshot;showMovement:boolean}) {
+  const {serp,mobile,database}=period;
+  const movement=serp?.movement;
+  const excluded=database?.ranked.filter(r=>r.superseded).length;
+  return <>
+    <details className={s.coverage}>
+      <summary>全榜 {format(snapshot.ranked.length)} 词 · Google 实测 {serp||mobile?format(snapshot.measured):"—"} · 反查补充 {database?format(snapshot.indexed):"—"}</summary>
+      {(["serp","mobile"] as const).map(id=>{
+        const v=period[id];
+        return <div key={id}>{sources[id]} · {v ? <>
+          {short(beijing.format(new Date(v.collectedAt)))} 实测 · 前 100 名 {num(v.ranked.length)} · 确认在榜外 {num(v.outside)} · 未确认 {num(v.unconfirmed)}
+          {v.fullDepth!==undefined && <> · 完整查至第 100 名 {num(v.fullDepth)} 词</>}
+          {Boolean(v.shortMisses) && <SeoAnchor download href={"/api/seo/ranked-keyword-coverage?reconciled=1&view=depth-gaps&periodKey="+period.periodKey+"&device="+(id==="mobile"?"mobile":"desktop")}>
+            下载未查满的词（{format(v.shortMisses!)}）
+          </SeoAnchor>}
+        </>:"本期暂无实测"}</div>;
+      })}
+      <div>域名反查 · {database ? <>
+        {short(beijing.format(new Date(database.collectedAt)))} 采集 · {database.markets.join(" / ")} · 原始 {num(database.ranked.length)} 词
+        {Boolean(excluded) && <> · 新实测已排除 {num(excluded)} 个旧名次</>}
+        {database.brandExcludedAtSource && " · 原查询已排除自有品牌词"}
+      </>:"本期暂无记录"}</div>
+    </details>
+    {showMovement && movement && <p className={s.rankCaution}>
+      桌面端上期在榜词中，{num(movement.retained)} 个仍在榜，{num(movement.lost)} 个确认跌出，{num(movement.unknown)} 个未确认，{num(movement.unchecked)} 个未查。本期另确认 {num(movement.added)} 个词。
+    </p>}
+  </>;
+}
+
+type PageData = {metrics:OverviewPageMetrics; paths:OverviewConversions["paths"]};
+const la = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
+function useRankingPages(period:RankingPeriod,latestEnd?:string) {
+  const date=period.serp?.collectedAt??period.mobile?.collectedAt??period.database?.collectedAt;
+  const end=latestEnd??(date?la.format(new Date(date)):null);
+  const {data,error,retry}=useOverviewRead<PageData>(end?"/api/seo/library-overview?rankEnd="+end:null);
+  const metrics=data?.metrics?.range.end===end?data.metrics:null;
+  const pages=useMemo(()=>new Map(metrics?.items.map(item=>[item.url,item])),[metrics]);
+  const paths=useMemo(()=>new Map(data?.paths?.map(item=>[item.path,item])),[data?.paths]);
+  return {metrics,pages,paths,error,retry};
+}
+
+function PageTotals({selected,performance}:{selected:CombinedRow[];performance:ReturnType<typeof useRankingPages>}) {
+  const {metrics,pages,error,retry}=performance;
+  if(error) return <p role="alert">页面指标读取失败。<button type="button" onClick={retry}>重试</button></p>;
+  if(!metrics) return <p className={s.note}>正在读取排名页数据…</p>;
+  const urls=[...new Set(selected.map(r=>r.url))];
+  function sum(key:"sessions"|"clicks"|"impressions"){
+    const values=urls.flatMap(url=>pages.get(url)?.[key]??[]);
+    return values.length?values.reduce((x,y)=>x+y,0):null;
+  }
+  const clicks=sum("clicks"),impressions=sum("impressions");
+  const gaPages=urls.filter(url=>pages.get(url)?.sessions!=null).length;
+  const searchPages=urls.filter(url=>pages.get(url)?.impressions!=null).length;
+  return <div className={s.rankPages}>
+    <div><b>所选 {format(urls.length)} 个排名页</b><span>{short(metrics.range.start)} – {short(metrics.range.end)} · 洛杉矶时间</span></div>
+    <dl>{[["自然搜索会话",num(sum("sessions"))],["点击",num(clicks)],["展示",num(impressions)],
+      ["点击率",pct(impressions && clicks!=null?clicks/impressions:null)]].map(([key,value])=>
+        <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+    <small>仅汇总有记录的页面，每页计一次。GA4 {metrics.gaDays}/7 天，{gaPages}/{urls.length} 页 · GSC {metrics.gscDays}/7 天，{searchPages}/{urls.length} 页。访客和注册率按各入口域名的相同着陆路径统计。</small>
   </div>;
 }
 
@@ -107,21 +159,19 @@ function Change({current,previous}:{current:number|null;previous:number|null}) {
   </span>;
 }
 
-function nonBrandTopTen(snapshot?:RankingSnapshot|null) {
+function nonBrandTopTen(snapshot?:CombinedSnapshot|null) {
   return snapshot?.ranked.filter(row=>row.rank<=10 && !isOwnedBrandKeyword(row.keyword)).length ?? null;
 }
 
-function Results({data}:{data:RankingTimeline}) {
+function Results({data,latestEnd}:{data:RankingTimeline;latestEnd?:string}) {
   const [key,setKey] = useState("");
   const [byRange,setByRange] = useState(false);
   const [band,setBand] = useState(0);
   const [page,setPage] = useState(0);
-  const [source,setSource] = useState<Source>("serp");
   const [brand,setBrand] = useState<Brand>("all");
   const [query,setQuery] = useState("");
   const term = query.toLowerCase().trim();
-  const filtered = (results:RankingSnapshot|null) => !results ||
-    (brand==="brand" && results.brandExcludedAtSource && !results.ranked.some(r=>isOwnedBrandKeyword(r.keyword)))
+  const filtered = (results:CombinedSnapshot|null) => !results || (brand==="brand" && results.brandUnavailable)
     ? null : results.ranked.filter(row=>
     (brand==="all" || isOwnedBrandKeyword(row.keyword)===(brand==="brand")) &&
     (!term || row.keyword.toLowerCase().includes(term) || countryLabel(row.country).includes(term) ||
@@ -129,20 +179,25 @@ function Results({data}:{data:RankingTimeline}) {
   const {periods}=data;
   const indexOfKey=periods.findIndex(p=>p.periodKey===key);
   const active=indexOfKey<0 ? periods.length-1 : indexOfKey;
-  const snapshot=periods[active][source];
+  const combined=useMemo(()=>periods.map(combinedSnapshot),[periods]);
+  const snapshot=combined[active], period=periods[active];
+  const performance=useRankingPages(period,active===periods.length-1?latestEnd:undefined);
   const previous=periods[active-1];
   const primary=nonBrandTopTen(snapshot);
   const topTen=cumulative.findIndex(([, ,limit])=>limit===10);
   const primaryActive=!byRange && band===topTen && brand==="other" && !term;
   const bands=byRange?ranges:cumulative;
   const [label,min,max]=bands[band];
-  const series=periods.map(p=>filtered(p[source]));
-  const inBand=(rows:RankingSnapshot["ranked"]|null|undefined,low:number,high:number)=>
+  const series=combined.map(filtered);
+  const inBand=(rows:CombinedRow[]|null|undefined,low:number,high:number)=>
     rows?.filter(row=>row.rank>=low && row.rank<=high) ?? null;
   const matches=series.map(rows=>inBand(rows,min,max));
   const counts=matches.map(rows=>rows?.length ?? null);
   const selected=matches[active] ?? [];
-  const pair=!term && !byRange && previous?.[source] ? snapshot?.paired?.[brand][max] : undefined;
+  const comparisons=!term && !byRange && previous ? (["serp","mobile"] as const).flatMap(id=>{
+    const pair=period[id]?.paired?.[brand][max];
+    return pair && previous[id] ? [{id,pair}] : [];
+  }) : [];
   const choose=(range:boolean,i:number)=>{setByRange(range);setBand(i);setPage(0);};
   const pages = Math.ceil(selected.length/perPage);
   const index = Math.max(0,Math.min(page,pages-1));
@@ -150,16 +205,13 @@ function Results({data}:{data:RankingTimeline}) {
   return <>
     <div className={s.heading}>
       <h2>关键词排名</h2>
-      <div className={s.rankSources} role="group" aria-label="DataForSEO 排名来源">
-        {(["serp","mobile","database"] as const).map(id=><button type="button" key={id} aria-pressed={source===id}
-          onClick={()=>{setSource(id);setPage(0);}}>{sources[id]}</button>)}
-      </div>
+      <span className={s.sub}>DataForSEO · 去重总榜</span>
     </div>
     <button className={s.rankKpi} type="button" disabled={primary===null} aria-pressed={primaryActive}
       onClick={()=>{setBrand("other");setQuery("");choose(false,topTen);}}>
       <span>非品牌词前 10 名</span>
       <strong>{primary===null?"—":format(primary)}</strong>
-      <small>较上期 <Change current={primary} previous={nonBrandTopTen(previous?.[source])}/></small>
+      <small>较上期 <Change current={primary} previous={nonBrandTopTen(combined[active-1])}/></small>
       {primary!==null && <span>{primaryActive?"已选中":"查看趋势和明细 →"}</span>}
     </button>
     <div className={s.filters}>
@@ -190,27 +242,38 @@ function Results({data}:{data:RankingTimeline}) {
     {snapshot && series[active] && <div className={s.rankHint}>
       {byRange ? <><b>{label}</b> · {ranges[band][3]}</> : "前 100 名已包含前 3、10、20 和 50 名，各项不相加。"}
     </div>}
-    <Timeline data={data} source={source} label={brandLabels[brand]+" · "+label} top100={min===1 && max===100} counts={counts} index={active}
+    <Timeline data={data} label={brandLabels[brand]+" · "+label} counts={counts} index={active}
       select={i=>{setKey(periods[i].periodKey);setPage(0);}}/>
-    {pair && <div className={s.comparison}>
-      <span>两期可比的 {format(pair.size)} 个词中，{label} <b>{format(pair.previous)}</b> → <b>{format(pair.current)}</b></span>
+    {snapshot && <Coverage period={period} snapshot={snapshot} showMovement={!term && brand==="all" && min===1 && max===100}/>}
+    {data.indexUnavailable && <p className={s.rankCaution}>域名反查暂时无法读取，当前仅显示实测结果。</p>}
+    {comparisons.map(({pair,id})=><div className={s.comparison} key={id}>
+      <span>{sources[id]} · 同市场可比 {format(pair.size)} 个词 · {label} <b>{num(pair.previous)}</b> → <b>{num(pair.current)}</b></span>
       <Change current={pair.current} previous={pair.previous}/>
-      <small>仅比较同一市场、同一设备、两期都能确认是否进入{label}的词。上图按各期全部匹配词统计。</small>
-    </div>}
-    {!snapshot ? <p className={s.blank}>{source==="database"&&data.indexUnavailable?"域名索引暂时无法读取":"本期暂无 "+sources[source]+"记录"}</p> :
+      <small>仅比较两期都能确认是否进入{label}的实测词。上图为含反查补充词的总榜。</small>
+    </div>)}
+    {selected.length>0 && <PageTotals selected={selected} performance={performance}/>}
+    {!snapshot ? <p className={s.blank}>本期暂无排名数据</p> :
     !series[active] ? <p className={s.blank}>本期未采集自有品牌词。</p> :
     shown.length ? <table className={s.table}>
       <thead><tr>{["排名","关键词 / 排名页","国家","来源 / 日期"].map(name=><th key={name} scope="col">{name}</th>)}</tr></thead>
-      <tbody>{shown.map(row=><tr key={row.keyword}>
+      <tbody>{shown.map(row=>{
+        const page=performance.pages.get(row.url);
+        const path=/[?#]/u.test(row.url)?undefined:performance.paths.get(new URL(row.url).pathname);
+        return <tr key={row.keyword}>
         <td><strong>#{row.rank}</strong></td>
         <th scope="row"><bdi>{row.keyword}</bdi>
           <SeoAnchor href={row.url} title={row.url} target="_blank" rel="noopener noreferrer">
             {new URL(row.url).pathname} ↗
           </SeoAnchor>
+          <small className={s.rowStats}>
+            <span>自然会话 {num(page?.sessions)}</span><span>访客 {num(path?.users)}</span>
+            <span>点击 {num(page?.clicks)}</span>
+            <span>展示 {num(page?.impressions)}</span><span>注册率 {pct(path?.registrationRate)}</span>
+          </small>
         </th>
         <td>{countryLabel(row.country)}</td>
-        <td><span>{sources[source]}</span><small>{row.checkedAt?beijing.format(new Date(row.checkedAt)):"日期未知"}</small></td>
-      </tr>)}</tbody>
+        <td><span>{sources[row.source]}</span><small>{row.checkedAt?beijing.format(new Date(row.checkedAt)):"日期未知"}</small></td>
+      </tr>;})}</tbody>
     </table> : <p className={s.blank}>{snapshot.ranked.length?"没有匹配的排名词":"暂未取得排名记录"}</p>}
     {pages>1 && <div className={s.paging}>
       <span>共 {selected.length} 个词</span>
@@ -218,17 +281,15 @@ function Results({data}:{data:RankingTimeline}) {
       <span>{index+1} / {pages}</span>
       <button type="button" disabled={index+1>=pages} onClick={()=>setPage(index+1)}>下一页</button>
     </div>}
-    <p className={s.note}>DataForSEO · {source!=="database"
-      ? "只看本期所选设备的自然排名。搜索结果未查满且未命中的词保留为未确认。"
-      : "按域名反查业务相关词，保留索引原始日期，单独统计。"}同词取最佳名次。日期按北京时间显示。</p>
+    <p className={s.note}>同词优先采用当期 Google 桌面端和移动端的最佳自然名次。域名反查仅补充未重复且未被实测推翻的词，日期为原始排名更新日。排名日期按北京时间显示。页面表现包含该页所有自然搜索词，缺失数据以 — 表示。</p>
   </>;
 }
 
-export function OverviewRankings() {
+export function OverviewRankings({latestEnd}:{latestEnd?:string}) {
   const {data,error,retry}=useOverviewRead<RankingTimeline>(url,60000);
   return <section className={s.panel} data-rankings>
     {!data?.periods?.length && <div className={s.heading}><h2>关键词排名</h2></div>}
-    {data?.periods?.length ? <Results data={data}/> : error || data ? <p role="alert">排名读取失败。<button type="button" onClick={retry}>重试</button></p> :
+    {data?.periods?.length ? <Results data={data} latestEnd={latestEnd}/> : error || data ? <p role="alert">排名读取失败。<button type="button" onClick={retry}>重试</button></p> :
       <p className={s.blank} role="status">正在读取已存排名…</p>}
   </section>;
 }

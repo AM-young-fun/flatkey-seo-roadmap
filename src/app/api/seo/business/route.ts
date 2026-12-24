@@ -19,14 +19,16 @@ export async function GET(request: Request) {
     // These are links to existing verified archives, not extra live GA4 queries
     // or replacement data for the user's selected registration dates.
     const cohortPeriods = await loadRecentMatureCohortPeriods(country, scope);
-    return Response.json({ record, cohortPeriods, capabilities: { apiCohorts: 1, registrationCompatibility: 1 }, status: record ? record.complete ? "ready" : "partial" : "missing" }, { headers });
+    return Response.json({ record, cohortPeriods, capabilities: { apiCohorts: 1, registrationCompatibility: 1, organicPerformance: 1 }, status: record ? record.complete ? "ready" : "partial" : "missing" }, { headers });
   } catch (error) { return Response.json({ message: "业务数据暂不可读或日期无效" }, { status: error instanceof z.ZodError ? 400 : 503, headers }); }
 }
 export async function POST(request: Request) {
   if (!await authorized(request)) return Response.json({ message: "需要服务器采集凭据" }, { status: 401, headers });
   try {
     const text = await request.text();
-    if (text.length > 20000) return Response.json({ message: "请求过大" }, { status: 413, headers });
-    return Response.json(await saveBusinessAnalytics(JSON.parse(text)), { headers });
+    if (text.length > 65536) return Response.json({ message: "请求过大" }, { status: 413, headers });
+    const payload = JSON.parse(text);
+    if (text.length > 20000 && !payload?.organicPerformance) return Response.json({ message: "请求过大" }, { status: 413, headers });
+    return Response.json(await saveBusinessAnalytics(payload), { headers });
   } catch (error) { return Response.json({ message: "业务数据无效或未保存" }, { status: error instanceof z.ZodError || error instanceof SyntaxError ? 400 : 503, headers }); }
 }

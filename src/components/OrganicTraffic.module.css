@@ -1,0 +1,58 @@
+.traffic { container-type: inline-size; }
+.traffic .trend { flex: 0 0 244px; min-height: 0; }
+.emptyTrend { display: grid; place-items: center; min-height: 180px; color: var(--muted); }
+.traffic .section { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 16px; }
+.section .metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 12px;
+  background: #f8f9fc;
+  border-radius: 8px;
+  padding: 12px;
+  gap: 14px 12px;
+}
+.metrics dt, .metrics .delta, .section .note, .traffic > .note, .pages thead {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.metrics dd { font-size: 21px; font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
+.metrics .delta { font-weight: 400; }
+.section .note, .traffic > .note { margin-top: 9px; }
+.pages { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 9px; font-size: 13px; }
+.pages th, .pages td { border-bottom: 1px solid #eceef5; padding: 8px 2px; text-align: right; font-weight: 500; }
+.pages th:first-child { width: 53%; text-align: left; }
+.pages a { color: var(--ink); text-decoration: none; }
+.pages a:hover, .pages a:focus-visible { text-decoration: underline; color: var(--accent); }
+.pages bdi {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.pages small {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--accent);
+  font-size: 11px;
+  margin-top: 2px;
+}
+.traffic .section .expand { color: var(--accent); padding: 9px 0 2px; font-size: 12px; }
+.traffic .section .expand:hover { text-decoration: underline; }
+@container (max-width: 470px) {
+  .traffic .trend { flex-basis: 214px; }
+  .section .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pages th:first-child { width: 44%; }
+  .pages thead { font-size: 11px; }
+  .pages, .section .note { font-size: 12px; }
+}
+@container (max-width: 330px) {
+  .pages th:first-child { width: 42%; }
+  .pages th, .pages td { padding-inline: 0; font-size: 11px; }
+  .pages thead th { font-size: 10px; }
+  .metrics dd { font-size: 18px; }
+  .metrics .delta { font-size: 11px; }
+}

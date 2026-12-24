@@ -135,6 +135,11 @@ test("private GET enforces human access, dates, complete site data and exact dom
           slots:["held","research","assigned"].map(state=>({kind:"new",lane:"extra",order:{date:base.date,state,story}}))}]};
       }};
       if (name === "@/lib/services/seo-acquisition-period") return {readAcquisitionPeriods:async()=>[]};
+      if (name === "@/lib/services/overview-conversions") return { loadOverviewConversions:async()=>null };
+      if (name === "@/lib/services/overview-landing-pages") return {
+        loadOverviewLandingPages:async(_,range)=>({range,days:7,items:[]}),
+        loadOverviewPageMetrics:async(_,range)=>({range,gaDays:7,gscDays:7,items:[]}),
+      };
       if (name === "@/lib/weekly-board") return {searchRows:()=>({published:null})};
       return original.call(this, name, parent, ...rest);
     };
@@ -160,6 +165,14 @@ test("private GET enforces human access, dates, complete site data and exact dom
   assert.equal(report.metrics.clicks.current, 8);
   assert.equal(report.metrics.impressions.current, 20);
   assert.equal(report.priorTraffic, null);
+  assert.deepEqual(report.landingPages.range,{start:"2025-12-26",end:"2026-01-01"});
+  assert.equal(report.rolling,null);
+  const stats=await GET(new Request("https://example.org/api/seo/library-overview?rankEnd=2026-11-19"));
+  assert.deepEqual((await stats.json()).metrics.range,{start:"2026-11-13",end:"2026-11-19"});
+  for(const q of ["rankEnd=2099-01-01","rankEnd=x","rankEnd=2026-11-19&planWeek=2025-12-26"])
+    assert.equal((await GET(new Request("https://example.org/api/seo/library-overview?"+q))).status,400);
+  actor="collector";
+  assert.equal((await GET(new Request("https://example.org/api/seo/library-overview?rankEnd=2026-11-19"))).status,403);
   assert.equal(report.editorial.held,1);
   assert.equal(report.editorial.ready,0);
   assert.equal(report.editorial.research,0);
