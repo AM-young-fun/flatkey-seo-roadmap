@@ -140,7 +140,9 @@ test("the dashboard shows one deduplicated ranking with measured and dated index
     assert.match(html,/点击 12.*展示 130/);
     assert.match(html,/Google 移动端/);
     assert.match(html,/域名反查/);
-    assert.match(html,/全部关键词.*品牌词.*非品牌词/);
+    assert.match(html,/role="combobox"[^>]*aria-label="品牌类型".*全部关键词/);
+    assert.match(html,/role="combobox"[^>]*aria-label="明细排序".*综合表现/);
+    assert.doesNotMatch(html,/<select\b/);
     assert.match(html,/GPU rental/);
     assert.match(html,/2026-12-15 · 2 个词/);
     assert.match(html,/2026-12-01 · 暂无数据/);

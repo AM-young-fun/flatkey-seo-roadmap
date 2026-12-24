@@ -70,3 +70,38 @@ test("the best device wins, including mobile, and a measured zero differs from n
   assert.deepEqual(combinedSnapshot({...period,serp:snapshot([])}),{ranked:[],measured:0,indexed:0,brandUnavailable:false});
   assert.equal(combinedSnapshot({...period,serp:snapshot([]),database:snapshot([],{brandExcludedAtSource:true})}).brandUnavailable,false);
 });
+
+test("page performance sorts before pagination, keeps one lead per active page and never changes ranks",()=>{
+  const {orderRankings}=require("../src/lib/combined-rankings.ts");
+  const one=row("quiet",1),two=row("active",1),three=row("another",3),four=row("duplicate",6,{url:two.url});
+  const five=row("converts",10),six=row("unknown",1);
+  const original=[one,six,two,three,four,five],copy=structuredClone(original);
+  const pages=new Map([
+    [one.url,{clicks:0,impressions:10,sessions:null}],
+    [two.url,{clicks:11,impressions:2192,sessions:9}],
+    [three.url,{clicks:2,impressions:6,sessions:2}],
+    [five.url,{clicks:2,impressions:6,sessions:2}],
+  ]);
+  const paths=new Map([["/blog/converts",{users:2,registrations:1,registrationRate:.5}]]);
+  const sorted=order=>orderRankings(original,order,pages,paths).map(r=>r.keyword);
+  assert.deepEqual(sorted("performance"),["active","converts","another","duplicate","quiet","unknown"]);
+  assert.deepEqual(sorted("clicks"),["active","duplicate","another","converts","quiet","unknown"]);
+  assert.equal(sorted("registrationRate")[0],"converts");
+  assert.equal(sorted("rank")[0],"quiet");
+  assert.deepEqual(orderRankings(original,"performance",new Map(),new Map()),copy);
+  assert.deepEqual(orderRankings([one,four],"performance",pages,paths),[four,one]);
+  assert.deepEqual(original,copy);
+});
+
+test("query and fragment URLs never inherit path conversions for sorting or display",()=>{
+  const {rankingPath,orderRankings}=require("../src/lib/combined-rankings.ts");
+  const plain=row("observed",9);
+  const path={users:6,registrations:2,registrationRate:2/6};
+  const paths=new Map([["/blog/observed",path]]);
+  assert.equal(rankingPath(plain.url,paths),path);
+  for(const suffix of ["?q=other","#section"]){
+    const variant=row("variant",1,{url:plain.url+suffix});
+    assert.equal(rankingPath(variant.url,paths),undefined);
+    assert.deepEqual(orderRankings([variant,plain],"registrationRate",new Map(),paths),[plain,variant]);
+  }
+});
