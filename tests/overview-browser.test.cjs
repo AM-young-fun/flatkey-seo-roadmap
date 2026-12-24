@@ -79,3 +79,21 @@ test("GA4 attribution and count checks reject mis-scoped numbers without blockin
  assert(signalSchema.safeParse({...report,ga4:[unique,signups]}).success);
  assert(!signalSchema.safeParse({...report,ga4:[unique,{...signups,value:151}]}).success);
 });
+test("LA midnight advances the closed date inside a single Beijing day without reusing prior exports",()=>{
+ const t=day+"T05:20:00.000Z",prior="2026-12-22";
+ const am={...report,cutoff:prior,observedAt:t,source:"b".repeat(64),week:null,
+   gsc:gsc.map((r,i)=>({...r,source:("f"+i).repeat(32),at:t})),
+   ga4:ga4.map(x=>({...x,start:prior,end:prior,at:t,source:"c".repeat(64)}))};
+ const first=advanceSignal(null,{report:am,expectedRevision:0},new Date(t));
+ const second=advanceSignal(first,{report,expectedRevision:1},now);
+ assert.equal(second.revision,2);
+ assert.equal(first.report.cutoff,prior);
+ assert.equal(overviewForDisplay(first,end),null);
+ assert.equal(overviewForDisplay(second,end).ga4[0].value,207);
+ assert.throws(()=>advanceSignal(second,{report:am,expectedRevision:2},now),/source_conflict/);
+ for(const reuse of [
+    {...report,ga4:[{...ga4[0],source:am.ga4[0].source}]},
+    {...report,week:{...week,source:am.gsc[0].source}},
+    {...report,gsc:gsc.map((x,i)=>i?x:{...x,source:am.gsc[0].source})}
+ ])assert.throws(()=>advanceSignal(first,{report:reuse,expectedRevision:1},now),/source_conflict/);
+});

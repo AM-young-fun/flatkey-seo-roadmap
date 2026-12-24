@@ -42,6 +42,9 @@
 }
 .traffic .section .expand { color: var(--accent); padding: 9px 0 2px; font-size: 12px; }
 .traffic .section .expand:hover { text-decoration: underline; }
+@media (max-width: 640px) {
+  .traffic .section .expand { min-width: 44px; min-height: 44px; padding: 8px 0; text-align: left; }
+}
 @container (max-width: 470px) {
   .traffic .trend { flex-basis: 214px; }
   .section .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
