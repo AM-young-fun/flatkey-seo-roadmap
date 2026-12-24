@@ -17,7 +17,8 @@ test('one verified rejection is audited once; webhook has one fenced attempt and
  const text=fs.readFileSync(process.env.SEO_TEST_REJECTED_REPORT_PATH,'utf8');
  await prisma.seoDigestDelivery.deleteMany({where:{id:incident.deliveryId}});
  await prisma.seoReportVersion.deleteMany({where:{id:{in:[incident.reportId,'seo-digest-rejection:'+incident.id]}}});
- const report={id:incident.reportId,hash:incident.reportHash,title:'Isolated fixture only',text,date:'2026-11-11',kind:'daily',deliveryProtocol:2,generatedAt:'2026-11-11T10:14:00Z',readyAfter:digestWindow('2026-11-11','daily').readyAfter,preliminary:false};
+ const window=digestWindow('2026-11-11','daily');
+ const report={id:incident.reportId,hash:incident.reportHash,title:'Isolated fixture only',text,date:'2026-11-11',kind:'daily',deliveryProtocol:2,generatedAt:'2026-11-11T10:14:00Z',readyAfter:window.readyAfter,workWindow:{start:window.workStart,end:window.workEnd},preliminary:false};
  await prisma.seoReportVersion.create({data:{id:report.id,siteDomain:'flatkey.ai',kind:'SEO_DIGEST',periodStart:new Date('2026-11-11'),periodEnd:new Date('2026-11-11'),payload:report}});
  await prisma.seoDigestDelivery.create({data:{id:incident.deliveryId,reportId:report.id,reportHash:report.hash,destination:SEO_REPORT_GROUP,robotCode:SEO_REPORT_ROBOT,status:'UNKNOWN',claimedBy:'isolated-fixture-owner',fencingToken:1,attemptedAt:new Date('2026-11-11T10:15:02Z'),errorCode:'dws_nonzero_result_unknown'}});
  await assert.rejects(confirmKnownDigestRejection('unknown-self-asserted-proof'));
@@ -30,7 +31,9 @@ test('one verified rejection is audited once; webhook has one fenced attempt and
  assert.equal(audit.payload.previous.status,'UNKNOWN');assert.equal(audit.payload.incident.evidenceSha256,incident.evidenceSha256);
  const control=await getSeoReportingControl();
  await setSeoReportingControl({enabled:true,expectedVersion:control.version,protocolVersion:2,destination:SEO_REPORT_GROUP,robotCode:SEO_REPORT_WEBHOOK_ROBOT,transport:'signed-webhook',webhookConfigSha256:'f'.repeat(64),reason:'Isolated local test only; no provider request'},'import-token');
- const clock=new Date();
+ // Reproduce the original rejection day, including the cross-day replay guard.
+ const clock=new Date('2026-11-11T10:16:00Z');
+ await assert.rejects(claimDigest(report.id,'stale',new Date('2026-11-13T10:16:00Z'),'signed-webhook','actionCard'),/跨日/);
  await assert.rejects(claimDigest(report.id,'wrong-transport',clock));
  const claims=await Promise.allSettled(['one','two'].map(owner=>claimDigest(report.id,owner,clock,'signed-webhook','actionCard')));assert.equal(claims.filter(row=>row.status==='fulfilled').length,1);
  const claim=claims.find(row=>row.status==='fulfilled').value,stored=await prisma.seoDigestDelivery.findUniqueOrThrow({where:{id:claim.id}});
