@@ -24,10 +24,13 @@ import { reservedOriginalIdentity } from "@/lib/reserved-original-keyword";
 import { loadReservedOriginalAdmissions } from "./reserved-original-keyword";
 import { canClaimMoeBlogContinuation, moeBlogPlanId, moeBlogResearchId, moeBlogRunId, moeBlogRunStage, moeBlogTaskId } from "@/lib/moe-blog-continuation";
 
+import { clusterKind, claimId, type Disposition } from "../cluster-disposition";
 import {agendaKind} from "../editorial-agenda";
 import type {Agenda} from "../../../scripts/lib/flatkey-weekly.cjs";
 const legacyKinds = Object.keys(WORKFLOW_SCHEMAS);
-const readKinds=[...legacyKinds,agendaKind];
+const readKinds=[...legacyKinds,agendaKind,clusterKind];
+const waiting=(rows:{kind:string;payload:unknown}[])=>new Set(rows
+  .filter(row=>row.kind===clusterKind).flatMap(row=>(row.payload as Disposition).waitlist));
 const editorial=(rows:{kind:string;payload:unknown}[])=>rows.filter(row=>row.kind===agendaKind).map(row=>row.payload as Agenda);
 const json = (value: unknown) => value as Prisma.InputJsonValue;
 function quarterContentNeedsBinding(plan: WorkflowPlan, all: WorkflowStoredRow[]) {
@@ -60,8 +63,8 @@ export async function loadWorkflowSnapshot(options: WorkflowSnapshotOptions = {}
   // Keep the canonical graph intact and avoid rewriting every JSON document in
   // PostgreSQL. The explicit list response is compacted after snapshot rules run.
   const rows = await requestRead("workflow:database", () => timedRead("database", () => prisma.seoWorkflowRecord.findMany({ where: { kind: { in: readKinds } }, select: { kind: true, payload: true }, orderBy: { updatedAt: "desc" } })));
-  options={...options,agendas:editorial(rows)};
-  const records = rows.filter(r=>r.kind!==agendaKind).map(row => ({ kind: row.kind as WorkflowKind, record: row.payload as unknown as WorkflowRecord }));
+  options={...options,agendas:editorial(rows),clusterWaitlist:waiting(rows)};
+  const records = rows.filter(r=>r.kind!==agendaKind && r.kind!==clusterKind).map(row => ({ kind: row.kind as WorkflowKind, record: row.payload as unknown as WorkflowRecord }));
   if (options.operational) {
     const candidates = records.flatMap(row => {
       if (row.kind !== "task" || row.record.status !== "ready") return [];
@@ -200,7 +203,11 @@ export async function saveWorkflowMutation(input: unknown, actor: WorkflowActor,
       }
     }
     const rows = await tx.seoWorkflowRecord.findMany({ where: { kind: { in: readKinds } } });
-    const all = rows.filter(r=>r.kind!==agendaKind).map(row => ({ kind: row.kind as WorkflowKind, record: row.payload as unknown as WorkflowRecord }));
+    const all = rows.filter(r=>r.kind!==agendaKind && r.kind!==clusterKind).map(row => ({ kind: row.kind as WorkflowKind, record: row.payload as unknown as WorkflowRecord }));
+    if(request.action==="save_task" && typeof rawRecord?.id==="string" && waiting(rows).has(rawRecord.id) &&
+       ["drafting","review_pending","approved","published","verified","observing"].includes(String(rawRecord.status))) {
+      throw new WorkflowError("cluster_waitlisted","该任务仍在候补名单中。",409);
+    }
     const leaseTask = articleLease && all.find(row => row.kind === "task" && row.record.id === articleLease.taskId)?.record;
     const leasedArticleId = leaseTask && articleLease
       && new Date(leaseTask.recordedAt).getTime() === articleLease.scheduledFor.getTime() ? leaseTask.id : undefined;
@@ -403,6 +410,14 @@ export async function mutateWorkflowClaim(input: unknown) {
     if (command.action === "claim") {
       if (existing?.status === "completed") return { acquired: false, reason: "completed", runId: existing.runId, status: existing.status };
       if (existing && existing.status === "running" && existing.leaseUntil > now) return { acquired: false, reason: "leased", runId: existing.runId, status: existing.status, leaseUntil: existing.leaseUntil.toISOString() };
+      if (command.runId.startsWith("task-claim:") || command.stage.startsWith("TASK_")) {
+        const rows=await tx.seoWorkflowRecord.findMany({where:{kind:clusterKind},select:{kind:true,payload:true}});
+        for(const id of waiting(rows)){
+          const runId=claimId(id);
+          if(command.runId===runId || command.stage==="TASK_"+runId.slice(11).toUpperCase())
+            throw new WorkflowError("cluster_waitlisted","该任务仍在候补名单中。",409);
+        }
+      }
       if (command.runId === moeBlogRunId || command.stage === moeBlogRunStage) {
         const [taskRow, researchRow, planRow] = await Promise.all([
           tx.seoWorkflowRecord.findUnique({ where: { key: workflowKey("task", moeBlogTaskId) }, select: { payload: true } }),

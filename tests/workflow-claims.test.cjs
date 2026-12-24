@@ -7,7 +7,7 @@ require.extensions[".ts"] = (module, file) => module._compile(ts.transpileModule
 let leases, receipts, time, locks, transactionQueue;
 const tx = {
   $executeRaw: async () => { locks++; }, $queryRaw: async () => [{ now: new Date(time) }],
-  seoWorkflowRecord: { findUnique: async ({ where }) => receipts.get(where.key) ?? null },
+  seoWorkflowRecord: { findMany: async ({where}) => [...receipts.values()].filter(row=>row.kind===where.kind), findUnique: async ({ where }) => receipts.get(where.key) ?? null },
   seoWorkflowLease: {
     findUnique: async ({ where }) => where.runId ? leases.get(where.runId) ?? null : [...leases.values()].find(row => row.stage === where.stage_scheduledFor.stage && row.scheduledFor.getTime() === where.stage_scheduledFor.scheduledFor.getTime()) ?? null,
     upsert: async ({ where, create, update }) => { const previous = leases.get(where.runId); const next = previous ? { ...previous, ...update, fencingToken: previous.fencingToken + update.fencingToken.increment } : { ...create, status: "running" }; leases.set(where.runId, next); return next; },
@@ -44,4 +44,15 @@ test("renewal uses database clock and preserves token while run identity cannot 
   const first = await mutateWorkflowClaim(command()); time += 10_000;
   const renewed = await mutateWorkflowClaim(command({ action: "renew", fencingToken: first.fencingToken })); assert.equal(renewed.fencingToken, first.fencingToken); assert.equal(renewed.leaseUntil, "2026-11-10T01:00:40.000Z");
   await assert.rejects(mutateWorkflowClaim(command({ stage: "PUBLISH" })), /不能改换/);
+});
+
+test("waitlisted cluster task cannot acquire the original lease via run or stage",async()=>{
+  const {claimId,clusterKind}=require("../src/lib/cluster-disposition.ts");
+  const runId=claimId("overflow"),stage="TASK_"+runId.slice(11).toUpperCase();
+  receipts.set("disposition",{kind:clusterKind,payload:{waitlist:["overflow"]}});
+  for(const attempt of [{runId,stage},{runId,stage:"WORK"},{runId:"alias",stage}]){
+    await assert.rejects(mutateWorkflowClaim(command(attempt)),error=>error.code==="cluster_waitlisted");
+  }
+  assert.equal(leases.size,0);
+  assert.equal((await mutateWorkflowClaim(command({runId:claimId("unrelated")}))).acquired,true);
 });
