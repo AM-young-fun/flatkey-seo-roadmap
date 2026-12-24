@@ -36,14 +36,13 @@
 .signals>section { padding:20px; min-width:0; border-radius:12px }
 .signals>section:only-child { grid-column:1/-1 }
 .signals>section>div:first-child>a { font-size:13px }
-.lanes { margin:12px 0; display:grid; gap:2px; flex:1 }
+.lanes { margin:12px 0 0; display:grid; gap:2px; flex:1 }
 .signals .lanes a { display:grid;grid-template-columns:6.5em minmax(20px,1fr) 6em;align-items:center;gap:8px;color:var(--ink);font-size:13px;min-height:27px }
 .lanes strong { text-align:right;font-size:14px }
 .lanes strong span { font-size:13px;font-weight:400;color:var(--muted) }
 .track { height:5px;background:#eceef6;border-radius:6px;overflow:hidden }
 .track i { display:block;height:100%;background:#8057e8;border-radius:inherit }
-.more { border-top:1px solid var(--line);padding-top:10px;font-size:13px }
-.more[open],.feed { max-height:240px;overflow:auto }
+.feed { max-height:240px;overflow:auto }
 .feed { flex:1;min-height:120px }
 .list a { font-size:14px }
 .list small,.list time,.signals .note { font-size:12px }
