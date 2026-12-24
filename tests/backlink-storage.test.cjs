@@ -76,6 +76,115 @@ afterEach(async () => {
 
 const local = "http://localhost:3104";
 const site = "https://workspace.invalid";
+
+test("audit separates historic publication, refusal, current reply evidence, and pending visits",async t=>{
+  const {read,items}=auditLedger(t);
+  const free={...items[0],stage:"contacted",channel:"free",nextDate:"2026-12-23",watch:{submittedAt:"2026-12-22",checks:[]}};
+  items.push({...free,id:"fresh"},{...free,id:"bounce",history:[{label:"跟进",note:"private",outcome:"bounced"}]},
+    {...free,id:"rejected",stage:"closed",watch:{...free.watch,checks:[{result:"rejected",date:"2026-12-23",note:"private"}]}},
+    {...free,id:"unconfirmed",history:[{label:"发送结果未知",note:"private"}]});
+  items[2].history[0].at="2026-12-28T00:00:00Z";
+  const a=await (await read()).json();
+  assert.equal(a.rows.filter(r=>r.due).length,1);
+  assert.deepEqual(a.rows.filter(r=>r.stop).map(r=>r.reason).sort(),["bounced","closed","contact-hold","rejected"]);
+  assert.equal(a.rows.find(r=>r.reply==="human").receipt,false);
+  assert.equal(a.rows.find(r=>r.reply==="human").price,"unknown");
+  assert.equal(a.rows.find(r=>r.stage==="live").due,false);
+});
+
+
+function auditLedger(t) {
+  t.mock.timers.enable({apis:["Date"],now:Date.parse("2026-12-24T16:01:00Z")});
+  process.env.NODE_ENV="production";
+  process.env.DATABASE_URL="test";
+  process.env.VERCEL_ENV="production";
+  process.env.RANKING_IMPORT_SECRET="collector-credential-used-only-in-test";
+  const headers={authorization:"Bearer "+process.env.RANKING_IMPORT_SECRET};
+  const url=site+"/api/seo/backlinks/collection?view=audit";
+  const read=(h=headers,suffix="")=>collection.GET(new Request(url+suffix,{headers:h}));
+  const post=()=>collection.POST(new Request(url,{method:"POST",headers,body:"{}"}));
+  const base={id:"private-1",sourceUrl:"https://blog.publisher.org/guide",name:"private name",contact:"private@publisher.org",
+    taskId:"seo-private",keyword:"private query",pitch:"private",draft:"private",category:"gateway",market:"ES",channel:"editorial",
+    targetUrl:"https://flatkey.ai/es/private",stage:"closed",history:[],expenses:[],opportunityWeeks:["2026-12-18"]};
+  const items=[base,{...base,id:"private-2",sourceUrl:"https://publisher.org/article",stage:"live",nextDate:"2026-12-28",
+    publication:{date:"2026-12-20",url:"https://publisher.org/post",anchor:"private anchor",rel:"editorial"},
+    expenses:[{state:"paid",amountCents:872199}],opportunityWeeks:["2026-12-25"]},
+    {...base,id:"private-3",sourceUrl:"https://other.org/terms",stage:"replied",contact:"other",opportunityWeeks:["2026-12-25"],
+      profile:{method:"form",evidenceUrl:"https://other.org/terms",requirements:"terms",checkedAt:"2026-12-23",
+        screening:{language:"both",availability:"reciprocal",destination:"home",type:"community",fit:"private fit",exampleUrl:"https://other.org/example"}},
+      history:[{label:"已回复",note:"private",at:"2026-12-21T00:00:00Z",receipt:{kind:"human",receivedAt:"2026-12-20T00:00:00Z",
+        proof:"a".repeat(64),excerpt:"private $73",quote:"$73",currencyUnspecified:true}}]}];
+  row={key:"backlink_book:flatkey.ai",version:23,payload:{items,budget:{referenceCents:0,ceilingCents:987651}}};
+  return {read,post,headers,items};
+}
+
+test("full ledger is read-only even for a valid collector, with no preview, browser, or ambiguous view",async t=>{
+  const {read,post,headers}=auditLedger(t);
+  const before=structuredClone(row);
+  assert.equal((await read({})).status,403);
+  assert.equal((await read({...headers,origin:site})).status,403);
+  assert.equal((await read(headers,"&view=scope")).status,400);
+  assert.equal((await read(headers,"&limit=1")).status,400);
+  assert.equal((await post()).status,405);
+  process.env.VERCEL_ENV="preview";
+  assert.equal((await read()).status,403);
+  assert.deepEqual(row,before);
+});
+
+test("audit reconciles the entire ledger independently of due visits and discloses no free text",async t=>{
+  const {read,items}=auditLedger(t);
+  const before=structuredClone(row), result=await read();
+  assert.equal(result.status,200);
+  assert.match(result.headers.get("cache-control"),/no-store/);
+  const body=await result.json();
+  assert.deepEqual(row,before);
+  assert.equal(body.schema,"backlink-audit-v1");
+  assert.equal(body.version,23);
+  assert.equal(body.week,"2026-12-25");
+  assert.equal(body.day,body.week);
+  assert.equal(body.used,1);
+  assert.equal(body.total,3);
+  assert.equal(body.families,2);
+  assert.equal(body.rows.length,3);
+  assert.equal(body.rows.filter(r=>r.sharedIntake).length,2);
+  assert.equal(body.rows.filter(r=>r.due).length,0);
+  assert.doesNotMatch(JSON.stringify(body),/private|https?:|publisher\.org|@|872199|987651|\$73|a{64}/);
+  const live=body.rows.find(r=>r.stage==="live"),reply=body.rows.find(r=>r.stage==="replied");
+  assert.equal(live.language,"unknown");
+  assert.equal(live.anchor,true);
+  assert.equal(live.rel,"editorial");
+  assert.equal(live.paidPlacement,true);
+  assert.equal(live.published,"2026-12-20");
+  assert.equal(reply.language,"both");
+  assert.equal(reply.reply,"human");
+  assert.equal(reply.receipt,true);
+  assert.equal(reply.price,"unspecified");
+  assert.equal(reply.availability,"reciprocal");
+  assert.equal(reply.fit,true);
+  assert.equal(reply.example,true);
+  assert.equal(reply.destination,"home");
+  assert.equal(body.rows.find(r=>r.stage==="closed").stop,true);
+  assert.match(body.digest,/^[a-f0-9]{64}$/);
+  items.reverse();
+  assert.deepEqual(await (await read()).json(),body);
+});
+
+test("bad source rows and repeated identities fail closed without exposing the bad value",async t=>{
+  const {read,items}=auditLedger(t);
+  const original=items[2];
+  for(const patch of [{id:items[0].id},{market:"private"},{sourceUrl:"javascript:private"},
+    {stage:"private"},{profile:{screening:{language:"private"}}},{history:null},{channel:"toString"}]){
+    items[2]={...original,...patch};
+    const res=await read();
+    assert.equal(res.status,503);
+    assert.doesNotMatch(await res.text(),/private|toString/);
+  }
+  row=null;
+  assert.equal((await read()).status,503);
+  row={key:"backlink_book:flatkey.ai",version:24,payload:{items:[]}};
+  assert.equal((await (await read()).json()).total,0);
+});
+
 test("collection accepts only proposals and due visits, hides internal data, requires token and CAS", async (t) => {
   // Exercise first admission during an eligible Beijing workday, regardless of CI time.
   t.mock.timers.enable({apis:["Date"],now:Date.parse("2026-12-22T11:45:00+08:00")});

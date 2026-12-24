@@ -1,4 +1,5 @@
 import "server-only";
+import { auditBacklinks } from "../backlink-audit";
 import { checkDestination } from "../../../scripts/lib/backlink-destination.cjs";
 import { randomUUID } from "node:crypto";
 import { currentReply, countOpportunities, opportunityWeek } from "../backlink-receipts";
@@ -246,6 +247,11 @@ export async function backlinkWorkspace(localPreview: boolean, input?: unknown, 
 export async function backlinkCollection(input?: unknown, view:string|null=null) {
   if (!process.env.DATABASE_URL || process.env.NODE_ENV !== "production" || process.env.VERCEL_ENV === "preview")
     throw new WorkflowError("backlinks_forbidden", "仅正式环境支持采集。", 403);
+  if (view === "audit") {
+    if (input !== undefined) throw new WorkflowError("invalid_view", "执行记录字段无效", 405);
+    const { version, book } = await readSnapshot(null);
+    return auditBacklinks(book, version, new Date());
+  }
   if(view==="replies" && input===undefined) {
     const {version,book}=await readSnapshot(null),now=new Date();
     // Only expose matching keys for already logged replies. No message text or private notes.

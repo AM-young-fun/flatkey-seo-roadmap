@@ -11,8 +11,14 @@ async function handle(request: Request, write: boolean) {
   try {
     if (request.headers.has("origin") || !request.headers.has("authorization") || !await authenticateImportToken(request))
       throw new WorkflowError("collector_required", "需要采集凭据。", 403);
+    const params = new URL(request.url).searchParams;
+    const views = params.getAll("view");
+    if (views.length > 1 || (views[0] === "audit" && params.size !== 1))
+      throw new WorkflowError("invalid_view", "执行记录字段无效", 400);
+    if (write && views[0] === "audit")
+      return new Response(null, { status: 405, headers: { ...workflowHeaders, Allow: "GET" } });
     const input = write ? await readWorkflowBody(request, 128 * 1024) : undefined;
-    const view=write?null:new URL(request.url).searchParams.get("view");
+    const view = write ? null : views[0] ?? null;
     return Response.json(await backlinkCollection(input,view), { headers: workflowHeaders });
   } catch (error) {
     if (error instanceof BacklinkError)
