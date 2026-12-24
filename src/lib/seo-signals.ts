@@ -107,6 +107,33 @@ const coldReview=z.strictObject({...base,channel:z.literal("cold-start"),collect
   .refine(r=>r.review.mode==="preview"&&r.review.status==="verified"&&r.review.day===r.day&&
     r.review.checkedAt===r.observedAt&&r.collection!==r.source);
 
+// Verification day is distinct from the archived pre-launch observation.
+// Retain only aggregates. A referral counter never identifies a conversion.
+const measure=count.nullable();
+const archivedSite=z.strictObject({
+  siteDomain:z.enum(domains),phase:z.literal("before-readback"),readbackDay:date,firstFullDay:date,
+  links:count,taggedLinks:count,outboundClicks:measure,taggedSessions:measure,referralSessions:measure,
+  baseline:z.strictObject({
+    sessions:measure,organicSessions:measure,pageViews:measure,clicks:measure,impressions:measure,
+    position:z.number().positive().max(100000).nullable(),indexSample:measure,indexPass:measure,rankedTargets:measure,top10:measure,
+  }),
+}).refine(r=>{
+  const b=r.baseline;
+  const within=(a:number|null,t:number|null)=>a===null||t!==null&&a<=t;
+  return r.taggedLinks<=r.links&&r.firstFullDay>r.readbackDay&&within(b.organicSessions,b.sessions)&&
+    within(b.clicks,b.impressions)&&within(b.indexPass,b.indexSample)&&within(b.top10,b.rankedTargets)&&
+    (b.position===null||!!b.impressions);
+});
+const clusterBaseline=z.strictObject({...base,channel:z.literal("cluster-baseline"),
+  window:z.strictObject({start:date,end:date,cutoff:date,asOf:date}),acceptance:hash,projection:hash,
+  rows:z.array(archivedSite).length(3)
+}).refine(r=>{
+  const w=r.window;
+  return w.end===offset(w.start,27)&&w.end<=w.cutoff&&w.cutoff<w.asOf&&w.asOf<=r.day&&
+    new Set([r.source,r.acceptance,r.projection]).size===3&&new Set(r.rows.map(s=>s.siteDomain)).size===3&&
+    r.rows.every(s=>s.readbackDay>w.end&&s.readbackDay<=w.asOf);
+});
+
 // This channel is display-only. Its date follows the actual LA close at
 // collection time, independently of the fixed daily job and its history.
 const observedSite=z.enum(["flatkey.ai","jev-llm.com","mochichatbot.com","modelfit.cc","rackrate.org","rougecue.org"]);
@@ -197,9 +224,9 @@ export function overviewForDisplay(record:SignalRecord|null,closed:string){
 }
 export type BrowserOverviewView=NonNullable<ReturnType<typeof overviewForDisplay>>;
 
-export const signalSchema=z.discriminatedUnion("channel",[ahrefs,topics,ctr,registration,overview,coldReview])
+export const signalSchema=z.discriminatedUnion("channel",[ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline])
   .refine(r=>today(new Date(r.observedAt))===r.day);
-export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["ahrefs","topics","ctr","registration","overview","cold-start"])});
+export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline"])});
 export const saveSignalArgs=z.strictObject({expectedRevision:count,report:signalSchema});
 export type Signal=z.infer<typeof signalSchema>;
 export type SignalRecord={revision:number;digest:string;report:Signal};
@@ -217,7 +244,7 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
     if(old.channel==="overview"&&report.channel==="overview")retainOverview(old,report);
     if(old.channel==="cold-start"&&report.channel==="cold-start"&&
        (old.collection===report.collection||Date.parse(old.observedAt)>=Date.parse(report.observedAt)))throw Error("source_conflict");
-    if(old.channel==="registration")throw Error("source_conflict");
+    if(old.channel==="registration"||old.channel==="cluster-baseline")throw Error("source_conflict");
     if(old.channel==="ahrefs"&&report.channel==="ahrefs"&&old.rankings&&!report.rankings)throw Error("source_conflict");
     if(old.channel==="topics"&&report.channel==="topics"&&old.items.some(t=>
       !report.items.some(i=>i.title===t.title&&t.date===i.date&&t.sourceUrl===i.sourceUrl)))throw Error("source_conflict");

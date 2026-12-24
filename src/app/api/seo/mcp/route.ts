@@ -14,9 +14,9 @@ const tools=[
    inputSchema:z.toJSONSchema(readArgs),annotations:{readOnlyHint:true}},
   {name:"seo_batch_record",description:"Append an evidence-bound partial research report. Never publishes or alters confirmed metrics and task quotas.",
    inputSchema:z.toJSONSchema(saveArgs),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
-  {name:"seo_signals_read",description:"Read a dated overview including provisional browser totals, registration, Ahrefs, topics, cold-start counts or CTR.",
+  {name:"seo_signals_read",description:"Read a dated observation including browser totals, registration, Ahrefs, topics, cold-start counts, archived baselines or CTR.",
    inputSchema:z.toJSONSchema(readSignalArgs),annotations:{readOnlyHint:true}},
-  {name:"seo_signals_record",description:"Append an overview observation or a verified manual cold-start summary. CTR scans also create or resume growth reviews by landing page. No publication or delivery credit.",
+  {name:"seo_signals_record",description:"Append a verified observation, cold-start summary or separately dated historical baseline. CTR scans create or resume landing page reviews. No publication or delivery credit.",
    inputSchema:z.toJSONSchema(saveSignalArgs),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}}
 ];
 const respond=(v:unknown,status=200)=>Response.json(v,{status,headers:workflowHeaders});

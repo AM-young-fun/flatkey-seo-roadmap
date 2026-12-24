@@ -4,6 +4,7 @@ import { coldStartWeek } from "./cluster-cold-start";
 import { rangeDays, type AnalyticsObservation } from "./seo-analytics";
 import { shiftDay, validRange } from "./seo-date-range";
 import type { PlatformPanel } from "./platform-snapshot";
+import type { SignalRecord } from "./seo-signals";
 import { z } from "zod";
 import type { OverviewPeriod } from "./library-overview";
 import type { AcquisitionPeriod } from "./seo-acquisition-period";
@@ -11,6 +12,7 @@ import type { AcquisitionPeriod } from "./seo-acquisition-period";
 export type SitePlan = {
   siteDomain: string; mode: "content" | "monitor"; target: number | null;
   reserved: number | null; excess: number | null; remaining: number | null;
+  allocation?: {planVersion:number;agendaVersion:number;dispositionRevision:number;waitlist:number;research:number};
   days: { date: string; target: number | null; assigned: number | null; reserved: number | null }[];
   tasks: {id:string; kind:string; date:string; action:string; counted:boolean}[];
 };
@@ -92,9 +94,25 @@ export function clusterWindow(period: OverviewPeriod) {
 }
 
 export function clusterWeek(period: OverviewPeriod, observations: AnalyticsObservation[],
-    plan: ClusterPlan | undefined, acquisition: AcquisitionPeriod[] = [], panel?:PlatformPanel|null) {
+    plan: ClusterPlan | undefined, acquisition: AcquisitionPeriod[] = [], panel?:PlatformPanel|null,
+    archived?:SignalRecord|null) {
   const interval = clusterWindow(period);
   const details = coldStart(panel,period,plan);
+  function withBaseline(site:SitePlan|undefined, domain:string) {
+    const current=details?.(site,domain)??null;
+    const r=archived?.report;
+    if(current?.evidence || r?.channel!=="cluster-baseline" || r.day>period.today ||
+       r.window.asOf>period.end || r.window.cutoff>period.closed)return current;
+    const row=r.rows.find(s=>s.siteDomain===domain);
+    if(!row)return current;
+    // An archived baseline supplies no migration or current plan, and carries
+    // its own source date even when a fresh migration exists on this panel.
+    const {phase,readbackDay,firstFullDay,links,taggedLinks,outboundClicks,taggedSessions,referralSessions}=row;
+    return {sourceDay:r.window.asOf,stale:true,safetyReview:domain==="rougecue.org",migration:current?.migration??null,
+      evidence:{start:r.window.start,end:r.window.end,baseline:row.baseline,
+        attribution:{phase,readbackDay,firstFullDay,links,taggedLinks,outboundClicks,taggedSessions,referralSessions,
+          customClicks:null,registrationUsers:null,joinedRegistrations:null,conversionRate:null}}};
+  }
   const sites = CLUSTER_SITES.map(site => {
     const { domain, ga4, gsc, ga4TimeZone } = site;
     const monitor=domain==="mochichatbot.com" || domain==="jev-llm.com";
@@ -129,10 +147,14 @@ export function clusterWeek(period: OverviewPeriod, observations: AnalyticsObser
     };
     return {
       domain, name:domain === "mochichatbot.com" ? "Mochain" : domain === "jev-llm.com" ? "JEV" : site.name,
-      timezone:ga4TimeZone, monitor, coldStart:monitor ? null : details?.(planning,domain) ?? null,
+      timezone:ga4TimeZone, monitor, coldStart:monitor ? null : withBaseline(planning,domain),
       current:read(interval?.current), previous:read(interval?.previous), plan:monitor || !planning ? null : {
         siteDomain:planning.siteDomain,mode:planning.mode,target:planning.target,reserved:planning.reserved,
         excess:planning.excess,remaining:planning.remaining,
+        ...(planning.allocation && {allocation:{
+          planVersion:planning.allocation.planVersion,agendaVersion:planning.allocation.agendaVersion,
+          dispositionRevision:planning.allocation.dispositionRevision,
+          waitlist:planning.allocation.waitlist,research:planning.allocation.research}}),
         days:planning.days.map(({date,target,assigned,reserved})=>({date,target,assigned,reserved})),
         tasks:planning.tasks.map(({id,kind,date,action,counted})=>({id,kind,date,action,counted})),
       },

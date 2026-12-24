@@ -180,4 +180,49 @@ function projectClusterWorkflow(plan, now = new Date()) {
   };
 }
 
-module.exports = { sitePolicies, projectClusterWorkflow, carryover, exactPage };
+// Display one signed Friday plan without depending on a daily panel or on
+// whether a subsequent week has already been created. No writer or lease.
+function reservations(start, plan, agendaVersion, rows, disposition, now = new Date()) {
+  const validId = value => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/.test(value);
+  const positive = n => Number.isSafeInteger(n) && n > 0;
+  const invalid = () => { throw Error("unverified_cluster_week"); };
+  if (!/^20\d\d-\d\d-\d\d$/.test(start) || new Date(start).getUTCDay() !== 5 || shift(start,0)!==start) invalid();
+  const { end, dates } = weekTemplate(start);
+  const keys = [shift(start,-4), shift(start,3)];
+  const range = plan?.targets?.executionRange;
+  if (!validId(plan?.id) || !positive(plan.version) || !keys.includes(plan.weekStart) ||
+      !positive(agendaVersion) || !["scheduled","reviewed"].includes(plan.status) ||
+      range?.start !== start || range.end !== end || !Array.isArray(plan.taskIds) ||
+      !plan.taskIds.length || plan.taskIds.some(id=>!validId(id)) || !Array.isArray(rows) ||
+      !Array.isArray(disposition?.waitlist) || disposition.week !== start ||
+      !Number.isSafeInteger(disposition.revision) || disposition.revision < 0 ||
+      (disposition.revision === 0 ? disposition.digest !== null || disposition.waitlist.length :
+        !/^[a-f0-9]{64}$/.test(disposition.digest) || !disposition.waitlist.length)) invalid();
+  const ids = new Set(plan.taskIds), waiting = new Set(disposition.waitlist);
+  const tasks = rows.filter(t=>ids.has(t?.id));
+  if (ids.size !== plan.taskIds.length || tasks.length !== ids.size ||
+      new Set(tasks.map(t=>t.id)).size !== ids.size || waiting.size !== disposition.waitlist.length ||
+      tasks.some(t=>t.deletedAt || !positive(t.version) || !Object.hasOwn(sitePolicies,t.siteDomain) ||
+        !keys.includes(t.weekStart) || !Number.isFinite(Date.parse(t.dueAt)) ||
+        t.weekStart!==(calendar.format(new Date(t.dueAt))<keys[1]?keys[0]:keys[1]) ||
+        !dates.includes(calendar.format(new Date(t.dueAt))) ||
+        t.dueDate && t.dueDate !== calendar.format(new Date(t.dueAt)))) invalid();
+  const sites = Object.keys(sitePolicies).filter(d=>sitePolicies[d].mode==="content").map(domain=>{
+    const p = projectSite(domain,{tasks},dates,now,true,new Set());
+    const list = p.tasks.map(t=>{
+      if (!validId(t.kind)) invalid();
+      const waitlisted = waiting.delete(t.id);
+      if (waitlisted && (!t.overCapacity || t.counted || t.carryover!=="reverify" || t.contentVersion)) invalid();
+      const action = waitlisted ? "waitlist" : t.overCapacity ? "over-capacity" :
+        t.counted && t.carryover==="reverify" ? "research" : t.action;
+      return {id:t.id,kind:t.kind,date:t.date,action,counted:t.counted};
+    });
+    const waitlist=list.filter(t=>t.action==="waitlist").length;
+    return {siteDomain:domain,mode:"content",target:p.target,reserved:p.reserved,remaining:p.remaining,
+      excess:p.excess,days:p.days,tasks:list,allocation:{waitlist,planVersion:plan.version,agendaVersion,
+        dispositionRevision:disposition.revision,research:list.filter(t=>t.counted && t.action==="research").length}};
+  });
+  if (waiting.size) invalid();
+  return {start,end,planId:plan.id,version:plan.version,agendaVersion,sites,write:false,releaseAllowed:false,claimAllowed:false};
+}
+module.exports = { sitePolicies, projectClusterWorkflow, reservations, carryover, exactPage };

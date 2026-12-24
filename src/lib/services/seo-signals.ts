@@ -54,6 +54,11 @@ async function persist(args:ReturnType<typeof saveSignalArgs.parse>,db:Prisma.Tr
   const {day,channel}=report;
   const previous=await readSignal(day,channel,0,db);
   const next=advanceSignal(previous,args);
+  if(channel==="cluster-baseline"&&next!==previous){
+    const last=(await readSignal(day,channel,3650,db))?.report;
+    if(last?.channel==="cluster-baseline" && (last.window.asOf>=report.window.asOf ||
+       last.window.end>=report.window.end || last.projection===report.projection))throw Error("source_conflict");
+  }
   if(channel==="ctr"&&previous===next&&args.expectedRevision!==previous.revision&&args.expectedRevision!==previous.revision-1)
     throw Error("revision_conflict");
   if(next!==previous){

@@ -93,7 +93,8 @@ function siteIssues(site: Site, blocked?: number) {
       current[k]!==null && previous[k]===null)) issues.push("上期待核");
   }
   if (!monitor && plan?.target==null) issues.push("周计划待核");
-  if (plan?.excess) issues.push("超额 "+fmt(plan.excess));
+  const excess=(plan?.excess??0)-(plan?.allocation?.waitlist??0);
+  if (excess>0) issues.push((plan?.allocation?"超额待核 ":"超额 ")+fmt(excess));
   if (blocked) issues.push(labels.waiting+" "+fmt(blocked));
   return issues;
 }
@@ -109,7 +110,7 @@ function ColdStart({site}:{site:Site}) {
   const b=evidence?.baseline,a=evidence?.attribution;
   return <div className={s.baseline}>
     <div className={s.caption}><h3>冷启动基线</h3>
-      {data && <small>{labels.saved} {data.sourceDay}{data.stale && " · "+labels.stale}</small>}
+      {data && <small>{data.stale?"历史快照":labels.saved} {data.sourceDay}</small>}
       {data?.safetyReview && <small className={s.loss}>专项安全审核 · {labels.review}</small>}
     </div>
     {evidence && b ? <>
@@ -133,7 +134,7 @@ function ColdStart({site}:{site:Site}) {
         <small className={s.loss}>发布后首个完整日（Flatkey） {a.firstFullDay??"—"}
           {a.phase!=="after-readback" && " · 发布后效果待验证"} · 暂无可核归因</small>
       </> : <small>{labels.gap}</small>}
-    </> : <small>{labels.absent}</small>}
+    </> : <small>所选周暂无可核对的历史基线。</small>}
     {w && <div className={s.proposal}>
       <div className={s.caption}><h3>调整建议 · {labels.readOnly}</h3>
         <small>{w.start} 至 {w.end} · {labels.version} {fmt(w.version)}</small></div>
@@ -149,6 +150,7 @@ type Editorial = OverviewReport["editorial"];
 function Progress({site, editorial}: {site: Site; editorial?: Editorial}) {
   const {plan} = site;
   return <>{site.monitor ? "仅观察" : plan?.target != null ? fmt(plan.reserved) + " / " + fmt(plan.target) : "待核"}
+    {plan?.allocation && <small>{plan.allocation.waitlist ? "另有 "+fmt(plan.allocation.waitlist)+" 项候补" : "预留 / 配额"}</small>}
     {!!editorial?.burst && <small>{labels.burst} +{editorial.burst}</small>}
   </>;
 }
@@ -181,12 +183,25 @@ function OverviewRow({site, week, editorial, latest}: {site: Site; week: string;
   </div>;
 }
 
+const taskLabel:Record<string,string>={
+  waitlist:"候补",research:"研究预留",preserve:"保留原单",complete:"原单已结",reconcile:"待核对",
+  "over-capacity":"超额待核","check-duplicate":"待查重","check-evidence":"待补证",wait:"待复核",
+  expire:"有效期待核","already-carried":"已结转",reverify:"待复核",excluded:"不计入",
+};
+const kindLabel:Record<string,string>={blog:"博客",landing:"落地页",cluster:"主题页",optimization:"优化",
+  tool:"工具页",guide:"指南",comparison:"对比页"};
 function Plan({site, week, editorial}: {site: Site; week: string; editorial?: Editorial}) {
   const {plan} = site;
+  const a=plan?.allocation;
   return <div className={s.plan}>
       <h3>{labels.plan} · {week}</h3>
       {plan && plan.target != null ? <>
-        <p>配额 {fmt(plan.target)} 已占 {fmt(plan.reserved)} 空余 {fmt(plan.remaining)} 超额待核 {fmt(plan.excess)}</p>
+        {a ? <>
+          <p>原单 {plan.tasks.length} · 预留 {fmt(plan.reserved)} / {fmt(plan.target)} · 空余 {fmt(plan.remaining)}
+            {" · "}候补 {fmt(a.waitlist)} · 超额待核 {fmt((plan.excess??0)-a.waitlist)}</p>
+          <p className={s.note}>预留中有 {fmt(a.research)} 项仍在研究。预留名额不计入已制作或已发布数量。</p>
+          <small>计划版本 {a.planVersion} · 议程版本 {a.agendaVersion}{a.dispositionRevision>0&&" · 候补版本 "+a.dispositionRevision}</small>
+        </> : <p>配额 {fmt(plan.target)} 已占 {fmt(plan.reserved)} 空余 {fmt(plan.remaining)} 超额待核 {fmt(plan.excess)}</p>}
         {site.domain==="flatkey.ai" && editorial && <p>
           {labels.research} {fmt(editorial.research)} · {labels.ready} {fmt(editorial.ready)} · {labels.waiting} {fmt(editorial.blocked)} · {labels.held} {fmt(editorial.held)}
         </p>}
@@ -194,13 +209,14 @@ function Plan({site, week, editorial}: {site: Site; week: string; editorial?: Ed
           <span>{day.date.slice(5)}</span>
           <b>{fmt(day.reserved)}{day.target != null && " / " + day.target}</b>
           {day.assigned!==null&&day.reserved!==null&&day.assigned>day.reserved&&
-            <small className={s.loss}>超额待核 {fmt(day.assigned-day.reserved)}</small>}
+            <small>{plan.tasks.filter(t=>t.date===day.date&&t.action==="waitlist").length===day.assigned-day.reserved?
+              "候补 ":"超出配额 "}{fmt(day.assigned-day.reserved)}</small>}
         </div>)}</div>}
         {site.domain!=="flatkey.ai" && plan.tasks.length===0 &&<p>{plan.reserved===0?"未排期":"周计划待核"}</p>}
         {plan.tasks.length > 0 && <details><summary>原任务 · {plan.tasks.length}</summary>
           {plan.tasks.map(task=><div className={s.record} key={task.id}>
-            <time>{task.date}</time><span>{task.kind}</span><span>{task.action}
-              <small className={task.counted?undefined:s.loss}> · {task.counted?"已占":labels.pending}</small></span>
+            <time>{task.date}</time><span>{kindLabel[task.kind]??task.kind}</span><span>{taskLabel[task.action]??labels.review}
+              <small> · {task.counted?"占用名额":"不占名额"}</small></span>
             <Link href={"/library?"+new URLSearchParams({site:site.domain,planWeek:week,q:task.id})}>{task.id}</Link>
           </div>)}
         </details>}
@@ -322,7 +338,7 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
           </tr>)}</tbody>
         </table>
       </details>}
-      <p className={s.note}>{fresh?"RackRate 和 ModelFit 的会话按北京时间统计，其余四站按洛杉矶时间统计。":"会话按各站 GA4 时区统计。GSC 按洛杉矶时间统计。"}缺项显示 —。内容进度按已占名额和当周配额计算。</p>
+      <p className={s.note}>{fresh?"RackRate 和 ModelFit 的会话按北京时间统计，其余四站按洛杉矶时间统计。":"会话按各站 GA4 时区统计。GSC 按洛杉矶时间统计。"}缺项显示 —。内容进度显示预留名额与当周配额，候补不占名额。</p>
       {expanded && focus && <Detail site={focus} week={week} tab={clusterTab(tab,focus.domain,focus.monitor)}
         onSelect={onSelect} editorial={focus.domain==="flatkey.ai" ? primary?.editorial : undefined}/>}
       {expanded && data && <ClusterColdStart review={data.channelReview}/>}
