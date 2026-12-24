@@ -165,3 +165,54 @@ test("a rewrite must match the correct version and Beijing day, and only its own
    assert.equal(get(start).stageCounts.all,1);
  }
 });
+test("a weekly tool keeps its original reservation and requires its own query language before leaving research",()=>{
+ const task={id:"seo-20261225-sample-tool",kind:"landing",siteDomain:"flatkey.ai",pageType:"tool",status:"ready",country:"US",
+   language:"en",keyword:"  GPU costs? ",pageUrl:"https://flatkey.ai/compute/sample",dueAt:"2026-12-25T12:00:00+08:00",weekStart:"2026-12-21"};
+ const binding={taskId:task.id,kind:"tool",country:"US",language:"en",week:next,date:next,original:next,reason:""};
+ const week={start:next,end:"2026-12-31",agendaVersion:1,slots:[],items:[binding]};
+ const plan={weekStart:"2026-12-28",id:"plan",status:"scheduled",taskIds:[task.id],
+  targets:{cadence:"growth",landing:1,executionRange:{start:next,end:week.end}}};
+ const get=(wordLanguage,change={},options={})=>{
+   const state={tasks:[{...task,wordLanguage}],publications:[],flatkeyWeeks:[{...week,items:[{...binding,...change}]}]};
+   const before=JSON.stringify(state);
+   const data=buildLibrary([],{targets:[],plans:[plan],asOf:null,...options},state);
+   const page=(extra={})=>libraryPage(data,new URLSearchParams({mode:"active",scope:"all",planWeek:next,...extra}),now);
+   assert.equal(JSON.stringify(state),before);
+   return page;
+ };
+ for(const lang of [undefined,null,"","und","mul","zxx","zzz","unknown","pt-BR"]){
+   const view=get(lang);
+   assert.equal(view({stage:"pending"}).matched,0);
+   assert.equal(view().weeks.find(x=>x.start===next).pending,0);
+   const candidate=view({stage:"research"}).rows[0];
+   assert.equal(candidate.text,task.keyword);
+   assert.equal(candidate.plannedDate,next);
+   const detail=view({stage:"research",entry:candidate.id}).detail;
+   assert.deepEqual(detail.planRecord,{week:next,id:task.id});
+   assert.equal(detail.evidence[0].status,"research");
+   assert.equal(detail.bindings[0].taskId,task.id);
+   assert.equal(view({stage:"made"}).matched,0);
+ }
+ for(const change of [{country:"BR"},{language:"pt-BR"}])assert.equal(get("en",change)({stage:"pending"}).matched,0);
+ for(const lang of ["en","en-US"])assert.equal(get(lang)({stage:"pending"}).matched,1);
+ const old={...history,keyword:task.keyword,kind:"landing",pageUrl:task.pageUrl,taskId:task.id};
+ const app=get(null,{}, {signals:[{country:task.country,query:task.keyword,queryLanguage:"en"}]});
+ assert.equal(app({stage:"research"}).matched,1);
+ assert.equal(get(null,{}, {projection:{tasks:[],publications:[old]}})({stage:"made"}).matched,1);
+});
+test("deferred delivery shows the planned day while retaining the distinct CMS version timestamp",()=>{
+ const planned="2026-12-21",a={...slot(10,planned),gpuDeferred:true};
+ const receipt={orderId:a.order.id,sourceHash:a.order.sourceHash,contentHash:"c".repeat(64),locale:"en-US",
+  query,url,kind:"refresh",planned,firstPublished:history.publishedAt,version:"2026-12-22T22:00:00Z",
+  score:93,desktop:true,mobile:true,http:200,selfCanonical:true,sitemap:true,published:true};
+ const knowledge={kind:"knowledge",releaseAllowed:false,status:"partial",blogReadback:{
+  source:"cms-public-readback-v1",checkedAt:"2026-12-23T00:00:00Z",releaseAllowed:false,receipt:"d".repeat(64),rows:[receipt]}};
+ const get=make([a],[],[],knowledge),item=get(start,{collection:"overdue"}).rows[0];
+ assert.equal(item.plannedDate,planned);
+ const detail=get(start,{collection:"overdue",entry:item.id}).detail;
+ assert.equal(detail.evidence[0].date,receipt.version);
+ assert.equal(detail.delivery,"published");
+ assert.equal(detail.bindings[0].version,"sha256:"+receipt.contentHash);
+ assert.equal(get(start,{stage:"pending"}).matched,0);
+ assert.equal(get(start,{stage:"made"}).matched,1);
+});

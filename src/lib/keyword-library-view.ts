@@ -208,7 +208,7 @@ function overdue(terms:Term[],currentWeek:string,planWeek:string) {
       const first=held[0],termIds=new Set(held.map(p=>p.taskId));
       const bindings=new Map([...src.bindings].filter(([,b])=>held.some(p=>p.taskId===b.taskId&&p.url===b.url)));
       return [{...term,stage:"deferred",delivery:held.some(p=>p.basis==="publication")?"published":"none",
-        plannedDate:first.date,marker:first.marker,planRecord:{week:planWeek,id:first.taskId},
+        plannedDate:first.scheduledDate||first.date,marker:first.marker,planRecord:{week:planWeek,id:first.taskId},
         source:{...src,termIds,bindings,evidence:held,planned:new Set(),pendingPages:new Set(),
           delivered:new Set(held.filter(p=>p.basis==="publication").map(p=>p.url))}}];
     }

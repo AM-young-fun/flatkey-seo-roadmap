@@ -38,6 +38,8 @@ type ContentEvidence = {
   basis:"plan"|"assignment"|"publication"|"history"|"inventory"|"review";
   deferred?:boolean;
   version?:string;
+  scheduledDate?:string;
+  tool?:boolean;
   marker?:Marker; taskId:string; url:string; date:string; planId?:string; week?:string; originalWeek?:string; status?: string; rewrite?: boolean;
 };
 export type Source = {
@@ -116,8 +118,12 @@ function identity(row: Initial): Identity {
     termIds: new Set(), planned: new Set(), pendingPages: new Set(), delivered: new Set(), bindings: new Map(), ranks: [], catalog: false, mismatch: false, drafts:new Map(), evidence:[],
   };
 }
+function explicitLanguage(lang: string | null | undefined):lang is string {
+  return !!lang && !/^(?:unknown|und|mul|zxx|zzz)(?:$|[-_])/i.test(lang) &&
+    /^[a-z]{2,3}(?:[-_][a-zA-Z]{2,4})?$/.test(lang);
+}
 function setLanguage(entry: Identity, lang: string | null | undefined, source: string) {
-  if (!lang || /^(?:unknown|und|zzz)$/i.test(lang) || !/^[a-z]{2,3}(?:[-_][a-zA-Z]{2,4})?$/.test(lang)) return;
+  if (!explicitLanguage(lang)) return;
   entry.languages.add(lang); entry.languagesFrom.add(source);
 }
 function bind(entry: Identity, binding: Binding) {
@@ -257,7 +263,7 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
       setLanguage(entry,o.queryLanguage,"原词证据");
       entry.delivered.add(receipt.url);
       entry.evidence.push({basis:"publication",taskId,marker,date:receipt.version,url:receipt.url,version:"sha256:"+receipt.contentHash,
-        originalWeek:w.start,...(s.gpuDeferred?{deferred:true}:{})});
+        originalWeek:w.start,scheduledDate:s.date,...(s.gpuDeferred?{deferred:true}:{})});
       bind(entry,{taskId,taskLink:knownTasks.has(taskId),url:receipt.url,language:s.language,
         date:receipt.version,version:"sha256:"+receipt.contentHash,need:o.title,state:"已验收"});
       continue;
@@ -298,7 +304,13 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
     const stopped=cancelled.has(t.id);
     if(scheduled&&!stopped&&!inactiveIds.has(t.id)) {
       if(assignedMarkers.has(t.id))scheduled.marker=assignedMarkers.get(t.id);
-      entry.evidence.push({...scheduled,status:t.status,rewrite:refresh,version:t.contentVersion||undefined});
+      // Preserve the original tool reservation, but do not promote it using
+      // the page locale or a different task's language for the same phrase.
+      const tool=slot?.kind==="tool" && t.kind==="landing";
+      const needsResearch=tool && (slot.country!==t.country || slot.language!==t.language ||
+        !explicitLanguage(t.wordLanguage) || t.wordLanguage.split(/[-_]/)[0]!==t.language?.split(/[-_]/)[0]);
+      entry.evidence.push({...scheduled,status:needsResearch?"research":t.status,rewrite:refresh,
+        ...(tool?{tool:true}:{}),version:t.contentVersion||undefined});
       plans.weeks.add(scheduled.week!);
     }
     if (review !== "invalid" && review !== "stale") setLanguage(entry,t.editorialReview?.queryLanguage,"原单审核");
@@ -402,7 +414,7 @@ export function activeTerm(t:Term, week:string):Term|null {
     const draft=task && src.drafts.get(draftKey(task.taskId,task.language));
     return draft?.url===p.url?[{draft,assignment:p}]:[];
   });
-  const approved=drafts.filter(d=>d.draft.reviewed);
+  const approved=drafts.filter(d=>d.draft.reviewed && d.assignment.status!=="research");
   // Preserve historical delivery evidence and expose a scheduled rewrite in its own week.
   const open=planned.filter(p=>!approved.some(a=>a.assignment.taskId===p.taskId && a.assignment.url===p.url) &&
     !delivered.some(d=>d.taskId===p.taskId && d.url===p.url &&
@@ -422,7 +434,7 @@ export function activeTerm(t:Term, week:string):Term|null {
   const record=made?evidence.find(p=>p.marker&&(p.originalWeek||p.week)===week)??evidence.find(p=>p.marker):open[0];
   const linkWeek=record?.originalWeek||record?.week;
   return {...t,source,marker:record?.marker,stage:made?"made":research?"research":"pending",delivery,recorded:true,
-    planRecord:record?.marker&&linkWeek?{week:linkWeek,id:record.taskId}:undefined,
+    planRecord:(record?.marker||record?.tool)&&linkWeek?{week:linkWeek,id:record.taskId}:undefined,
     mismatch:!!(t.stats && bound.size && t.pages.size && ![...bound].some(url=>t.pages.has(url))),
     plannedWeek:made?undefined:week,plannedDate:made?undefined:record?.date};
 }
