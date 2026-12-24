@@ -67,19 +67,24 @@ function firstTenPages(organic: Record<string, unknown>[]) {
 /** Read saved normalized results from every original run scope. Historical
  * views keep the full archive; the dashboard bounds the same evidence by its
  * eligibility window. Trim competitors before transferring the results. */
-async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = prisma, asOf?: Date, taskIds?: string[], includeAllSites = false, backlinkPeriod?: SerpPeriod): Promise<BacklinkRankEvidence[]> {
+async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = prisma, asOf?: Date, taskIds?: string[], includeAllSites = false,
+  scope?: { backlinkPeriod?: SerpPeriod; overviewPeriods?: string[] }): Promise<BacklinkRankEvidence[]> {
+  const { backlinkPeriod, overviewPeriods } = scope ?? {};
   if (taskIds?.length === 0) return [];
-  const evidenceSites = GROWTH_SITES.filter(site => backlinkPeriod ? site.domain === "flatkey.ai" : includeAllSites || site.keywordGoals);
+  const evidenceSites = GROWTH_SITES.filter(site => backlinkPeriod || overviewPeriods ? site.domain === "flatkey.ai" : includeAllSites || site.keywordGoals);
   const cutoff = asOf && new Date(asOf.getTime() - 14 * 86_400_000);
   const tasks = await db.$queryRaw<SavedTask[]>(Prisma.sql`
     SELECT t.id, t.keyword, t.region, t."targetsJson", t.state, t."checkedAt", t."providerTaskId",
-      ${backlinkPeriod ? Prisma.sql`t."queryKey",` : Prisma.empty}
+      ${backlinkPeriod || overviewPeriods ? Prisma.sql`t."queryKey",` : Prisma.empty}
       jsonb_build_object('device', t."requestJson"->'device', 'depth', t."requestJson"->'depth',
         'location_code', t."requestJson"->'location_code', 'language_code', t."requestJson"->'language_code') AS "requestJson",
       r.id AS "runId", r."periodKey", r."periodLabel", r.scope, r."cohortHash", r."targetCount", r."queryCount",
       jsonb_build_object('keyword', "normalizedJson"->'keyword', 'locationCode', "normalizedJson"->'locationCode',
         'languageCode', "normalizedJson"->'languageCode', 'queryStatus', "normalizedJson"->'queryStatus',
         'rankingVerified', "normalizedJson"->'rankingVerified', 'captureComplete', "normalizedJson"->'captureComplete',
+        ${overviewPeriods ? Prisma.sql`'providerTaskId', t."normalizedJson"->'providerTaskId',
+          'checkedAt', t."normalizedJson"->'checkedAt', 'device', t."normalizedJson"->'device',
+          'coveredThroughRank', t."normalizedJson"->'coveredThroughRank', 'organicCount', t."normalizedJson"->'organicCount',` : Prisma.empty}
         'completeDepth', "normalizedJson"->'completeDepth',
         'organicResults', COALESCE((SELECT jsonb_agg(jsonb_build_object('url', item->'url', 'rankGroup', item->'rankGroup')) FROM jsonb_array_elements(
           CASE WHEN jsonb_typeof("normalizedJson"->'organicResults') = 'array' THEN "normalizedJson"->'organicResults' ELSE '[]'::jsonb END
@@ -87,6 +92,11 @@ async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = 
           ${backlinkPeriod ? Prisma.sql`OR item->'rankGroup' BETWEEN '1'::jsonb AND '10'::jsonb` : Prisma.empty}
         ), '[]'::jsonb)) AS "normalizedJson"
     FROM "SerpMonitorTask" t JOIN "SerpMonitorRun" r ON r.id = t."runId" WHERE t."checkedAt" IS NOT NULL
+      ${overviewPeriods ? Prisma.sql`AND r."periodKey" IN (${Prisma.join(overviewPeriods)})
+        AND r.scope IN (${GROWTH_COLLECTION_SCOPE}, ${GROWTH_SUPPLEMENT_SCOPE}) AND r.status = 'COMPLETED'
+        AND r."configJson"->'growthCollection'->>'manifestHash' = r."cohortHash"
+        AND r."configJson"->'growthCollection'->>'periodKey' = r."periodKey"
+        AND t."targetsJson" @> '[{"siteDomain":"flatkey.ai"}]'::jsonb` : Prisma.empty}
       ${cutoff ? Prisma.sql`AND t."checkedAt" BETWEEN ${cutoff} AND ${asOf}` : Prisma.empty}
       ${backlinkPeriod ? Prisma.sql`AND r."periodKey" = ${backlinkPeriod.key} AND t.region IN ('US', 'ES')
         AND t."checkedAt" >= ${new Date(backlinkPeriod.dueAt)}` : Prisma.empty}
@@ -95,7 +105,10 @@ async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = 
   `);
   return tasks.flatMap(task => {
     const normalized = object(task.normalizedJson), request = object(task.requestJson), market = providerMarkets[task.region];
-    const exact = Boolean(market && normalized.queryStatus === "EXACT" && normalized.rankingVerified === true
+    const bound = !overviewPeriods || (task.queryKey === [task.region, languageFor(task.region), growthWordKey(task.keyword)].join(":")
+      && normalized.providerTaskId === task.providerTaskId && normalized.checkedAt === date(task.checkedAt)
+      && normalized.device === "desktop" && request.depth === 100);
+    const exact = Boolean(bound && market && normalized.queryStatus === "EXACT" && normalized.rankingVerified === true
       && typeof normalized.keyword === "string" && growthWordKey(normalized.keyword) === growthWordKey(task.keyword)
       && normalized.locationCode === market.location && typeof normalized.languageCode === "string" && market.language.includes(normalized.languageCode)
       && request.device === "desktop" && typeof request.depth === "number" && request.depth >= 100
@@ -103,6 +116,10 @@ async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = 
       && task.providerTaskId && /^[a-zA-Z0-9-]{1,160}$/.test(task.providerTaskId));
     const complete = exact && normalized.captureComplete === true && ["COMPLETE", "INCOMPLETE"].includes(task.state);
     const declaredTargets=array(task.targetsJson);
+    if (overviewPeriods && !declaredTargets.some(t => t.siteDomain === "flatkey.ai" && typeof t.keyword === "string"
+      && growthWordKey(t.keyword) === growthWordKey(task.keyword))) return [];
+    const fullDepth = complete && normalized.completeDepth === true
+      && (!overviewPeriods || (normalized.organicCount === 100 && normalized.coveredThroughRank === 100));
     const targetSites = new Set(declaredTargets.flatMap(target => typeof target.siteDomain === "string" ? [target.siteDomain] : []));
     const organic = array(normalized.organicResults);
     // An exact word may have no Flatkey result, including when another site
@@ -119,16 +136,23 @@ async function savedSerpEvidence(db: Prisma.TransactionClient | typeof prisma = 
         const url = typeof result.url === "string" ? growthPublicUrl(result.url, site) : null;
         return url && typeof result.rankGroup === "number" && Number.isInteger(result.rankGroup) && result.rankGroup >= 1 && result.rankGroup <= 100 ? [{ ...base, rank: result.rankGroup, url, captureState: "ranked" as const }] : [];
       });
-      return hits.length ? hits : [{ ...base, rank: null, url: null, captureState: complete && normalized.completeDepth === true ? "outside100" as const : "incomplete" as const,
+      return hits.length ? hits : [{ ...base, rank: null, url: null, captureState: fullDepth ? "outside100" as const : "incomplete" as const,
         // A partial provider page without a hit cannot prove outside the top 100.
-        complete: complete && normalized.completeDepth === true }];
+        complete: fullDepth }];
     });
   });
 }
 
 /** Reuse exact provider receipts without loading the dashboard or initiating a collection. */
 export function backlinkSerpEvidence(period: SerpPeriod, asOf: Date) {
-  return savedSerpEvidence(prisma, asOf, undefined, false, period);
+  return savedSerpEvidence(prisma, asOf, undefined, false, { backlinkPeriod: period });
+}
+
+/** Use only tasks commissioned for Flatkey in the original, completed runs.
+ * A Flatkey URL spotted in another site's query is outside this target list. */
+export async function overviewSerpEvidence(overviewPeriods: string[]) {
+  if (!overviewPeriods.length) return [];
+  return savedSerpEvidence(prisma, undefined, undefined, false, { overviewPeriods });
 }
 
 async function savedDiscoveryEvidence(db: Prisma.TransactionClient | typeof prisma = prisma): Promise<GrowthRankEvidence[]> {

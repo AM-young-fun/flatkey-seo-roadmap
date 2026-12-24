@@ -1,43 +1,40 @@
-import {reconcileRankings, wordKey, type RankingCheck} from "./ranking-reconciliation";
-import {rankingOverview, type RankingOverview} from "./ranking-overview";
-import type {summarizeSavedRankings} from "./saved-ranking-coverage";
-import {shiftDay} from "./seo-date-range";
+import type { ApprovedWeeklyKeywordCapture } from "./approved-weekly-keyword-capture";
+import type { HistoricalLanguagePeriodAudit } from "./ranking-language-history";
+import { bestPositions, type RankingSnapshot } from "./ranking-overview";
+import { shiftDay } from "./seo-date-range";
 
-type Discovery = ReturnType<typeof summarizeSavedRankings>;
-export type DatedCheck = { periodKey:string; check:RankingCheck };
 export type RankingPeriod = {
-  periodKey:string; collectedAt:string|null; markets:string[]; combined:boolean;
-  results:RankingOverview|null;
+  periodKey: string;
+  serp: RankingSnapshot | null;
+  database: RankingSnapshot | null;
 };
-export type RankingTimeline = { periods:RankingPeriod[]; historyUnavailable:boolean };
+export type RankingTimeline = {
+  periods: RankingPeriod[];
+  historyUnavailable: boolean;
+  indexUnavailable: boolean;
+};
 
-export function priorPeriods(latest:string) {
-  const keys:string[]=[];
-  for (let date=shiftDay(latest,-14); date>="2026-10-20" && keys.length<11; date=shiftDay(date,-14))
+export function priorPeriods(latest: string) {
+  const keys: string[] = [];
+  for (let date = shiftDay(latest, -14); date >= "2026-10-20" && keys.length < 11; date = shiftDay(date, -14))
     keys.unshift(date);
   return keys;
 }
 
-export function rankingPeriod(discovery:Discovery, results:RankingOverview|null, combined:boolean):RankingPeriod {
-  const available=discovery.countries.filter(c=>c.rawDistinctKeywords!==null);
-  const collectedAt=available.flatMap(c=>c.collectedAt?[c.collectedAt]:[]).sort().at(-1)??null;
-  return {periodKey:discovery.periodKey,collectedAt,markets:available.map(c=>c.country),combined,results};
+export function archivedSnapshot(period: HistoricalLanguagePeriodAudit): RankingSnapshot | null {
+  const collectedAt = period.words.flatMap(w => w.observations.flatMap(r => r.checkedAt ? [r.checkedAt] : [])).sort().at(-1);
+  if (!collectedAt) return null;
+  const ranked = bestPositions(period.words.flatMap(({ disposition, selected: row }) =>
+    disposition === "ranked" && row?.site === "flatkey.ai" && row.checkedAt && row.rank !== null && row.url
+      ? [{ keyword: row.keyword, country: row.country, rank: row.rank, url: row.url, checkedAt: row.checkedAt }] : []));
+  const outside = period.words.filter(w => w.disposition === "outside100").length;
+  return { ranked, collectedAt, basis: "native", markets: [...new Set(period.rawRuns.map(r => r.country))].sort(),
+    outside, unconfirmed: period.uniqueWords - period.excludedBrandWords - ranked.length - outside, complete: true };
 }
 
-// Replay saved checks as they stood for each original period. A later hit or
-// miss must never rewrite an earlier snapshot, even for a late Labs collection.
-export function historicalRankings(discoveries:Discovery[], observations:DatedCheck[], now:Date) {
-  return discoveries.map(discovery=>{
-    if(!discovery.availableCountryCount)return rankingPeriod(discovery,null,false);
-    const end=Date.parse(shiftDay(discovery.periodKey,14)+"T00:00:00+08:00");
-    const last=new Map<string,RankingCheck>();
-    for(const {periodKey,check} of observations) {
-      if(periodKey>discovery.periodKey || !check.captured || !check.checkedAt || !(Date.parse(check.checkedAt)<end))continue;
-      const key=check.country+":"+wordKey(check.keyword), previous=last.get(key);
-      if(!previous || Date.parse(previous.checkedAt!)<Date.parse(check.checkedAt))last.set(key,check);
-    }
-    const report=reconcileRankings({checks:[...last.values()],discovery,memberships:[],inventory:[],
-      workflow:{},generatedAt:now.toISOString()});
-    return rankingPeriod(discovery,rankingOverview(report),last.size>0);
-  });
+export function approvedSnapshot(capture: ApprovedWeeklyKeywordCapture | null): RankingSnapshot | null {
+  if (!capture?.complete) return null;
+  const ranked = bestPositions(capture.pages);
+  return { ranked, collectedAt: capture.latestCheckedAt, basis: "approved", markets: capture.countries.map(c => c.country).sort(),
+    outside: capture.verifiedOutsideTop100, unconfirmed: capture.unresolvedKeywords, complete: true };
 }

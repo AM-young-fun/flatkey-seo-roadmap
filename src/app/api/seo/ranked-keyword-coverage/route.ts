@@ -13,8 +13,11 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   if (params.get("reconciled") === "1") {
     try {
-      const { loadRankingReconciliation, loadRankingTimeline } = await import("@/lib/services/ranking-reconciliation");
-      if (params.get("view") === "overview") return Response.json(await retryDatabaseRead(loadRankingTimeline), { headers });
+      if (params.get("view") === "overview") {
+        const { loadRankingTimeline } = await import("@/lib/services/ranking-history");
+        return Response.json(await retryDatabaseRead(loadRankingTimeline), { headers });
+      }
+      const { loadRankingReconciliation } = await import("@/lib/services/ranking-reconciliation");
       return Response.json(await retryDatabaseRead(loadRankingReconciliation), { headers });
     } catch { return Response.json({ message: "已有排名与页面关联暂时读取失败；未发起新采集或付费。" }, { status: 503, headers }); }
   }
