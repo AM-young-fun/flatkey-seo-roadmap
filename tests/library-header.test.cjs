@@ -5,7 +5,7 @@ const {renderToStaticMarkup} = require("react-dom/server");
 const Module = require("node:module");
 
 const original = Module._load;
-let library, liveSearch, libraryRequest, libraryResult;
+let library, liveSearch, libraryRequest, libraryResult, Competitors;
 try {
   Module._load = function(name, parent, ...args) {
     if (name.endsWith(".module.css")) return {};
@@ -23,6 +23,7 @@ try {
     return original.call(this, name, parent, ...args);
   };
   library = require("../src/app/library/page.tsx").default;
+  Competitors = require("../src/components/PlatformKnowledgePage.tsx").Competitors;
 } finally { Module._load = original; }
 
 async function render(params) {
@@ -144,4 +145,121 @@ test("exact topic lookup keeps the saved topic and no stale group, assignment or
   liveSearch.set("group","intent");
   await render({});
   assert.equal(libraryRequest.has("group"),false);
+});
+
+const researchWeek="2026-12-25", sourceDay="2026-12-23", trainingQuery="gpu training cost calculator";
+function evidencePanel(siteDomain,items) {
+  const originalTasks=items.filter(x=>x.id!==null).length;
+  return {kind:"competitors",status:"partial",releaseAllowed:false,sourceDay,research:[
+    {siteDomain,coverage:{records:items.length,originalTasks,researchQueries:items.length-originalTasks},items}]};
+}
+const firstTen=Array.from({length:10},(_,i)=>({rank:i+1,url:"https://peer.example/"+(i+1)}));
+const independent={id:null,query:"ai video camera movement prompts",country:"US",queryLanguage:"en",
+  pageUrl:"https://rougecue.org/how-to-use",pageType:"research",reviewedAt:"2026-12-21",organic10:firstTen,
+  analysis5:5,priority:"review",gaps:["query-evidence","safety-review","keyword-id"]};
+const binding={siteDomain:"flatkey.ai",country:"US",keyword:trainingQuery,language:"en",wordLanguage:null,
+  id:"seo-20261225-flatkey-us-gpu-training-cost-calculator",source:"human",kind:"landing",status:"ready",
+  pageUrl:"https://flatkey.ai/compute/gpu-training-cost-calculator",dueAt:researchWeek+"T12:00:00+08:00",
+  researchReview:{keyword:trainingQuery,country:"US",language:"en",reviewedAt:"2026-11-28T11:44:25.645Z",
+    serpResults:firstTen.map(u=>u.url),openedResults:firstTen.slice(0,5).map(u=>u.url),duplicateTaskIds:[]}};
+async function exactDetail(t,panel,task) {
+  const {buildLibrary,withExactResearch}=require("../src/lib/keyword-library.ts");
+  const {libraryPage}=require("../src/lib/keyword-library-view.ts");
+  const {siteDomain:site,items:[item]}=panel.research[0];
+  const data=buildLibrary([],{site,targets:[],asOf:null},{tasks:task?[task]:[],publications:[]});
+  const library=withExactResearch(data,panel,item.query,item.country);
+  const record=library.terms.find(row=>row.text===item.query);
+  assert.ok(record);
+  t.after(()=>{liveSearch=undefined;libraryResult=undefined;});
+  liveSearch=new URLSearchParams({site,q:item.query,country:item.country,mode:"research",exact:"1",
+    planWeek:researchWeek,scope:"all",entry:record.id});
+  libraryResult=p=>libraryPage(library,p,new Date("2026-12-25T02:00:00Z"));
+  const html=await render({});
+  return {html,detail:libraryResult(liveSearch).detail,library};
+}
+
+test("a counted legacy task is not discarded by its prefix and both links keep the selected Friday",async t=>{
+  const {competitorResearch}=require("../src/lib/competitor-view.ts");
+  const {createElement}=require("react");
+  for(const [site,id,q]of [["flatkey.ai","kw-real-20261111-us-gpu-prices","gpu rental prices"],
+    ["rackrate.org","cluster-rackrate-service-20261110","gpu rental"]]){
+    const scope={site,country:"US",q,planWeek:researchWeek};
+    const item={id,country:"US",query:q,queryLanguage:"en",pageUrl:"https://"+site+"/prices"};
+    const panel=evidencePanel(site,[item]);
+    assert.equal(competitorResearch(panel,scope)[0].task,id);
+    const path='href="/work/'+id+'?planWeek='+researchWeek+'"';
+    assert.ok(renderToStaticMarkup(createElement(Competitors,{data:panel,initial:scope})).includes(path));
+    assert.ok((await exactDetail(t,panel)).html.includes(path));
+    for(const patch of [{id:"bad/url"},{id:".."},{id:"seo-"},{id:" bad "},{id:"a?key=a"}]){
+      const bad=evidencePanel(site,[{...item,...patch}]);
+      assert.ok(!competitorResearch(bad,scope)[0]?.task);
+      assert.doesNotMatch((await exactDetail(t,bad)).html,/href="\/work\//);
+    }
+    panel.research[0].coverage.originalTasks=0;
+    assert.ok(!competitorResearch(panel,scope)[0]?.task);
+    assert.doesNotMatch((await exactDetail(t,panel)).html,/href="\/work\//);
+  }
+});
+
+test("independent dated queries remain research without a task, scheduled binding or metric",async t=>{
+  const {competitorResearch,competitorLinks}=require("../src/lib/competitor-view.ts");
+  const {withExactResearch,buildLibrary}=require("../src/lib/keyword-library.ts");
+  const {libraryPage}=require("../src/lib/keyword-library-view.ts");
+  const site="rougecue.org",scope={site,q:independent.query,country:"US",planWeek:researchWeek};
+  const panel=evidencePanel(site,[independent]);
+  const [row]=competitorResearch(panel,scope);
+  assert.equal(row?.task,"");assert.equal(row?.reviewedAt,independent.reviewedAt);
+  const {html,detail,library}=await exactDetail(t,panel);
+  assert.equal(detail.research[0].id,null);
+  assert.deepEqual(detail.taskIds,[]);assert.deepEqual(detail.bindings,[]);
+  assert.equal(detail.research[0].page.url,independent.pageUrl);
+  assert.equal(detail.research[0].volume,null);assert.equal(detail.research[0].difficulty,null);
+  assert.equal(detail.planRecord,undefined);assert.equal(detail.stats,null);
+  assert.ok(html.includes(independent.reviewedAt));assert.doesNotMatch(html,/href="\/work\/|\/work\/null/);
+  const topics=libraryPage(library,new URL(competitorLinks(scope).topics,"https://example.org").searchParams);
+  assert.equal(topics.total,1);assert.equal(topics.groups[0].stats,null);
+  for(const collection of ["assigned","candidates","observed"]){
+    assert.equal(libraryPage(library,new URLSearchParams({mode:"active",collection})).matched,0);
+  }
+  const empty=buildLibrary([],{site,targets:[],asOf:null});
+  for(const patch of [{id:undefined},{pageType:"landing"},{reviewedAt:"2026-12-24"},{reviewedAt:"2026-02-30"},
+    {reviewedAt:null},{country:"ES"},{queryLanguage:"unknown"},{organic10:firstTen.slice(1)},
+    {organic10:[...firstTen.slice(0,9),firstTen[0]]},{pageUrl:"https://other.example/"},
+    {pageUrl:"https://rougecue.org/path?x=1"},{pageUrl:null},{gaps:[]},{volume:95},{difficulty:32},
+    {metricDate:"2026-12-21"},{analysis5:6},{organic10:[...firstTen,null]},
+    {organic10:firstTen.map(x=>({...x,url:"https://one.example/#"+x.rank}))}]){
+    const bad=evidencePanel(site,[{...independent,...patch}]);
+    assert.deepEqual(competitorResearch(bad,scope),[]);
+    assert.equal(withExactResearch(empty,bad,scope.q,scope.country),empty);
+  }
+  const duplicate=evidencePanel(site,[independent,{...independent}]);
+  assert.deepEqual(competitorResearch(duplicate,scope),[]);
+  assert.equal(withExactResearch(empty,duplicate,scope.q,scope.country),empty);
+  panel.research[0].coverage.researchQueries=0;
+  assert.deepEqual(competitorResearch(panel,scope),[]);
+  assert.equal(withExactResearch(empty,panel,scope.q,scope.country),empty);
+});
+
+const reviewedItem={id:binding.id,query:trainingQuery,country:"US",queryLanguage:"unknown",pageUrl:binding.pageUrl,
+  organic10:firstTen,analysis5:0,reviewedAt:"2026-11-28T11:44:25.645Z"};
+test("original opened URLs and structured first-five analyses are labelled independently",async t=>{
+  const {html,detail}=await exactDetail(t,evidencePanel(binding.siteDomain,[reviewedItem]),binding);
+  assert.equal(detail.bindings[0].review.openedFirstFive,5);
+  assert.equal(detail.research[0].analysis,0);
+  assert.match(html,/实际打开前5页 5\/5/);
+  assert.match(html,/前五分析 0 \/ 5/);
+  assert.doesNotMatch(html,/US · unknown/);
+  assert.match(html,/US · 语种待核/);
+  const paths=html.match(/href="\/work\/[^"]+"/g);
+  assert.equal(paths.length,2);assert.equal(new Set(paths).size,1);
+  assert.equal(paths[0],'href="/work/'+binding.id+'?planWeek='+researchWeek+'"');
+});
+test("a wrapped original link keeps a single focusable hit area on a mobile viewport",async t=>{
+  const {html}=await exactDetail(t,evidencePanel(binding.siteDomain,[reviewedItem]),binding);
+  assert.ok(html.includes("<span>"+binding.id+"</span>"));
+  const css=require("node:fs").readFileSync(require.resolve("../src/components/KeywordLibrary.module.css"),"utf8");
+  const rule=css.match(/\.originalLink\s*\{([^}]+)\}/)?.[1];
+  assert.match(rule,/display:\s*(?:inline-)?flex/);
+  assert.match(rule,/max-width:\s*100%/);
+  assert.match(rule,/min-height:\s*(?:3[2-9]|4[0-9])px/);
 });

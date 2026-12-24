@@ -1,4 +1,5 @@
 import { libraryDirectory, librarySite, librarySites } from "./keyword-library-sites";
+import { validRange } from "./seo-date-range";
 import type { PlatformPanel } from "./platform-snapshot";
 
 type Row = Record<string, unknown>;
@@ -77,8 +78,7 @@ export function competitorDirectory(data: PlatformPanel, site="") {
 }
 
 type Scope={site:string;country:string;q:string;planWeek?:string;record?:string};
-const validWeek=(week:string)=>/^\d{4}-\d\d-\d\d$/.test(week) && new Date(week).getUTCDay()===5 &&
-  new Date(week).toISOString().slice(0,10)===week;
+export const validWeek=(week:string)=>validRange({start:week,end:week}) && new Date(week).getUTCDay()===5;
 export function competitorQuery(input:Scope) {
   const p=new URLSearchParams(),site=librarySite(input.site);
   if(site)p.set("site",site);
@@ -118,6 +118,48 @@ export function competitorLinks(input:Scope,exact=true):Partial<Record<"library"
       {plan:"/clusters?"+new URLSearchParams({site,tab:"plan",...(week?{planWeek:week}:{})})})};
 }
 
+function researchTarget(value:unknown,site:unknown) {
+  const url=typeof value==="string" && !/[\s\\?#]/.test(value)?URL.parse(value):null;
+  if(!url || url.protocol!=="https:" || url.username || url.password || url.port ||
+     ![site,"www."+site].includes(url.hostname))return null;
+  return url;
+}
+
+// The source panel counts original tasks separately from dated, unassigned research.
+// Older workflow IDs may lack the seo- prefix. Never use a nullable ID as a task.
+export function researchEntries(section:Row,sourceDay?:string|null) {
+  const items=rows(section.items);
+  const coverage=section.coverage as Row|undefined;
+  const ids=items.map(x=>x.id).filter((x):x is string=>typeof x==="string" && !!x.trim());
+  const independent=items.filter(x=>x.id===null && x.pageType==="research");
+  const identities=new Set(independent.map(x=>JSON.stringify([x.country,x.query])));
+  const counted=typeof sourceDay==="string" && validRange({start:sourceDay,end:sourceDay}) &&
+    Array.isArray(section.items) && items.length===section.items.length && identities.size===independent.length &&
+    coverage?.records===items.length && coverage.originalTasks===ids.length && new Set(ids).size===ids.length &&
+    coverage.researchQueries===independent.length && ids.length+independent.length===items.length;
+  return items.flatMap<{item:Row;id:string|null;task:string;reviewedAt:string}>(item=>{
+    const id=item.id;
+    if(typeof id==="string" && id.trim()){
+      const regular=/^seo-[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,154}$/.test(id);
+      const legacy=counted && !id.startsWith("seo-") && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/.test(id);
+      return [{item,id,task:regular||legacy?id:"",reviewedAt:""}];
+    }
+    const reviewedAt=text(item.reviewedAt), organic=rows(item.organic10);
+    if(!counted || id!==null || item.pageType!=="research" || !validRange({start:reviewedAt,end:sourceDay}) ||
+       item.volume!=null || item.difficulty!=null || item.metricDate!=null ||
+       typeof item.analysis5!=="number" || !Number.isInteger(item.analysis5) || item.analysis5<0 || item.analysis5>5 ||
+       item.priority!=="review" || !Array.isArray(item.gaps) || !item.gaps.includes("query-evidence") ||
+       !item.gaps.includes("keyword-id") || !/^[A-Z]{2}$/.test(text(item.country)) ||
+       !/^[a-z]{2}(?:-[A-Z]{2})?$/.test(text(item.queryLanguage)) ||
+       !researchTarget(item.pageUrl,section.siteDomain) ||
+       !Array.isArray(item.organic10) || item.organic10.length!==10 || organic.length!==10 ||
+       new Set(organic.map(x=>x.url)).size!==10 ||
+       !organic.every((x,i)=>x.rank===i+1 && typeof x.url==="string" && x.url.startsWith("https://") &&
+         !x.url.includes("#") && hostname(x.url)))return [];
+    return [{item,id:null,task:"",reviewedAt}];
+  });
+}
+
 export function competitorResearch(data:PlatformPanel,scope:Scope) {
   const site=librarySite(scope.site);
   if(!site || !libraryDirectory(null).includes(site) || data.kind!=="competitors" ||
@@ -125,17 +167,16 @@ export function competitorResearch(data:PlatformPanel,scope:Scope) {
   const markets=rows(data.research).filter(m=>m.siteDomain===site);
   if(markets.length!==1)return [];
   const term=scope.q.trim().toLowerCase();
-  return rows(markets[0].items).flatMap(item=>{
-    const {query,country,id,pageUrl}=item;
+  return researchEntries(markets[0],data.sourceDay).flatMap(({item,task,reviewedAt})=>{
+    const {query,country,pageUrl}=item;
     if(typeof query!=="string" || !query.trim() || query.length>500 ||
         typeof country!=="string" || !/^[A-Z]{2}$/.test(country) ||
-        typeof id!=="string" || !id.trim() || scope.country && country!==scope.country ||
+        scope.country && country!==scope.country ||
         term && !query.toLowerCase().includes(term))return [];
-    const url=typeof pageUrl==="string" && !/[\s\\?#]/.test(pageUrl) ? URL.parse(pageUrl) : null;
-    if(pageUrl && (!url || url.protocol!=="https:" || url.username || url.password || url.port ||
-      ![site,"www."+site].includes(url.hostname)))return [];
-    const task=/^seo-[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,154}$/.test(id)?id:"";
-    return [{query,country,page:url?.href||"",task,language:text(item.queryLanguage)}];
+    const url=researchTarget(pageUrl,site);
+    if(pageUrl && !url)return [];
+    return [{query,country,page:url?.href||"",task,language:text(item.queryLanguage),
+      ...(reviewedAt?{reviewedAt}:{})}];
   });
 }
 

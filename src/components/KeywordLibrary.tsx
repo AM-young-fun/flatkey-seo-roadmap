@@ -258,9 +258,9 @@ function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Chan
       <b>{b.previous?"历史版本 · ":""}{b.state}</b> · {b.language||"页面语种待核"} {b.date&&(b.planned&&b.taskLink?" · 原定 ":" · ")+b.date.slice(0,10)}
       {b.need&&<p dir="auto">{b.need}</p>}
       {b.research&&<p>{loopLabels.volume} {fmt(b.research.volume)} · KD {fmt(b.research.difficulty)} · {b.research.observedAt.slice(0,10)}</p>}
-      {b.review&&<p>Top 10 · {b.review.topTen}/10 · 前五 {b.review.openedFirstFive}/5 · 重复任务 {b.review.duplicateCount} · {b.review.reviewedAt.slice(0,10)}</p>}
+      {b.review&&<p>Top 10 · {b.review.topTen}/10 · 实际打开前5页 {b.review.openedFirstFive}/5 · 重复任务 {b.review.duplicateCount} · {b.review.reviewedAt.slice(0,10)}</p>}
       {b.taskId&&(!b.taskLink?<p>{b.taskId}</p>:
-        <Link prefetch={false} href={"/work/"+encodeURIComponent(b.taskId)+(week?"?planWeek="+encodeURIComponent(week):"")}>{b.taskId} <ArrowUpRight size={13}/></Link>)}
+        <Link className={s.originalLink} prefetch={false} href={"/work/"+encodeURIComponent(b.taskId)+(week?"?planWeek="+encodeURIComponent(week):"")}><span>{b.taskId}</span><ArrowUpRight size={13} aria-hidden="true"/></Link>)}
       {b.url&&!r.boundPages.some(u=>u.url===b.url&&u.planned)&&<div>{b.cancelled?<code>{b.url}</code>:<PageLink item={b}/>}</div>}
       {b.version&&<small>版本 {b.version}</small>}
     </section>)}
@@ -281,11 +281,11 @@ function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Chan
       <p>展示 {fmt(r.priority.before.impressions)} → {fmt(r.priority.after.impressions)} · 点击 {fmt(r.priority.before.clicks)} → {fmt(r.priority.after.clicks)}</p>
     </section>}
     {!!r.research.length&&<h3>{loopLabels.keywords} · {loopLabels.competitors}</h3>}
-    {r.research.map((item,i)=><section className={s.binding} key={item.id+i}>
-      <b><ResearchTaskLink id={item.id}/></b>
-      <p>{r.country} · {item.queryLanguage||"语种待核"} · {loopLabels.sourceDate} {item.metricDate?.slice(0,10)||"—"}</p>
+    {r.research.map((item,i)=><section className={s.binding} key={[item.id,i].join(":")}>
+      {item.id&&<b>{item.taskLink?<ResearchTaskLink id={item.id} planWeek={week}/>:item.id}</b>}
+      <p>{r.country} · {item.queryLanguage && item.queryLanguage!=="unknown"?item.queryLanguage:"语种待核"} · {loopLabels.sourceDate} {(item.id?item.metricDate:item.reviewedAt)?.slice(0,10)||"—"}</p>
       <p>{loopLabels.volume} {fmt(item.volume)} · KD {fmt(item.difficulty)}</p>
-      <p>自然结果 {fmt(item.organic)} / 10 · 分析 {fmt(item.analysis)} / 5 · {item.reviewedAt?.slice(0,10)||"—"}</p>
+      <p>自然结果 {fmt(item.organic)} / 10 · 前五分析 {fmt(item.analysis)} / 5 · {item.reviewedAt?.slice(0,10)||"—"}</p>
       {item.page&&<div>{loopLabels.destination} <PageLink item={item.page}/></div>}
       {item.related.map((page,j)=><div key={j}>相关页 · <PageLink item={page}/></div>)}
     </section>)}
