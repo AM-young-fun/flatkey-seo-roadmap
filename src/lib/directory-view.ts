@@ -59,6 +59,19 @@ type Level = {key:string; title:string; total:number};
 export type FolderPath = {key:string; title:string}[];
 const named = (s:string) => s || "未绑定原词";
 
+// Unscoped inbound backlink links search all weeks. Pin the loaded week on
+// local navigation so adding a record or filter never switches the data set.
+export function directoryUrl(href:string, delta:Record<string,string>, scope?:Pick<DirectoryData,"view"|"planWeek">) {
+  const url=new URL(href);
+  if (scope?.view==="backlinks") url.searchParams.set("planWeek",scope.planWeek);
+  if (!("record" in delta) && !("index" in delta)) url.searchParams.delete("index");
+  for (const [key,value] of Object.entries(delta)) {
+    if (value) url.searchParams.set(key,value);
+    else url.searchParams.delete(key);
+  }
+  return url;
+}
+
 export function directoryView(data:DirectoryData, params:URLSearchParams) {
   const work=data.view==="work";
   const query=(params.get("search")||"").trim().toLowerCase();
@@ -81,7 +94,9 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   let total=0;
   const channel=params.get("channel");
   for(const row of data.rows) {
-    if(work&&channel&&channel!==row.marker?.channel)continue;
+    if(work && channel && (channel==="trending"
+      ? row.marker?.channel!=="planned_hotspot" && row.marker?.channel!=="planned_model_series"
+      : channel!==row.marker?.channel))continue;
     const destination=work?"":exactTarget(row)||"unknown";
     if(target && destination!==target)continue;
     const stage=work?stageOf(row):linkStage(row);

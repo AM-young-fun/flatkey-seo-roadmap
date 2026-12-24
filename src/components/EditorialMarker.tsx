@@ -25,6 +25,9 @@ export function EditorialMarker({item,detail=false}:{item?:Marker;detail?:boolea
 }
 export function ChannelPicker({items,value,onChange}:{items:{marker?:Marker}[];value:string;onChange:(v:string)=>void}){
  return <div className={m.filter} role="group" aria-label={l.plan}>
+  {value==="trending" && <button type="button" aria-pressed="true" onClick={()=>onChange("")}>
+    热点博客 <b>{items.filter(i=>i.marker?.channel==="planned_hotspot"||i.marker?.channel==="planned_model_series").length}</b>
+  </button>}
   {(["",...channels] as const).map(k=><button type="button" key={k} aria-pressed={value===k}
     onClick={()=>onChange(k)} data-kind={k}>{k?l[k]:l.all} <b>{k?items.filter(i=>i.marker?.channel===k).length:items.length}</b></button>)}
  </div>;

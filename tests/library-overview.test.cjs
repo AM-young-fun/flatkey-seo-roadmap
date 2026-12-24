@@ -151,7 +151,8 @@ test("private GET enforces human access, dates, complete site data and exact dom
   const response = await read(friday);
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   const report = await response.json();
-  assert.equal(reads, 3);
+  assert.equal(reads, 2); // No daily query export is needed for ranked keywords.
+  assert.equal(report.keywords,null);
   assert.equal(where.complete, undefined);
   assert.deepEqual(where.date, {gte:"2025-12-19", lte:"2026-01-01"});
   assert.equal(report.metrics.organicSessions.current, 34);

@@ -1,15 +1,15 @@
 import {dashboardPeriods} from "@/lib/services/dashboard-periods";
-import {loadPanel} from "@/lib/services/platform-panels";
-import {pendingBlogReadbacks} from "@/lib/blog-readback";
+import {overviewPanels} from "@/lib/services/platform-panels";
+import {overviewProgress} from "@/lib/overview-progress";
+import {countOpportunities} from "@/lib/backlink-receipts";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { KIND, validateDay } from "../../../../../scripts/lib/keyword-day.cjs";
 import { prisma } from "@/lib/prisma";
 import { authorizeWorkflow, workflowErrorResponse, workflowHeaders } from "@/lib/seo-workflow-http";
 import { WorkflowError } from "@/lib/seo-workflow-state";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
 import { searchRows } from "@/lib/weekly-board";
-import { rangeDays, analyticsObservationSchema, scopedAnalytics } from "@/lib/seo-analytics";
+import { analyticsObservationSchema, scopedAnalytics } from "@/lib/seo-analytics";
 import { shiftDay, type DateRange } from "@/lib/seo-date-range";
 import {
   TRAFFIC_SUMMARY_KIND, TRAFFIC_SUMMARY_PERIOD, trafficSummaryDaySchema,
@@ -27,22 +27,6 @@ async function previewFile(path: string): Promise<unknown> {
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
-  }
-}
-
-async function readQueries(range: DateRange, local: boolean, source: Evidence) {
-  const rows = local ? await Promise.all(rangeDays(range).map(async date => ({
-    date, payload: await previewFile(join(process.env.SEO_KEYWORD_LIBRARY_DIR ||
-      join(process.cwd(), ".local", "seo-rank-loop", "keyword-library"), "days", date + ".json")),
-  }))) : await prisma.$queryRaw<{ date: string; payload: string }[]>`
-    SELECT date, payload::text AS payload FROM "SeoAnalyticsDay"
-    WHERE kind = ${KIND} AND complete AND date >= ${range.start} AND date <= ${range.end}
-  `;
-  for (const row of rows) {
-    if (row.payload === null) continue;
-    const day = validateDay(local ? row.payload : JSON.parse(row.payload as string));
-    if (day.date !== row.date) throw Error("date_mismatch");
-    source.keywords.set(day.date, day.byProperty.rows);
   }
 }
 
@@ -119,10 +103,9 @@ export async function GET(request: Request) {
     } catch { throw new WorkflowError("invalid_week", "请选择有效的周五日期。", 400); }
     const range = { start: shiftDay(window.start, -7), end: window.end < window.closed ? window.end : window.closed };
     const trafficRange = window.start === window.current ? { ...range, start: shiftDay(window.start, -14) } : range;
-    const source: Evidence = { daily: new Map(), periods: [], keywords: new Map(), positions: new Map() };
-    const [traffic, keywords, workflow, registrations, evidence] = await Promise.allSettled([
+    const source: Evidence = { daily: new Map(), periods: [], positions: new Map() };
+    const [traffic, workflow, registrations, evidence, retirements, backlinks] = await Promise.allSettled([
       window.start <= window.current && trafficRange.start <= trafficRange.end && readTraffic(trafficRange, localPreview, source),
-      window.start <= window.closed && range.start <= range.end && readQueries(range, localPreview, source),
       loadWorkflowSnapshot({ allHistory: true }, localPreview).then(snapshot => {
         const published=searchRows(snapshot,window).published;
         const week=snapshot.flatkeyWeeks?.find(w=>w.start===window.start);
@@ -146,22 +129,25 @@ export async function GET(request: Request) {
       }),
       dashboardPeriods(localPreview,window.start<=range.end ? [0,-7].map(offset=>
         ({start:shiftDay(window.start,offset),end:shiftDay(range.end,offset)})) : []),
-      window.start<=window.today ? loadPanel("knowledge",localPreview) : null,
+      ...(window.start<=window.today ? overviewPanels(localPreview) : [null,null] as const),
+      window.start<=window.today ? import("@/lib/services/backlinks").then(async ({weeklyBacklinks})=>
+        countOpportunities(await weeklyBacklinks(localPreview),new Date(window.start+"T12:00:00+08:00"))) : null,
     ]);
     if(registrations.status==="fulfilled")source.acquisitions=registrations.value;
-    if (traffic.status === "rejected" && keywords.status === "rejected") throw traffic.reason;
     const unavailable = [
       ...(traffic.status === "rejected" ? ["GA4 / GSC"] : []),
-      ...(keywords.status === "rejected" ? ["GSC Web"] : []),
-      ...(workflow.status === "rejected" ? ["实际上线"] : []),
+      ...(workflow.status === "rejected" ? ["周排期"] : []),
+      ...(retirements.status === "rejected" ? ["废弃页面回收"] : []),
+      ...(backlinks.status === "rejected" ? ["外链建设"] : []),
       ...(evidence.status === "rejected" ? ["博客上线核对"] : []),
     ];
     return Response.json({
       ...buildOverview(window, source), unavailable,
       published: workflow.status === "fulfilled" && window.start <= window.today ? workflow.value.published : null,
       editorial:workflow.status==="fulfilled"?workflow.value.editorial:undefined,
-      blogReadback:workflow.status==="fulfilled" && evidence.status==="fulfilled"
-        ? pendingBlogReadbacks(evidence.value?.blogReadback,workflow.value.snapshot,window) : undefined,
+      progress:overviewProgress(window,workflow.status==="fulfilled"?workflow.value.snapshot:undefined,
+        evidence.status==="fulfilled"?evidence.value:null, retirements.status==="fulfilled"?retirements.value:null,
+        backlinks.status==="fulfilled"?backlinks.value:null),
     }, { headers: workflowHeaders });
   } catch (error) { return workflowErrorResponse(error); }
 }

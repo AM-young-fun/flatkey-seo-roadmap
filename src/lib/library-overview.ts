@@ -28,7 +28,7 @@ export type Evidence = {
   daily: Map<string, DailyMetrics>;
   periods: TrafficSummaryPeriod[];
   acquisitions?: AcquisitionPeriod[];
-  keywords: Map<string, PropertyLine[]>;
+  keywords?: Map<string, PropertyLine[]>;
   positions?: Map<string, number | null>;
 };
 export const emptyDay = (): DailyMetrics => ({
@@ -44,7 +44,7 @@ function queries(source: Evidence, range: DateRange) {
     country: string; query: string; clicks: number; impressions: number; weighted: number;
   }>();
   for (const day of days(range)) {
-    const rows = source.keywords.get(day);
+    const rows = source.keywords?.get(day);
     if (!rows) return null;
     for (const [code, query, clicks, impressions, position] of rows) {
       const country = countryCode(code);
@@ -60,7 +60,7 @@ function queries(source: Evidence, range: DateRange) {
 }
 
 function queryChanges(source: Evidence, available: string[]) {
-  const observed = available.filter(date => source.keywords.has(date));
+  const observed = available.filter(date => source.keywords?.has(date));
   if (!observed.length) return null;
   const range = { start: observed[0], end: observed.at(-1)! };
   const current = queries(source, range);
@@ -190,11 +190,11 @@ export function buildOverview(window: OverviewPeriod, source: Evidence) {
       }
     }
   }
-  return { window, ...selected, site:siteTotals(window,source,selected), priorTraffic, keywords: queryChanges(source, available) };
+  return { window, ...selected, site:siteTotals(window,source,selected), priorTraffic, keywords: source.keywords ? queryChanges(source, available) : null };
 }
 
 export type OverviewReport = ReturnType<typeof buildOverview> & {
-  blogReadback?: import("./blog-readback").PendingBlogReadbacks;
+  progress: ReturnType<typeof import("./overview-progress").overviewProgress>;
   editorial?: { target:number|null; reserved:number; blocked:number; byChannel:Record<string,number>; research:number; ready:number; held:number; burst:number; rapidEvents:number; missing:number };
   published: { blogs: number; landings: number; refresh: number; languages: number } | null;
   unavailable: string[];
