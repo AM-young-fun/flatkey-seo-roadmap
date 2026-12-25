@@ -4,11 +4,11 @@ import { LoaderCircle } from "lucide-react";
 
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { closedPreset, listDateRange, previousRange, propertyToday, seoToday, SEO_REPORT_TIME_ZONE, shiftDay, validRange, yearAgoRange, type DateRange, type ListDatePreset } from "@/lib/seo-date-range";
+import { closedPreset, listDateRange, previousRange, propertyToday, seoToday, shiftDay, validRange, yearAgoRange, type DateRange, type ListDatePreset } from "@/lib/seo-date-range";
 import styles from "./SeoDateControl.module.css";
 
 const initialRange = (today: string): DateRange => { const end = shiftDay(today, -1); return { start: shiftDay(end, -6), end }; };
-export function useSeoRange(timeZone = SEO_REPORT_TIME_ZONE) {
+export function useSeoRange(timeZone = "America/Los_Angeles") {
   const today = propertyToday(timeZone);
   const [range, setRange] = useState(() => initialRange(today));
   const [comparison, setComparison] = useState<DateRange | null>(() => previousRange(initialRange(today)));
@@ -103,7 +103,7 @@ export function SeoDateControl({ value, showComparison = true, pending = false, 
       <div className={styles.dates}>{!cutoffOnly && <label>开始日期<input type="date" aria-label="开始日期" value={start} max={latest} onInput={e => setStart(e.currentTarget.value)} onChange={e => setStart(e.target.value)} /></label>}<label>{cutoffOnly ? "统计截止日期" : "结束日期"}<input type="date" aria-label={cutoffOnly ? "统计截止日期" : "结束日期"} value={end} max={latest} onInput={e => setEnd(e.currentTarget.value)} onChange={e => setEnd(e.target.value)} /></label></div>
       {showComparison ? <label className={styles.compare}>对比<UiSelect className={styles.compareSelect} aria-label="对比方式" value={mode} onChange={setMode} getPopupContainer={node => root.current ?? node.parentElement!} options={[{ value: "previous", label: "上一等长周期" }, { value: "none", label: "不对比" }, { value: "year", label: "去年同期" }, { value: "custom", label: "自定义区间" }]} /></label> : null}
       {showComparison && mode === "custom" ? <div className={styles.dates}><label>对比开始<input aria-label="对比开始" type="date" value={compareStart} onInput={e => setCompareStart(e.currentTarget.value)} onChange={e => setCompareStart(e.target.value)} /></label><label>对比结束<input aria-label="对比结束" type="date" value={compareEnd} onInput={e => setCompareEnd(e.currentTarget.value)} onChange={e => setCompareEnd(e.target.value)} /></label></div> : null}
-      {error ? <p role="alert" className={styles.error}>{error}</p> : <p className={styles.note}>{cutoffOnly ? "按洛杉矶时间选择截止日，匹配最近完整周期。" : timeZone === "Asia/Shanghai" ? "按北京时间选择已结束日" : "按洛杉矶时间统计已结束日"}</p>}
+      {error ? <p role="alert" className={styles.error}>{error}</p> : <p className={styles.note}>{cutoffOnly ? "按洛杉矶时间选择截止日，匹配最近完整周期。" : timeZone === "Asia/Shanghai" ? "按来源日筛选，保留原始报表日期" : "按洛杉矶时间统计已结束日"}</p>}
       <button type="button" className={styles.apply} onClick={applyDates}>应用日期</button>
     </section> : null}
   </div>;

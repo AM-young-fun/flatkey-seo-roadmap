@@ -1,5 +1,6 @@
 "use client";
 
+import { observationStamp } from "@/lib/reporting-clock";
 import { ReportLoading } from "./ReportLoading";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type * as echarts from "echarts";
@@ -23,7 +24,7 @@ const CAPTURE_STATUS = "采集状态";
 const FIXED_CAPTURE_SERIES = "Flatkey 固定词库实测";
 const captureTime = (point?: TrendPoint) => {
   if (!point) return "本期未采集";
-  const format = (value: string) => new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" });
+  const format = (value: string) => observationStamp(value);
   return point.captureStartAt ? `${format(point.captureStartAt)}${point.captureEndAt && point.captureEndAt !== point.captureStartAt ? ` 至 ${format(point.captureEndAt)}` : ""}` : point.date;
 };
 function isTrendResult(data: MultiRegionTrendResult) {
@@ -182,7 +183,7 @@ export function RankingTrend({region = "all", module = "all", historicalScope = 
           `已采集 ${fixedCounts.capturedKeywords.toLocaleString()} 词 · 已确认前100 ${fixedCounts.rankedKeywords.toLocaleString()} 词`,
           `已核实前100外 ${fixedCounts.verifiedOutsideTop100.toLocaleString()} 词 · 排名未确认 ${fixedCounts.unresolvedKeywords.toLocaleString()} 词`,
           ...(overview ? fixedBucketCounts.map((count, index) => bucketName(index) + "：" + count + " 词") : []),
-          `采集截至 ${new Date(fixedPeriod.latestCheckedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}`,
+          `采集截至 ${observationStamp(fixedPeriod.latestCheckedAt)}`,
         ].join("\n");
         const period = byPeriod.get(key);
         if (!period) return "暂无SERP实测记录";

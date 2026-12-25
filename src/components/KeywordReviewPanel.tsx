@@ -1,4 +1,5 @@
 "use client";
+import { observationStamp } from "@/lib/reporting-clock";
 import { useCallback, useEffect, useState } from "react";
 import { Select, Table } from "antd";
 import { SITES } from "./useSeoSelection";
@@ -43,7 +44,7 @@ export function KeywordReviewPanel() {
     <Table rowKey="id" loading={loading} dataSource={rows} size="small" pagination={{ current: page, pageSize: 20, total, showSizeChanger: false, onChange: setPage, showTotal: count => `共 ${count} 条归档记录` }} columns={[
       { title: "关键词", dataIndex: "text" },
       { title: "清理原因", dataIndex: "exclusionReason", render: value => value ?? "此前手动移除" },
-      { title: "清理时间", dataIndex: "excludedAt", render: value => value ? new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "此前未记录" },
+      { title: "清理时间", dataIndex: "excludedAt", render: value => value ? observationStamp(value) : "此前未记录" },
       { title: "操作", key: "restore", render: (_, keyword) => <button className="textLink" type="button" disabled={loading} onClick={() => void restore(keyword)}>恢复</button> },
     ]} />
   </section>;

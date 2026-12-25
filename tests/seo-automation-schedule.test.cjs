@@ -121,12 +121,12 @@ test("schedule renders only the requested page and preserves arrangement groups 
   assert.match(firstHtml, /Codex 定时任务/);
   assert.doesNotMatch(firstHtml, /服务器定时任务/);
   assert.match(firstHtml, /第 1 \/ 2 页/);
-  assert.match(firstHtml, /任务名称/); assert.match(firstHtml, /频率/); assert.match(firstHtml, /北京时间/); assert.match(firstHtml, /启停/);
+  assert.match(firstHtml, /任务名称/); assert.match(firstHtml, /频率/); assert.match(firstHtml, /洛杉矶时间/); assert.doesNotMatch(firstHtml,/北京时间/); assert.match(firstHtml, /启停/);
   response = { ...response, data: second, error: null };
   const secondHtml = render();
   assert.match(secondHtml, /第 2 \/ 2 页/);
   assert.match(secondHtml, /Codex 定时任务/); assert.match(secondHtml, /服务器定时任务/);
-  assert.match(secondHtml, /隔周周四/); assert.match(secondHtml, /服务器调度检查与续跑/);
+  assert.match(secondHtml, /隔周周三/); assert.match(secondHtml, /服务器调度检查与续跑/);
   for (const html of [firstHtml, secondHtml]) {
     assert.doesNotMatch(html, /查看费用|查看回执|开启并执行|暂停新的付费提交|采集与调度回执|最近开始|最近完成|<details|<form|role="switch"/);
     assert.doesNotMatch(html, /周五11:30 钉钉周报/);
@@ -169,7 +169,7 @@ test("configuration, verified runs and missing receipts are separate", () => {
   assert.match(html, /配置核对/);
   assert.match(html, /下次计划/);
   assert.match(html, /最近执行回执/);
-  assert.match(html, /2026\/11\/10 15:59/);
+  assert.match(html, /2026-11-09 23:59/);
   assert.match(html, /失败[\s\S]+部分完成[\s\S]+已完成[\s\S]+受阻[\s\S]+执行中/);
   const { configurationOnlyOperationsStatus } = require("../src/lib/operations.ts");
   response.data = automationSchedulePage(configurationOnlyOperationsStatus(new Date("2026-12-16T00:00:00Z")), 1);

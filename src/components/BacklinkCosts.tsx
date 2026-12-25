@@ -1,6 +1,7 @@
 "use client";
 
 import { classifyBacklink, competitorIssue, sourcePriority } from "@/lib/backlink-scope";
+import { billingMonthInLA } from "@/lib/reporting-clock";
 import { useState } from "react";
 import { budgetFor, canQuoteArticle, isArticleQuote, costStages, estimate, money, type Backlink, type BacklinkResponse, type Quote } from "@/lib/backlink-types";
 import { FeedbackButton as Button } from "./FeedbackButton";
@@ -188,7 +189,7 @@ export function BacklinkCosts(props: Props) {
       {!validMonth ? <p className={s.error}>请选择有效月份。</p> : !book.budget ?
         <p>请先导入月度预算。免费渠道可继续在建联页登记。</p> : <>
           <p>参考额 {money(book.budget.referenceCents)} · 已付 {money(paid)} · 已承诺 {money(reserved)} · 待审 {money(pending)}</p>
-          <p>按北京时间自然月汇总全部来源，仅作内部记录，不触发付款。</p>
+          <p>本期账期为 {billingMonthInLA(month)}（洛杉矶时间，不含结束时刻）。汇总全部来源，仅作内部记录，不触发付款。</p>
         </>}
     </section>
     {item.stage === "closed" ? <p>该来源已关闭，仅保留历史记录。</p> :

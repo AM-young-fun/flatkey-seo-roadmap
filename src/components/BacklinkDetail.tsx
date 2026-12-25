@@ -1,5 +1,6 @@
 "use client";
 
+import { observationDay, observationStamp } from "@/lib/reporting-clock";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Checkbox, Input, Tabs } from "antd";
 import { Copy, ExternalLink, Pencil } from "lucide-react";
@@ -268,7 +269,7 @@ function Overview({item,data,save,saving}:Props) {
       <dt>发现方式</dt><dd>{item.competitor?"竞品反查 · "+item.competitor.period+" 期 · 自然第 "+item.competitor.position+" 位":"日常发现"}</dd>
       {item.rivalUrl&&<><dt>竞品引用</dt><dd><Out href={item.rivalUrl}/></dd></>}
       <dt>记录的目标页</dt><dd><Out href={item.targetUrl}/></dd>
-      <dt>外链范围</dt><dd>{match.label} · {match.language}{match.target?.checkedAt?" · "+match.target.checkedAt.slice(0,10):""}
+      <dt>外链范围</dt><dd>{match.label} · {match.language}{match.target?.checkedAt?" · "+observationDay(match.target.checkedAt):""}
         <div>{!verified?(target&&landingIssue(target)||"请核实原词、市场和目标页，暂停新增外联"):match.reason||"材料与目标匹配，实际投稿和上线须另行登记"}</div></dd>
       <dt>联系入口</dt><dd><Out href={item.contact}/> {item.contact&&!web.test(item.contact)&&<CopyText label="复制" value={item.contact}/>}</dd>
       {item.taskId&&<><dt>关联原任务</dt><dd><Link href={"/work/"+encodeURIComponent(item.taskId)}>{task?.title||item.taskId}</Link> · {task?taskStates[task.status]||task.status:"状态待核"}</dd></>}
@@ -301,7 +302,7 @@ export function BacklinkDetail(props:Props) {
       {markets[item.market]} · {categories[item.category]} · {channels[item.channel]}</div>
     {currentReply(item)&&tab==="details"&&<PublisherReply value={visibleReply(item)}/>}
     {evidence&&!currentReply(item)&&tab==="details"&&<div className={s.evidence} data-state={key}>
-      <div className={s.row}><strong>{new Date(evidence.at).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})} 北京时间</strong>
+      <div className={s.row}><strong>{observationStamp(evidence.at)} 洛杉矶时间</strong>
         <Button className={s.text} onClick={()=>setTab("history")}>查看操作记录</Button></div>
       <TextLinks text={evidence.note}/>
     </div>}
@@ -309,7 +310,7 @@ export function BacklinkDetail(props:Props) {
       {key:"details",label:"资料与建联",children:<Overview key={props.data.version} {...props}/>},
       {key:"cost",label:"报价与费用",children:<BacklinkCosts {...props}/>},
       {key:"history",label:"操作记录",children:item.history.length?item.history.map((h,i)=><div className={s.history} key={i}>
-        <strong>{h.label}{h.outcome&&" · "+followUpOutcomes[h.outcome]}</strong> · <small>{new Date(h.at).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})} 北京时间</small>
+        <strong>{h.label}{h.outcome&&" · "+followUpOutcomes[h.outcome]}</strong> · <small>{observationStamp(h.at)} 洛杉矶时间</small>
         <TextLinks text={h.note}/></div>):<p>暂无操作记录</p>},
     ]}/>
   </div>;

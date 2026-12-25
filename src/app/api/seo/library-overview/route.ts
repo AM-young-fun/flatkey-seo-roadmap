@@ -130,7 +130,7 @@ export async function GET(request: Request) {
     const latest = live && !localPreview
       ? readSignal(window.today,"overview",1).then(r=>overviewForDisplay(r,latestClosed)).catch(()=>null) : null;
     const research = live && !localPreview ? readBatch(window.today).catch(()=>null) : null;
-    const registration = !localPreview && window.start<=range.end ? readSignal(shiftDay(range.end,2),"registration").catch(()=>null) : null;
+    const registration = !localPreview && trafficStart<=range.end ? readSignal(shiftDay(range.end,2),"registration").catch(()=>null) : null;
     const signals = live && !localPreview ? overviewSources(window.today).catch(()=>null) : null;
     const trafficRange = live ? {start:shiftDay(latestClosed,-34),end:latestClosed} : range;
     const source: Evidence = { daily: new Map(), periods: [], positions: new Map() };
@@ -164,17 +164,18 @@ export async function GET(request: Request) {
         countOpportunities(await weeklyBacklinks(localPreview),new Date(window.start+"T12:00:00+08:00"))) : null,
     ]);
     const observedRegistration=(await registration)?.report;
-    if(observedRegistration?.channel==="registration"&&observedRegistration.periods[0].start===window.start&&
+    if(observedRegistration?.channel==="registration"&&observedRegistration.periods[0].start===trafficStart&&
        observedRegistration.periods[0].end===range.end)source.registrationPeriods=observedRegistration.periods;
     if(registrations.status==="fulfilled")source.acquisitions=registrations.value;
     // The rolling range belongs only to Flatkey traffic, never the planning board or the six-site table.
     const rolling = live ? rollingTraffic(source, latestClosed) : null;
-    const observed = rolling?.range ?? (!live && trafficEnd <= latestClosed ? {start:trafficStart,end:trafficEnd} : null);
+    const observed = trafficStart <= range.end && range.end <= latestClosed ? {start:trafficStart,end:range.end} : null;
+    const fullPeriod = observed && shiftDay(observed.start,6)===observed.end;
     const archive = workflow.status === "fulfilled" ? workflow.value.snapshot : undefined;
     const [landingPages, conversions, priorConversions] = observed ? await Promise.all([
       loadOverviewLandingPages(localPreview, observed, archive?.publications, archive?.historicalImports).catch(()=>null),
-      loadOverviewConversions(localPreview, observed).catch(()=>null),
-      loadOverviewConversions(localPreview, previousRange(observed)).catch(()=>null),
+      fullPeriod ? loadOverviewConversions(localPreview, observed).catch(()=>null) : null,
+      fullPeriod ? loadOverviewConversions(localPreview, previousRange(observed)).catch(()=>null) : null,
     ]) : [null,null,null];
     const unavailable = [
       ...(traffic.status === "rejected" ? ["GA4 / GSC"] : []),

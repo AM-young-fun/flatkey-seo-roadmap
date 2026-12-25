@@ -1,5 +1,6 @@
 "use client";
 
+import { observationStamp } from "@/lib/reporting-clock";
 import { useEffect, useRef, useState } from "react";
 import type * as echarts from "echarts";
 import type { DailySeoTrafficHistory } from "@/lib/daily-seo-traffic";
@@ -10,7 +11,7 @@ import { SeoAnchor } from "@/components/SeoAnchor";
 
 const BASE_URL = "/api/traffic/daily?site=flatkey.ai";
 const count = (value: number | null | undefined) => value == null ? "待补采" : value.toLocaleString("zh-CN");
-const stamp = (value: string | null | undefined) => value ? new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "待补采";
+const stamp = (value: string | null | undefined) => value ? observationStamp(value) : "待补采";
 
 function isHistory(data: DailySeoTrafficHistory): boolean {
   const validCount = (value: number | null) => value === null || Number.isSafeInteger(value) && value >= 0;
@@ -78,7 +79,7 @@ export function DailySeoTrafficTrend({ start, end, expanded = false }: {start?:s
         if (!point) return "当日数据待补采";
         return [point.date, `自然搜索新用户：${count(point.newUsers)}`, `当日注册用户：${count(point.newRegistrations)}`,
           `新用户采集：${stamp(point.newUsersCollectedAt)}`, `注册采集：${stamp(point.newRegistrationsCollectedAt)}`,
-          `报告时区：${data.timezone}`, "采集时间为北京时间"].join("\n");
+          `报告时区：${data.timezone}`, "采集时间为洛杉矶时间"].join("\n");
       } },
       xAxis: { type: "category", boundaryGap: false, data: data.points.map(point => point.date),
         axisLabel: { formatter: (date: string) => date.slice(5), color: "#8795a9", hideOverlap: true },
@@ -123,7 +124,7 @@ export function DailySeoTrafficTrend({ start, end, expanded = false }: {start?:s
         </table></div>
         <p className={styles.provenance}>GA4 属性：{data.ga4PropertyId} · 渠道维度：{data.channelDimension} · 注册事件：sign_up_success</p>
       </details>
-      <div className={styles.provenance}><span>最近采集：{stamp(data.collectedAt)}{data.collectedAt ? "（北京时间）" : ""}</span>
+      <div className={styles.provenance}><span>最近采集：{stamp(data.collectedAt)}{data.collectedAt ? "（洛杉矶时间）" : ""}</span>
         {data.sources.length ? <span>数据来源：{data.sources.map((source, index) => <SeoAnchor key={source} href={source} target="_blank" rel="noreferrer">GA4{data.sources.length > 1 ? ` ${index + 1}` : ""}</SeoAnchor>)}</span> : null}
       </div>
     </>}

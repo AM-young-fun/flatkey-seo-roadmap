@@ -16,7 +16,7 @@ test('new daily keeps complete sites/countries/modules/work/plan sections withou
  assert.match(base.text,/GSC 2026-11-23尚无有效结果/);
  assert.match(base.text,/\| flatkey\.ai \| 202 → 270 \| — → — \| — → — \|/);
  for(const name of ['flatkey.ai','rackrate.org','modelfit.cc','rougecue.org','mochichatbot.com','jev-llm.com','US','JP','BR','ES','首页','博客','模型页','GPU','提示词'])assert.ok(base.text.includes(name),name);
- assert.match(base.text,/2026\/11\/24 18:00（北京时间）/);assert.match(base.text,/270/);assert.equal(growth.goals.cohorts.length,1,'input source retained');
+ assert.match(base.text,/2026\/11\/24 02:00（洛杉矶时间）/);assert.match(base.text,/2026-11-23 08:00 — 2026-11-24 08:00/);assert.match(base.text,/270/);assert.equal(growth.goals.cohorts.length,1,'input source retained');
  assert.equal(base.conversionSnapshot.api.registration.rate.value,null,'188 new users is not a qualified-visitor denominator');
 });
 test('canonical registration does not disappear when the independent acquisition new-user source is absent',()=>{

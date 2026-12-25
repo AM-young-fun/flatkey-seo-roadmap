@@ -1,12 +1,13 @@
 "use client";
 
+import { observationStamp } from "@/lib/reporting-clock";
 import Link from "@/components/AppLink";
 import { BasicAnalyticsHealth } from "./BasicAnalyticsHealth";
 import { useState } from "react";
 import { PageHeader } from "./PageHeader";
 import { useSeoCountry } from "./useSeoCountry";
 import { SeoAnalyticsStatus } from "./SeoAnalyticsStatus";
-import { analyticsUrl, shanghaiStamp, useSeoRead, type SeoAnalytics } from "./useSeoAnalytics";
+import { analyticsUrl, useSeoRead, type SeoAnalytics } from "./useSeoAnalytics";
 import { defaultRange } from "@/lib/seo-date-range";
 import { clientReadCache } from "@/lib/client-read-cache";
 import { useActionFeedback } from "./useActionFeedback";
@@ -56,13 +57,13 @@ export function SeoDataManagement() {
         <SeoAnalyticsStatus name="搜索表现 · GSC" source={analytics.data.gsc} />
       </div> : analytics.error ? <p role="alert">{analytics.error}</p> : <p className={styles.note}>正在读取数据状态…</p>}
       <Link className={styles.link} href={"/?" + new URLSearchParams({ ...range, country })}>查看流量趋势 →</Link>
-      <details className={styles.details}><summary>查看采集说明</summary><p>每日数据由已有采集任务归档。这里显示已保存的数据状态，刷新仅重新读取记录。GA4 使用当次自然搜索渠道；GSC 可能比 GA4 晚更新，未采到的日期保留为空。</p><p>GA4 日期使用 America/Los_Angeles 时区；采集时间显示为北京时间。</p></details>
+      <details className={styles.details}><summary>查看采集说明</summary><p>每日数据由已有采集任务归档。这里显示已保存的数据状态，刷新仅重新读取记录。GA4 使用当次自然搜索渠道；GSC 可能比 GA4 晚更新，未采到的日期保留为空。</p><p>采集时刻按洛杉矶时间显示。GA4 各站原始报表保留来源时区，跨站对比只使用已对齐的区间。</p></details>
     </section>
     <section className={styles.section} aria-labelledby="sitemap-heading">
       <div className={styles.heading}><h2 id="sitemap-heading">页面自动发现</h2><FeedbackButton className={styles.button} pending={syncing} pendingLabel="正在同步…" onClick={() => void sync()}>同步 Sitemap</FeedbackButton></div>
       {inventory.data ? <>
         <p className={styles.count}>已登记 <strong>{inventory.data.pages.length.toLocaleString("zh-CN")}</strong> 个页面 · 基线之后新发现 <strong>{newPages.toLocaleString("zh-CN")}</strong> 个</p>
-        <p className={styles.note}>{inventory.data.capturedAt ? `最近同步 ${shanghaiStamp(inventory.data.capturedAt)}（北京时间）` : "尚无同步记录"}</p>
+        <p className={styles.note}>{inventory.data.capturedAt ? `最近同步 ${observationStamp(inventory.data.capturedAt)}（洛杉矶时间）` : "尚无同步记录"}</p>
       </> : inventory.error ? <p role="alert">{inventory.error}</p> : <p className={styles.note}>正在读取页面台账…</p>}
       <div className={styles.links}><Link className={styles.link} href={"/pages?" + new URLSearchParams({ ...range, category: "new", country })}>查看新发现页面 →</Link><SeoAnchor className={styles.link} href="https://flatkey.ai/sitemap.xml" target="_blank" rel="noreferrer">查看 Sitemap ↗</SeoAnchor></div>
       {notice ? <p role="status" className={styles.note}>{notice}</p> : null}

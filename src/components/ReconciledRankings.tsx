@@ -2,11 +2,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Table, Tabs } from "antd";
 import type { RankingReconciliation } from "@/lib/ranking-reconciliation";
+import { observationDay } from "@/lib/reporting-clock";
 import { SeoAnchor } from "@/components/SeoAnchor";
 
 const names: Record<string,string> = { US: "美国", JP: "日本", ES: "西班牙", BR: "巴西", CN: "中国" };
 const colors = ["#588bf5", "#8b7bdd", "#e6aa54", "#47b49a", "#ee7686"];
-const date = (value: string | null) => value ? new Date(value).toLocaleDateString("zh-CN", { timeZone: "America/Los_Angeles" }) : "—";
+const date = (value: string | null) => observationDay(value, "—");
 function shares(counts: number[]) {
   const total = counts.reduce((a,b)=>a+b,0); if (!total) return counts.map(()=>0);
   const raw=counts.map(count=>count/total*1000), rounded=raw.map(Math.floor), order=raw.map((value,index)=>({index,fraction:value-rounded[index]})).sort((a,b)=>b.fraction-a.fraction);

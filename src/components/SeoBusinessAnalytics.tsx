@@ -1,12 +1,13 @@
 "use client";
 
+import { observationStamp } from "@/lib/reporting-clock";
 import { useState } from "react";
 import Link from "@/components/AppLink";
 import type { BusinessAnalytics } from "@/lib/seo-business-analytics";
 import { businessEventLabels } from "@/lib/seo-business-events";
 import type { DateRange } from "@/lib/seo-date-range";
 import { useSeoCountry } from "./useSeoCountry";
-import { useSeoRead, numberText, shanghaiStamp } from "./useSeoAnalytics";
+import { useSeoRead, numberText } from "./useSeoAnalytics";
 import { FeedbackButton } from "./FeedbackButton";
 import { UiSelect } from "./UiSelect";
 import { SeoApiCohorts, type CohortPeriodLink } from "./SeoApiCohorts";
@@ -23,7 +24,7 @@ export function SeoBusinessAnalytics({ range, onCohortRangeSelect }: { range: Da
       <UiSelect aria-label="业务归因范围" value={scope} onChange={value => setScope(value as BusinessAnalytics["scope"])} options={[{ value: "session-organic-search", label: "自然搜索归因" }, { value: "all-channels", label: "全渠道业务" }]} />
       <FeedbackButton onClick={retry} pending={pending} pendingLabel="读取中…">{error ? "重试" : "刷新"}</FeedbackButton></div></div>
     <p className={styles.note}>Flatkey · GA4 · {range.start}—{range.end} · {country === "all" ? "全部国家" : country}</p>
-    {error ? <p role="alert">{error}</p> : !data ? <p role="status">正在读取业务回执…</p> : !record ? <p className={styles.note}>{data.message ?? "暂无同区间业务数据。事件代码、生产收数与归因需逐项验收；缺失不补0。"}</p> : <p className={styles.note}>{record.complete ? "查询完整" : "部分数据"} · 数据时区 {record.timezone} · 采集 {shanghaiStamp(record.observedAt)}{record.reasons.length ? " · " + record.reasons.join("、") : ""}</p>}
+    {error ? <p role="alert">{error}</p> : !data ? <p role="status">正在读取业务回执…</p> : !record ? <p className={styles.note}>{data.message ?? "暂无同区间业务数据。事件代码、生产收数与归因需逐项验收；缺失不补0。"}</p> : <p className={styles.note}>{record.complete ? "查询完整" : "部分数据"} · 数据时区 {record.timezone} · 采集 {observationStamp(record.observedAt)}（洛杉矶时间）{record.reasons.length ? " · " + record.reasons.join("、") : ""}</p>}
     <div className={styles.table}><table><thead><tr><th>事件</th><th>次数</th><th>区间去重人数</th></tr></thead><tbody>
       {Object.entries(businessEventLabels).map(([event, label]) => { const row = record?.rows.find(value => value.event === event); return <tr key={event}><td>{label}{event === "sign_up" && record ? record.registrationMetric ? "（兼容去重）" : "（旧采集口径）" : ""}</td><td>{numberText(row?.events)}</td><td>{numberText(row?.users)}</td></tr>; })}
     </tbody></table></div>

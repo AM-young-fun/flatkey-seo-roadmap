@@ -1,5 +1,6 @@
 "use client";
 
+import { observationDay } from "@/lib/reporting-clock";
 import { PageLoading } from "./PageLoading";
 
 import { SeoAnchor } from "./SeoAnchor";
@@ -95,7 +96,7 @@ function RankingView({report,initial,pageUrl}:{report?:SeoLoopEntry;initial:stri
     {selected && <section className={s.detail} aria-label="同页关键词" id={detailId} ref={detail} tabIndex={-1}
       onKeyDown={event=>{if(event.key==="Escape"){event.preventDefault();closeDetail()}}}>
       <div className={s.top}><strong>{selected.keyword} · {markets[selected.market]??selected.market}</strong><button className={s.icon} aria-label="关闭同页关键词" onClick={closeDetail}><X size={16}/></button></div>
-      <OpenPage url={selected.url}/><p>{selected.rank ? "实查第 "+selected.rank+" 名 · "+(selected.checkedAt?.slice(0,10) || "时间待核") : selected.source==="历史待核" ? "本期暂无回执 · 上次实查 "+(selected.checkedAt?.slice(0,10) || "时间待核") : "GSC 发现词 · 暂无同市场同原词同页的实查名次"}{selected.prior ? " · 上期第 "+selected.prior+" 名":""}</p>
+      <OpenPage url={selected.url}/><p>{selected.rank ? "实查第 "+selected.rank+" 名 · "+(observationDay(selected.checkedAt,"时间待核")) : selected.source==="历史待核" ? "本期暂无回执 · 上次实查 "+(observationDay(selected.checkedAt,"时间待核")) : "GSC 发现词 · 暂无同市场同原词同页的实查名次"}{selected.prior ? " · 上期第 "+selected.prior+" 名":""}</p>
       {siblings.length>0 && <div className={s.siblings}>{siblings.slice(0,24).map(r=><span key={JSON.stringify([r.market,r.keyword])}>{markets[r.market]??r.market} · #{r.rank} {r.keyword}</span>)}{siblings.length>24 && <span>共 {siblings.length} 个实查词</span>}</div>}
       <div className={s.row}>{pageUrl===selected.url?<button className={s.link} onClick={()=>{setSearch("");setBand("all");reset();focusStart(panel.current)}}>查看同页全部查询</button>
         :<Link className={s.link} href={"/results?view=rankings&pageUrl="+encodeURIComponent(selected.url)}>查看同页全部查询</Link>}

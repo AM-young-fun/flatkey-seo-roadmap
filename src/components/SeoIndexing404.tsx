@@ -1,9 +1,10 @@
 "use client";
 
+import { observationStamp } from "@/lib/reporting-clock";
 import { useEffect, useRef } from "react";
 import { indexing404Trend, type Indexing404Response } from "@/lib/seo-indexing-404";
 import { SeoAnchor } from "./SeoAnchor";
-import { numberText, shanghaiStamp, useSeoRead } from "./useSeoAnalytics";
+import { numberText, useSeoRead } from "./useSeoAnalytics";
 import styles from "./SeoIndexing404.module.css";
 
 function IndexingTrend({ rows }: { rows: ReturnType<typeof indexing404Trend> }) {
@@ -65,10 +66,10 @@ export function SeoIndexing404({ throughDate, title = "Flatkey 网页索引 · 4
           <div><span>Google 报告日期</span><strong>{latest.reportDate ?? "待取得"}</strong></div>
           <div><span>Google 验证状态</span><strong>{latest.validation ?? "待取得"}</strong></div>
         </div>
-        <p>GSC 最新采集于 <time dateTime={latest.observedAt}>{shanghaiStamp(latest.observedAt)}</time>（北京时间）。{latest.decision ?? "尚无本次处置记录。"}</p>
+        <p>GSC 最新采集于 <time dateTime={latest.observedAt}>{observationStamp(latest.observedAt)}</time>（洛杉矶时间）。{latest.decision ?? "尚无本次处置记录。"}</p>
         <div className={styles.trend}>
           <h4>404 数量趋势</h4>
-          <small>近 30 天 · {history.length} 天有记录 · 单位：页 · 北京时间采集日</small>
+          <small>近 30 天 · {history.length} 天有记录 · 单位：页 · 原始采集日</small>
           <IndexingTrend rows={indexing404Trend(history, throughDate)} />
         </div>
       </>}

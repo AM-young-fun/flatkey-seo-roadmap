@@ -1,3 +1,4 @@
+import { observationDay } from "@/lib/reporting-clock";
 import type { MergeWindow, TaskMerge } from "@/lib/merge-observations";
 import { ResearchTaskLink } from "./ResearchTaskLink";
 import styles from "./MergeComparison.module.css";
@@ -27,7 +28,7 @@ function Metrics({item}:{item:Metric}) {
 export function MergeComparison({item,task}:{item:MergeWindow;task?:TaskMerge}) {
   const delta = item.clickDelta;
   const flags = item.routeIssue ? [...item.flags,item.routeIssue] : item.flags;
-  const day = (t:string) => new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"}).format(new Date(t));
+  const day = (t:string) => observationDay(t);
   return <section className={styles.comparison} aria-label={"301 合并后 "+item.days+" 天"}>
     <div className={styles.heading}>
       <strong>301 合并后 {item.days} 天</strong>
@@ -38,7 +39,7 @@ export function MergeComparison({item,task}:{item:MergeWindow;task?:TaskMerge}) 
     <p>合并前 {item.beforeStart} 至 {item.beforeEnd} · 合并后 {item.start} 至 {item.end}（洛杉矶时间）</p>
     <Metrics item={item.metrics[0]}/>
     <p>— 表示未披露，0 表示已核实为零。</p>
-    <p>收录检查（北京时间）<br/>旧址 {indexLabels[item.oldIndex]} · {day(item.sourceInspectedAt)}<br/>主文 {indexLabels[item.targetIndex]} · {day(item.targetInspectedAt)}</p>
+    <p>收录检查（洛杉矶时间）<br/>旧址 {indexLabels[item.oldIndex]} · {day(item.sourceInspectedAt)}<br/>主文 {indexLabels[item.targetIndex]} · {day(item.targetInspectedAt)}</p>
     {!!flags.length && <p className={styles.warning}>待复核 · {flags.map(k=>notes[k]).join("、")}</p>}
     {item.metrics.slice(1).map(v=><details key={v.country+"|"+v.query}>
       <summary>{v.country} · {v.query}</summary><Metrics item={v}/>

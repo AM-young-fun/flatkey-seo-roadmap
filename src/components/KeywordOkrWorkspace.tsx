@@ -1,5 +1,6 @@
 "use client";
 
+import { observationStamp } from "@/lib/reporting-clock";
 import { useState } from "react";
 import { Input, Select, Table, Tag } from "antd";
 import type { ColumnsType } from "antd/es/table";
@@ -12,7 +13,7 @@ import { matchesPageTask, pageTaskChecklist, PAGE_TASK_LABELS, PAGE_TASK_SITE_LA
 import { SeoAnchor } from "@/components/SeoAnchor";
 
 
-const dateTime = (value: string | null) => value ? new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "—";
+const dateTime = (value: string | null) => value ? observationStamp(value) : "—";
 
 function UrlList({ urls }: { urls: string[] }) {
   return urls.length ? <div className="evidenceSummary">{urls.map(url => /^https?:\/\//.test(url) ? <SeoAnchor className="observedUrl" href={url} target="_blank" rel="noreferrer" key={url}>{url.replace(/^https?:\/\//, "")}</SeoAnchor> : <span key={url}>{url}</span>)}</div> : <span className="muted">待制作并关联</span>;
@@ -132,7 +133,7 @@ export function KeywordOkrWorkspace({ okr, section }: { okr: ReturnType<typeof u
       const checklist = pageTaskChecklist(task);
       return checklist.requirements.length ? <div className="evidenceSummary"><ol className="contentPlanChecklist">{checklist.requirements.slice(0, 2).map((text, index) => <li key={index}>{text}</li>)}</ol><small>{checklist.requirements.length} 项具体要求 · {checklist.acceptance.length} 项验收，展开查看逐词清单</small></div> : <span className="okrReason">{task.reason}</span>;
     } },
-    { title: "负责人 / 截止（北京时间）", key: "owner", width: 140, render: (_, task) => <div className="evidenceSummary"><span>{task.owner ?? "待安排负责人"}</span><small>{task.dueAt ? `截止 ${seoToday(new Date(task.dueAt))}` : "截止时间待安排"}</small></div> },
+    { title: "负责人 / 截止（洛杉矶时间）", key: "owner", width: 140, render: (_, task) => <div className="evidenceSummary"><span>{task.owner ?? "待安排负责人"}</span><small>{task.dueAt ? `截止 ${seoToday(new Date(task.dueAt))}` : "截止时间待安排"}</small></div> },
   ];
 
   if (section === "tasks" && okr.error) return <div className="loadError" role="alert"><span>{okr.error}</span><button onClick={refresh}>重新加载</button></div>;

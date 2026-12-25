@@ -28,7 +28,7 @@ export function KeywordRankActions({ pages, capture }: { pages: OptimizedKeyword
       : failed ? `抓取失败${failureCount ? `（${failureCount}/${page.run?.queryCount} 个任务失败）` : ""}，本次未更新排名。`
       : partial ? "部分任务未取得有效结果，对应排名保留历史结果。"
       : noTargets ? `该页有 ${page.sourceKeywordCount} 个关联词，暂无已核实的正式关键词。` : "";
-    const allowance = page.usedToday ? "今日次数已使用，北京时间明日零点后可再次抓取。" : "";
+    const allowance = page.usedToday ? "本项目日的次数已用完，下个项目日可再次抓取。" : "";
     const disabled = Boolean(pending || busy || data?.activeRunId || !data?.connectionConfigured || !data.externalEnabled ||
       !retryable && (page.usedToday || noTargets || page.queryCount > 100));
     const tip = pending ? `排名处理中，现有名次为上次有效结果；返回有效结果后自动更新。${allowance}`

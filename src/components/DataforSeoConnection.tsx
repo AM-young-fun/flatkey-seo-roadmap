@@ -1,4 +1,5 @@
 "use client";
+import { observationStamp } from "@/lib/reporting-clock";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Database, Loader2, RefreshCw } from "lucide-react";
 import {
@@ -86,6 +87,6 @@ export function DataforSeoConnection({ onChanged }: { onChanged: () => void }) {
     </form>
     <p className="chartNote">保存凭据不会执行抓取，密码不回显。</p>
     <div className="dataforseoActions"><button type="button" className="okrRefresh" disabled={Boolean(busy) || !connected} onClick={() => void verifyConnection()}>{busy === "verify" ? "正在验证…" : "验证连接与余额"}</button></div>
-    {verification ? <p className="cacheNotice" role="status">认证成功 · 可用余额 <strong>{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(verification.balanceMicros / 1_000_000)}</strong><br /><small>{new Date(verification.checkedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}（北京时间） · 仅查询账户信息，未执行付费抓取。</small></p> : null}
+    {verification ? <p className="cacheNotice" role="status">认证成功 · 可用余额 <strong>{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(verification.balanceMicros / 1_000_000)}</strong><br /><small>{observationStamp(verification.checkedAt)}（洛杉矶时间） · 仅查询账户信息，未执行付费抓取。</small></p> : null}
   </section>;
 }

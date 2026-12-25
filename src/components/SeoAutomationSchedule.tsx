@@ -1,5 +1,6 @@
 "use client";
 
+import { cadenceInLA, planDescription } from "@/lib/reporting-clock";
 import { SeoAnchor } from "./SeoAnchor";
 import { useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
@@ -24,12 +25,12 @@ function Timestamp({ value }: { value: string }) {
 
 function SchedulePlans({ plans, title }: { plans: AutomationScheduleRow[]; title: string }) {
   return <table className={styles.table} aria-label={title}>
-    <thead><tr><th scope="col">任务名称</th><th scope="col">频率与北京时间</th><th scope="col">下次计划</th><th scope="col">启停</th></tr></thead>
+    <thead><tr><th scope="col">任务名称</th><th scope="col">频率与洛杉矶时间</th><th scope="col">下次计划</th><th scope="col">启停</th></tr></thead>
     <tbody>{plans.map(plan => {
-      const cadence = plan.cadence.replace(/^候选唤醒：/, "");
+      const cadence = cadenceInLA(plan.cadence.replace(/^候选唤醒：/, ""),plan.nextConfiguredAt);
       const timeIndex = cadence.search(/\d{1,2}:\d{2}/);
       return <tr key={plan.id}>
-        <th scope="row">{plan.name}{plan.note && <small>{plan.note}</small>}</th>
+        <th scope="row">{plan.name}{plan.note && <small>{planDescription(plan.note,plan.nextConfiguredAt)}</small>}</th>
         <td>{timeIndex < 0 ? cadence : <>{cadence.slice(0, timeIndex).trim()}<span>{cadence.slice(timeIndex)}</span></>}</td>
         <td data-label="下次计划">{plan.configurationState === "paused" ? "暂停期间不排期" : plan.nextConfiguredAt
           ? <Timestamp value={plan.nextConfiguredAt} /> : "待核实"}</td>
@@ -74,7 +75,7 @@ export function SeoAutomationSchedule() {
   return <section className={styles.root} aria-labelledby="automation-schedule-title">
     <div className={styles.heading}>
       <div><h2 id="automation-schedule-title" tabIndex={-1} ref={heading}>全部定时任务安排</h2>
-        <p className={styles.note}>北京时间 · 工作日 10:15 起执行，周末与法定假日跳过，节后 11:00 补查。下次计划按已保存的配置推算。实际启停以执行端为准。</p>
+        <p className={styles.note}>洛杉矶时间，随夏令时调整。工作日沿用项目日历，部分任务在当地前一天开始。下次计划按已保存的配置推算，执行状态以回执为准。</p>
         {data && <p className={styles.meta}>
           <span>Codex 配置核对 <Timestamp value={data.configurationVerifiedAt} /></span>
           <span>本次读取 <Timestamp value={data.checkedAt} /></span>

@@ -28,7 +28,7 @@ test("three-site aggregate renders dates, exclusions and accessible expandable c
  assert.equal(review.nextDay,"2025-01-02");
  const html=render(review);
  assert.equal(html.match(/<details/g).length,3);
- for(const word of ["RackRate","RougeCue","ModelFit","渠道总数 12","已核免费 1","已有条目 1","每日核查","日期待核","专项审核","2025-01-02 11:00"]) assert.ok(html.includes(word),word);
+ for(const word of ["RackRate","RougeCue","ModelFit","渠道总数 12","已核免费 1","已有条目 1","每日核查","日期待核","专项审核","2024-12-31 19:01","2025-01-01 19:00","洛杉矶时间"]) assert.ok(html.includes(word),word);
  assert.doesNotMatch(html,/<a |href=|<button|<img|<form|JEV|Mochain/);
  assert.match(render(null),/暂无可核实/);
  assert.match(render(coldStartWeek(data,day,{...week,today:week.end})),/较早/);

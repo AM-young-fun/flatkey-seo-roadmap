@@ -1,5 +1,6 @@
 "use client";
 
+import { observationDay } from "@/lib/reporting-clock";
 import { useEffect, useState } from "react";
 import Link from "./AppLink";
 import { ArrowLeft, ArrowUpRight, RefreshCw } from "lucide-react";
@@ -104,7 +105,7 @@ export function GrowthTargetTable({ data, targets, scope, topic, selectedTarget,
         <td><span className={styles.badge} data-kind={target.pageState}>{pageStates[target.pageState]}</span><small title={target.workStateProof?.reason}>{workStates[target.workState]}</small>{target.workState === "scheduled" && target.workStateProof?.planIds.length ? <small>原计划：{target.workStateProof.planIds.join("、")}</small> : null}{target.membership !== "formal"||target.membershipSource==="committed_task" ? <small>{target.reason}</small> : null}</td>
         <td><span className={styles.rank} data-kind={rank != null ? growthRankKind(target) : undefined}
           title={target.ranking !== undefined ? keywordPageRankTitle(target.ranking) : rankWait && !source ? rankWait :
-            [growthRankText(target), source, target.checkedAt?.slice(0, 10), target.languageStatus !== "match" ? target.languageReason : null].filter(Boolean).join(" · ")}>
+            [growthRankText(target), source, observationDay(target.checkedAt,""), target.languageStatus !== "match" ? target.languageReason : null].filter(Boolean).join(" · ")}>
           {displayRankPosition(rank)}
         </span></td>
         <td>{actualUrls.map(url => <div key={url} className={styles.pageLink}><SeoAnchor href={url} target="_blank" rel="noreferrer">{new URL(url).pathname || "/"} ↗</SeoAnchor><Link href={"/opportunities?" + new URLSearchParams({ view: "analysis", targetUrl: url, site: target.site })}>页面分析与效果</Link></div>)}
@@ -117,7 +118,7 @@ export function GrowthTargetTable({ data, targets, scope, topic, selectedTarget,
               const url = safeUrl(observation.url);
               return url ? <SeoAnchor key={`${observation.country}:${observation.source}:${url}:${observation.checkedAt}`}
                 className={styles.textLink} href={url} target="_blank" rel="noreferrer">
-                {observation.country} · {observation.language ?? "语种待核"} · {observation.source === "gsc" ? "平均位置" : "第"} {observation.rank}{observation.source === "gsc" ? "" : " 名"} · {sourceNames[observation.source]}{observation.checkedAt ? ` · ${observation.checkedAt.slice(0, 10)}` : ""} ↗
+                {observation.country} · {observation.language ?? "语种待核"} · {observation.source === "gsc" ? "平均位置" : "第"} {observation.rank}{observation.source === "gsc" ? "" : " 名"} · {sourceNames[observation.source]}{observation.checkedAt ? ` · ${observationDay(observation.checkedAt)}` : ""} ↗
               </SeoAnchor> : null;
             })}
           </details>}

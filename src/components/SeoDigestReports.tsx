@@ -128,7 +128,7 @@ export function SearchTraffic({ groups, countries, rankings, organicRegistration
             const group = groups?.find(row => row.name === site);
             const sessionNote = metric(group, "自然会话")?.note;
             return <tr key={site}>
-              <th scope="row">{name}{sessionNote === "GA4 按北京时间统计" ? <small>GA4 北京时间</small> : null}</th>
+              <th scope="row">{name}{sessionNote === "GA4 按北京时间统计" ? <small>GA4 原始报表 · 上海时区，未换算</small> : null}</th>
               <TrafficCell {...total(group, "自然会话")} />
               <TrafficCell {...total(group, "Google 点击")} />
               <TrafficCell {...total(group, "曝光")} />
@@ -258,7 +258,7 @@ function planNumbers(plan: SeoDigest["workPlan"], day?: string) {
 
 export function ReportWorkPlan({ plan: sourcePlan, weekly, day }: { plan?: SeoDigest["workPlan"]; weekly: boolean; day?: string }) {
   const plan = planNumbers(sourcePlan, day);
-  const rangeLabel = sourcePlan?.periodStart && sourcePlan.periodEnd ? `${sourcePlan.periodStart.slice(5).replace("-", "/")}–${sourcePlan.periodEnd.slice(5).replace("-", "/")}（北京时间）` : null;
+  const rangeLabel = sourcePlan?.periodStart && sourcePlan.periodEnd ? `${sourcePlan.periodStart.slice(5).replace("-", "/")}–${sourcePlan.periodEnd.slice(5).replace("-", "/")}（原排期）` : null;
   if (!plan) return null;
   return <div>
     <dt><Link href={plan.href}>{day ? "当日任务" : weekly ? "下周工作计划" : "本周计划进度"}</Link>{weekly && rangeLabel ? <small className={reportStyles.planDate}>{rangeLabel}</small> : null}</dt>

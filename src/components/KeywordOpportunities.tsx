@@ -1,4 +1,5 @@
 "use client";
+import { observationStamp } from "@/lib/reporting-clock";
 import { UiSelect } from "./UiSelect";
 
 import Link from "@/components/AppLink";
@@ -12,7 +13,7 @@ import { KeywordResearchEvidence } from "./KeywordResearchEvidence";
 import { isSeoKeywordLanguage, isSeoKeywordText } from "@/lib/seo-keyword-scope";
 import { keywordTargetMarkets } from "@/lib/keyword-market";
 import { WORKFLOW_MARKETS, WORKFLOW_LANGUAGE_LABELS } from "@/lib/seo-workflow";
-import { useSeoRead, numberText, shanghaiStamp } from "./useSeoAnalytics";
+import { useSeoRead, numberText } from "./useSeoAnalytics";
 import { hydrateOverviewPayload, type OverviewPayload } from "@/lib/overview-payload";
 import type { DashboardResponse } from "@/lib/types";
 import { buildKeywordOpportunities, combineKeywordMarkets, sortKeywordOpportunities, estimateMonthlyClicks, optimizationWindow, flatkeyPage, opportunityReason, planKey, rankText, type KeywordMapping, type KeywordOpportunity, type KeywordPlan, type OpportunityMarket, type OpportunitySort } from "@/lib/keyword-opportunities";
@@ -213,7 +214,7 @@ export function KeywordOpportunities() {
         </div>
         {hasData ? <div className={styles.meta}>
           <p role="status"><strong>{numberText(filtered.length)}</strong> 个关键词 · {volumeLabel} {known.length ? numberText(volume) + " 次" : "—"}（{numberText(known.length)} 个词有数据）</p>
-          {snapshotAt ? <span>词库快照 <time dateTime={snapshotAt}>{shanghaiStamp(snapshotAt)}</time>（北京时间）</span> : null}
+          {snapshotAt ? <span>词库快照 <time dateTime={snapshotAt}>{observationStamp(snapshotAt)}</time>（洛杉矶时间）</span> : null}
         </div> : null}
         {hasData ? <details className={styles.rules}>
           <summary>排序与数据口径</summary>
@@ -277,7 +278,7 @@ export function KeywordOpportunities() {
           <label>已完成优化日期<input aria-label="已完成优化日期" type="date" max={propertyToday()} value={plan.optimizedAt ?? ""} onInput={event => setPlan({ ...plan, optimizedAt: event.currentTarget.value })} onChange={event => setPlan({ ...plan, optimizedAt: event.target.value })} /></label>
           <label className={styles.wide}>已完成的具体改动<textarea rows={2} value={plan.changes ?? ""} onChange={event => setPlan({ ...plan, changes: event.target.value })} placeholder="例如修改标题、补充价格对比、增加 3 条相关内链" /></label>
         </div>
-        {plan.baseline ? <p className={styles.note}>目标首次保存时：本站排名 {plan.baseline.siteRank == null ? "—" : `第 ${plan.baseline.siteRank} 名`}，月搜索量 {numberText(plan.baseline.volume)}；快照生成于 {plan.baseline.snapshotGeneratedAt ? new Date(plan.baseline.snapshotGeneratedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) + " 北京时间" : "未知时间"}。目标页面的独立排名待核查，暂不计算页面排名变化。</p> : <p className={styles.note}>保存后保留当前站点排名和搜索量快照；目标页面的独立排名仍需核查。</p>}
+        {plan.baseline ? <p className={styles.note}>目标首次保存时：本站排名 {plan.baseline.siteRank == null ? "—" : `第 ${plan.baseline.siteRank} 名`}，月搜索量 {numberText(plan.baseline.volume)}；快照生成于 {plan.baseline.snapshotGeneratedAt ? observationStamp(plan.baseline.snapshotGeneratedAt) + " 洛杉矶时间" : "未知时间"}。目标页面的独立排名待核查，暂不计算页面排名变化。</p> : <p className={styles.note}>保存后保留当前站点排名和搜索量快照；目标页面的独立排名仍需核查。</p>}
         {plan.optimizedAt && flatkeyPage(targetPage) ? <div className={styles.trackingLinks}>{([7, 28, 56] as const).map(days => {
           const range = optimizationWindow(plan.optimizedAt!, days, propertyToday());
           return range ? <Link key={days} href={"/pages?" + new URLSearchParams({ pageUrl: targetPage, category: "all", start: range.start, end: range.end, compareStart: range.compareStart, compareEnd: range.compareEnd })}>查看优化后 {days} 天效果{range.days < days ? `（已结束 ${range.days} 天）` : ""}</Link> : <span key={days}>优化后 {days} 天：尚无完整日</span>;

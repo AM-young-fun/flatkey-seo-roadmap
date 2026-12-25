@@ -10,7 +10,7 @@ export function dailyTrafficSection(evidence: Evidence, sourceDay: string) {
   const lines = ["**各站与四国流量**", `以下为前一日 → ${sourceDay}；—表示该日没有有效来源，不借其他日期。`];
   if (evidence.gscProvisionalFrom) lines.push(`GSC 从 ${evidence.gscProvisionalFrom} 起为初步数据，待 Google 定稿。`);
   lines.push("", "| 站点 | 自然会话 | Google点击 | Google曝光 |", "|---|---:|---:|---:|");
-  for (const row of evidence.sites) lines.push(`| ${row.name}${row.sessionsTimezone === "Asia/Shanghai" ? "（GA4 北京时间）" : ""} | ${pair(row.sessions)} | ${pair(row.clicks)} | ${pair(row.impressions)} |`);
+  for (const row of evidence.sites) lines.push(`| ${row.name}${row.sessionsTimezone === "Asia/Shanghai" ? "（GA4 原始报表，上海时区，未换算）" : ""} | ${pair(row.sessions)} | ${pair(row.clicks)} | ${pair(row.impressions)} |`);
   lines.push("", "| Flatkey市场 | 自然会话 | Google点击 | Google曝光 |", "|---|---:|---:|---:|");
   for (const row of evidence.countries) lines.push(`| ${row.name} | ${pair(row.sessions)} | ${pair(row.clicks)} | ${pair(row.impressions)} |`);
   lines.push("", "**模块流量**", "| Flatkey模块 | 自然会话 | Google点击 | Google曝光 |", "|---|---:|---:|---:|");

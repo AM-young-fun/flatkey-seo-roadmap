@@ -49,7 +49,7 @@ test("current overview bindings and Spanish backlink words are available offline
   assert.equal(queries.length, 0);
   assert.equal(period, "2026-12-01");
   assert.match(warning, /本地预览/);
-  assert.match(warning, /2026-12-17 16:00/);
+  assert.match(warning, /洛杉矶时间 2026-12-17 00:00/);
   assert.ok(targets.every(t => t.core && !t.position && t.url.startsWith("https://flatkey.ai/")));
   const us = targets.filter(t => t.market === "US");
   assert.equal(us.length, 16);

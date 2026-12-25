@@ -1,4 +1,5 @@
 "use client";
+import { observationStamp } from "@/lib/reporting-clock";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { BookOpen, ChevronDown, Copy, EyeOff, KeyRound, Plus, RefreshCw } from "lucide-react";
 import { Select } from "antd";
@@ -75,7 +76,7 @@ export function ApiKeyPanel() {
       }
     }, `copy:${key.id}`);
   }
-  const date = (value: string | null) => value ? new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "尚未使用";
+  const date = (value: string | null) => value ? observationStamp(value) : "尚未使用";
   const activeCount = keys.filter(key => !key.revokedAt).length;
   return <section className="dataforseoPanel apiKeyPanel managementSection" aria-labelledby="api-key-heading">
     <div className="managementSectionHeading">

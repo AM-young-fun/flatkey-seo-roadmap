@@ -1,5 +1,6 @@
 "use client";
 
+import { observationStamp } from "@/lib/reporting-clock";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowUpRight, ChevronDown, FileSpreadsheet, RefreshCw } from "lucide-react";
 import { SOURCE_SYNC_API_PATH } from "@/lib/source-sync";
@@ -7,8 +8,8 @@ import type { SourceSyncHealthResponse } from "@/lib/source-sync-health";
 import { SeoAnchor } from "@/components/SeoAnchor";
 
 
-const time = (value: string | null) => value ? new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "未记录";
-const shortTime = (value: string | null) => value ? new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "暂无";
+const time = (value: string | null) => value ? observationStamp(value) : "未记录";
+const shortTime = (value: string | null) => value ? observationStamp(value).replace(/^\d{4}-/,"") : "暂无";
 
 export function SourceSyncStatus() {
   const [health, setHealth] = useState<SourceSyncHealthResponse | null>(null);

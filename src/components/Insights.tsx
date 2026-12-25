@@ -1,4 +1,5 @@
 "use client";
+import { observationDay, observationStamp } from "@/lib/reporting-clock";
 import { UiSelect } from "./UiSelect";
 import { WeeklyDailySummary } from "./WeeklyDailySummary";
 import { ClusterSiteTable } from "./SeoClusterReport";
@@ -111,10 +112,10 @@ function WeeklyKeywordChanges({ data }: { data: InsightData | null }) {
     : ["前100合计", "前10名", "11–30名", "31–50名", "51–100名"].map((label, index) => ({ label, color: ["#23395c", "#10b981", "#4385ff", "#f5a000", "#ff791b"][index] }));
   const maximum = Math.max(1, ...rows.flatMap(row => [row.current ?? 0, row.previous ?? 0]));
   return <section className="dailyPanel weeklyKeywords">
-    <div className="dailyHeading"><div><h2>关键词排名环比</h2><p className="chartNote">DataForSEO SERP · {approved ? "本次已批准清单" : "四国关键词去重"}{ranking?.latestCheckedAt ? ` · 最近采集 ${new Date(ranking.latestCheckedAt).toLocaleDateString("zh-CN", { timeZone: approved ? "America/Los_Angeles" : "Asia/Shanghai" })}${approved ? "（洛杉矶）" : ""}` : ""}</p></div></div>
+    <div className="dailyHeading"><div><h2>关键词排名环比</h2><p className="chartNote">DataForSEO SERP · {approved ? "本次已批准清单" : "四国关键词去重"}{ranking?.latestCheckedAt ? ` · 最近采集 ${observationDay(ranking.latestCheckedAt)}（洛杉矶）` : ""}</p></div></div>
     {!data ? <p className="muted">正在读取关键词报告…</p> : <>
       {ranking ? <p className="weeklyRankingState">{approved ? `本次清单 ${approved.targetCount.toLocaleString("zh-CN")} 词，已取得回执 ${approved.capturedKeywords.toLocaleString("zh-CN")} 词，确认前100有排名 ${approved.rankedKeywords.toLocaleString("zh-CN")} 词，未确认 ${approved.unresolvedKeywords.toLocaleString("zh-CN")} 词。与历史监控范围不同，不计算新增、减少或净变化。` : ranking.waiting ? "关键词采集中，完成后整理本周变化。" : ranking.baseline ? `首次基线：已采集 ${ranking.capturedKeywords} 个词，实际有排名的 ${report?.current ?? 0} 个词全部记为新增。${ranking.sampleOnly ? "当前仅为已保存的小批结果，全量付费未执行。" : ""}` : !ranking.captureWeek ? "本周未安排关键词采集，展示最近一期结果，不计算新的排名变化。" : ranking.status === "PAID_DISABLED" ? "本周为采集周，付费抓取尚未开启。" : ranking.status === "FAILED" ? "本轮部分结果不可用，仅展示有效记录，不计作排名流失。" : "本轮采集已完成。"}</p> : null}
-      {!approved && ranking?.comparisonReference ? <p className="chartNote">对比第一期 · {ranking.comparisonReference.label}{ranking.comparisonReference.checkedAt ? `（${new Date(ranking.comparisonReference.checkedAt).toLocaleDateString("zh-CN",{timeZone:"Asia/Shanghai"})}）` : ""}：已查 {ranking.comparisonReference.capturedKeywords} 词，本期已查 {ranking.capturedKeywords} 词。新增含采集范围扩大后首次发现的排名词。</p> : null}
+      {!approved && ranking?.comparisonReference ? <p className="chartNote">对比第一期 · {ranking.comparisonReference.label}{ranking.comparisonReference.checkedAt ? `（${observationDay(ranking.comparisonReference.checkedAt)}）` : ""}：已查 {ranking.comparisonReference.capturedKeywords} 词，本期已查 {ranking.capturedKeywords} 词。新增含采集范围扩大后首次发现的排名词。</p> : null}
       {!report && !approved ? <p className="chartNote">尚无已保存的有效排名结果，完成采集后展示。</p> : null}
       <div className="keywordComparisonSummary"><div><span>本期新增</span><strong className="metricIncrease">{report && showChanges ? `+${report.entered}` : "—"}</strong></div><div><span>本期减少</span><strong className="metricDecrease">{report && showChanges ? report.removed ? `−${report.removed}` : "0" : "—"}</strong></div><div><span>净变化</span><strong>{report && showChanges ? delta(report.net) : "—"}</strong></div></div>
       <div className="siteTrafficTable keywordComparisonTable"><table><thead><tr><th>排名区间</th><th>{!approved && ranking?.comparisonReference ? "第一期词数" : "上期词数"}</th><th>本期词数</th><th>数量变化</th></tr></thead><tbody>{rows.map(row => <tr key={row.label}><th><i style={{ background: row.color }} />{row.label}</th><td><div className="reportBarCell"><span className="reportBarTrack"><i className="previousReportBar" style={{ width: `${(row.previous ?? 0) / maximum * 100}%` }} /></span><strong>{ranking?.baseline ? "—" : row.previous?.toLocaleString() ?? "—"}</strong></div></td><td><div className="reportBarCell"><span className="reportBarTrack"><i style={{ width: `${(row.current ?? 0) / maximum * 100}%`, background: row.color }} /></span><strong>{row.current?.toLocaleString() ?? "—"}</strong></div></td><td><span className={`reportDelta ${(row.delta ?? 0) > 0 ? "increase" : (row.delta ?? 0) < 0 ? "decrease" : ""}`}>{row.delta == null || !showChanges ? "—" : delta(row.delta)}</span></td></tr>)}</tbody></table></div>
@@ -289,7 +290,7 @@ export function TrafficReport() {
         <details className={styles.evidence}>
           <summary>查看报告证据</summary>
           <p className={styles.period}>本期 {trafficPeriods.current.start} — {trafficPeriods.current.end}，上期 {trafficPeriods.previous.start} — {trafficPeriods.previous.end}。本报告按历史首次获客口径归档，与当次自然搜索访问次数分开查看。</p>
-          {data.reportingCutoff ? <p className={styles.period}>采集于 {new Date(data.reportingCutoff.collectedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}（北京时间）</p> : null}
+          {data.reportingCutoff ? <p className={styles.period}>采集于 {observationStamp(data.reportingCutoff.collectedAt)}（洛杉矶时间）</p> : null}
           {data.pageTrafficHistory?.some(series => series.points.length || series.weeks?.length) ? <PageTrafficCharts series={data.pageTrafficHistory} /> : null}
           <WeeklyPillarVisitors data={data} />
           <WeeklyEvidenceTables data={data} />

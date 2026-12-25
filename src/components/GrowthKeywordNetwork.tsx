@@ -1,4 +1,5 @@
 "use client";
+import { observationDay } from "@/lib/reporting-clock";
 import { useMemo, useRef, useState } from "react";
 import { growthWordKey } from "@/lib/growth-workspace";
 import type { GrowthTarget, GrowthWorkspace } from "@/lib/growth-types";
@@ -114,7 +115,7 @@ export function GrowthKeywordNetwork({ data, scope, targets }: { data: GrowthWor
           </SeoAnchor>) : null}
         </g>
       </svg>
-      {hover ? <aside className={styles.tooltip} role="status"><strong>{hover.target.keyword}</strong><span>{hover.topic?.name ?? "话题待关联"} · {hover.target.site}</span><span>{growthMarketLabel(data, hover.target.country, hover.target.language)} · {growthRankText(hover.target)}</span><span>{hover.target.pageState === "published" ? "已建页面" : hover.target.pageState === "planned" ? "已规划页面" : "页面待关联"} · {hover.target.checkedAt ? `实测 ${hover.target.checkedAt.slice(0, 10)}` : "采样待齐"}</span><span>{hover.target.rankUrl ?? hover.target.publishedUrls[0] ?? "页面地址待关联"}</span><small>{focused ? "点击查看原关键词、页面和任务" : "点击放大所在话题"}</small></aside> : null}
+      {hover ? <aside className={styles.tooltip} role="status"><strong>{hover.target.keyword}</strong><span>{hover.topic?.name ?? "话题待关联"} · {hover.target.site}</span><span>{growthMarketLabel(data, hover.target.country, hover.target.language)} · {growthRankText(hover.target)}</span><span>{hover.target.pageState === "published" ? "已建页面" : hover.target.pageState === "planned" ? "已规划页面" : "页面待关联"} · {hover.target.checkedAt ? `实测 ${observationDay(hover.target.checkedAt)}` : "采样待齐"}</span><span>{hover.target.rankUrl ?? hover.target.publishedUrls[0] ?? "页面地址待关联"}</span><small>{focused ? "点击查看原关键词、页面和任务" : "点击放大所在话题"}</small></aside> : null}
       {!points.length ? <p className={styles.empty}>当前筛选没有可展示的关键词。</p> : null}
     </div>
       {focused ? <aside className={styles.keywordList} aria-label={`${clusterName(focused)}的关键词列表`}>

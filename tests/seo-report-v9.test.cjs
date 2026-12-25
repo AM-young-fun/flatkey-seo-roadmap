@@ -14,7 +14,7 @@ test('new report has exactly five blocks, GPU/API conversion quality in business
   assert.equal(base.reportTemplateVersion,9);assert.equal(hasWeeklyReportSections(base.text,9),true);assert.equal((base.text.match(/\*\*[一二三四五六]、/g)||[]).length,5);
   assert.equal(hasWeeklyReportSections(buildSeoDigest({...input,notificationCompact:false}).text,9),true,'default weekly generation cannot label verbose legacy text as v9');
   assert.doesNotMatch(base.text+base.detailText,/GitHub|独立渠道结果/);assert.match(base.text,/一、业务与搜索表现[\s\S]+GPU业务承接[\s\S]+API自然获客[\s\S]+二、/);
-  assert.match(base.text,/整理取数 2026\/11\/26 20:00（北京时间/);assert.equal(hasWeeklyReportSections(base.text.replace('一、业务与搜索表现','二、业务与搜索表现'),9),false);
+  assert.match(base.text,/整理取数 2026\/11\/26 04:00（洛杉矶时间/);assert.equal(hasWeeklyReportSections(base.text.replace('一、业务与搜索表现','二、业务与搜索表现'),9),false);
   assert.match(base.text,/\| 站点 \|[^\n]+\n\|---\|/);assert.doesNotMatch(base.text,/\|[^\n]*\|\n\n\|/);
   assert.equal(base.conversionSnapshot.api.firstPayment30d.rate.value,null);assert.match(weeklyTechnicalText(base.text,9),/检查未完成/);
 });

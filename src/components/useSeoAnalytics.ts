@@ -112,4 +112,3 @@ export function analyticsUrl(range: DateRange, urls: string[] = [], country: Seo
 }
 
 export const numberText = (value: number | null | undefined) => value == null ? "—" : value.toLocaleString("zh-CN");
-export const shanghaiStamp = (value: string) => new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });

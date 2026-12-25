@@ -64,7 +64,7 @@ test("404 data is independently dated on the report archive and absent from sche
   assert.match(html, /虚线跨过缺采日期/);
   assert.doesNotMatch(html, /查看每日记录/);
   assert.match(html, /Google 报告日期<\/span><strong>2026-11-19<\/strong>/);
-  assert.match(html, /GSC 最新采集于 <time dateTime="2026-11-19T02:30:00.000Z">2026-11-19 10:30:00<\/time>（北京时间）/);
+  assert.match(html, /GSC 最新采集于 <time dateTime="2026-11-19T02:30:00.000Z">2026-11-18 18:30<\/time>（洛杉矶时间）/);
   assert.match(html, /href="https:\/\/search.google.com\/search-console\/index\?resource_id=sc-domain%3Aflatkey.ai" rel="noopener noreferrer nofollow"/);
   assert.doesNotMatch(renderToStaticMarkup(React.createElement(SeoAutomationPage)), /seo-indexing-404|Flatkey 网页索引/);
 });

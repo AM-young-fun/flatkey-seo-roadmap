@@ -1,4 +1,5 @@
 import { checkRemainingBudget,checkUnsent,requirePriceProof,verifiedPriceReview,correctedRun } from "@/lib/growth-cost-review";
+import { observationStamp } from "@/lib/reporting-clock";
 import { createHash } from "node:crypto";
 import { Prisma, type SerpMonitorConfig, type SerpMonitorRun, type SerpMonitorTask } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -80,8 +81,10 @@ export async function loadSerpMonitorStatus(): Promise<SerpMonitorStatus> {
 }
 export async function previewSerpMonitor(): Promise<SerpMonitorPreview> {
   const [row, cohort] = await Promise.all([prisma.serpMonitorConfig.findUnique({ where: { id: SERP_CONFIG_ID } }), loadSerpTargetCohort()]);
-  return { action: "preview", cohortHash: cohort.hash, quote: quoteSerpTargets(cohort.targets, SERP_MARKETS), configuration: configuration(row), paidEnabled: false,
-    message: `仅预览目标、去重查询及费用；未提交供应商任务。隔周周四${SERP_SCHEDULE_LOCAL_TIME}北京时间采集，付费抓取保持关闭。` };
+  const config = configuration(row);
+  const due = config.nextDueAt ? `下一期计划于洛杉矶时间 ${observationStamp(config.nextDueAt)} 采集。` : "下次采集时间待确认。";
+  return { action: "preview", cohortHash: cohort.hash, quote: quoteSerpTargets(cohort.targets, SERP_MARKETS), configuration: config, paidEnabled: false,
+    message: `仅预览目标、去重查询及费用；未提交供应商任务。${due}本次预览不会触发付费抓取。` };
 }
 async function configureDisabled(input: Extract<SerpMonitorMutation, { action: "configure" }>) {
   await prisma.$transaction(async tx => {

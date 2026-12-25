@@ -1,5 +1,6 @@
 "use client";
 
+import { observationStamp } from "@/lib/reporting-clock";
 import { useEffect, useRef, useState } from "react";
 import type * as echarts from "echarts";
 import type { DailySeoPageGroupsHistory } from "@/lib/daily-seo-page-groups";
@@ -19,7 +20,7 @@ type Group = DailySeoPageGroupsHistory["groups"][number];
 type Point = Group["points"][number];
 type Mode = "users" | "pageViews";
 const count = (value: number | null | undefined) => value == null ? "待补采" : value.toLocaleString("zh-CN");
-const stamp = (value: string | null | undefined) => value ? new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "待补采";
+const stamp = (value: string | null | undefined) => value ? observationStamp(value) : "待补采";
 
 function isHistory(data: DailySeoPageGroupsHistory): boolean {
   const validCount = (value: number | null) => value === null || Number.isSafeInteger(value) && value >= 0;
@@ -113,7 +114,7 @@ function PageGroupCard({ definition, group, history, version, loadingFailed, onR
         <tbody>{group.points.map(point => <tr key={point.date}><th>{point.date}</th><td>{count(point.totalUsers)}</td><td>{count(point.pageViews)}</td><td>{count(point.funnel?.entrants)}</td><td>{count(point.funnel?.registrations)}</td><td><PointEvidence point={point} /></td></tr>)}</tbody>
       </table></div>
       <div className={styles.provenance}>
-        <p>日期：{history.start} — {history.end} · 报告时区：{history.timezone} · 采集时间为北京时间</p>
+        <p>日期：{history.start} — {history.end} · 报告时区：{history.timezone} · 采集时间为洛杉矶时间</p>
         <p>GA4 属性：{history.ga4PropertyId} · 首次获客渠道：Organic Search · 维度：{history.channelDimension}</p>
         <p>页面规则 v{history.ruleVersion}：<code>{group.pathPattern}</code></p>
         {group.excludePathPattern ? <p>排除规则：<code>{group.excludePathPattern}</code></p> : null}

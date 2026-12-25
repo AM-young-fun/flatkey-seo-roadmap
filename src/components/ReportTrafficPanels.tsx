@@ -1,5 +1,6 @@
 "use client";
 
+import { observationStamp } from "@/lib/reporting-clock";
 import { DailySeoPageGroups } from "./DailySeoPageGroups";
 import type { DailySeoPageGroupsHistory } from "@/lib/daily-seo-page-groups";
 import { reportModuleShareRows, validReportTrafficRange, type ReportModuleShareComparison, type ReportTrafficRange } from "@/lib/report-module-shares";
@@ -29,7 +30,7 @@ export function ReportModuleShares({ range, comparisonRange, values, showShares 
   const validRanges = validReportTrafficRange(range) && validReportTrafficRange(comparisonRange);
   const rows = reportModuleShareRows(validRanges ? values : undefined);
   const observedAt = values?.observedAt && Number.isFinite(Date.parse(values.observedAt))
-    ? new Intl.DateTimeFormat("zh-CN", { timeZone: showShares ? "Asia/Shanghai" : "America/Los_Angeles", dateStyle: "short", timeStyle: "short" }).format(new Date(values.observedAt)) : null;
+    ? observationStamp(values.observedAt) : null;
   const share = (value: number | null) => value === null ? "—" : `${(value * 100).toFixed(1)}%`;
   return <section className={styles.section} aria-label="模块流量">
     <h3>{showShares ? "模块流量占比" : "模块流量"}</h3>
@@ -49,6 +50,6 @@ export function ReportModuleShares({ range, comparisonRange, values, showShares 
     </div>
     <p className={styles.note}>访客按统计区间独立去重。</p>
     {showShares ? <p className={styles.note}>占比分母为同区间全站去重访客，模块可重叠，不相加；缺可靠来源时保留空值。</p> : null}
-    {observedAt ? <p className={styles.note}>取数于 {observedAt}（{showShares ? "北京时间" : "洛杉矶时间"}）</p> : null}
+    {observedAt ? <p className={styles.note}>取数于 {observedAt}（洛杉矶时间）</p> : null}
   </section>;
 }

@@ -65,7 +65,7 @@ test("a refreshing backlink ledger keeps read navigation and filters interactive
   assert.match(html,/<fieldset disabled=""[^>]*>.*添加西语核心词.*<\/fieldset>.*aria-label="搜索目标词"/);
 });
 
-test("the scope distinguishes Google supplements by source and Beijing capture date", () => {
+test("the scope distinguishes Google supplements by source and Los Angeles capture date", () => {
   const period = "2026-12-01";
   const serp = {
     source:"google-free",period,checkedAt:"2026-12-04T18:00:00.000Z",evidenceId:"free:test",
@@ -75,7 +75,7 @@ test("the scope distinguishes Google supplements by source and Beijing capture d
     market:"US",language:"en",keyword:"ai gateway",url:"https://flatkey.ai/gateway",core:true,token:false,serp,
   }]}};
   const html = render(React.createElement(BacklinkWorkspace,{taskId:""}));
-  assert.match(html,/Google 免费补查 · 2026-12-05/);
+  assert.match(html,/Google 免费补查 · 2026-12-04/);
   assert.doesNotMatch(html,/缺完整前十回执/);
 });
 

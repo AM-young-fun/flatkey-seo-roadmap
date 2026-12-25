@@ -1,5 +1,6 @@
 "use client";
 
+import { observationDay } from "@/lib/reporting-clock";
 import { isSeoKeywordLanguage } from "@/lib/seo-keyword-scope";
 import { marketKeywordBreakthroughCount, marketKeywordPlan } from "@/lib/overview-market-keyword-plan";
 import { keywordPageRankTitle } from "@/lib/keyword-page-ranking";
@@ -64,7 +65,7 @@ export function OverviewMarketKeywordPlan({ core, measurements, rankStatus }: {
             <td><Metric value={row.volume} /></td>
             <td><span title={ranking?.source === "serp" ? keywordPageRankTitle(ranking) : undefined}>
               {serp != null && Number.isFinite(serp) && serp >= 1 ? displayRankPosition(serp) : emptyRank}</span>
-              {serp != null && observedAt && <small>{observedAt.slice(0, 10)}</small>}</td>
+              {serp != null && observedAt && <small>{observationDay(observedAt)}</small>}</td>
             <td><span title={ranking?.source === "gsc" ? keywordPageRankTitle(ranking) : undefined}>
               {average != null && Number.isFinite(average) && average >= 1 ? displayRankPosition(average) : "—"}</span>
               {metrics && <small>截至 {metrics.end}</small>}</td>

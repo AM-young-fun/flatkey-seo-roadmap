@@ -186,5 +186,7 @@ test("daily work catalog does not treat missing schedule evidence as an active t
  assert.match(absent,/清理内链.*保留文字.*复抓确认清零后执行 410/);
  assert.match(absent,/定时入口状态待核/);assert.doesNotMatch(absent,/已暂停/);
  const html=view({checkedDay:day,jobs:[{status:"verified",label:"检查"},{status:"paused",label:"暂停任务"}]});
- assert.match(html,/已暂停1项，包括暂停任务/);assert.equal(html.match(/<h3/g).length,38);
+ assert.match(html,/已暂停1项，包括暂停任务/);assert.equal(html.match(/<h3/g).length,44);
+ for(const name of ["Clarity 注册与付费路径","Ahrefs 网站指标与排名","模块流量分布","渠道营收","流量增长页分析","转化路径复查","只对 Flatkey 计算注册率","洛杉矶时间","工作日前一天"])assert.ok(html.includes(name),name);
+ assert.doesNotMatch(html,/时间均为北京时间|每天 11:00/);
 });
