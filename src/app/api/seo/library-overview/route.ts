@@ -1,3 +1,4 @@
+import {trafficDisplay} from "@/lib/traffic-display";
 import { readBatch } from "@/lib/services/seo-batch";
 import { buildSignals } from "@/lib/overview-signals";
 import { overviewSources } from "@/lib/services/overview-signals";
@@ -119,7 +120,8 @@ export async function GET(request: Request) {
       window = (overviewDisplayPeriod ?? overviewPeriod)(params.get("planWeek"));
     } catch { throw new WorkflowError("invalid_week", "请选择有效的周五日期。", 400); }
     const trafficStart = window.trafficStart ?? window.start;
-    const range = { start: shiftDay(trafficStart, -7), end: window.end < window.closed ? window.end : window.closed };
+    const trafficEnd=("trafficEnd" in window && typeof window.trafficEnd==="string")?window.trafficEnd:shiftDay(trafficStart,6);
+    const range = { start: shiftDay(trafficStart, -7), end: trafficEnd < window.closed ? trafficEnd : window.closed };
     const live = window.start === window.current;
     // Independent display-only evidence. Leave the fixed job's period, workflow
     // identities, formal comparisons and search/registration ledgers untouched.
@@ -165,7 +167,7 @@ export async function GET(request: Request) {
     if(registrations.status==="fulfilled")source.acquisitions=registrations.value;
     // The rolling range belongs only to Flatkey traffic, never the planning board or the six-site table.
     const rolling = live ? rollingTraffic(source, latestClosed) : null;
-    const observed = rolling?.range ?? (!live && window.end <= latestClosed ? {start:trafficStart,end:window.end} : null);
+    const observed = rolling?.range ?? (!live && trafficEnd <= latestClosed ? {start:trafficStart,end:trafficEnd} : null);
     const archive = workflow.status === "fulfilled" ? workflow.value.snapshot : undefined;
     const [landingPages, conversions, priorConversions] = observed ? await Promise.all([
       loadOverviewLandingPages(localPreview, observed, archive?.publications, archive?.historicalImports).catch(()=>null),
@@ -179,11 +181,16 @@ export async function GET(request: Request) {
       ...(backlinks.status === "rejected" ? ["外链建设"] : []),
       ...(evidence.status === "rejected" ? ["博客上线核对"] : []),
     ];
+    const cutoff=live?latestClosed:trafficEnd;
+    const moduleTraffic=localPreview||cutoff>latestClosed?null:await Promise.all([2,1].map(async offset=>{
+      const found=await readSignal(shiftDay(cutoff,offset),"module-traffic");
+      return found?.report.channel==="module-traffic"?trafficDisplay(found.report,live?shiftDay(cutoff,-6):trafficStart,cutoff):null;
+    })).then(rows=>rows.find(Boolean)??null).catch(()=>null);
     const feed=await signals;
     if(feed)unavailable.push(...feed.missing);
     else if(live&&!localPreview)unavailable.push("近期热门话题与搜索表现");
     return Response.json({
-      ...buildOverview(window, source), browserOverview:await latest, research:(await research)?.report ?? null, unavailable, latestClosed, rolling, landingPages, conversions,
+      ...buildOverview(window, source), moduleTraffic, browserOverview:await latest, research:(await research)?.report ?? null, unavailable, latestClosed, rolling, landingPages, conversions,
       signals:feed?buildSignals(window,archive,evidence.status==="fulfilled"?evidence.value:null,feed):null,
       priorConversions: priorConversions ? {...priorConversions,paths:[]} : null,
       published: workflow.status === "fulfilled" && window.start <= window.today ? workflow.value.published : null,

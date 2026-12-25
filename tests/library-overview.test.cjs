@@ -182,13 +182,13 @@ test("private GET enforces human access, dates, complete site data and exact dom
   assert.equal(reads, 2); // No daily query export is needed for ranked keywords.
   assert.equal(report.keywords,null);
   assert.equal(where.complete, undefined);
-  assert.deepEqual(where.date, {gte:"2025-12-19", lte:"2026-01-01"});
+  assert.deepEqual(where.date, {gte:"2025-12-18", lte:"2025-12-31"});
   assert.equal(report.metrics.organicSessions.current, 34);
   assert.equal(report.metrics.organicRegistrations.current, null);
   assert.equal(report.metrics.clicks.current, 8);
   assert.equal(report.metrics.impressions.current, 20);
   assert.equal(report.priorTraffic, null);
-  assert.deepEqual(report.landingPages.range,{start:"2025-12-26",end:"2026-01-01"});
+  assert.deepEqual(report.landingPages.range,{start:"2025-12-25",end:"2025-12-31"});
   assert.equal(report.rolling,null);
   const stats=await GET(new Request("https://example.org/api/seo/library-overview?rankEnd=2026-11-19"));
   assert.deepEqual((await stats.json()).metrics.range,{start:"2026-11-13",end:"2026-11-19"});
@@ -200,8 +200,8 @@ test("private GET enforces human access, dates, complete site data and exact dom
   assert.equal(report.editorial.ready,0);
   assert.equal(report.editorial.research,0);
   assert.equal(report.editorial.reserved,0);
-  assert.equal(report.daily[1].current.organicSessions,17);
-  assert(report.daily.slice(2).every(d => d.current.organicSessions === null && d.current.clicks === null));
+  assert.equal(report.daily[2].current.organicSessions,17);
+  assert(report.daily.slice(3).every(d => d.current.organicSessions === null && d.current.clicks === null));
 });
 
 test("an empty current week can show the preceding matched days when Thursday is missing", () => {
@@ -331,4 +331,10 @@ test("overview renders six domains, evidence gaps, monitoring-only and week navi
   assert.match(options,/2026.12.11/);
   const future=render(React.createElement(Weeks,{period:overviewPeriod("2026-12-25",now)}));
   assert.match(future,/返回当前周/);
+});
+
+test("the LA traffic period remains stable after a later close and the original plan is retained",()=>{
+  const p=overviewDisplayPeriod("2026-12-18",new Date("2027-01-03T13:00:00Z"));
+  assert.deepEqual([p.start,p.end,p.trafficStart,p.trafficEnd],["2026-12-18","2026-12-24","2026-12-17","2026-12-23"]);
+  assert.equal(buildOverview(p,source()).daily.length,7);
 });

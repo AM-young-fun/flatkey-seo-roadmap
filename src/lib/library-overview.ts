@@ -22,7 +22,7 @@ export function overviewPeriod(week?: string | null, now = new Date()) {
   const trafficStart = start < current && closed < end ? shiftDay(start, -1) : start;
   return { start, end, trafficStart, current, today, laToday: shiftDay(closed, 1), closed };
 }
-export type OverviewPeriod = ReturnType<typeof overviewPeriod>;
+export type OverviewPeriod = ReturnType<typeof overviewPeriod> & {trafficEnd?:string};
 
 /**
  * A previously closed planning week must use the latest closed LA source day
@@ -34,7 +34,7 @@ export function overviewDisplayPeriod(week?: string | null, now = new Date()) {
   if (period.start >= period.current) return period;
   const latestClosed = latestClosedLa7DayRange(now).end;
   const closed = latestClosed < period.end ? latestClosed : period.end;
-  return closed > period.closed ? { ...period, closed } : period;
+  return { ...period, trafficStart:shiftDay(period.start,-1), trafficEnd:shiftDay(period.end,-1), closed:closed < period.end ? closed : shiftDay(period.end,-1) };
 }
 export type DailyMetrics = {
   organicSessions: number | null; totalSessions: number | null;
@@ -229,8 +229,9 @@ function siteTotals(window: OverviewPeriod, source: Evidence, selected: ReturnTy
 }
 
 export function buildOverview(window: OverviewPeriod, source: Evidence) {
-  const selected = traffic(window, source);
-  const available = days({ ...window, start: window.trafficStart ?? window.start }).filter(d => d <= window.closed);
+  const scope = {...window,end:window.trafficEnd??window.end};
+  const selected = traffic(scope, source);
+  const available = days({ ...scope, start: window.trafficStart ?? window.start }).filter(d => d <= window.closed);
   let priorTraffic = null;
   // Never substitute one archive week for another. In an empty current
   // week only, show a separately dated comparison from the previous week.
@@ -253,10 +254,11 @@ export function buildOverview(window: OverviewPeriod, source: Evidence) {
       }
     }
   }
-  return { window, ...selected, site:siteTotals(window,source,selected), priorTraffic, keywords: source.keywords ? queryChanges(source, available) : null };
+  return { window, ...selected, site:siteTotals(scope,source,selected), priorTraffic, keywords: source.keywords ? queryChanges(source, available) : null };
 }
 
 export type OverviewReport = ReturnType<typeof buildOverview> & {
+  moduleTraffic?: import("./traffic-display").TrafficDisplay;
   rolling?: ReturnType<typeof rollingTraffic>;
   latestClosed?: string;
   browserOverview?: import("./seo-signals").BrowserOverviewView | null;
