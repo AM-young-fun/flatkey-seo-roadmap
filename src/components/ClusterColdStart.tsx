@@ -1,3 +1,4 @@
+import { cadenceInLA, observationStamp, slotStamp } from "@/lib/reporting-clock";
 import type { ClusterWeek } from "@/lib/cluster-week";
 import s from "./ClusterColdStart.module.css";
 
@@ -17,9 +18,9 @@ export function ClusterColdStart({review}:{review:ClusterWeek["channelReview"]})
   return <section className={s.review} aria-labelledby="cold-start-title">
     <div className={s.heading}>
       <h3 id="cold-start-title">集群站点免费冷启动</h3>
-      {review && <small>{review.mode==="daily"?"每日核查":"手动核查"} · {review.day} · 北京时间</small>}
+      {review && <small>{review.mode==="daily"?"每日核查":"手动核查"} · {observationStamp(review.checkedAt)} · 洛杉矶时间</small>}
     </div>
-    <p>每天 11:00 核对 Flatkey 渠道清单，含周末和节假日。仅筛选免费渠道，不添加链接或徽章，不交换资源，不自动投稿。</p>
+    <p>{cadenceInLA("每天 11:00",review?.nextDay)}（洛杉矶时间）核对 Flatkey 渠道清单，含周末和节假日。仅筛选免费渠道，不添加链接或徽章，不交换资源，不自动投稿。</p>
     {!review?<p className={s.warning}>本周暂无可核实的冷启动记录。</p>:<>
       {review.status==="partial" && <p className={s.warning}>部分来源缺失，以下仅统计已读取的渠道。</p>}
       {review.stale && <p className={s.warning}>以下为较早的核查结果，待更新。</p>}
@@ -38,7 +39,7 @@ export function ClusterColdStart({review}:{review:ClusterWeek["channelReview"]})
         </table>
       </details>)}
       <p>展开站点可查看核查依据。已有条目按目录记录统计，搜索引擎是否收录需另行核实。
-        {!review.stale && <> 下次例行核查为 {review.nextDay} 11:00。</>}</p>
+        {!review.stale && <> 下次例行核查为 {slotStamp(review.nextDay,"11:00")}（洛杉矶时间）。</>}</p>
     </>}
   </section>;
 }

@@ -1,4 +1,5 @@
 "use client";
+import { observationDay, observationStamp } from "@/lib/reporting-clock";
 import { category, managed, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
 import { currentPublication, pendingNewPage, samePage, userCancelled } from "@/lib/flatkey-target";
 import { editorialLabels as copy } from "@/lib/editorial-labels";
@@ -31,7 +32,7 @@ import { backlinkTaskHref, workTaskHref } from "@/lib/seo-workspace-routes";
 import { contentWorkTaskTypes, editorialTaskType, workTaskStatus, workTaskStatusOptions as taskStatusOptions, workTaskTypes, type WorkflowWorkPage } from "@/lib/seo-workflow-list";
 import { UiSelect } from "./UiSelect";
 import { useSeoCountry } from "./useSeoCountry";
-import { numberText, shanghaiStamp, useSeoRead } from "./useSeoAnalytics";
+import { numberText, useSeoRead } from "./useSeoAnalytics";
 import workspace from "./SeoWorkspace.module.css";
 import styles from "./SeoWorkWorkspace.module.css";
 import { SeoAnchor } from "@/components/SeoAnchor";
@@ -70,7 +71,7 @@ function TaskLinkIndicator() {
   </span>;
 }
 const siteName = (domain: string) => sites.find(site => site.value === domain)?.label ?? domain;
-const displayTime = (value: string | null | undefined) => value ? `${shanghaiStamp(value)} 北京时间` : "待记录";
+const displayTime = (value: string | null | undefined) => value ? (value.length===10 ? observationDay(value) : `${observationStamp(value)} 洛杉矶时间`) : "待记录";
 const shiftDay = (day: string, offset: number) => new Date(Date.parse(day + "T00:00:00Z") + offset * 86_400_000).toISOString().slice(0, 10);
 const currentMonday = () => { const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date()); return shiftDay(today, -((new Date(today + "T00:00:00Z").getUTCDay() + 6) % 7)); };
 const pageHref = (url: string) => "/pages?" + new URLSearchParams({ pageUrl: url });
@@ -99,7 +100,7 @@ function WorkBoardPlan({ range, plan }: WorkflowWorkBoardPlan) {
     catchUpByDate.set(originalDate, (catchUpByDate.get(originalDate) ?? 0) + 1);
   }
   return <aside className={styles.planSummary} aria-label="业务周正式排期">
-    <p><strong>{range.start} — {range.end}</strong> · 北京时间</p>
+    <p><strong>{range.start} — {range.end}</strong> · 项目周</p>
     {plan ? <>
       <p>正式排期 v{plan.version} · 已排 {plan.taskIds.length} 项{deliveryGaps > 0 && <> · {deliveryGaps} 项交付缺口</>}</p>
       {catchUpByDate.size > 0 && <ul aria-label="历史空位补做">{[...catchUpByDate].sort(([a], [b]) => a.localeCompare(b))
@@ -222,7 +223,7 @@ function UncensoredAdmission({ onSaved }: { onSaved: () => void }) {
         onChange={event => { setInput(event.target.value); setCandidate(null); }} /></label>
       <button type="submit" className={styles.secondary} disabled={action.pending}>核对候选</button>
       {candidate ? <div>
-        <p>{candidate.title} · {candidate.keyword} · {candidate.country} / {candidate.language} · {displayTime(candidate.dueAt)}（北京时间）</p>
+        <p>{candidate.title} · {candidate.keyword} · {candidate.country} / {candidate.language} · {displayTime(candidate.dueAt)}</p>
         <p>仅追加到原正式计划的 Uncensored 独立额度。</p>
         <FeedbackButton type="button" className={styles.primary} onClick={() => void admit()}
           pending={action.pending} pendingLabel="正在排期…">确认独立排期</FeedbackButton>
@@ -327,7 +328,7 @@ function HistoricalDeliveries({ archive, country, language, business }: { archiv
   const pages = archive.publications.filter(page => (country === "all" || page.country === country) && (language === "all" || page.language === language) && (business === "all" || archive.sourceTasks.find(task => task.id === page.sourceTaskId)?.business === business));
   const live = pages.filter(page => page.verificationState === "live_verified").length;
   return <details className={styles.record}>
-    <summary><span><strong>历史交付与证据 · {archive.sourceSnapshotAt.slice(0, 10)}</strong><small>{siteName(archive.siteDomain)} · {pages.filter(page => page.kind === "source_blog").length} 篇源文 / {pages.filter(page => page.kind === "translation").length} 篇翻译 · 只读归档</small></span><span className={styles.badge}>历史补录</span></summary>
+    <summary><span><strong>历史交付与证据 · {observationDay(archive.sourceSnapshotAt)}</strong><small>{siteName(archive.siteDomain)} · {pages.filter(page => page.kind === "source_blog").length} 篇源文 / {pages.filter(page => page.kind === "translation").length} 篇翻译 · 只读归档</small></span><span className={styles.badge}>历史补录</span></summary>
     <div className={styles.detail}>
       <p>{archive.notes}</p><p>当前筛选：明确线上核验 {live} 页 · 归档证据核验 {pages.filter(page => page.verificationState === "artifact_verified").length} 页 · 仅有发布记录 {pages.filter(page => page.verificationState === "published_unverified").length} 页 · 未取得首次验收时间 {pages.filter(page => !page.firstVerifiedAt).length} 页。</p>
       <p className={styles.muted}>归档不生成新的执行或发布授权；未核实的国家和关键词保持为空，也不计入上方本周验收交付数。</p>
@@ -390,7 +391,7 @@ function IssueTaskForm({ issue, weekStart, existingTask, onSaved }: { issue: Wor
     <p className={styles.muted}>保留原问题 {issue.id}（版本 {issue.version}）。此任务不强填国家、语言或关键词；创建后仍需实际执行与恢复验收。</p>
     {savedTask ? <p>已保存任务：<Link href={workTaskHref(savedTask)}>{savedTask.title}</Link></p> : <div className={styles.formGrid}>
       <label>负责人<input required value={owner} maxLength={200} disabled={busy || Boolean(attempt.current)} onChange={event => setOwner(event.target.value)} /></label>
-      <label>计划交付日（北京时间 16:00）<input type="date" required min={weekStart} max={shiftDay(weekStart, 6)} value={due} disabled={busy || Boolean(attempt.current)} onChange={event => setDue(event.target.value)} /></label>
+      <label>计划交付日（按项目日选择）<input type="date" required min={weekStart} max={shiftDay(weekStart, 6)} value={due} disabled={busy || Boolean(attempt.current)} onChange={event => setDue(event.target.value)} /></label>
       <label>业务线<UiSelect aria-label="问题任务业务线" value={business} onChange={setBusiness} disabled={busy || Boolean(attempt.current)} options={["API", "GPU", "CLUSTER"].map(value => ({ value, label: value === "CLUSTER" ? "集群" : value }))} /></label>
       <label className={styles.spanAll}>执行步骤<textarea required maxLength={3000} rows={3} value={nextAction} disabled={busy || Boolean(attempt.current)} onChange={event => setNextAction(event.target.value)} /></label>
     </div>}
@@ -560,7 +561,7 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false, framed = fa
     {isTaskList && !embedded ? <UncensoredAdmission onSaved={result.retry} /> : null}
     {isTaskList ? <section className={styles.listPanel} aria-labelledby="work-list-title">
       <div className={styles.sectionHeading}><h2 id="work-list-title">任务列表</h2>{pagination ? <span className={styles.count}>{pagination.total} 项</span> : null}</div>
-      <p className={styles.muted}>任务排期、日期筛选与执行时间均按北京时间（UTC+8），工作周为周五至周四。{!datePending && time.preset === "week" && time.range ? `本周 ${time.range.start} — ${time.range.end}，另含此前未完成的延期任务。` : ""}</p>
+      <p className={styles.muted}>执行时刻为洛杉矶时间。日期筛选按原排期，项目周为周五至周四。{!datePending && time.preset === "week" && time.range ? `本周 ${time.range.start} — ${time.range.end}，另含此前未完成的延期任务。` : ""}</p>
       <div role="group" aria-label="快速筛选跟进任务" className={styles.loopFilters}>
         {loopFilters.map(({ value, label }) => <button type="button" key={value} aria-pressed={taskType === value} aria-controls="work-list-results"
           onClick={() => filter("taskType", taskType === value ? "all" : value)}>{label}</button>)}
@@ -587,7 +588,7 @@ export function SeoWorkWorkspace({ view = "tasks", embedded = false, framed = fa
           </Link>;
           return <Link className={styles.taskLink} href={workTaskHref(task, taskFilters)} id={`task-${task.id}`} key={task.id} prefetch={false}>
             <span><strong>{task.title}</strong><small className={styles.taskContext}><span className={styles.siteTag} title={task.siteDomain}>{siteName(task.siteDomain)}</span><EditorialTaskTag task={task} />{task.loopGroup ? <span className={styles.loopPath}>{task.pageUrl?.replace("https://flatkey.ai", "") || "待核实原地址"}</span> : <span>{task.keyword ?? "不适用关键词"} · {task.country ? markets[task.country] : "全站"} · {task.language ?? "不限语言"}</span>}</small>{rollbackPending ? <small>下一步：撤销未通过审核的发布</small> : rowStatus === "failed" || delayed && task.nextAction ? <small className={styles.taskDiagnostic}>{task.failureReason} {task.nextAction ? `下一步：${task.nextAction}` : ""}</small> : null}</span>
-            <span className={styles.taskMeta}>{delayBadge}<TaskStatus status={rowStatus} /><small>{delayed ? "原计划 " : ""}{displayTime(task.dueAt)} · {task.owner}</small>{delayed && shownList.catchUpDate ? <small>补齐跟进 {shownList.catchUpDate} 北京时间</small> : null}</span>
+            <span className={styles.taskMeta}>{delayBadge}<TaskStatus status={rowStatus} /><small>{delayed ? "原计划 " : ""}{displayTime(task.dueAt)} · {task.owner}</small>{delayed && shownList.catchUpDate ? <small>补齐跟进 {shownList.catchUpDate} 项目日</small> : null}</span>
             <TaskLinkIndicator />
           </Link>;
         })}</div> : <p className={styles.empty}>当前筛选范围没有已登记任务。</p>}

@@ -6,6 +6,7 @@ import { DAILY_SEO_PAGE_GROUPS, type DailySeoPageGroupsHistory } from "./daily-s
 import { bestMonthlyOptimizations, type recentPublishedPages } from "./seo-digest-recent-pages";
 import { summarizeReportTechnical } from "./seo-report-technical-summary";
 import { seoToday, weeklyReportRange } from "./seo-date-range";
+import { observationStamp } from "./reporting-clock";
 import { SEO_REPORT_LA_SWITCH_DATE, reportDay, reportDayStart, reportStamp, reportTime } from "./seo-report-time.cjs";
 import type { AccountRegistrationSummary } from "./seo-account-registrations";
 import { flatkeyRegistrationCount, type BusinessAnalytics } from "./seo-business-analytics";
@@ -415,6 +416,14 @@ function dailyTechnicalLines(qa: DigestInput["technicalQa"]) {
   return lines;
 }
 
+// Display the original inclusive/exclusive execution instants, independently
+// from the acquisition day. The report identity and deadline use their stored keys.
+function executionLabel(window: ReturnType<typeof digestWindow>) {
+  const from = observationStamp(window.executionStart ?? window.workStart);
+  const to = observationStamp(window.executionEnd ?? window.workEnd);
+  return `${from} — ${to}（洛杉矶时间，不含结束时刻）`;
+}
+
 function detailedNotification(title: string, input: DigestInput, window: ReturnType<typeof digestWindow>, now: Date, {
   pagePerformance, completed, optimizations, registrations, focus,
 }: {
@@ -470,7 +479,7 @@ function detailedNotification(title: string, input: DigestInput, window: ReturnT
   if (weekly && input.growthSnapshot) {
     const growth = input.growthSnapshot;
     const lines = [`**${title}**`, "", `本周自然搜索会话 ${sessions.label}；首次自然搜索获客去重注册 ${headlineRegistration}。`,
-      `统计周期：洛杉矶时间 ${dateLabel}；对比周期 ${previousLabel}。整理取数 ${new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short" }).format(now)}（北京时间；实际来源采集时点见回执）。周报供审核，批准确切版本后发送。`,
+      `统计周期：洛杉矶时间 ${dateLabel}；对比周期 ${previousLabel}。整理取数 ${reportStamp(now)}（洛杉矶时间，来源采集时间见回执）。周报供审核，批准确切版本后发送。`,
       "", "**一、业务与搜索表现**", ...growthReportLines(growth).slice(0, 2), ...growthCohortFactLines(growth),
       `Google 点击 ${clicks.label}；曝光 ${impressions.label}；CTR ${previousCtr === null ? "待更新" : formatCtr(previousCtr)} → ${currentCtr === null ? "待更新" : formatCtr(currentCtr)}。`,
       `SEO 注册 ${cardComparison(registrations.previous, registrations.current, registrationCanCompare)}（整段首次自然搜索获客去重）。`,
@@ -522,7 +531,7 @@ function detailedNotification(title: string, input: DigestInput, window: ReturnT
         : `季度已冻结 ${g.baselineCount} 个原词；排名来源待更新，目标为前100覆盖60%、其中前50占80%。`
       : "季度目标或排名来源待核实，暂不计算本季覆盖率。";
     const lines = [`**${title}**`, "", `今日结论：自然搜索会话 ${sessions.label}；首次自然搜索获客去重注册 ${headlineRegistration}。`,
-      `统计日：${dateLabel}（America/Los_Angeles）；对比${previousLabel}。工作交付：${input.date}（北京时间）。整理取数 ${new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short" }).format(now)}（北京时间）。`,
+      `统计日：${dateLabel}（America/Los_Angeles）；对比${previousLabel}。工作交付：${executionLabel(window)}。整理取数 ${reportStamp(now)}（洛杉矶时间）。`,
       "", "**1. 全站自然搜索**",
       `GA4自然搜索会话 ${sessions.label}；首次自然搜索新用户 ${cardComparison(previousAcquisition?.newUsers ?? null, acquisition)}；首次自然搜索获客去重注册 ${headlineRegistration}。`,
       `Google点击 ${clicks.label}；曝光 ${impressions.label}；CTR ${previousCtr === null ? "—" : formatCtr(previousCtr)} → ${currentCtr === null ? "—" : formatCtr(currentCtr)}。`,
@@ -574,7 +583,7 @@ function detailedNotification(title: string, input: DigestInput, window: ReturnT
     ...(pageSummary ? [`重点页面 ${pagePath(pageSummary.url)} · Google 点击 ${cardComparison(pageSummary.previous, pageSummary.value, pageCanCompare)}`] : []),
     `**统计期** ${dateLabel}（洛杉矶）｜对比 ${previousLabel}`,
     weekly ? "**数据说明** 使用各来源最近已结束日的有效数据；GA4 最新数据可能继续更新，实际覆盖日期见各项。" : "**数据说明** 仅统计所选当日；缺项待补，不用其他日期替代。GA4 最新数据可能继续更新。",
-    `**生成** ${window.workTimezone === "America/Los_Angeles" ? reportStamp(now) + "（洛杉矶时间）" : new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short" }).format(now) + "（北京时间）"}`,
+    `**生成** ${reportStamp(now)}（洛杉矶时间）`,
     ...(weekly && window.workTimezone === "America/Los_Angeles" ? ["**审核** 周报草稿，待用户审核；各来源实际覆盖日期见下方"] : []),
     "", `**1. ${weekly ? "业务结果与搜索表现" : "全站自然搜索"}**`];
   if (!weekly) {
@@ -874,14 +883,8 @@ export function buildSeoDigest(input: DigestInput) {
     ? `Flatkey SEO 周报｜${window.trafficStart}—${window.trafficEnd}`
     : `Flatkey SEO 日报｜${businessDate ?? window.trafficEnd}`;
   const losAngelesWeek = window.kind === "weekly" && window.workTimezone === "America/Los_Angeles";
-  const workPeriodLabel = window.executionStart
-    ? window.kind === "daily" ? `${window.executionStart.slice(0, 10)}（北京时间，当天00:00—24:00）`
-      : `${window.executionStart.slice(0, 10)} — ${shift(window.executionEnd.slice(0, 10), -1)}（北京时间，周五至周四）`
-    : window.workTimezone === "America/Los_Angeles"
-    ? `${window.trafficStart} 00:00 — ${shift(window.trafficEnd, 1)} 00:00（洛杉矶时间，结束时刻不含）`
-    : `${window.workStart.slice(0, 16).replace("T", " ")} — ${window.workEnd.slice(0, 16).replace("T", " ")}（北京时间，结束时刻不含）`;
-  const lines = [title, "", `工作统计：${workPeriodLabel}；确认截止 ${window.workTimezone === "America/Los_Angeles" ? reportStamp(now) + "（洛杉矶时间）" : now.toISOString()}。`, "",
-    ...(losAngelesWeek ? [`周报草稿 · 待用户审核；${window.trafficEnd === "2026-11-18" ? "北京时间周四16:30" : "洛杉矶时间周四00:30"}开始整理，日期结束不代表来源数据已齐全。`, ""] : []),
+  const lines = [title, "", `工作统计：${executionLabel(window)}；确认截止 ${reportStamp(now)}（洛杉矶时间）。`, "",
+    ...(losAngelesWeek ? [`周报草稿 · 待用户审核；洛杉矶时间 ${observationStamp(window.readyAfter)} 开始整理，日期结束不代表来源数据已齐全。`, ""] : []),
     `${review ? `待审核 ${review.tasks} 项（${review.tickets} 张审批单，${review.pages.length} 个页面版本） · 待补材料 ${review.materialCount} 项` : "待审核 待更新 · 待补材料 待更新"} · ${link("SEO 平台审批", approvalsUrl)}`, "",
     ...(review?.draftTickets ? [`另有未提交草稿 ${review.draftTickets} 张，关联 ${review.draftTasks} 项任务 / ${review.draftPages} 个页面版本，其中 ${review.draftMaterialCount} 项任务待补材料；不计入已提交待审。`, ""] : []),
     `新增博客页面 ${amount(blogs.total, input.publicationCoverage, "页", input.deliveryStates?.blogs)}（源文 ${originals.length} 篇、译文 ${translations.length} 页、旧文补译 ${backfills.length} 页）${input.publicationCoverage !== "verified" ? "（仅已核实回执，台账覆盖不全）" : ""}。`,

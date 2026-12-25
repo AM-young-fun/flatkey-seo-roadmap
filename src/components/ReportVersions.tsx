@@ -1,5 +1,6 @@
 "use client";
 
+import { observationStamp } from "@/lib/reporting-clock";
 import { useEffect, useRef, useState } from "react";
 import type { DateRange } from "@/lib/seo-date-range";
 type Version = {
@@ -53,13 +54,13 @@ export function ReportVersions({ range, comparison }: { range: DateRange; compar
     {selected ? <div className="seoNotice">
       <strong>{selected.periodStart.slice(0, 10)} — {selected.periodEnd.slice(0, 10)}</strong><p>{selected.payload?.summary}</p>
       {selected.payload?.comparisonRange ? <p>对比区间：{selected.payload.comparisonRange.start} — {selected.payload.comparisonRange.end}</p> : null}
-      <span>生成时间 {new Date(selected.createdAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })} 北京时间</span>
+      <span>生成时间 {observationStamp(selected.createdAt)} 洛杉矶时间</span>
       <button className="ui-button" onClick={download}>下载已保存版本</button>
       <button className="ui-button" disabled={busy} onClick={() => {
         request.current = null;
         void save({ start: selected.periodStart.slice(0, 10), end: selected.periodEnd.slice(0, 10) }, selected.payload?.comparisonRange ?? null);
       }}>另存修订版</button>
     </div> : null}
-    <ul>{versions.map(version => <li key={version.id}><button className="ui-button" onClick={() => open(version.id)}>{version.periodStart.slice(0, 10)} — {version.periodEnd.slice(0, 10)} · {new Date(version.createdAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}</button></li>)}</ul>
+    <ul>{versions.map(version => <li key={version.id}><button className="ui-button" onClick={() => open(version.id)}>{version.periodStart.slice(0, 10)} — {version.periodEnd.slice(0, 10)} · {observationStamp(version.createdAt)}</button></li>)}</ul>
   </section>;
 }

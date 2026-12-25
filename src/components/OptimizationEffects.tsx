@@ -1,5 +1,6 @@
 "use client";
 
+import { observationStamp } from "@/lib/reporting-clock";
 import { PageLoading } from "./PageLoading";
 import { FeedbackButton } from "./FeedbackButton";
 import Link from "@/components/AppLink";
@@ -16,7 +17,7 @@ import type { SeoCountry } from "@/lib/seo";
 import { UiSelect } from "./UiSelect";
 import { SeoListDateControl, listDateParamKeys, useSeoListDateRange } from "./SeoDateControl";
 import { useSeoCountry } from "./useSeoCountry";
-import { analyticsUrl, numberText, shanghaiStamp, useSeoRead } from "./useSeoAnalytics";
+import { analyticsUrl, numberText, useSeoRead } from "./useSeoAnalytics";
 import styles from "./SeoWorkWorkspace.module.css";
 import effects from "./OptimizationEffects.module.css";
 import { SeoAnchor } from "@/components/SeoAnchor";
@@ -57,7 +58,7 @@ function updateOptimizationParams(changes: Record<string, string | null>, replac
   if (replace) history.replaceState(null, "", url);
   else history.pushState(null, "", url);
 }
-const dateLabel = (date: string) => date.length === 10 ? date : shanghaiStamp(date);
+const dateLabel = (date: string) => date.length === 10 ? date : observationStamp(date);
 const isGaMetric = (metric: Metric): metric is "sessions" | "registrations" => metric === "sessions" || metric === "registrations";
 
 function OptimizationTrend({ series, gaDays, launchDay }: { series: OptimizationEffect["series"]; gaDays: GaDay[]; launchDay: string }) {
@@ -207,7 +208,7 @@ function EffectList({ rows, country, params }: {
             <small>{ranking.source === "serp" ? "SERP" : "GSC"}</small></div>
             : <span className={effects.dim}>{word ? "暂无数据" : "—"}</span>}
         </td>
-        <td className={effects.date} data-label="优化时间">{date ? <time dateTime={version.date!} title="北京时间">{date}{time && <small>{time}</small>}</time> : "待核实"}</td>
+        <td className={effects.date} data-label="优化时间">{date ? <time dateTime={version.date!} title={time?"洛杉矶时间":"来源日期"}>{date}{time && <small>{time}</small>}</time> : "待核实"}</td>
         <td className={effects.action}><Link className={effects.open} href={href} prefetch={false} aria-label={"查看详情 · " + page.title}>查看详情<ChevronRight size={15} aria-hidden /></Link></td>
       </tr>;
     })}</tbody>

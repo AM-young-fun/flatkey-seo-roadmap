@@ -1,5 +1,6 @@
 "use client";
 
+import { observationStamp } from "@/lib/reporting-clock";
 import workspace from "./SeoWorkspace.module.css";
 import { useEffect, useMemo, useState, type Key } from "react";
 import { Table, Tooltip, Select, Tag } from "antd";
@@ -31,7 +32,7 @@ import { SeoAnchor } from "@/components/SeoAnchor";
 
 const number = (value: number | null | undefined) => value == null ? "—" : value.toLocaleString("zh-CN");
 const position = (value: number | null) => value == null ? "—" : Number(value.toFixed(2)).toString();
-const localDate = (value: string | null | undefined) => value ? new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "来源日期未提供";
+const localDate = (value: string | null | undefined) => value ? observationStamp(value) : "来源日期未提供";
 const siteName = (member: DashboardKeyword) => member.siteName ?? member.siteDomain ?? "Flatkey";
 const rankFor = (member: DashboardKeyword, region: SearchRegionCode) => member.latestRanks[region]?.source === "dataforseo_serp" ? member.latestRanks[region] : null;
 function rankMovement(rank: RankSummary | null) {
@@ -47,7 +48,7 @@ function ObservedPages({ pages, compact = false }: { pages: DetailPage[]; compac
   const visible = compact ? pages.slice(0, 1) : pages;
   return <div className="rankingPageList">{visible.map(page => <div className="rankingPageRecord" key={`${page.memberId}:${page.region}:${page.url}`}>
     <SeoAnchor className="observedUrl" href={page.url} title={page.url} target="_blank" rel="noreferrer">{page.url.replace(/^https?:\/\//, "")}</SeoAnchor>
-    <strong>{REGIONS[page.region].label} · {page.siteName} · #{position(page.rank)}</strong><small>排名采集：{localDate(page.checkedAt)}</small>
+    <strong>{REGIONS[page.region].label} · {page.siteName} · #{position(page.rank)}</strong><small>排名采集：{localDate(page.checkedAt)}（洛杉矶时间）</small>
   </div>)}{compact && pages.length > 1 ? <details className="simpleExplanation" style={{ margin: 0 }}><summary>其余 {pages.length - 1} 条页面排名</summary><ObservedPages pages={pages.slice(1)} /></details> : null}</div>;
 }
 function coverage(rank: RankSummary) {
@@ -87,7 +88,7 @@ function KeywordExpandedMember({member,audit,urls,pageLabel,pageColor,hold}:{mem
   return <section className="keywordExpandedMember" aria-label={`${member.text}各国详情`}>
     <div className="keywordExpandedHeading"><strong>{siteName(member)}</strong><Tag color={pageColor}>{pageLabel}</Tag>{advice?<Tooltip title={advice}><button type="button" className="keywordAdvice" aria-label="页面建议"><Info size={14}/><span>页面建议</span></button></Tooltip>:null}</div>
     <div className="keywordExpandedTargets"><span>关联页面</span><div>{urls.length?<TargetPages urls={[...new Set(urls)]}/>:<span className="muted">—</span>}</div>{hold?<Tooltip title={hold}><span className="keywordMonitoringNote">暂不监控</span></Tooltip>:null}</div>
-    <div className="keywordCountryTableWrap"><table className="keywordCountryTable"><thead><tr><th>国家</th><th>实际排名</th><th>月搜索量</th><th>实际排名页面</th><th>排名采集时间</th></tr></thead><tbody>{regions.map(region=>{
+    <div className="keywordCountryTableWrap"><table className="keywordCountryTable"><thead><tr><th>国家</th><th>实际排名</th><th>月搜索量</th><th>实际排名页面</th><th>排名采集时间（洛杉矶）</th></tr></thead><tbody>{regions.map(region=>{
       const rank=rankFor(member,region),tag=keywordRankingResultTag(rank),valid=validKeywordDetailRank(rank);
       const pages=valid?keywordRankingPages(rank,keywordEvidence(member,region),member.siteDomain??"flatkey.ai"):[];
       return <tr key={region}><th><span className="keywordCountryFlag">{{US:"🇺🇸",JP:"🇯🇵",ES:"🇪🇸",BR:"🇧🇷"}[region]}</span>{REGIONS[region].label}</th><td><Tooltip title={tag.tooltip}><span className={`keywordCountryRank ${valid?"isRanked":""}`}>{valid?`#${rank.rank}`:tag.key==="UNRANKED"?"100之外":"—"}</span></Tooltip></td><td>{number(member.marketVolumes[region])}</td><td>{pages.length?<><SeoAnchor className="keywordCountryUrl" href={pages[0].url} title={pages[0].url} target="_blank" rel="noreferrer">{pages[0].url.replace(/^https?:\/\//,"")}</SeoAnchor>{pages.length>1?<details className="keywordMorePages"><summary>另 {pages.length-1} 个页面</summary>{pages.slice(1).map(page=><div key={page.url}><span>#{page.rank}</span><SeoAnchor href={page.url} target="_blank" rel="noreferrer">{page.url.replace(/^https?:\/\//,"")}</SeoAnchor></div>)}</details>:null}</>:<span className="muted">—</span>}</td><td className="keywordCountryTime">{rank?.checkedAt?localDate(rank.checkedAt):"—"}</td></tr>;
@@ -180,7 +181,7 @@ export function KeywordDetails({ embedded = false, initiallyOptimized = false, i
       const pages = [...new Map(group.members.flatMap(member => optimizedPagesForKeyword(member, optimizedPages)).map(page => [page.id, page])).values()];
       return pages.length ? <div className="evidenceSummary">{pages.map(page => <div key={page.id} title={page.optimizationNote ?? undefined}>
         {pages.length > 1 ? <SeoAnchor className="observedUrl" href={page.url} target="_blank" rel="noreferrer">{page.url.replace(/^https?:\/\//, "")}</SeoAnchor> : null}
-        {page.optimizedAt ? <time dateTime={page.optimizedAt}>{/^\d{4}-\d{2}-\d{2}$/.test(page.optimizedAt) ? `${page.optimizedAt}（日期）` : `${localDate(page.optimizedAt)}（北京时间）`}</time> : <span className="muted">来源未记录优化时间</span>}
+        {page.optimizedAt ? <time dateTime={page.optimizedAt}>{/^\d{4}-\d{2}-\d{2}$/.test(page.optimizedAt) ? `${page.optimizedAt}（日期）` : `${localDate(page.optimizedAt)}（洛杉矶时间）`}</time> : <span className="muted">来源未记录优化时间</span>}
       </div>)}</div> : <span className="muted">—</span>;
     } },
     { title: detailedTable ? "四国实际名次" : "四国最佳排名", key: "rank", width: 235, render: (_, group) => {
@@ -190,7 +191,7 @@ export function KeywordDetails({ embedded = false, initiallyOptimized = false, i
           const missing = missingAttemptFor(value), validEvidence = validKeywordDetailRank(value.rank) || value.rank?.rankStatus === "outside_top100";
           return <div className="evidenceSummary" key={value.region}>
             <small>{REGIONS[value.region].label}：{validKeywordDetailRank(value.rank) ? `#${value.rank.rank}${group.members.length > 1 ? ` · ${siteName(value.member)}` : ""}` : tagFor(group, value.region).label}</small>
-            {validEvidence && value.rank?.checkedAt ? <small>有效采集：{localDate(value.rank.checkedAt)}</small> : null}
+            {validEvidence && value.rank?.checkedAt ? <small>有效采集：{localDate(value.rank.checkedAt)}（洛杉矶时间）</small> : null}
             {missing ? <small>本次未取得有效名次{validEvidence ? "，保留历史排名" : ""} · {localDate(missing.checkedAt)}</small> : null}
           </div>;
         }) : best?.rank?.checkedAt ? <small>{localDate(best.rank.checkedAt)}</small> : null}

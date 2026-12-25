@@ -1,5 +1,6 @@
 "use client";
 
+import { observationStamp } from "@/lib/reporting-clock";
 import { useState } from "react";
 import { Select, Table, Tag } from "antd";
 import type { ColumnsType } from "antd/es/table";
@@ -36,6 +37,6 @@ export function KeywordContentPlans({ items, loading }: { items: KeywordOkrItem[
     <div className="contentPlanSummary" role="status"><span>共 <strong>{plans.length}</strong> 个词</span><span>已关联 <strong>{count("LINK")}</strong></span><span>待优化（已有页面）<strong>{count("EXPAND")}</strong></span><span>待建设（无合适页面）<strong>{count("BUILD")}</strong></span></div>
     <div className="detailToolbar"><div className="detailFilters"><label className="originSelectField"><span>处理方式</span><Select aria-label="内容处理方式" value={action} onChange={setAction} options={[{ value: "ALL", label: "全部处理方式" }, ...Object.entries(CONTENT_ACTION_LABELS).map(([value, label]) => ({ value, label }))]} /></label><label className="originSelectField"><span>原问题</span><Select aria-label="原页面问题" value={original} onChange={setOriginal} options={[{ value: "ALL", label: "全部原问题" }, { value: "CONTENT_GAP", label: "原待优化（已有页面）" }, { value: "MISMATCH", label: "原页面错配" }]} /></label></div><label className="searchField"><input aria-label="搜索优化关键词或内容要求" placeholder="搜索关键词、页面或内容要求…" value={search} onChange={event => setSearch(event.target.value)} /></label></div>
     <p className="chartNote">当前显示 {rows.length} 个词。已关联仅表示页面覆盖核验通过；排名以独立的DataForSEO SERP实测为准。</p>
-    <div className="tablePanel"><Table className="contentPlanTable" columns={columns} dataSource={rows} rowKey="id" loading={loading} scroll={{ x: 1590 }} pagination={{ defaultPageSize: 20, showSizeChanger: true, showTotal: total => `共 ${total} 个词` }} expandable={{ expandedRowRender: item => <div className="keywordEvidenceDetails"><p><strong>复核结论：</strong>{item.latestPageAuditReason}</p>{item.workPlan.previousPageUrl ? <p>原关联页面：<SeoAnchor href={item.workPlan.previousPageUrl} target="_blank" rel="noreferrer">{item.workPlan.previousPageUrl}</SeoAnchor></p> : null}<p>核验于：{item.latestPageAuditCheckedAt ? new Date(item.latestPageAuditCheckedAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "未记录"}</p></div> }} /></div>
+    <div className="tablePanel"><Table className="contentPlanTable" columns={columns} dataSource={rows} rowKey="id" loading={loading} scroll={{ x: 1590 }} pagination={{ defaultPageSize: 20, showSizeChanger: true, showTotal: total => `共 ${total} 个词` }} expandable={{ expandedRowRender: item => <div className="keywordEvidenceDetails"><p><strong>复核结论：</strong>{item.latestPageAuditReason}</p>{item.workPlan.previousPageUrl ? <p>原关联页面：<SeoAnchor href={item.workPlan.previousPageUrl} target="_blank" rel="noreferrer">{item.workPlan.previousPageUrl}</SeoAnchor></p> : null}<p>核验于：{item.latestPageAuditCheckedAt ? observationStamp(item.latestPageAuditCheckedAt) : "未记录"}</p></div> }} /></div>
   </section>;
 }

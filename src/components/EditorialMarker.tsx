@@ -1,3 +1,4 @@
+import { observationStamp } from "@/lib/reporting-clock";
 import {Activity, CalendarDays, Files, Layers, RefreshCw, Zap} from "lucide-react";
 import {loopLabels as l} from "@/lib/loop-labels";
 import type {Marker,Channel} from "../../scripts/lib/flatkey-signals.cjs";
@@ -7,7 +8,7 @@ import { SeoAnchor } from "./SeoAnchor";
 import m from "./EditorialMarker.module.css";
 export const channels:Channel[]=["regular","planned_hotspot","planned_model_series","rapid_hotspot","refresh"];
 const icons={regular:Files,planned_hotspot:Activity,planned_model_series:Layers,rapid_hotspot:Zap,refresh:RefreshCw,tool:CalendarDays,unverified:CalendarDays};
-const format=(v:string)=>new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",dateStyle:"medium",timeStyle:"short"}).format(new Date(v));
+const format=(v:string)=>observationStamp(v);
 export const planHref=(week?:string,params:Record<string,string>={})=>"/library?"+new URLSearchParams({view:"plan",...(week?{planWeek:week}:{}),...params});
 export function EditorialMarker({item,detail=false,title}:{item?:Marker;detail?:boolean;title?:string}){
  if(!item)return null;

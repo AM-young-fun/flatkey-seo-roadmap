@@ -1,5 +1,6 @@
 "use client";
 
+import { observationStamp } from "@/lib/reporting-clock";
 import { isSeoKeywordLanguage } from "@/lib/seo-keyword-scope";
 import type { GrowthStrategy } from "@/lib/growth-strategy";
 import { useOverviewRead } from "./useSeoAnalytics";
@@ -25,7 +26,7 @@ export function GrowthTopicDirections({ site, topicId, language = "all" }: { sit
         <p><strong>方向假设：</strong>{direction.hypothesis}</p>
         {drivers.length ? drivers.map((driver, index) => <div className={styles.driver} key={`${driver.url}:${index}`}><SeoAnchor href={driver.url} target="_blank" rel="noreferrer">{driver.title} ↗</SeoAnchor><small>{driver.country} / {driver.language} · {driver.source} {metrics[driver.metric]}：{driver.previous} → {driver.current}（{driver.current > driver.previous ? "+" : ""}{driver.current - driver.previous}）{driver.topicId === null ? " · 方向级证据，未单独归属本话题" : ""}</small>{driver.window ? <small>本期 {driver.window.start}—{driver.window.end}；对比 {driver.window.previousStart}—{driver.window.previousEnd}（{driver.window.timezone}）</small> : null}<p>{driver.explanation}<span>{driver.limitation}</span></p><p>下一步：{driver.nextAction}</p></div>) : <p>尚无归属于当前筛选的页面涨跌证据；不把方向级判断视作本话题已验证效果。</p>}
         <p><strong>建议与实验：</strong>{direction.proposedAction}；指标：{direction.experiment.primaryMetric}；成功条件：{direction.experiment.successCondition}</p>
-        <p><strong>下次检查：</strong>{new Date(direction.experiment.reviewAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}（北京时间）；{direction.experiment.adjustmentCondition}</p>
+        <p><strong>下次检查：</strong>{observationStamp(direction.experiment.reviewAt)}（洛杉矶时间）；{direction.experiment.adjustmentCondition}</p>
         <p className={styles.tasks}>方向关联原任务：{taskIds.length ? taskIds.slice(0, 5).map(id => <Link key={id} href={`/work/${encodeURIComponent(id)}`}>{id} ↗</Link>) : "尚未关联"}{taskIds.length > 5 ? `（另 ${taskIds.length - 5} 项见完整方案）` : ""}</p>
         <Link className={styles.review} href={`/opportunities#${encodeURIComponent(`growth-direction-${direction.id}`)}`}>查看 v{direction.revision} 完整方向与人工决定 →</Link>
       </article>;

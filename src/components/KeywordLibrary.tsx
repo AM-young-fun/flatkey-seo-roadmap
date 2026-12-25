@@ -1,4 +1,5 @@
 "use client";
+import { observationDay, observationStamp } from "@/lib/reporting-clock";
 import {useCallback, useEffect, useState} from "react";
 import {useSearchParams} from "next/navigation";
 import {ResearchTaskLink} from "./ResearchTaskLink";
@@ -234,7 +235,7 @@ function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Chan
     <KeywordPerformance r={r} data={data}/>
     <h3>独立自然排名</h3>
     {!r.ranks.length&&<p>尚无同词同市场的可核排名记录。</p>}
-    {r.ranks.map((v,i)=><div key={i}><b>第 {fmt(v.rank)} 位</b> · {v.checkedAt.slice(0,10)} {v.url&&<PageLink item={v}/>}</div>)}
+    {r.ranks.map((v,i)=><div key={i}><b>第 {fmt(v.rank)} 位</b> · {observationDay(v.checkedAt)} {v.url&&<PageLink item={v}/>}</div>)}
     <p>这里保留独立采集时的名次，GSC 平均位置单列。</p>
     <h3>Google 实际命中 · {r.pages.length} 页</h3>
     {r.mismatch&&<p className={s.warning}>命中页与目标页没有重合，先核对搜索意图。</p>}
@@ -255,10 +256,10 @@ function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Chan
     {!!r.related.length&&<details className={s.binding}><summary>词库中另有 {r.related.length} 个相关网址</summary>
       {r.related.map((u,i)=><div key={i}><PageLink item={u}/></div>)}</details>}
     {r.bindings.map((b,i)=><section key={i} className={s.binding}>
-      <b>{b.previous?"历史版本 · ":""}{b.state}</b> · {b.language||"页面语种待核"} {b.date&&(b.planned&&b.taskLink?" · 原定 ":" · ")+b.date.slice(0,10)}
+      <b>{b.previous?"历史版本 · ":""}{b.state}</b> · {b.language||"页面语种待核"} {b.date&&(b.planned&&b.taskLink?" · 原定 ":" · ")+observationDay(b.date)}
       {b.need&&<p dir="auto">{b.need}</p>}
-      {b.research&&<p>{loopLabels.volume} {fmt(b.research.volume)} · KD {fmt(b.research.difficulty)} · {b.research.observedAt.slice(0,10)}</p>}
-      {b.review&&<p>Top 10 · {b.review.topTen}/10 · 实际打开前5页 {b.review.openedFirstFive}/5 · 重复任务 {b.review.duplicateCount} · {b.review.reviewedAt.slice(0,10)}</p>}
+      {b.research&&<p>{loopLabels.volume} {fmt(b.research.volume)} · KD {fmt(b.research.difficulty)} · {observationDay(b.research.observedAt)}</p>}
+      {b.review&&<p>Top 10 · {b.review.topTen}/10 · 实际打开前5页 {b.review.openedFirstFive}/5 · 重复任务 {b.review.duplicateCount} · {observationDay(b.review.reviewedAt)}</p>}
       {b.taskId&&(!b.taskLink?<p>{b.taskId}</p>:
         <Link className={s.originalLink} prefetch={false} href={"/work/"+encodeURIComponent(b.taskId)+(week?"?planWeek="+encodeURIComponent(week):"")}><span>{b.taskId}</span><ArrowUpRight size={13} aria-hidden="true"/></Link>)}
       {b.url&&!r.boundPages.some(u=>u.url===b.url&&u.planned)&&<div>{b.cancelled?<code>{b.url}</code>:<PageLink item={b}/>}</div>}
@@ -283,9 +284,9 @@ function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Chan
     {!!r.research.length&&<h3>{loopLabels.keywords} · {loopLabels.competitors}</h3>}
     {r.research.map((item,i)=><section className={s.binding} key={[item.id,i].join(":")}>
       {item.id&&<b>{item.taskLink?<ResearchTaskLink id={item.id} planWeek={week}/>:item.id}</b>}
-      <p>{r.country} · {item.queryLanguage && item.queryLanguage!=="unknown"?item.queryLanguage:"语种待核"} · {loopLabels.sourceDate} {(item.id?item.metricDate:item.reviewedAt)?.slice(0,10)||"—"}</p>
+      <p>{r.country} · {item.queryLanguage && item.queryLanguage!=="unknown"?item.queryLanguage:"语种待核"} · {loopLabels.sourceDate} {observationDay(item.id?item.metricDate:item.reviewedAt,"—")}</p>
       <p>{loopLabels.volume} {fmt(item.volume)} · KD {fmt(item.difficulty)}</p>
-      <p>自然结果 {fmt(item.organic)} / 10 · 前五分析 {fmt(item.analysis)} / 5 · {item.reviewedAt?.slice(0,10)||"—"}</p>
+      <p>自然结果 {fmt(item.organic)} / 10 · 前五分析 {fmt(item.analysis)} / 5 · {observationDay(item.reviewedAt,"—")}</p>
       {item.page&&<div>{loopLabels.destination} <PageLink item={item.page}/></div>}
       {item.related.map((page,j)=><div key={j}>相关页 · <PageLink item={page}/></div>)}
     </section>)}
@@ -305,11 +306,11 @@ function Rules({data}:{data:Result}){
     <h3>持续贡献</h3><p>近 28 天至少 20 次点击，每周都至少 2 次。</p>
     <h3>零点击机会</h3><p>28 天内至少 10 次展示，平均位置在第 5 到 30 位，点击为 0。先核对实际页面和用户需要，不凭这一个信号删除页面。</p>
     <h3>国家、分类、话题和意图</h3><p>分组的周变化只比较两周都有可见记录的原词。可比原词占比达到 80% 才标记组别增长。词库按国家和原词精确匹配。业务分类、话题优先读原记录，缺项显示分类建议。目标页优先取同词同国的任务和交付记录，缺失时参考词库关联网址。意图按原词初筛，需结合搜索结果核对。</p>
-    <h3>数据范围</h3>{data.site==="flatkey.ai"?<p>GSC 网页搜索按洛杉矶定稿日统计，每天在北京时间 11 点的巡检中补齐缺日。站点数据按展示加权计算平均位置。页面记录只用于核对落点。</p>:<p>{librarySites[data.site]} · GSC · {loopLabels.country} / {loopLabels.destination} / {loopLabels.query}</p>}
+    <h3>数据范围</h3>{data.site==="flatkey.ai"?<p>GSC 网页搜索按洛杉矶定稿日统计，每日巡检补齐缺日。站点数据按展示加权计算平均位置。页面记录只用于核对落点。</p>:<p>{librarySites[data.site]} · GSC · {loopLabels.country} / {loopLabels.destination} / {loopLabels.query}</p>}
     <p>报告只含 Google 返回的可见行，隐私过滤和缺行会影响覆盖。目标国家和页面语言不能证明原词语种。不同语言的历史记录会保留。</p>
     <p>这些信号只供选题和复盘，不触发发布或付费查询。</p>
     <div className={s.binding}>可见原词与市场组合 {fmt(data.universe)}
-      <small>目标词库读取时间 {data.catalogAt||"待核"}</small>
+      <small>目标词库读取时间 {observationStamp(data.catalogAt,"待核")}（洛杉矶时间）</small>
       <small>最近一次明细读取 {data.observed||"待核"}</small>
       {!!data.missing.length&&<small>缺失日期 {data.missing.join("、")}</small>}
     </div>

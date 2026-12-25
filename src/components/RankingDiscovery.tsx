@@ -1,4 +1,5 @@
 "use client";
+import { observationDay } from "@/lib/reporting-clock";
 import Link from "@/components/AppLink";
 import { useState } from "react";
 import { Select, Table, Tag } from "antd";
@@ -12,7 +13,7 @@ import { SeoAnchor } from "@/components/SeoAnchor";
 const POOLS = { FORMAL: "正式目标", RESEARCH: "候选研究", NEW_CANDIDATE: "新发现候选", AMBIGUOUS: "业务意图待复核" };
 const COLORS = ["#10b981", "#3b82f6", "#f59e0b", "#f97316"];
 const BUCKETS = ["前10", "11–30", "31–50", "51–100"];
-const date = (value: string | null | undefined) => value?.slice(0, 10) ?? "来源未提供";
+const date = (value: string | null | undefined) => observationDay(value,"来源未提供");
 const preferredBrands = (words: string[]) => [...words].sort((a, b) => { const priority = ["flatkey", "flatkey ai", "flat key"]; const ai = priority.indexOf(a), bi = priority.indexOf(b); return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi) || a.localeCompare(b); });
 const rankTag = (rank: number) => rank <= 10 ? "前10" : rank <= 30 ? "前30" : rank <= 50 ? "前50" : "前100";
 

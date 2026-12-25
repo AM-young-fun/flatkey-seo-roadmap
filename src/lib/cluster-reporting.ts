@@ -5,13 +5,13 @@ import { CLUSTER_SITES } from "./seo-cluster-sites";
 // Native day boundaries belong to their original property. Use the separate,
 // hour-filtered evidence only for exact LA intervals. Never split a weekly
 // scalar across days or fill a missing registration on another site.
-function aligned(sources:TrafficObservation[],site:string,start:string,end:string) {
+export function aligned(sources:TrafficObservation[],site:string,start:string,end:string) {
   const config=CLUSTER_SITES.find(c=>c.domain===site);
   if(!config)return null;
   const method=config.ga4TimeZone==="Asia/Shanghai"?"source_hour_filter_scalar":"native_scalar";
   const windows=sources.filter(r=>r.reportingZone==="America/Los_Angeles" && r.channel==="module-traffic")
     .flatMap(r=>r.windows.filter(w=>w.start===start&&w.end===end));
-  const eligible=windows.flatMap(w=>w.peers.filter(p=>p.site===site&&p.method===method&&p.sourceTimezone===config.ga4TimeZone&&p.at&&p.source));
+  const eligible=windows.flatMap(w=>w.peers.filter(p=>p.site===site&&p.method===method&&p.sourceTimezone===config.ga4TimeZone&&p.at&&p.source&&p.freshness!==null));
   eligible.sort((a,b)=>Date.parse(b.at!)-Date.parse(a.at!));
   const first=eligible[0];
   if(!first)return null;

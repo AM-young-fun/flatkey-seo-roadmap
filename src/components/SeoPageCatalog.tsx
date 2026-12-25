@@ -1,4 +1,5 @@
 "use client";
+import { observationDay } from "@/lib/reporting-clock";
 import { FeedbackButton } from "./FeedbackButton";
 import { UiSelect } from "./UiSelect";
 import Link from "@/components/AppLink";
@@ -36,7 +37,7 @@ const metricLabels: Record<Metric, string> = { sessions: "自然搜索访问", r
 const metrics = Object.keys(metricLabels) as Metric[];
 const daysIn = (range: DateRange) => Math.round((Date.parse(range.end) - Date.parse(range.start)) / 86400000) + 1;
 const pageName = (url: string) => { const parsed = new URL(url), path = parsed.pathname + parsed.search; if (path === "/") return "首页"; try { return decodeURI(path); } catch { return path; } };
-const stamp = (value: string) => new Date(value).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" });
+const stamp = (value: string) => observationDay(value);
 const valueOf = (page: PagePerformance | undefined, metric: Metric) => metric === "clicks" ? page?.gsc?.clicks : page?.ga4?.[metric];
 const sumKnown = (values: number[]) => values.length ? values.reduce((sum, count) => sum + count, 0) : null;
 const siteOptions = [{ value: "flatkey.ai", label: "Flatkey" }, ...CLUSTER_SITES.map(site => ({ value: site.domain, label: site.name }))];

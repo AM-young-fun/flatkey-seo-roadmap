@@ -29,6 +29,7 @@ let query, returnedBytes, trafficQuery, trafficPeriodQuery, data = fixtures, loc
 const load = Module._load;
 Module._load = function (name, ...args) {
   if (name === "server-only") return {};
+  if (name === "@/lib/services/seo-signals") return { readTrafficReports: async () => [] };
   if (name === "@/lib/seo-analytics-access") return {
     authorizeAnalyticsRead: async () => true,
     analyticsLocalPreview: () => localPreview,
@@ -240,7 +241,7 @@ test("the traffic overview reads only session sources and retains the exact requ
   assert.equal((await GET(request("&view=traffic-overview&country=JP"))).status, 400);
 });
 
-test("cluster overview compares equal windows using each property's archived sessions", async () => {
+test("cluster overview excludes native Shanghai days from LA windows", async () => {
   const rackrate = { ...base, property: "558899190", scope: "session-organic-search", kind: "ga4-site",
     sessions: 0, registrations: null, complete: false };
   data = [...fixtures, rackrate, { ...rackrate, date: range.end, sessions: 17 },
@@ -255,16 +256,17 @@ test("cluster overview compares equal windows using each property's archived ses
     assert.equal(result.sites.length, 5);
     const site = result.sites.find(site => site.domain === "rackrate.org");
     assert.equal(site.timezone, "Asia/Shanghai");
-    assert.deepEqual(site.current, { total: 17, recordedDays: 2 });
-    assert.deepEqual(site.previous, { total: 10, recordedDays: 2 });
-    assert.deepEqual(site.daily, [{ date: range.start, sessions: 0 }, { date: range.end, sessions: 17 }]);
+    assert.equal(result.reportingZone,"America/Los_Angeles");
+    assert.deepEqual(site.current, { total: null, recordedDays: 0 });
+    assert.deepEqual(site.previous, { total: null, recordedDays: 0 });
+    assert.deepEqual(site.daily, [{ date: range.start, sessions: null }, { date: range.end, sessions: null }]);
     const missing = result.sites.find(site => site.domain === "rougecue.org");
     assert.deepEqual(missing.current, { total: null, recordedDays: 0 });
     assert.ok(missing.daily.every(row => row.sessions === null));
     assert.equal((await GET(request("&view=cluster-traffic&country=JP"))).status, 400);
     data = data.filter(row => row.property !== rackrate.property || row.date !== range.end);
     const partial = (await read("&view=cluster-traffic")).sites.find(site => site.domain === "rackrate.org");
-    assert.deepEqual(partial.current, { total: null, recordedDays: 1 });
+    assert.deepEqual(partial.current, { total: null, recordedDays: 0 });
     assert.equal(partial.daily[1].sessions, null);
   } finally { data = fixtures; }
 });

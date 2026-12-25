@@ -35,3 +35,70 @@ test("range checks reject cross-week and malformed ordering without filling gaps
   assert.equal(rangeInDisplayWeek(undefined, current), false);
   assert.equal(displayWeekEnd(current.start), current.end);
 });
+
+const { overviewDisplayPeriod, buildOverview, emptyDay } = require("../src/lib/library-overview.ts");
+const { recentArchive, trafficWeek } = require("../src/lib/overview-display-scope.ts");
+const { clusterTraffic } = require("../src/lib/seo-cluster-traffic.ts");
+const { clusterWindow } = require("../src/lib/cluster-week.ts");
+
+test("the archive link needs an exact prior LA week and never lends its values to live cards",()=>{
+  const live=overviewDisplayPeriod(null,new Date("2026-12-25T07:59:00Z"));
+  const old={start:"2026-12-17",end:"2026-12-23"};
+  assert.deepEqual(recentArchive(live,old),{planWeek:"2026-12-18",range:old});
+  assert.equal(rollingForDisplay(rolling(old),trafficWeek(live)),null);
+  assert.equal(clusterWindow(live),null);
+  assert.equal(recentArchive(live,{...old,end:"2026-12-22"}),null);
+  assert.equal(recentArchive(live,{...old,start:"2026-12-18"}),null);
+  assert.equal(recentArchive(live,null),null);
+  assert.equal(recentArchive({...live,closed:"2026-12-24"},old),null);
+  assert.equal(recentArchive({...live,current:"2027-01-01"},old),null);
+  const next=overviewDisplayPeriod(null,new Date("2026-12-25T08:00:00Z"));
+  assert.deepEqual(clusterWindow(next),{current:{start:"2026-12-24",end:"2026-12-24"},previous:{start:"2026-12-17",end:"2026-12-17"}});
+  const summer=overviewDisplayPeriod(null,new Date("2026-07-03T07:00:00Z"));
+  assert.equal(summer.closed,"2026-07-02");
+  assert.equal(summer.trafficStart,summer.closed);
+});
+
+test("a current partial LA week is fixed before and after archival, with exact matched weekdays",()=>{
+  const live=overviewDisplayPeriod(null,new Date("2026-12-26T08:01:00Z"));
+  const old=overviewDisplayPeriod(live.start,new Date("2027-01-13T04:31:00Z"));
+  assert.deepEqual(trafficWeek(live),trafficWeek(old));
+  const data={daily:new Map(),periods:[]};
+  for(const [date,n] of [["2026-12-17",8],["2026-12-18",0],["2026-12-24",9],["2026-12-25",2],["2026-12-26",99]])
+    data.daily.set(date,{...emptyDay(),organicSessions:n,organicRegistrations:n});
+  const report=buildOverview(live,data);
+  assert.equal(report.metrics.organicSessions.current,11);
+  assert.equal(report.metrics.organicSessions.previous,8);
+  assert.equal(report.metrics.organicRegistrations.current,null);
+  assert.equal(report.site.current.daily.length,2);
+  assert.equal(report.site.current.sessions,11);
+  data.daily.delete("2026-12-24");
+  const gaps=buildOverview(live,data);
+  assert.equal(gaps.metrics.organicSessions.current,null);
+  assert.equal(gaps.site.current.sessions,null);
+  data.periods.push({start:"2026-12-24",end:"2026-12-25",organicSessions:{value:16}});
+  assert.equal(buildOverview(live,data).metrics.organicSessions.previous,null);
+  data.periods.push({start:"2026-12-17",end:"2026-12-18",organicSessions:{value:11}});
+  assert.equal(buildOverview(live,data).metrics.organicSessions.previous,11);
+});
+
+test("cluster trend excludes unaligned native dates, honors zero and never splits a period",()=>{
+  const now={start:"2026-12-17",end:"2026-12-23"}, prior={start:"2026-12-10",end:"2026-12-16"};
+  const site="modelfit.cc";
+  const peer=(sessions,method="source_hour_filter_scalar")=>({site,method,sessions,sourceTimezone:"Asia/Shanghai",
+    at:"2026-12-25T03:21:00Z",source:"a".repeat(64),freshness:"intraday"});
+  const report={reportingZone:"America/Los_Angeles",channel:"module-traffic",windows:[
+    {...now,peers:[peer(6)]},{...prior,peers:[peer(3)]},
+    {start:now.end,end:now.end,peers:[peer(0)]},
+    {start:now.start,end:now.start,peers:[peer(71,"native_scalar")]}]};
+  const rows=[{property:"558978062",date:now.end,kind:"ga4-site",sessions:100},
+    {property:"555043733",date:now.start,kind:"ga4-site",sessions:0}];
+  const view=clusterTraffic(now,prior,rows,[report]);
+  const row=view.sites.find(r=>r.domain===site);
+  assert.equal(row.current.total,6);assert.equal(row.previous.total,3);
+  assert.equal(row.comparable,true);assert.equal(row.provisional,true);
+  assert.deepEqual(row.daily.map(p=>p.sessions),[null,null,null,null,null,null,0]);
+  assert.equal(view.sites.find(r=>r.domain==="jev-llm.com").daily[0].sessions,0);
+  const conflict={...report,windows:[{...now,peers:[peer(2)]}]};
+  assert.equal(clusterTraffic(now,prior,rows,[report,conflict]).sites.find(r=>r.domain===site).current.total,null);
+});

@@ -1,4 +1,5 @@
 import "server-only";
+import { observationStamp } from "@/lib/reporting-clock";
 import { backlinkPage, type BacklinkTarget, type BacklinkScopeData, type SearchReceipt } from "@/lib/backlink-scope";
 import { growthWordKey, reviewGrowthLanguage } from "@/lib/growth-workspace";
 import { isOwnedBrandKeyword } from "@/lib/keyword-market-policy";
@@ -130,7 +131,7 @@ export async function loadBacklinkTargets(localPreview = false, now = new Date()
   const slot = serpPeriod(now);
   const period = Date.parse(slot.dueAt) > now.getTime() ? serpPeriod(new Date(now.getTime() - 14 * 86_400_000)) : slot;
   const next = periodDue(nextSerpPeriodKey(period.key));
-  const nextTime = next.toLocaleString("sv-SE", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short" });
+  const nextTime = observationStamp(next);
   const core = coreTargets(spanishBacklinkCore);
   const notes: string[] = [];
   if (![...core.pages.values()].some(t => t.market === "ES")) notes.push("西语暂未绑定正式核心词。");
@@ -149,6 +150,6 @@ export async function loadBacklinkTargets(localPreview = false, now = new Date()
       notes.push("本期自然排名读取失败，暂仅展示正式核心词。");
     }
   }
-  notes.push("下一期排名计划时间为北京时间 " + nextTime + "，付费采集仍需审批。");
+  notes.push("下一期排名计划时间为洛杉矶时间 " + nextTime + "，付费采集仍需审批。");
   return { targets: [...core.pages.values(), ...hits], period: period.key, warning: notes.join(""), rankingReadFailed };
 }

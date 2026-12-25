@@ -1,4 +1,5 @@
 "use client";
+import { observationStamp } from "@/lib/reporting-clock";
 import { useCallback, useEffect, useState } from "react";
 import { REGION_CODES } from "@/lib/seo";
 import type { SerpMonitorPreview, SerpMonitorStatus } from "@/lib/serp-monitor-types";
@@ -6,7 +7,7 @@ import { SeoAnchor } from "@/components/SeoAnchor";
 
 
 const money = (micros: number) => `$${(micros / 1_000_000).toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}`;
-const time = (value: string | null) => value ? new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "待授权后安排";
+const time = (value: string | null) => value ? observationStamp(value) : "待授权后安排";
 const stateLabels: Record<string, string> = { PLANNED: "计划已保存", RUNNING: "采集中", COMPLETED: "已完成", PARTIAL: "已结束，部分数据异常", FAILED: "失败", UNKNOWN: "提交结果待核实" };
 
 export function SerpMonitorPanel() {
@@ -40,7 +41,7 @@ export function SerpMonitorPanel() {
     {error ? <p className="loadError" role="alert">{error}</p> : null}{notice ? <p className="cacheNotice" role="status">{notice}</p> : null}
     {!status && !error ? <p className="muted">正在读取连接与实测计划…</p> : null}
     {status ? <>
-      <div className="dataforseoStats serpPlanStats"><div><span>已有合适页面 · 可监控</span><strong>{(status.quote.queryCount / REGION_CODES.length).toLocaleString()} 词</strong><small>待优化词继续监控，研究候选不付费</small></div><div><span>更新周期</span><strong>隔周周四</strong><small>10:10（北京时间） · 下一期：{time(status.config.nextDueAt)}</small></div><div><span>定时执行</span><strong>{status.gate.canSpend ? "已授权" : "已关闭"}</strong><small>API连接：{status.connection.configured ? "已配置" : "待配置"}</small><small>定时调度认证：{status.cronConfigured ? "已配置" : "待配置"}</small></div></div>
+      <div className="dataforseoStats serpPlanStats"><div><span>已有合适页面 · 可监控</span><strong>{(status.quote.queryCount / REGION_CODES.length).toLocaleString()} 词</strong><small>待优化词继续监控，研究候选不付费</small></div><div><span>更新周期</span><strong>每两周</strong><small>下一期（洛杉矶时间） {time(status.config.nextDueAt)}</small></div><div><span>定时执行</span><strong>{status.gate.canSpend ? "已授权" : "已关闭"}</strong><small>API连接：{status.connection.configured ? "已配置" : "待配置"}</small><small>定时调度认证：{status.cronConfigured ? "已配置" : "待配置"}</small></div></div>
       <p className="serpSimpleNotice">保存计划和预览费用不会提交付费抓取任务。</p>
       <div className="dataforseoActions"><button className="okrRefresh" disabled={Boolean(busy)} onClick={() => void act("preview")}>{busy === "preview" ? "正在计算…" : "预览费用"}</button><button className="managePrimary" disabled={Boolean(busy) || !status} onClick={() => void act("configure")}>{busy === "configure" ? "正在保存…" : "保存计划"}</button></div>
       <p className="chartNote">按各词已审核目标国家查询，本期预算上限 {money(status.quote.maxCostMicros)} · 每月两期预算参考 {money(status.quote.monthlyAverageMicros)}。</p>

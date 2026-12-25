@@ -167,7 +167,7 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
       <span className={d.expand}>每日安排 <ChevronRight size={15}/></span>
     </summary>
     <div>
-      <p>{start} 至 {end} · 北京时间。{copy.daily} {copy.releaseScope}</p><p>{l.sameDayNote}</p>
+      <p>{start} 至 {end} · 项目周。{copy.daily} {copy.releaseScope}</p><p>{l.sameDayNote}</p>
       <p>全站每周最多新增 2 个独立工具。每个项目工作日各轮合计最多制作 1 个工具的 1 种语言页面，其他语种分批完成。多语种研究和监测照常进行。</p>
       {summary.topics&&<p>Token {summary.topics.Token} · API {summary.topics.API} · GPU {summary.topics.GPU} / 3 · 其他 {summary.topics.Other}
         {!!summary.gpuDeferred&&<> · GPU 暂缓 {summary.gpuDeferred}。Flatkey 每周最多 3 篇 GPU 文章，含改写，主要 GPU 内容由 ModelFit 承担。</>}</p>}
@@ -200,7 +200,7 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
       <span className={d.expand}>每日安排 <ChevronRight size={15}/></span>
     </summary>
     <div>
-      <p>{start} 至 {end} · 北京时间。每个工作日每种语言各 1 篇新稿、最多 1 篇重写，热点和加推共用名额。新工具全站每周最多 2 个。</p>
+      <p>{start} 至 {end} · 项目周。每个工作日每种语言各 1 篇新稿、最多 1 篇重写，热点和加推共用名额。新工具全站每周最多 2 个。</p>
       <table aria-label="三语每日制稿排期"><thead><tr><th>工作日</th>{targets.map(([code,name])=><th key={code}>{name}</th>)}</tr></thead>
         <tbody>{dates.map(date=><tr key={date}><th scope="row">{dayLabel(date)}</th>
           {targets.map(([country,language])=><td key={country}>{slots.filter(i=>i.country===country&&i.date===date).map(i=>{

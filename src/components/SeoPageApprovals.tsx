@@ -1,5 +1,6 @@
 "use client";
 
+import { observationStamp } from "@/lib/reporting-clock";
 import { SeoApprovalSkeleton } from "./SeoApprovalWorkspace";
 
 import { approvalPreview, groupApprovalPages, visibleApprovalItemStatus, type ReviewItem } from "@/lib/seo-approval-display";
@@ -13,7 +14,7 @@ import { actionFailed, actionSucceeded } from "@/lib/interaction-feedback";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { workflowApprovalEffectiveItemStatus, workflowApprovalStatus, WORKFLOW_SITES, type WorkflowApproval, type WorkflowSnapshot, type WorkflowTask } from "@/lib/seo-workflow";
 import { UiSelect } from "./UiSelect";
-import { numberText, shanghaiStamp, useSeoRead } from "./useSeoAnalytics";
+import { numberText, useSeoRead } from "./useSeoAnalytics";
 import styles from "./SeoWorkWorkspace.module.css";
 import review from "./SeoPageApprovals.module.css";
 import { SeoAnchor } from "@/components/SeoAnchor";
@@ -24,7 +25,7 @@ type ApprovalDecision = Omit<WorkflowApproval["decisions"][number], "recordedAt"
 type ApprovalInput = Omit<WorkflowApproval, "version" | "updatedAt" | "recordedAt" | "submittedRecordedAt" | "decisions"> & { decisions: ApprovalDecision[] };
 const labels: Record<string, string> = { automatic_history: "免审历史", legacy_cluster: "旧流程记录", draft: "草稿", missing_materials: "待补测试材料", pending: "待审批", partially_reviewed: "逐项处理", approved: "已批准", rejected: "已拒绝", changes_requested: "要求修改", withdrawn: "已撤回", superseded: "已被新单替换" };
 const siteLabels: Record<string, string> = { "flatkey.ai": "Flatkey", "jev-llm.com": "JEV LLM", "mochichatbot.com": "MochiChatbot", "modelfit.cc": "ModelFit", "rackrate.org": "RackRate" };
-const stamp = (value: string | null) => value ? shanghaiStamp(value) : "尚未提交";
+const stamp = (value: string | null) => value ? observationStamp(value) : "尚未提交";
 const href = (id: string) => `/approvals?approvalId=${encodeURIComponent(id)}`;
 const recordInput = (approval: WorkflowApproval): ApprovalInput => {
   const { version: _version, updatedAt: _updatedAt, recordedAt: _recordedAt, submittedRecordedAt: _submittedRecordedAt, decisions, ...record } = approval;

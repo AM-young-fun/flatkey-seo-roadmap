@@ -1,5 +1,6 @@
 "use client";
 
+import { observationDay, observationStamp } from "@/lib/reporting-clock";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { mergeWindows, type MergeWindow } from "@/lib/merge-observations";
 import { MergeComparison } from "./MergeComparison";
@@ -180,12 +181,12 @@ export function Competitors({ data, initial, update }: { data: PlatformPanel; in
           {peer.host !== peer.name && <small>{peer.host}</small>}
           <div className={s.chips}>{[...types].map(([type,n]) => <span key={type}>{type} {number(n)}</span>)}</div>
           {weekly && <details className={s.sample}>
-            <summary>竞品周度对照 · {value(weekly.checkedAt).slice(0,10)}{weekly.scopePartial===true?" · 覆盖不全":""}</summary>
+            <summary>竞品周度对照 · {observationDay(value(weekly.checkedAt))}{weekly.scopePartial===true?" · 覆盖不全":""}</summary>
             <p>{weeklyPeerChange(weekly.weekly)}</p>
           </details>}
           {pages.map(p => <details key={value(p.url)} className={s.sample}>
             <summary>{value(p.title, value(p.url))}</summary>
-            <External url={p.url}/><span>{value(p.type)} · {value(p.checkedAt).slice(0,10)}</span>
+            <External url={p.url}/><span>{value(p.type)} · {observationDay(value(p.checkedAt))}</span>
             <p>{strings(p.headings).join(" / ") || value(p.angle, "")}</p>
           </details>)}
         </article>;
@@ -212,7 +213,7 @@ function Queue({ workflow }: { workflow: Row }) {
     <Records list={visible} key={JSON.stringify([q,group])} render={t=><div key={value(t.taskId)} className={s.tableRow}>
       <Link href={"/work/" + encodeURIComponent(value(t.taskId))}>{value(t.taskId)}</Link>
       <span>{modules[value(t.module)] || value(t.module)} · {statusLabel(t.status)}</span>
-      <span>{value(t.dueAt).slice(0,10)}</span>
+      <span>{observationDay(value(t.dueAt))}</span>
       <div><External url={t.pageUrl}/>{strings(t.sourceTaskIds).map(id=><p key={id}>{id}</p>)}</div>
     </div>}/>
   </Card>;
@@ -312,12 +313,12 @@ function ResearchResults({reviews}:{reviews:CtrReview[]}) {
             <small>点击率 {(100*x.clicks/x.impressions).toFixed(2)}%</small><small>平均排名 {x.position.toFixed(2)}</small>
             <small>可见 {x.days} / 28 天</small></div></td>
           <td data-label={labels[2]}><div>{x.finding||"前十结果已核对，分析摘要待核。"}
-            <details><summary>查看前十来源</summary><small>Google · {x.device==="desktop"?"桌面":"手机"} · {x.country} · {x.searchedAt.slice(0,10)} UTC</small>
+            <details><summary>查看前十来源</summary><small>Google · {x.device==="desktop"?"桌面":"手机"} · {x.country} · {observationStamp(x.searchedAt)} 洛杉矶时间</small>
               <ol>{x.domains.map((v,i)=><li key={i}>{v}</li>)}</ol>
             </details></div></td>
           <td data-label={labels[3]}><div><b>{ctrDecisions[x.decision]}</b>
             {x.next&&<p>{x.next}</p>}{x.relatedId&&<small>{x.decision==="new_intent_task"?"候选编号":"历史原单"} {x.relatedId}</small>}
-            <small>{x.mode==="manual"?"手动核查":"日常核查"} · {x.checkedAt.slice(0,10)} {x.checkedAt.slice(11,16)} UTC</small>
+            <small>{x.mode==="manual"?"手动核查":"日常核查"} · {observationStamp(x.checkedAt)} 洛杉矶时间</small>
           </div></td>
         </tr>)}</tbody>
       </table>}
@@ -599,7 +600,7 @@ const actionName = (item: Row) => {
 };
 
 const evidenceDate = (stamp:unknown) => typeof stamp==="string" && Number.isFinite(Date.parse(stamp)) ?
-  new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"}).format(new Date(stamp)) : "未知";
+  observationDay(stamp,"未知") : "未知";
 const measured = (v:unknown) => typeof v==="number" ? number(v) : "未知";
 
 function LatestData({ item }: {item: Row}) {
@@ -712,7 +713,7 @@ export function Retirements({data, initialTab}: {data: PlatformPanel; initialTab
           id==="301" ? <Card title="301 合并观察 · 7 / 14 / 28 天"><Metrics data={row(row(data.mergeObservations).counts)}
             items={[["未到期","notDue"],["已读回","read"],["待补","pending"],["待核流量","checkTraffic"]]}/></Card> :
           <Card title="模型页优化阶段"><Metrics data={row(data.modelPhases)} items={[["持续观察","monitor"],["改善可见性","visibility"],["核对覆盖","verify_coverage"]]}/></Card>}
-        {id==="410" && <p className={s.note}>按网址去重，仅生产核验返回 HTTP 410 才计入已处理。核验日期使用北京时间。
+        {id==="410" && <p className={s.note}>按网址去重，仅生产核验返回 HTTP 410 才计入已处理。核验日期使用洛杉矶时间。
           {!!data.externalCoverage && " 外链根据 Ahrefs 和 GSC 报表核对，未检出仍需确认。"}
         </p>}
         <DetailList title={label+"链接详情"} list={items} period={row(data.window)} retirement={id==="410"}
@@ -737,7 +738,7 @@ export function PlatformKnowledgePage({ kind, initial }: { kind: PlatformKind; i
   const panel = retirement?"retirements":tab==="competitors"?"competitors":"knowledge";
   const {data,error,retry,pending} = useSeoRead<PlatformPanel>("/api/seo/platform/"+panel+(panel==="knowledge" && tab==="brand" ? "?view=brand" : ""),{showFeedback:false});
   const title = retirement ? labels.retirements : "SEO 研究与运营";
-  const timing = retirement ? "快照日期按北京时间，流量与上线天数按洛杉矶日期" : panel==="knowledge"?labels.saved+" (Asia/Shanghai)":labels.timeNote;
+  const timing = retirement ? "按洛杉矶时间核查流量与上线天数 · 快照归档日" : panel==="knowledge"?labels.saved+" · 归档日":labels.timeNote;
   return <main className={s.root}>
     <PageHeader active={retirement?"retirements":"knowledge"} planWeek={initial.planWeek}/>
     <div className={s.canvas}>

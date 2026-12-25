@@ -1,5 +1,6 @@
 "use client";
 
+import { observationDay } from "@/lib/reporting-clock";
 import { ArrowUpRight, ChevronDown, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ConfirmedSource, ConfirmedTarget, ConfirmedTargetPage } from "@/lib/confirmed-keyword-targets";
@@ -34,7 +35,7 @@ function TargetRow({ row, market }: { row: ConfirmedTarget; market: string }) {
       <span><strong>{row.keyword}</strong><small>{row.sources.map(key => sourceNames[key]).join(" · ")}</small></span>
       <span>{market}<small>{row.site}</small></span>
       <span className={styles.path} title={url}>{url ? url.replace(/^https:\/\/[^/]+/, "") : "待绑定"}{urls.length > 1 ? " 等 " + urls.length + " 页" : ""}</span>
-      <span>{rankLabel}{ranking && <small>{ranking.checkedAt.slice(0, 10)}</small>}</span>
+      <span>{rankLabel}{ranking && <small>{observationDay(ranking.checkedAt)}</small>}</span>
       <span>{progress[row.workState]}</span>
       <ChevronDown size={16} aria-hidden="true" />
     </summary>
@@ -42,7 +43,7 @@ function TargetRow({ row, market }: { row: ConfirmedTarget; market: string }) {
       <div><b>目标页{row.topicName && " · " + row.topicName}</b>
         {urls.length ? urls.map(link => <p key={link}>
           {row.publishedUrls.includes(link) ? "已建页" : "目标地址"} · <SeoAnchor href={link} target="_blank" rel="noreferrer">{link}</SeoAnchor>
-          {ranking?.binding.url === link && <small>{rankLabel} · {ranking.source === "serp" ? "实查日期" : "近 28 个完整日，截至"} {ranking.checkedAt.slice(0, 10)}</small>}
+          {ranking?.binding.url === link && <small>{rankLabel} · {ranking.source === "serp" ? "实查日期" : "近 28 个完整日，截至"} {observationDay(ranking.checkedAt)}</small>}
         </p>) : <p>尚未绑定目标页</p>}
       </div>
       <div><b>关联任务</b>

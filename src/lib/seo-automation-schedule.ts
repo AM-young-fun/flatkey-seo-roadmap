@@ -1,3 +1,4 @@
+import { observationStamp } from "./reporting-clock";
 import type { OperationsStatus } from "./operations";
 import { seoTablePage, type SeoTablePagination } from "./seo-table-page";
 
@@ -70,12 +71,7 @@ export function automationSchedulePage(status: ScheduleConfiguration, page: numb
 }
 
 export function automationDate(value: string | null | undefined): string {
-  if (!value || !Number.isFinite(Date.parse(value))) return "未核实";
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-  return new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", hour12: false,
-  }).format(new Date(value));
+  return observationStamp(value, "未核实");
 }
 
 export const automationSchedulerLabels: Record<OperationsStatus["scheduler"]["state"], string> = {

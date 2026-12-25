@@ -46,3 +46,17 @@ export function browserTrafficForDisplay(browser: BrowserOverviewView | null | u
 export function displayWeekEnd(start: string) {
   return shiftDay(start, 6);
 }
+
+/** Only date selection uses the project week ID. Never assign an archive
+ * total to a new week, even when a rolling report has newer data. */
+export function trafficWeek(week: DateRange & {trafficStart?:string; trafficEnd?:string}):DateRange {
+  return {start:week.trafficStart ?? week.start,end:week.trafficEnd ?? week.end};
+}
+
+export function recentArchive(week: DateRange & {current:string; trafficStart?:string; trafficEnd?:string; closed:string},
+  verified?:DateRange | null) {
+  const range=trafficWeek(week);
+  if (!verified || week.start!==week.current || range.start<=week.closed ||
+      verified.end!==shiftDay(range.start,-1) || verified.start!==shiftDay(verified.end,-6)) return null;
+  return {planWeek:shiftDay(week.start,-7),range:verified};
+}

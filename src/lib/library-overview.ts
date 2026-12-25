@@ -24,18 +24,18 @@ export function overviewPeriod(week?: string | null, now = new Date()) {
 }
 export type OverviewPeriod = ReturnType<typeof overviewPeriod> & {trafficEnd?:string};
 
-/**
- * A previously closed planning week must use the latest closed LA source day
- * once the next week's collector has run. The scheduled dashboard cutoff is
- * still retained for the live week, so an open week never inherits prior data.
- */
+/** Keep the project week key stable. Its statistical week is always the
+ * preceding LA Thursday through Wednesday, including before the archive
+ * switch. Collection and release jobs still own their original cutoffs. */
 export function overviewDisplayPeriod(week?: string | null, now = new Date()) {
   const period = overviewPeriod(week, now);
-  if (period.start >= period.current) return period;
-  const latestClosed = latestClosedLa7DayRange(now).end;
-  const closed = latestClosed < period.end ? latestClosed : period.end;
-  return { ...period, trafficStart:shiftDay(period.start,-1), trafficEnd:shiftDay(period.end,-1), closed:closed < period.end ? closed : shiftDay(period.end,-1) };
+  const trafficStart = shiftDay(period.start,-1);
+  const trafficEnd = shiftDay(period.end,-1);
+  const latest = latestClosedLa7DayRange(now).end;
+  return { ...period, trafficStart, trafficEnd, laToday:shiftDay(latest,1),
+    closed:latest < trafficEnd ? latest : trafficEnd };
 }
+
 export type DailyMetrics = {
   organicSessions: number | null; totalSessions: number | null;
   organicRegistrations: number | null; totalRegistrations: number | null;
@@ -230,13 +230,31 @@ function siteTotals(window: OverviewPeriod, source: Evidence, selected: ReturnTy
 
 export function buildOverview(window: OverviewPeriod, source: Evidence) {
   const scope = {...window,end:window.trafficEnd??window.end};
-  const selected = traffic(scope, source);
+  const currentDisplay = window.start === window.current && !!window.trafficEnd;
+  // An incomplete week is compared with the same weekdays in the prior
+  // week. Do not shrink sparse series to their visible rows or mix GA4
+  // period estimates with sums of daily reports.
+  const selected = traffic(scope, source, currentDisplay ? "whole" : "available");
   const available = days({ ...scope, start: window.trafficStart ?? window.start }).filter(d => d <= window.closed);
+  if (currentDisplay && available.length) {
+    const range = {start:available[0],end:available.at(-1)!};
+    for (const name of ["organicSessions","totalSessions"] as const) {
+      const current = selected.metrics[name];
+      if (!current.range) continue;
+      const exact = (r:DateRange) => source.periods.some(row=>row.start===r.start && row.end===r.end && row[name]!=null);
+      if (exact(range)) {
+        if (!exact(previous(range))) current.previous=null;
+      } else {
+        const values=selected.daily.filter(d=>d.date<=range.end).map(d=>d.previous[name]);
+        current.previous=values.every(n=>n!==null)?values.reduce((sum,n)=>sum+n,0):null;
+      }
+    }
+  }
   let priorTraffic = null;
   // Never substitute one archive week for another. In an empty current
   // week only, show a separately dated comparison from the previous week.
   if (window.start === window.current && Object.values(selected.metrics).every(metric => !metric.range)) {
-    const range = previous(window);
+    const range = previous({start:window.trafficStart ?? window.start,end:scope.end});
     const prior = traffic({ ...window, ...range, trafficStart: range.start }, source);
     const sessions = prior.metrics.organicSessions;
     if (sessions.current !== null && sessions.range?.start === range.start) {

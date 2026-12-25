@@ -1,4 +1,5 @@
 "use client";
+import { observationDay } from "@/lib/reporting-clock";
 import { Tooltip } from "antd";
 import { REGIONS, type SearchRegionCode } from "@/lib/seo";
 import { useSerpOverviewResults } from "@/components/useSerpOverviewResults";
@@ -64,7 +65,7 @@ export function SerpOverview({ site, region = "all" }: { site: string; region?: 
           <div className="visualChartFootnote">{data.summary.rankedRecords} 条国家排名记录 · {data.summary.rankedInAnyRegion} 个去重词</div>
         </article> : null}
       </div>
-      <div className="serpOverviewFooter"><span className="visualLastUpdated">{data.latestCompletedAt ? `最近采集 ${new Date(data.latestCompletedAt).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai" })}` : "尚未采集"}</span></div>
+      <div className="serpOverviewFooter"><span className="visualLastUpdated">{data.latestCompletedAt ? `最近采集 ${observationDay(data.latestCompletedAt)}` : "尚未采集"}</span></div>
     </> : null}
   </section>;
 }

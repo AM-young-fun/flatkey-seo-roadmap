@@ -1,5 +1,6 @@
 "use client";
 
+import { observationDay } from "@/lib/reporting-clock";
 import {useMemo,useState} from "react";
 import {isOwnedBrandKeyword} from "@/lib/keyword-market-policy";
 import {countryLabel} from "@/lib/keyword-topics";
@@ -52,7 +53,6 @@ function changed(a:RankingPeriod, b:RankingPeriod) {
 const perPage = 7;
 
 const short = (value:string)=>value.slice(5).replace("-",".");
-const beijing = new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai"});
 
 const scrollLatest = (node:HTMLDivElement|null)=>{if(node)node.scrollLeft=node.scrollWidth;};
 
@@ -109,7 +109,7 @@ function Coverage({period,snapshot,showMovement}:{period:RankingPeriod;snapshot:
       {(["serp","mobile"] as const).map(id=>{
         const v=period[id];
         return <div key={id}>{sources[id]} · {v ? <>
-          {short(beijing.format(new Date(v.collectedAt)))} 实测 · 前 100 名 {num(v.ranked.length)} · 确认在榜外 {num(v.outside)} · 未确认 {num(v.unconfirmed)}
+          {short(observationDay(v.collectedAt))} 实测 · 前 100 名 {num(v.ranked.length)} · 确认在榜外 {num(v.outside)} · 未确认 {num(v.unconfirmed)}
           {v.fullDepth!==undefined && <> · 完整查至第 100 名 {num(v.fullDepth)} 词</>}
           {Boolean(v.shortMisses) && <SeoAnchor download href={"/api/seo/ranked-keyword-coverage?reconciled=1&view=depth-gaps&periodKey="+period.periodKey+"&device="+(id==="mobile"?"mobile":"desktop")}>
             下载未查满的词（{format(v.shortMisses!)}）
@@ -117,7 +117,7 @@ function Coverage({period,snapshot,showMovement}:{period:RankingPeriod;snapshot:
         </>:"本期暂无实测"}</div>;
       })}
       <div>域名反查 · {database ? <>
-        {short(beijing.format(new Date(database.collectedAt)))} 采集 · {database.markets.join(" / ")} · 原始 {num(database.ranked.length)} 词
+        {short(observationDay(database.collectedAt))} 采集 · {database.markets.join(" / ")} · 原始 {num(database.ranked.length)} 词
         {Boolean(excluded) && <> · 新实测已排除 {num(excluded)} 个旧名次</>}
         {database.brandExcludedAtSource && " · 原查询已排除自有品牌词"}
       </>:"本期暂无记录"}</div>
@@ -319,7 +319,7 @@ function Results({data,latestEnd,signals}:{data:RankingTimeline}&RankProps) {
           </small>
         </th>
         <td>{countryLabel(row.country)}</td>
-        <td><span>{sources[row.source]}</span><small>{row.source==="ahrefs"&&"采集 "}{row.checkedAt?beijing.format(new Date(row.checkedAt)):"日期未知"}</small></td>
+        <td><span>{sources[row.source]}</span><small>{row.source==="ahrefs"&&"采集 "}{row.checkedAt?observationDay(row.checkedAt):"日期未知"}</small></td>
       </tr>;})}</tbody>
     </table> : <p className={s.blank}>{snapshot.ranked.length?"没有匹配的排名词":"暂未取得排名记录"}</p>}
     {pages>1 && <div className={s.paging}>
@@ -328,7 +328,7 @@ function Results({data,latestEnd,signals}:{data:RankingTimeline}&RankProps) {
       <span>{index+1} / {pages}</span>
       <button type="button" disabled={index+1>=pages} onClick={()=>setPage(index+1)}>下一页</button>
     </div>}
-    <p className={s.note}>新进指上期未在所选区间、本期进入的词。卡片显示净变化。上期未见可能与采集范围有关。同词优先采用当期 Google 桌面端和移动端的最佳自然名次。域名反查仅补充未重复且未被实测推翻的词，日期为原始排名更新日。排名日期按北京时间显示。页面表现包含该页所有自然搜索词，缺失数据以 — 表示。</p></>}
+    <p className={s.note}>新进指上期未在所选区间、本期进入的词。卡片显示净变化。上期未见可能与采集范围有关。同词优先采用当期 Google 桌面端和移动端的最佳自然名次。域名反查仅补充未重复且未被实测推翻的词，日期为原始排名更新日。采集时间按洛杉矶时间显示。来源只提供日期时保留原日期。页面表现包含该页所有自然搜索词，缺失数据以 — 表示。</p></>}
   </>;
 }
 

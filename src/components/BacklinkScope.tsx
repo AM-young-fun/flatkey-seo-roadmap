@@ -1,11 +1,11 @@
 "use client";
 
+import { observationDay, observationStamp } from "@/lib/reporting-clock";
 import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { Input } from "antd";
 import { ArrowUpRight, ChevronDown, Plus, Search } from "lucide-react";
 import { classifyBacklink, referenceIssue, inCoverage, paidPriority, landingIssue, isTopTen, targetCategory, type BacklinkScopeData, type BacklinkTarget } from "@/lib/backlink-scope";
 import { stages, type Backlink, type BacklinkResponse } from "@/lib/backlink-types";
-import { seoToday } from "@/lib/seo-date-range";
 import { seoTablePage } from "@/lib/seo-table-page";
 import { FeedbackButton as Button } from "./FeedbackButton";
 import { SeoAnchor } from "./SeoAnchor";
@@ -146,7 +146,7 @@ function Keyword({target}:{target:BacklinkTarget}) {
     </div>
     {!target.landing&&<small className={styles.gap}>目标页尚未核验，暂停送审</small>}
     {target.landing&&<small className={landingIssue(target)?styles.gap:styles.basis}>
-      {seoToday(new Date(target.landing.checkedAt))} · {landingIssue(target)?landingIssue(target)+"，暂停送审":"原页检查通过"}
+      {observationDay(target.landing.checkedAt)} · {landingIssue(target)?landingIssue(target)+"，暂停送审":"原页检查通过"}
     </small>}
     {target.basis&&<small className={styles.basis}>依据 · {target.basis}</small>}
   </>;
@@ -181,7 +181,7 @@ function Comparison({page}:{page:ResultPage}) {
   if(!c) return <span className={styles.gap}>待反查</span>;
   return <div>
     <strong>抽样 {c.sampled} 条 · 同页命中 {c.exact} 条 · 来源域 {c.domains} 个</strong>
-    <small>核对日期 {Number.isFinite(Date.parse(c.checkedAt))?seoToday(new Date(c.checkedAt)):"待核"}</small>
+    <small>核对日期 {Number.isFinite(Date.parse(c.checkedAt))?observationDay(c.checkedAt):"待核"}</small>
     {c.note&&<div className={styles.reason}>{c.note}</div>}
     {c.sources.length<c.exact&&<small className={styles.gap}>待补来源明细 {c.exact-c.sources.length} 条</small>}
     {c.sources.length>0&&<details className={styles.sample} onToggle={e=>setExpanded(e.currentTarget.open)}>
@@ -192,7 +192,7 @@ function Comparison({page}:{page:ResultPage}) {
         <TargetLink url={source.url}/>
         <div><span className={issue?styles.gap:styles.inScope}>{issue || (source.kind==="unknown"?"链接已核实，作者待核":"已现场核实")}</span>
           {" · "+(source.rel||"链接属性待核")+" · "+(source.anchor||"未取得锚文本")}</div>
-        <small>核对日期 {seoToday(new Date(source.observedAt??c.checkedAt))}</small>
+        <small>核对日期 {observationDay(source.observedAt??c.checkedAt)}</small>
       </li>;})}</ul>}
     </details>}
   </div>;
@@ -206,8 +206,8 @@ function Results({entry,onShow}:{entry:Entry;onShow:ScopeProps["onShow"]}) {
     <div className={styles.summary}>
       <strong>{target.keyword} · {marketNames[target.market]} · 自然前十</strong>
       <span>{serp.source === "google-free" ? "Google 免费补查" : "当期排名采集"} · <time dateTime={serp.checkedAt}>
-        {new Date(serp.checkedAt).toLocaleString("sv-SE", { timeZone: "Asia/Shanghai" })}
-      </time>（北京时间） · 期次 {serp.period}</span>
+        {observationStamp(serp.checkedAt)}
+      </time>（洛杉矶时间） · 期次 {serp.period}</span>
       {serp.queryUrl && <SeoAnchor href={serp.queryUrl} target="_blank" rel="noopener noreferrer">打开原词搜索</SeoAnchor>}
       <span>站外 {other.length} 页 · 已反查 {other.filter(p=>p.comparison).length} 页</span>
     </div>
@@ -229,11 +229,11 @@ function Results({entry,onShow}:{entry:Entry;onShow:ScopeProps["onShow"]}) {
 }
 
 function Rank({target:t}:{target:BacklinkTarget}) {
-  if (t.previousRank) return <small>上次第 {t.previousRank.position} 位 · {seoToday(new Date(t.previousRank.checkedAt))}，当前待核</small>;
-  const date = t.checkedAt && Number.isFinite(Date.parse(t.checkedAt)) ? seoToday(new Date(t.checkedAt)) : undefined;
+  if (t.previousRank) return <small>上次第 {t.previousRank.position} 位 · {observationDay(t.previousRank.checkedAt)}，当前待核</small>;
+  const date = t.checkedAt && Number.isFinite(Date.parse(t.checkedAt)) ? observationDay(t.checkedAt) : undefined;
   return <>
     {t.position!=null?<span className={styles.rank}>第 {t.position} 位</span>:<span className={styles.gap}>未取得</span>}
-    {date?<small title={"北京时间 · "+(t.period??"")}><time dateTime={t.checkedAt}>{date}</time></small>:t.position!=null&&<small>日期待核</small>}
+    {date?<small title={"洛杉矶时间 · "+(t.period??"")}><time dateTime={t.checkedAt}>{date}</time></small>:t.position!=null&&<small>日期待核</small>}
   </>;
 }
 
@@ -251,7 +251,7 @@ function TargetRow({entry,onCreate,onShow,refreshing}:{entry:Entry}&Pick<ScopePr
           aria-label={(open?"收起":"查看")+" "+t.keyword+" 自然前十"} onClick={()=>setOpen(!open)}>
           {open?"收起前十":"查看前十"}<ChevronDown size={14}/>
         </Button>:<small className={styles.noReceipt}>缺完整前十回执</small>}
-        {serp?.source === "google-free" && <small>Google 免费补查 · {seoToday(new Date(serp.checkedAt))}</small>}
+        {serp?.source === "google-free" && <small>Google 免费补查 · {observationDay(serp.checkedAt)}</small>}
         {external&&<small>已反查 {external.filter(p=>p.comparison).length} / {external.length} 页</small>}
       </td>
       <td data-label="目标页">{t.url?<TargetLink url={t.url}/>:<span className={styles.gap}>缺正式目标页</span>}

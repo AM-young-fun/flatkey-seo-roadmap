@@ -100,7 +100,7 @@ export const loopLabels = {
   "added": "较上次扫描新增",
   "keywords": "关键词调研",
   "hotNote": "固定热点须具本地意图与依据；快速热点自事件起最长72小时失效；仅官方公告不代表Flatkey已可用。",
-  "timeNote": "所有时间均以北京时间为准。",
+  "timeNote": "时刻按洛杉矶时间显示，排期和归档保留原日期。",
   "modelNote": "仅Flatkey公开目录新增模型ID计为Flatkey上新，其余官方消息仅作趋势参考。",
   "rulesNote": "已记录问题须补充依据并通过回归核验，方可纳入规范。",
   "pmfNote": "拓展方案前须先固定用户、市场与任务，排期前须核查本地搜索。",

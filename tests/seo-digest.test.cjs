@@ -150,7 +150,7 @@ test("new weekly drafts use the same closed LA Thursday-Wednesday period on Thur
  assert.equal(before.preliminary, true); assert.equal(ready.preliminary, false);
  assert.deepEqual(ready.reportPeriod, { start: "2026-11-12", end: "2026-11-18", timezone: "America/Los_Angeles" });
  assert.match(ready.text, /统计期\*\* 2026-11-12—2026-11-18（洛杉矶）/);
- assert.match(ready.text, /待用户审核/); assert.match(ready.detailText, /2026-11-13 — 2026-11-19（北京时间，周五至周四）/);
+ assert.match(ready.text, /待用户审核/); assert.match(ready.detailText, /2026-11-12 08:00 — 2026-11-19 08:00（洛杉矶时间，不含结束时刻）/);
  assert.equal(buildSeoDigest({ ...base("2026-11-13"), kind: "weekly" }).reportPeriod, undefined);
  assert.throws(() => digestWindow("2026-11-21", "weekly"), /周四或周五/);
 });

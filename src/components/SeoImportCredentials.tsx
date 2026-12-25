@@ -1,4 +1,5 @@
 "use client";
+import { observationStamp } from "@/lib/reporting-clock";
 import Link from "./AppLink";
 import { useBusyIndicator } from "./useBusyIndicator";
 import { actionFailed, actionSucceeded } from "@/lib/interaction-feedback";
@@ -33,9 +34,7 @@ function isTokenList(value: unknown): value is TokenList {
 
 function dateLabel(value: string | null, empty: string): string {
   if (!value) return empty;
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return "时间待确认";
-  return new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
+  return observationStamp(value, "时间待确认");
 }
 
 function responseMessage(status: number, fallback: string): string {
@@ -184,7 +183,7 @@ export function SeoImportCredentials() {
       {notice ? <p className={styles.notice} role="status">{notice}</p> : null}
       <section className={styles.card} aria-labelledby="credentials-list-title" aria-busy={loading}>
         <div className={styles.listHeading}><h2 id="credentials-list-title">已生成的凭据{data ? <span>{data.tokens.length}</span> : null}</h2><button type="button" className={styles.secondary} disabled={loading || busy !== null} onClick={() => void refresh()}><RefreshCw size={14} aria-hidden="true" />{loading ? "正在读取…" : "刷新"}</button></div>
-        <p className={styles.hint}>仅展示凭据前缀 · 时间为北京时间</p>
+        <p className={styles.hint}>仅展示凭据前缀 · 时间为洛杉矶时间</p>
         {loadError ? <p className={styles.error} role="alert">{loadError}{data ? " 下方保留上次读取结果，最新状态尚待确认。" : ""}</p> : null}
         {!data && loading ? <p className={styles.empty} role="status">正在读取凭据列表…</p> : null}
         {data?.tokens.length === 0 ? <p className={styles.empty}>暂无凭据。在上方为采集任务生成。</p> : null}

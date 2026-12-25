@@ -29,7 +29,7 @@ export function GrowthQuarterCalendarWorkspace({ plan }: { plan: QuarterCalendar
   return <section className={styles.panel} aria-label="季度新词排期">
     <div className={styles.sectionHeading}><div>
       <h2>{showScheduled ? "季度已排关键词" : showSatellite ? "ModelFit／RackRate 参考词" : "Flatkey 参考词"} · {count(source.length)} 词</h2>
-      <p>英语和西班牙语 · 北京时间 {showScheduled ? plan.start : dates[0] ?? plan.start} 至 {showScheduled ? plan.end : dates.at(-1) ?? plan.end}</p>
+      <p>英语和西班牙语 · 原排期 {showScheduled ? plan.start : dates[0] ?? plan.start} 至 {showScheduled ? plan.end : dates.at(-1) ?? plan.end}</p>
     </div></div>
     {showSatellite ? <p className={styles.note}>ModelFit {count(source.filter(row => row.site === "modelfit.cc").length)} 词，RackRate {count(source.filter(row => row.site === "rackrate.org").length)} 词。</p> : null}
     <div className={styles.filters}>

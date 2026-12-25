@@ -22,7 +22,9 @@ test("the next-week archive advances to the latest closed LA day while the live 
   assert.equal(archived.closed, "2026-12-23");
   assert.equal(archived.start, "2026-12-18");
   assert.equal(archived.trafficStart, "2026-12-17");
-  assert.equal(overviewDisplayPeriod("2026-12-25", fridayMorning).closed, overviewPeriod("2026-12-25", fridayMorning).closed);
+  const current=overviewDisplayPeriod("2026-12-25",fridayMorning);
+  assert.deepEqual([current.trafficStart,current.trafficEnd,current.closed],["2026-12-24","2026-12-30","2026-12-23"]);
+  assert.equal(overviewPeriod("2026-12-25",fridayMorning).closed,"2026-12-22"); // scheduler still pinned
 });
 
 test("historical traffic uses the LA source day before the Beijing planning Friday", () => {

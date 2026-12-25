@@ -292,7 +292,7 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
   if (primary) rows.unshift(flatkeyRow(primary));
   const cutoff=data?.interval?.current.end;
   const [archive,setArchive]=useState(false);
-  const browserCandidate=primary?.browserOverview ? browserForDisplay(primary.browserOverview,{start:week,end:displayWeekEnd(week)}) : null;
+  const browserCandidate=primary?.browserOverview ? browserForDisplay(primary.browserOverview,{start:primary.window?.trafficStart??week,end:primary.window?.trafficEnd??displayWeekEnd(week)}) : null;
   const browser=!expanded&&browserCandidate&&(!cutoff||browserCandidate.cutoff>cutoff)
     ?browserCandidate:null;
   const fresh=archive?null:browser;
@@ -318,7 +318,7 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
       {browser&&<ObservationSwitch label="六站数据时间范围" showCurrent={!archive} onChange={value=>setArchive(!value)}
         current={browser.cutoff.slice(5).replace("-",".")+" 当日快报"} prior="周汇总"/>}
       {fresh?<p className={s.note}>单日数据仍在更新。GA4 与 GSC 均按洛杉矶时间统计。</p>:
-        data&&<p className={s.note}>{data.interval ? <>本期 {data.interval.current.start} 至 {data.interval.current.end} 对比上周同期 {data.interval.previous.start} 至 {data.interval.previous.end}</> : "该周还没有完整统计日。"}</p>}
+        data&&<p className={s.note}>{data.interval ? <>洛杉矶时间 · 本期 {data.interval.current.start} 至 {data.interval.current.end} 对比上周同期 {data.interval.previous.start} 至 {data.interval.previous.end}</> : "本周暂无完整统计日，已保留原排期。"}</p>}
       <div className={expanded?s.cards:s.table} role="group" aria-label={title}>
         {!expanded && <div className={s.labels}>{["站点",...trafficMetrics.map(id=>metricLabels[id]),tabLabels.plan,fresh?"数据状态":labels.error].map(label=><span key={label}>{label}</span>)}</div>}
         {rows.map(site=>expanded ?

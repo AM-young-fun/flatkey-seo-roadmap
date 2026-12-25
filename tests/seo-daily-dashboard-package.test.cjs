@@ -32,7 +32,7 @@ test('offline assembler recomputes independent scalars from source bytes and kee
  assert.equal(rackrate.sessionsTimezone,'Asia/Shanghai');
  assert.equal(modelfit.sessionsTimezone,'Asia/Shanghai');
  assert.equal(pkg.command.dashboardEvidence.sites.find(r=>r.name==='rougecue.org').sessions.current,null);
- assert.match(r.text,/modelfit\.cc（GA4 北京时间）/);
+ assert.match(r.text,/modelfit\.cc（GA4 原始报表，上海时区，未换算）/);
  assert.equal(r.dashboard.traffic.sites.find(r=>r.name==='modelfit.cc').metrics[0].note,'GA4 按北京时间统计');
  assert.equal(pkg.provenance.nativeReference.find(r=>r.site==='modelfit.cc').value,2);assert.equal(pkg.provenance.nativeReference.find(r=>r.site==='rackrate.org').value,0);assert.equal(pkg.complete,false);
  assert.equal(r.businessDate,'2026-11-24');assert.equal(r.sourceDay,'2026-11-23');assert.match(r.executionWindow.start,/2026-11-24/);

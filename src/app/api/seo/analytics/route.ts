@@ -1,3 +1,4 @@
+import { readTrafficReports } from "@/lib/services/seo-signals";
 import { keywordPageRankKey } from "@/lib/keyword-page-ranking";
 import { analyticsLocalPreview, authorizeAnalyticsRead, privateAnalyticsHeaders as headers } from "@/lib/seo-analytics-access";
 import { authorizeSavedRankingCoverage } from "@/lib/services/ranking-coverage-access";
@@ -225,7 +226,8 @@ async function readClusterTraffic(request: Request, search: URLSearchParams, ran
         const site = clusterDomainForProperty(parsed.data.property);
         return site && row.kind === clusterTrafficKind(site) ? [parsed.data] : [];
       });
-    return Response.json(clusterTraffic(range, previous, source), { headers });
+    const reports = analyticsLocalPreview(request) ? [] : await readTrafficReports(scan.start,scan.end).catch(()=>[]);
+    return Response.json(clusterTraffic(range, previous, source, reports), { headers });
   } catch {
     return Response.json({ message: "暂时无法读取集群站点流量。" }, { status: 503, headers });
   }

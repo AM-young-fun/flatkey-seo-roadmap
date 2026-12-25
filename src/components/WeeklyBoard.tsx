@@ -82,7 +82,7 @@ function Overview({data,open}:{data:Data;open:(r:Row)=>void}){
  <div className={s.board}><div className={s.flex}><h2>每周计划</h2><div className={s.controls}>
     <Link className={s.more} href={"/opportunities?view=library&filter=heat&planWeek="+week}><HeatMark size={16}/>热门原词</Link>
     <Link className={s.more} href={"/opportunities?view=library&planWeek="+week}><Library size={15}/>总词库</Link>
-    <span>北京时间</span></div></div>
+    <span>项目周</span></div></div>
   {(["keywords","backlinks"] as const).map(v=><Link className={s.group} key={v} href={paths[v]+"?planWeek="+week}>
     <b>{views[v]}</b>{data[v==="backlinks"?"links":"keywords"]?<Stats value={data[v==="backlinks"?"links":"keywords"]!}/>:<span>记录未读到</span>}<ChevronRight size={16}/>
   </Link>)}

@@ -167,7 +167,7 @@ test("optimized filter renders keyword rows and capture controls in details, wit
   const text = updatedRow.replace(/<[^>]+>/g, "");
   assert.ok(text.includes("四国最佳：#9 · 日本"));
   assert.ok(text.includes("美国 · ↓ 下降 2 位")); assert.ok(text.includes("#14 → #16"));
-  assert.ok(text.includes("有效采集：2026/10/22 11:00:00"));
+  assert.ok(text.includes("有效采集：2026-10-21 20:00"));
   assert.ok(text.includes("日本 · 本次暂无可比结果"));
   assert.ok(text.includes("本次未取得有效名次，保留历史排名"));
   const spain = text.split("西班牙：")[1].split("巴西：")[0];
@@ -177,7 +177,7 @@ test("optimized filter renders keyword rows and capture controls in details, wit
   const cells = updatedRow.match(/<td\b[^>]*>[\s\S]*?<\/td>/g);
   const observed = cells.find(cell => cell.includes("排名采集："));
   assert.ok(observed.indexOf("new-ranking-page") < observed.indexOf("<details"), "newest country page is visible before historical pages");
-  assert.ok(observed.includes("排名采集：2026/10/22 11:00:00"));
+  assert.ok(observed.includes("排名采集：2026-10-21 20:00"));
   const { default: LegacyMonitor } = require("../src/app/monitor/page.tsx");
   assert.throws(() => LegacyMonitor(), error => error.digest?.includes("/keywords?status=optimized"));
 });

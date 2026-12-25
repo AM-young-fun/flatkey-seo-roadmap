@@ -21,7 +21,7 @@ import m from "./OverviewSignals.module.css";
 import {OverviewRankings} from "./OverviewRankings";
 import {OverviewSignals} from "./OverviewSignals";
 import {planHref} from "./EditorialMarker";
-import { browserTrafficForDisplay, rollingForDisplay } from "@/lib/overview-display-scope";
+import { browserTrafficForDisplay, recentArchive, rollingForDisplay, trafficWeek } from "@/lib/overview-display-scope";
 
 const labels = {
   organicSessions: "自然搜索会话", totalSessions: "全部会话", organicRegistrations: "首次来自自然搜索的注册人数",
@@ -118,7 +118,7 @@ function LandingPages({pages,conversions}:{pages:OverviewLandingPages;conversion
     </div>
     {!pages?.items.length ? <p className={ot.note}>本期暂无可核实的着陆页数据。</p> : <>
       <table className={ot.pages}>
-        <thead><tr><th scope="col">页面内容</th><th scope="col">自然会话</th><th scope="col">注册人数</th><th scope="col">注册率</th></tr></thead>
+        <thead><tr><th scope="col">页面内容</th><th scope="col">自然会话</th><th scope="col">同路径注册人数</th><th scope="col">同路径注册率</th></tr></thead>
         <tbody>{pages.items.slice(0,expanded ? undefined : 5).map(page=>{
           const path=new URL(page.url).pathname;
           const conversion=paths.get(path);
@@ -133,7 +133,7 @@ function LandingPages({pages,conversions}:{pages:OverviewLandingPages;conversion
       </table>
       {pages.items.length>5 && <button className={ot.expand} type="button" aria-expanded={expanded}
         onClick={()=>setExpanded(!expanded)}>{expanded ? "收起" : "查看全部 "+pages.items.length+" 个页面"}</button>}
-      <p className={ot.note}>会话按官网着陆页统计。注册人数和注册率按 GA4 各入口域名的相同路径合并统计，无法归因到单个关键词。不同路径的注册人数可能重叠。</p>
+      <p className={ot.note}>会话按官网着陆页统计。注册人数和注册率按 GA4 各入口域名的相同路径合并统计，不能归因到某个域名、页面按钮或关键词。不同路径的注册人数可能重叠。</p>
     </>}
   </div>;
 }
@@ -142,8 +142,8 @@ function Traffic({ data }: { data: OverviewReport }) {
   const p = data.window;
   const currentWeek = p.start === p.current;
   const [archived,setArchived]=useState(false);
-  const latest=currentWeek?browserTrafficForDisplay(data.browserOverview,p):null;
-  const rolling=currentWeek?rollingForDisplay(data.rolling,p):null;
+  const latest=currentWeek?browserTrafficForDisplay(data.browserOverview,trafficWeek(p)):null;
+  const rolling=currentWeek?rollingForDisplay(data.rolling,trafficWeek(p)):null;
   const end=rolling?.range.end;
   const switcher=latest&&latest.week&&end&&end<latest.cutoff?
     <ObservationSwitch label="流量数据时间范围" showCurrent={!archived} onChange={value=>setArchived(!value)}
@@ -158,14 +158,14 @@ function Traffic({ data }: { data: OverviewReport }) {
 function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:OverviewReport["rolling"]|null;switcher:React.ReactNode}) {
   const p = data.window;
   const currentWeek = p.start === p.current;
-  const report = currentWeek ? rolling : data;
+  const report = rolling ?? data;
   const cards: Metric[] = ["organicSessions", "totalSessions", "clicks", "impressions"];
   const [metric,setMetric] = useState<Metric>("organicSessions");
-  const range = currentWeek ? rolling?.range : {start:p.trafficStart ?? p.start, end:p.trafficEnd??p.end};
+  const range = rolling?.range ?? trafficWeek(p);
   const closed = data.latestClosed ?? p.closed;
-  if (!report || !range || range.start > closed || currentWeek && range.end > closed) {
+  if (range.start > closed || rolling && range.end > closed) {
     return <section className={s.panel}><h2>流量与转化</h2>
-      <p className={ot.note}>{currentWeek ? "暂未取得连续七个完整自然日的自然搜索会话数据。" : "该周还没有完整统计日。"}</p>
+      <p className={ot.note}>{currentWeek ? "本周统计从 "+range.start+" 开始。洛杉矶当天结束后，按实际收到的数据更新。" : "该周还没有完整统计日。"}</p>
     </section>;
   }
   const matched = {start:range.start,end:range.end < closed ? range.end : closed};
@@ -190,7 +190,7 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
       <Link href={more} className={s.more}>查看趋势 <ArrowRight size={14} aria-hidden="true" /></Link>
     </div>
     {switcher}
-    <p className={s.range}>{currentWeek && <strong>最近 7 天 </strong>}{rangeText(matched)}
+    <p className={s.range}>{currentWeek && <strong>{rolling?"最近 7 天 ":"本周已结束日期 "}</strong>}{rangeText(matched)}
       {" · "}对比 {rangeText(previous)} · 洛杉矶时间
     </p>
     <p className={s.range}>逐日数据覆盖 · GA4 {coverage("organicSessions")} · GSC {coverage("clicks")}</p>
@@ -227,7 +227,7 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
       data.metrics.organicRegistrations.current!==null && sameRange(data.metrics.organicRegistrations.range ?? undefined,data.metrics.totalRegistrations.range) &&
       <p className={ot.note}>Flatkey · {rangeText(data.metrics.totalRegistrations.range)} · {labels.totalRegistrations} {fmt(data.metrics.totalRegistrations.current)}
         {" · "}{labels.organicRegistrations} {fmt(data.metrics.organicRegistrations.current)}</p>}
-    {(currentWeek || current) && <Conversions current={current} previous={prior} separateRevenue={!!data.moduleTraffic?.[0]?.organic && sameRange(data.moduleTraffic[0],matched)}/>}
+    {(rolling || current) && <Conversions current={current} previous={prior} separateRevenue={!!data.moduleTraffic?.[0]?.organic && sameRange(data.moduleTraffic[0],matched)}/>}
     {(currentWeek || pages) && <LandingPages pages={pages ?? null} conversions={current}/>}
   </section>;
 }
@@ -269,9 +269,15 @@ function Schedule({data}:{data:OverviewReport}) {
 
 function Summary({ data }: { data: OverviewReport }) {
   const { window: p } = data;
+  const prior = recentArchive(p,data.rolling?.range) ?? recentArchive(p,data.moduleTraffic?.[0]);
   return <>
     {data.unavailable.length > 0 && <p role="alert">{data.unavailable.join(" · ")} 读取失败，请重试。</p>}
-    {p.closed < p.start && <p role="status">该周还没有完整统计日。</p>}
+    {p.closed < trafficWeek(p).start && <p role="status" className={s.note}>
+      本周还没有完整的洛杉矶统计日。渠道与入口分析单独标注统计区间。
+      {prior && <Link className={s.more} href={"/?planWeek="+prior.planWeek}>
+        查看上一完整统计周 {rangeText(prior.range)} <ArrowRight size={14} aria-hidden="true"/>
+      </Link>}
+    </p>}
     <Schedule data={data}/>
     <div className={m.signals}>
       {data.signals&&<OverviewSignals data={data.signals}/>}

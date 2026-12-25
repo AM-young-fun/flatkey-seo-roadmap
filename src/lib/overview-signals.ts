@@ -1,3 +1,4 @@
+import { observationDay } from "./reporting-clock";
 import { activeHotspotPriority } from "../../scripts/lib/seo-hotspot-priority.cjs";
 import { validateStory } from "../../scripts/lib/flatkey-signals.cjs";
 import { seoToday, shiftDay, type DateRange } from "./seo-date-range";
@@ -7,7 +8,7 @@ import type { SeoLoopStored } from "./seo-loop";
 import type { Signal } from "./seo-signals";
 
 type Row = {
-  title:string; date:string; href:string;
+  title:string; date:string; href:string; displayDate?:string;
   kind:"hot"|"lead"|"model"|"planned"|"series";
   status:"verified"|"pending"|"done"|"scheduled"|"research"|"assigned"|"drafting"|"review"|"held"|"blocked";
   country?:string;
@@ -41,7 +42,7 @@ export function buildSignals(range:DateRange,snapshot:Inputs[1],panel:Inputs[2],
     if(task.siteDomain!=="flatkey.ai"||task.deletedAt||task.loopWork?.withdrawn||userCancelled(task))continue;
     const active=activeHotspotPriority(task,now);
     if(active&&Date.parse(active.expiresAt)>+now){
-      add({title:task.keyword||task.title,date:seoToday(new Date(active.at)),href:"/opportunities?tab=hotspots",
+      add({title:task.keyword||task.title,date:seoToday(new Date(active.at)),displayDate:observationDay(active.at),href:"/opportunities?tab=hotspots",
         kind:"hot",status:"verified"},"event:"+active.eventKey);
     }
   }
@@ -54,7 +55,7 @@ export function buildSignals(range:DateRange,snapshot:Inputs[1],panel:Inputs[2],
     const kind=o.story?.kind==="rapid_hotspot"?"hot":o.story?.kind==="planned_hotspot"?"planned":"series";
     const date=o.story?seoToday(new Date(o.story.eventAt||o.story.observedAt)):o.date;
     const href="/library?"+new URLSearchParams({view:"plan",planWeek:range.start,channel:entry.channel,stage:"all"});
-    add({title:o.keyword||o.title,country:o.country,date,href,kind,status:entry.done?"done":o.state},
+    add({title:o.keyword||o.title,country:o.country,date,href,kind,...(o.story?{displayDate:observationDay(o.story.eventAt||o.story.observedAt)}:{}),status:entry.done?"done":o.state},
       o.story?.eventId?"event:"+o.story.eventId:"order:"+o.id);
   }
   for(const src of sources.topics)for(const item of src.items)
