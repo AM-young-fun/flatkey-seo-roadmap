@@ -159,7 +159,7 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
   const report = currentWeek ? rolling : data;
   const cards: Metric[] = ["organicSessions", "totalSessions", "clicks", "impressions"];
   const [metric,setMetric] = useState<Metric>("organicSessions");
-  const range = currentWeek ? rolling?.range : p;
+  const range = currentWeek ? rolling?.range : {start:p.trafficStart ?? p.start, end:p.end};
   const closed = data.latestClosed ?? p.closed;
   if (!report || !range || range.start > closed || currentWeek && range.end > closed) {
     return <section className={s.panel}><h2>流量与转化</h2>

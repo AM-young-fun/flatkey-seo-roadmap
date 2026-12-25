@@ -118,7 +118,8 @@ export async function GET(request: Request) {
       if (params.getAll("planWeek").length > 1) throw Error("duplicate_week");
       window = (overviewDisplayPeriod ?? overviewPeriod)(params.get("planWeek"));
     } catch { throw new WorkflowError("invalid_week", "请选择有效的周五日期。", 400); }
-    const range = { start: shiftDay(window.start, -7), end: window.end < window.closed ? window.end : window.closed };
+    const trafficStart = window.trafficStart ?? window.start;
+    const range = { start: shiftDay(trafficStart, -7), end: window.end < window.closed ? window.end : window.closed };
     const live = window.start === window.current;
     // Independent display-only evidence. Leave the fixed job's period, workflow
     // identities, formal comparisons and search/registration ledgers untouched.
@@ -152,8 +153,8 @@ export async function GET(request: Request) {
           missing:orders.filter(o=>o.lane==="extra"&&!o.story).length,
           burst:week.summary.burst??0,rapidEvents:week.summary.rapidEvents??0}};
       }),
-      dashboardPeriods(localPreview,window.start<=range.end ? [0,-7].map(offset=>
-        ({start:shiftDay(window.start,offset),end:shiftDay(range.end,offset)})) : []),
+      dashboardPeriods(localPreview,trafficStart<=range.end ? [0,-7].map(offset=>
+        ({start:shiftDay(trafficStart,offset),end:shiftDay(range.end,offset)})) : []),
       ...(window.start<=window.today ? overviewPanels(localPreview) : [null,null] as const),
       window.start<=window.today ? import("@/lib/services/backlinks").then(async ({weeklyBacklinks})=>
         countOpportunities(await weeklyBacklinks(localPreview),new Date(window.start+"T12:00:00+08:00"))) : null,
@@ -164,7 +165,7 @@ export async function GET(request: Request) {
     if(registrations.status==="fulfilled")source.acquisitions=registrations.value;
     // The rolling range belongs only to Flatkey traffic, never the planning board or the six-site table.
     const rolling = live ? rollingTraffic(source, latestClosed) : null;
-    const observed = rolling?.range ?? (!live && window.end <= latestClosed ? {start:window.start,end:window.end} : null);
+    const observed = rolling?.range ?? (!live && window.end <= latestClosed ? {start:trafficStart,end:window.end} : null);
     const archive = workflow.status === "fulfilled" ? workflow.value.snapshot : undefined;
     const [landingPages, conversions, priorConversions] = observed ? await Promise.all([
       loadOverviewLandingPages(localPreview, observed, archive?.publications, archive?.historicalImports).catch(()=>null),
