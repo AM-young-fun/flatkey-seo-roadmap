@@ -1,6 +1,6 @@
 import { authorizeWorkflow, workflowErrorResponse, workflowHeaders } from "@/lib/seo-workflow-http";
 import { WorkflowError } from "@/lib/seo-workflow-state";
-import { overviewPeriod } from "@/lib/library-overview";
+import { overviewDisplayPeriod, overviewPeriod } from "@/lib/library-overview";
 import { clusterWeek, clusterWindow, type ClusterPlan } from "@/lib/cluster-week";
 import { loadPanel } from "@/lib/services/platform-panels";
 import { CLUSTER_SITES, clusterDomainForProperty } from "@/lib/seo-cluster-sites";
@@ -44,7 +44,7 @@ export async function GET(request: Request) {
     let period;
     try {
       if (params.getAll("planWeek").length > 1) throw Error("duplicate_week");
-      period = overviewPeriod(params.get("planWeek"));
+      period = (overviewDisplayPeriod ?? overviewPeriod)(params.get("planWeek"));
     } catch { throw new WorkflowError("invalid_week","请选择有效的周五日期。",400); }
     const interval = clusterWindow(period);
     const fromDatabase=!localPreview && !!process.env.DATABASE_URL && !process.env.SEO_PLATFORM_SNAPSHOT_DIR;

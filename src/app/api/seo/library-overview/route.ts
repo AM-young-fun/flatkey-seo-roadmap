@@ -22,7 +22,7 @@ import {
   TRAFFIC_SUMMARY_KIND, TRAFFIC_SUMMARY_PERIOD, trafficSummaryDaySchema,
   trafficSummaryPeriodKind, trafficSummaryPeriodSchema,
 } from "@/lib/seo-traffic-summary";
-import { buildOverview, emptyDay, overviewPeriod, rollingTraffic, type Evidence, type OverviewPeriod } from "@/lib/library-overview";
+import { buildOverview, emptyDay, overviewDisplayPeriod, overviewPeriod, rollingTraffic, type Evidence, type OverviewPeriod } from "@/lib/library-overview";
 
 import {channel, current} from "../../../../../scripts/lib/flatkey-signals.cjs";
 export const dynamic = "force-dynamic";
@@ -116,7 +116,7 @@ export async function GET(request: Request) {
     let window: OverviewPeriod;
     try {
       if (params.getAll("planWeek").length > 1) throw Error("duplicate_week");
-      window = overviewPeriod(params.get("planWeek"));
+      window = (overviewDisplayPeriod ?? overviewPeriod)(params.get("planWeek"));
     } catch { throw new WorkflowError("invalid_week", "请选择有效的周五日期。", 400); }
     const range = { start: shiftDay(window.start, -7), end: window.end < window.closed ? window.end : window.closed };
     const live = window.start === window.current;
