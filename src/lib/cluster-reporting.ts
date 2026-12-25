@@ -33,26 +33,36 @@ export function browserDayLA(browser:BrowserOverviewView|null,sources:TrafficObs
   return {...browser,ga4};
 }
 
+// GA4 computes a native range independently from the dated reports. Use one
+// rule in both the trend chart and the six-site board. An empty export is
+// not a measured zero and a range report cannot create any daily points.
+export function sessionTotals(daily: {sessions:number|null}[], scalar: ReturnType<typeof aligned>) {
+  const recordedDays=daily.filter(d=>d.sessions!==null).length;
+  const period=scalar?.sessions!=null;
+  const total=period ? scalar.sessions : daily.length>0 && recordedDays===daily.length
+    ? daily.reduce((n,d)=>n+d.sessions!,0) : null;
+  return {total,recordedDays,basis:period?"period" as const:"daily" as const,
+    provisional:period&&scalar.freshness==="intraday"};
+}
+
 export function clusterReporting(report:ClusterWeek,sources:TrafficObservation[]){
   let provisional=false;
   const sites=report.sites.map(site=>{
     const read=(key:"current"|"previous")=>{
       const original=site[key];
       const native=site.timezone==="America/Los_Angeles";
+      let dailyProvisional=false;
       const daily=original.daily.map(row=>{
         const p=aligned(sources,site.domain,row.date,row.date);
         const sessions=native && row.sessions!==null?row.sessions:p?.sessions??null;
-        if((!native||row.sessions===null)&&p?.freshness==="intraday")provisional=true;
+        if((!native||row.sessions===null)&&p?.freshness==="intraday")dailyProvisional=true;
         return {...row,sessions,registrations:null};
       });
       const range=report.interval?.[key];
-      const scalar=range&&aligned(sources,site.domain,range.start,range.end);
-      const complete=daily.length && daily.every(d=>d.sessions!==null);
-      const fromArchive=native&&original.sessions!==null;
-      const sessions=fromArchive?original.sessions:scalar?scalar.sessions:
-        complete?daily.reduce((n,d)=>n+d.sessions!,0):null;
-      if(!fromArchive&&scalar?.freshness==="intraday")provisional=true;
-      return {...original,sessions,daily,registrations:null,gaDays:daily.filter(d=>d.sessions!==null).length};
+      const totals=sessionTotals(daily,range?aligned(sources,site.domain,range.start,range.end):null);
+      provisional ||= totals.provisional || dailyProvisional;
+      return {...original,sessions:totals.total,daily,registrations:null,gaDays:totals.recordedDays,
+        sessionBasis:totals.basis,sessionProvisional:totals.basis==="daily"?dailyProvisional:totals.provisional};
     };
     return {...site,current:read("current"),previous:read("previous")};
   });

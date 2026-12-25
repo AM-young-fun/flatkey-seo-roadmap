@@ -196,6 +196,10 @@
 .channels h2{font-size:17px}
 .channels h2 small { margin-left: 8px; }
 .channels small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.checks { display:flex; flex-wrap:wrap; gap:6px 20px; margin-top:12px; color:var(--muted);
+  font-size:12px; line-height:1.6; font-variant-numeric:tabular-nums; }
+.checks:empty { display:none; }
+.checks > span { min-width:0; overflow-wrap:anywhere; text-wrap:pretty; }
 .lanes { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-top:14px; }
 .lanes>a { display:grid; grid-template-columns:1fr auto; align-items:center; gap:6px; border-radius:9px;
   background:#f8f9fc; padding:12px 14px; color:var(--ink); text-decoration:none; border:1px solid transparent; }

@@ -19,7 +19,10 @@ import { browserForDisplay, displayWeekEnd } from "@/lib/overview-display-scope"
 
 const fmt = (n?: number | null) => n == null ? "—" : n.toLocaleString("zh-CN",{maximumFractionDigits:1});
 type ClusterSite = ClusterWeek["sites"][number];
-type Site = Omit<ClusterSite,"domain"> & { domain: ClusterSite["domain"]|"flatkey.ai" };
+type SitePeriod = ClusterSite["current"] & {sessionBasis?:"period"|"daily";sessionProvisional?:boolean};
+type Site = Omit<ClusterSite,"domain"|"current"|"previous"> & {
+  domain: ClusterSite["domain"]|"flatkey.ai"; current:SitePeriod; previous:SitePeriod;
+};
 function Delta({ value, prior, position=false }: { value:number|null; prior:number|null; position?:boolean }) {
   if (value==null) return null;
   if (prior==null) return <small>上期待核</small>;
@@ -54,6 +57,12 @@ function MetricValue({site,metric}:{site:Site;metric:SiteMetric}) {
   const {current,previous}=site;
   const value=current[metric];
   if(metric==="position"&&current.impressions===0)return <small>无展示</small>;
+  if(metric==="sessions" && value!==null){
+    if(current.sessionProvisional)return <>{fmt(value)}<small>日内数据</small></>;
+    if(previous.sessionProvisional)return <>{fmt(value)}<small>上期待核</small></>;
+    if(previous.sessions!==null&&current.sessionBasis!==previous.sessionBasis)
+      return <>{fmt(value)}<small>口径不同，暂不比较</small></>;
+  }
   if (value!==null) return <>{fmt(value)}<Delta position={metric==="position"} value={value} prior={previous[metric]}/></>;
   const rows=current.daily;
   const search=metric!=="sessions"&&metric!=="registrations";
@@ -227,7 +236,14 @@ function Plan({site, week, editorial}: {site: Site; week: string; editorial?: Ed
 
 function DailyMetric({site, metric}: {site: Site; metric: SiteMetric}) {
   if (!site.current.daily.length) return <p className={s.note}>该周还没有完整统计日。</p>;
-  return <div className={s.days}>
+  const scalar=metric==="sessions"&&site.current.sessionBasis==="period";
+  const sum=scalar&&site.current.daily.every(d=>d.sessions!==null)
+    ?site.current.daily.reduce((n,d)=>n+d.sessions!,0):null;
+  return <>
+    {scalar&&<p className={s.note}>GA4 区间汇总 {fmt(site.current.sessions)} 次会话。
+      {sum===null?"缺少明细的日期保留为空。":sum!==site.current.sessions&&
+        <>逐日记录合计 {fmt(sum)} 次，周汇总采用 GA4 直接报告的区间值。</>}</p>}
+    <div className={s.days}>
     {site.current.daily.map((row, i) => {
       const prior = site.previous.daily[i]?.[metric] ?? null;
       return <div key={row.date}>
@@ -237,16 +253,18 @@ function DailyMetric({site, metric}: {site: Site; metric: SiteMetric}) {
         <p>上期 {fmt(prior)}</p>
       </div>;
     })}
-  </div>;
+    </div>
+  </>;
 }
 
-function Detail({site, week, tab, onSelect, editorial}: {
-  site: Site; week: string; tab: ClusterTab; onSelect?: Select; editorial?: Editorial;
+function Detail({site, week, tab, onSelect, editorial, bulletin}: {
+  site: Site; week: string; tab: ClusterTab; onSelect?: Select; editorial?: Editorial; bulletin?:BrowserOverviewView|null;
 }) {
   const tabs: ClusterTab[] = [...siteMetrics(site.domain)];
   if (!site.monitor) tabs.push("plan");
   tabs.push("issues");
   const issues = siteIssues(site,editorial?.blocked);
+  const snapshot=bulletin&&daySnapshot(bulletin,site.domain);
   const query = new URLSearchParams({site:site.domain,planWeek:week});
   return <section id="cluster-detail" className={s.detail} aria-label={site.name}>
     <header><div><h2>{site.name}</h2><small>{site.domain} · GA4 与 GSC · 洛杉矶时间</small></div>
@@ -259,6 +277,8 @@ function Detail({site, week, tab, onSelect, editorial}: {
         </>}
       </div>
     </header>
+    {bulletin&&snapshot&&tab!=="plan"&&tab!=="registrations"&&
+      <p className={s.note}>{bulletin.cutoff} 当日快报 · 自然会话 {fmt(snapshot.sessions)} · GSC 点击 {fmt(snapshot.clicks)} · 展示 {fmt(snapshot.impressions)} · 平均位置 {fmt(snapshot.position)}。快报不计入周汇总。</p>}
     <div className={s.tabs} role="tablist" aria-label={site.name}>
       {tabs.map((id,index)=><button key={id} type="button" role="tab" id={"cluster-tab-"+id}
         aria-selected={tab===id} tabIndex={tab===id?0:-1} aria-controls={"cluster-panel-"+id}
@@ -291,11 +311,10 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
   const rows: Site[] = [...(data?.sites||[])].sort((a,b)=>Number(a.monitor)-Number(b.monitor));
   if (primary) rows.unshift(flatkeyRow(primary));
   const cutoff=data?.interval?.current.end;
-  const [archive,setArchive]=useState(false);
+  const [selectedDay,setSelectedDay]=useState<string|null>(null);
   const browserCandidate=primary?.browserOverview ? browserForDisplay(primary.browserOverview,{start:primary.window?.trafficStart??week,end:primary.window?.trafficEnd??displayWeekEnd(week)}) : null;
-  const browser=!expanded&&browserCandidate&&(!cutoff||browserCandidate.cutoff>cutoff)
-    ?browserCandidate:null;
-  const fresh=archive?null:browser;
+  const browser=browserCandidate&&browserCandidate.cutoff===cutoff?browserCandidate:null;
+  const fresh=!expanded&&selectedDay===cutoff?browser:null;
   const snapshots=fresh?rows.map(s=>daySnapshot(fresh,s.domain)):null;
   const latest=rows.map(site=>site.current.daily.find(day=>day.date===cutoff));
   const sessionsReady=latest.filter(day=>day?.sessions!=null).length;
@@ -315,9 +334,9 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
     {error && <p role="alert">{error} <button type="button" onClick={retry}>重新加载</button></p>}
     {!data && pending && <p role="status">正在读取各站流量…</p>}
     {(data||primary)&&<>
-      {browser&&<ObservationSwitch label="六站数据时间范围" showCurrent={!archive} onChange={value=>setArchive(!value)}
+      {!expanded&&browser&&<ObservationSwitch label="六站数据时间范围" showCurrent={!!fresh} onChange={value=>setSelectedDay(value?browser.cutoff:null)}
         current={browser.cutoff.slice(5).replace("-",".")+" 当日快报"} prior="周汇总"/>}
-      {fresh?<p className={s.note}>单日数据仍在更新。GA4 与 GSC 均按洛杉矶时间统计。</p>:
+      {fresh?<p className={s.note}>单日数据仍在更新，快报不计入周汇总。GA4 与 GSC 均按洛杉矶时间统计。</p>:
         data&&<p className={s.note}>{data.interval ? <>洛杉矶时间 · 本期 {data.interval.current.start} 至 {data.interval.current.end} 对比上周同期 {data.interval.previous.start} 至 {data.interval.previous.end}</> : "本周暂无完整统计日，已保留原排期。"}</p>}
       <div className={expanded?s.cards:s.table} role="group" aria-label={title}>
         {!expanded && <div className={s.labels}>{["站点",...trafficMetrics.map(id=>metricLabels[id]),tabLabels.plan,fresh?"数据状态":labels.error].map(label=><span key={label}>{label}</span>)}</div>}
@@ -341,7 +360,7 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
         </table>
       </details>}
       <p className={s.note}>按洛杉矶时间统计。RackRate 和 ModelFit 只展示按小时对齐的会话。{!fresh&&data?.provisional&&"含日内数据。"}缺项显示 —。内容进度显示预留名额与当周配额，候补不占名额。</p>
-      {expanded && focus && <Detail site={focus} week={week} tab={clusterTab(tab,focus.domain,focus.monitor)}
+      {expanded && focus && <Detail site={focus} week={week} bulletin={browser} tab={clusterTab(tab,focus.domain,focus.monitor)}
         onSelect={onSelect} editorial={focus.domain==="flatkey.ai" ? primary?.editorial : undefined}/>}
       {expanded && data && <ClusterColdStart review={data.channelReview}/>}
     </>}

@@ -56,3 +56,37 @@ test("single-day browser projection never inherits a Shanghai native observation
  assert.equal(browser.ga4[0].value,700);assert.equal(result.length,2);
  assert.equal(browserDayLA(null,[reading(3)]),null);
 });
+
+const jev="jev-llm.com";
+const jevWeek=(sessions,other={})=>reading(sessions,undefined,undefined,
+  {site:jev,sourceTimezone:"America/Los_Angeles",method:"native_scalar",...other});
+const fullSeries=()=>clusterWeek(period,Array.from({length:14},(_,i)=>({
+  ...ga("555043733",22),date:"2026-12-"+(10+i),
+})));
+test("JEV uses the native period sessions before a full daily sum and retains both original series",()=>{
+ const archive=fullSeries(),prior=jevWeek(150);
+ Object.assign(prior.windows[0],{start:"2026-12-10",end:"2026-12-16"});
+ const row=site(clusterReporting(archive,[jevWeek(153),prior]),jev);
+ assert.equal(row.current.sessions,153);
+ assert.equal(row.previous.sessions,150);
+ assert.equal(row.current.sessionBasis,"period");
+ assert.equal(row.previous.sessionBasis,"period");
+ assert.equal(row.current.daily.reduce((n,d)=>n+d.sessions,0),154);
+ assert.equal(row.current.gaDays,7);
+ assert.equal(site(archive,jev).current.sessions,154);
+ assert.equal(row.current.registrations,null);
+ assert.equal(site(clusterReporting(archive,[jevWeek(0)]),jev).current.sessions,0);
+});
+test("unaligned and conflicting period values never override complete native daily evidence",()=>{
+ const archive=fullSeries();
+ for(const reports of [[jevWeek(null)],[jevWeek(153),jevWeek(156)],[jevWeek(121,{method:"source_hour_filter_scalar"})]]){
+   const row=site(clusterReporting(archive,reports),jev);
+   assert.equal(row.current.sessions,154);
+   assert.equal(row.current.sessionBasis,"daily");
+ }
+ const view=clusterReporting(archive,[jevWeek(153,{freshness:"intraday"})]);
+ assert.equal(view.provisional,true);
+ assert.equal(site(view,jev).current.sessionProvisional,true);
+ assert.equal(site(view,jev).previous.sessionBasis,"daily");
+ assert.equal(site(view,jev).previous.sessionProvisional,false);
+});

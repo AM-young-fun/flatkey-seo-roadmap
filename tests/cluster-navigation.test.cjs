@@ -94,6 +94,23 @@ test("all six overview rows open the requested cluster site, week and metric", a
   assert.doesNotMatch(pending.split("<details")[0],/>799</);
   primary.research.cutoff="2026-12-10";
   assert.doesNotMatch(render(React.createElement(ClusterSummary,{week,primary})),/GSC 当日快报/);
+  const jev=peers.sites.find(row=>row.domain==="jev-llm.com");
+  Object.assign(jev.current,{sessions:153,sessionBasis:"period",sessionProvisional:false});
+  Object.assign(jev.previous,{sessions:140,sessionBasis:"daily",sessionProvisional:false});
+  const snapshot=primary.browserOverview={cutoff:peers.interval.current.end,status:"preliminary",
+    ga4:[],gsc:[{site:jev.domain,clicks:12,impressions:423,position:6}]};
+  const withDay=()=>render(React.createElement(ClusterSummary,{week,primary}));
+  assert.match(withDay(),/当日快报.*aria-pressed="true">周汇总/s);
+  assert.match(withDay(),/153<small>口径不同/);
+  assert.doesNotMatch(withDay(),/>423<|\+13</);
+  const detail=await visit(new URL("https://test.invalid/clusters?planWeek="+week+"&site=jev-llm.com&tab=clicks"));
+  assert.match(detail,/当日快报.*GSC 点击 12.*展示 423.*不计入周汇总/s);
+  assert.doesNotMatch(detail,/<strong>423/);
+  const other=await visit(new URL("https://test.invalid/clusters?planWeek="+week+"&site=rougecue.org&tab=clicks"));
+  assert.doesNotMatch(other,/展示 423/);
+  snapshot.cutoff="2026-12-11";
+  assert.doesNotMatch(withDay(),/当日快报/);
+  delete primary.browserOverview;
   for (const value of ["plan","unknown"]) {
     const html = await visit(new URL("https://test.invalid/clusters?planWeek="+week+"&site=jev-llm.com&tab="+value));
     assert.match(html,/id="cluster-tab-sessions" aria-selected="true"/);
