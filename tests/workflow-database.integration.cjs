@@ -215,3 +215,47 @@ test("GA4 business imports are idempotent and read back exact interval/source ev
  assert.equal(loaded.find(value=>value.country==="JP").rows[0].users,7);
  await assert.rejects(saveBusinessAnalytics({...row,source:"invented"}));
 });
+
+test("real PostgreSQL reconciles the exact revenue parent, concurrent behavior appends and independent readback",async()=>{
+ const {saveSignal,readSignal,readTrafficReports}=require("../src/lib/services/seo-signals.ts");
+ const {signalDigest}=require("../src/lib/seo-signals.ts");
+ const {shiftDay}=require("../src/lib/seo-date-range.ts");
+ const date=(d,zone)=>new Intl.DateTimeFormat("en-CA",{timeZone:zone}).format(d);
+ const zone="America/Los_Angeles";
+ const day=date(now,"Asia/Shanghai"), cutoff=shiftDay(date(now,zone),-1);
+ function startOfDay(d){
+   const laHour=new Intl.DateTimeFormat("en-CA",{timeZone:zone,hour:"2-digit",hourCycle:"h23"});
+   const at=[7,8].map(h=>d+"T0"+h+":00:00Z").find(x=>laHour.format(new Date(x))==="00");
+   assert.ok(at);return at;
+ }
+ const common={day,cutoff,observedAt:stamp,site:"flatkey.ai",releaseAllowed:false,reportingZone:zone};
+ const peers=["jev-llm.com","mochichatbot.com","modelfit.cc","rackrate.org","rougecue.org"].map((site,i)=>({
+  site,sessions:null,source:null,at:null,sourceTimezone:i===2||i===3?"Asia/Shanghai":zone,
+  method:null,freshness:null,reason:"missing_aligned_window"}));
+ const windows=[0,-7].map((n,i)=>{
+   const end=shiftDay(cutoff,n),start=shiftDay(end,-6);
+   const organic=i?null:{events:2,payers:1,micros:1234567,at:stamp,source:"f".repeat(64),currency:"USD",freshness:"observed"};
+   return {start,end,intervalStart:startOfDay(start),intervalEnd:startOfDay(shiftDay(end,1)),landing:null,peers,organic,all:null};
+ });
+ const traffic={...common,windows,channel:"module-traffic",source:"a".repeat(64),scope:"ga4-organic-landing-purchase-v1"};
+ const behavior={...common,channel:"behavior",scope:"flatkey-aggregate-behavior-v1",source:"b".repeat(64),gaSource:"c".repeat(64),
+   trafficSource:traffic.source,claritySource:null,researchOnly:true,sessionJoin:false,attributedRegistrations:null,
+   attributedRevenue:null,checkout:null,clarity:[],weeks:windows.map(({start,end,organic})=>({start,end,
+    signup:{events:2,users:1,micros:0,paths:null},purchase:organic?{events:2,users:1,micros:1234567,paths:null}:null}))};
+ const submit=report=>saveSignal({report,expectedRevision:0});
+ await assert.rejects(submit(behavior),/source_conflict/);
+ const parent=await submit(traffic);
+ assert.equal(parent.revision,1);
+ const wrong=structuredClone(behavior);wrong.weeks[0].purchase.micros++;
+ await assert.rejects(submit(wrong),/source_conflict/);
+ const attempts=await Promise.all([submit(behavior),submit(behavior)]);
+ assert.ok(attempts.every(r=>r.revision===1&&r.digest===signalDigest(behavior)));
+ const record=await readSignal(day,"behavior");
+ assert.deepEqual(record.report,behavior);
+ assert.equal(record.digest,signalDigest(behavior));
+ const archive=await readTrafficReports(windows[1].start,cutoff);
+ assert.equal(archive.length,1);assert.deepEqual(archive[0],traffic);
+ const alternate={...behavior,source:"e".repeat(64)};
+ await assert.rejects(submit(alternate),/revision_conflict/);
+ assert.equal((await readSignal(day,"module-traffic")).digest,parent.digest);
+});

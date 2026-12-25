@@ -4,7 +4,7 @@ import { ctrActionId, ctrReport, ctrReportId, type Ctr } from "../ctr-work";
 import { seoLoopStoredSchema } from "../seo-loop";
 import type { WorkflowTask } from "../seo-workflow";
 import { shiftDay } from "../seo-date-range";
-import { advanceSignal, saveSignalArgs, signalDigest, signalSchema, type Signal, type SignalRecord } from "../seo-signals";
+import { matchesBehaviorTraffic, advanceSignal, saveSignalArgs, signalDigest, signalSchema, type Signal, type SignalRecord } from "../seo-signals";
 
 const siteDomain="flatkey.ai";
 type Channel=Signal["channel"];
@@ -22,6 +22,23 @@ export async function readSignal(day:string,channel:Channel,lookback=0,db:Prisma
   if(report.day>day||report.day<shiftDay(day,-lookback)||report.channel!==channel||
     !Number.isSafeInteger(revision)||revision<1||row.id!==key(report,revision))throw Error("invalid_record");
   return {report,revision,digest:signalDigest(report)};
+}
+
+// Read once for both periods including the one/two-day storage offset. Historical
+// pins stay immutable; only a validated latest revision for each storage day is eligible.
+export async function readTrafficReports(start:string,end:string){
+  const rows=await prisma.seoReportVersion.findMany({
+    where:{siteDomain,kind:kind("module-traffic"),
+      periodStart:{gte:new Date(shiftDay(start,1)),lte:new Date(shiftDay(end,2))}},
+    orderBy:{id:"desc"},distinct:["periodStart"],select:{id:true,payload:true,periodStart:true}
+  });
+  return rows.flatMap(row=>{
+    const parsed=signalSchema.safeParse(row.payload);
+    if(!parsed.success||parsed.data.channel!=="module-traffic")return [];
+    const r=parsed.data,rev=Number(row.id.split(":").at(-1));
+    if(row.periodStart.toISOString().slice(0,10)!==r.day||!Number.isSafeInteger(rev)||rev<1||row.id!==key(r,rev))return [];
+    return [r];
+  });
 }
 
 export async function ctrTasks(report:Ctr,db:Prisma.TransactionClient=prisma){
@@ -42,6 +59,15 @@ export async function ctrTasks(report:Ctr,db:Prisma.TransactionClient=prisma){
 
 export async function saveSignal(input:unknown){
   const args=saveSignalArgs.parse(input);
+  // Serialize the two related append-only reports so the revenue comparison and
+  // the behavior write see one parent revision even during a collector handoff.
+  if(args.report.channel==="behavior"||args.report.channel==="module-traffic"){
+    const lock="seo-behavior-source:"+args.report.day;
+    return prisma.$transaction(async tx=>{
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lock}))`;
+      return persist(args,tx);
+    },{maxWait:10000,timeout:30000});
+  }
   if(args.report.channel!=="ctr")return persist(args,prisma);
   return prisma.$transaction(async tx=>{
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('flatkey-seo-workflow-claims-v1'))`;
@@ -54,6 +80,10 @@ async function persist(args:ReturnType<typeof saveSignalArgs.parse>,db:Prisma.Tr
   const {day,channel}=report;
   const previous=await readSignal(day,channel,0,db);
   const next=advanceSignal(previous,args);
+  if(report.channel==="behavior"&&report.gaSource&&next!==previous){
+    const anchor=(await readSignal(day,"module-traffic",0,db))?.report;
+    if(anchor?.channel!=="module-traffic"||!matchesBehaviorTraffic(report,anchor))throw Error("source_conflict");
+  }
   if(channel==="cluster-baseline"&&next!==previous){
     const last=(await readSignal(day,channel,3650,db))?.report;
     if(last?.channel==="cluster-baseline" && (last.window.asOf>=report.window.asOf ||

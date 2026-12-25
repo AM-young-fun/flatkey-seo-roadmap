@@ -88,9 +88,11 @@ function coldStart(panel:PlatformPanel|null|undefined, period:OverviewPeriod, pl
 
 
 export function clusterWindow(period: OverviewPeriod) {
-  const end = period.closed < period.end ? period.closed : period.end;
-  if (end < period.start) return null;
-  return { current: {start:period.start, end}, previous: {start:shiftDay(period.start,-7), end:shiftDay(end,-7)} };
+  const start = period.trafficStart ?? period.start;
+  const limit = period.trafficEnd ?? period.end;
+  const end = period.closed < limit ? period.closed : limit;
+  if (end < start) return null;
+  return { current: {start, end}, previous: {start:shiftDay(start,-7), end:shiftDay(end,-7)} };
 }
 
 export function clusterWeek(period: OverviewPeriod, observations: AnalyticsObservation[],
@@ -165,4 +167,4 @@ export function clusterWeek(period: OverviewPeriod, observations: AnalyticsObser
     ? coldStartWeek(panel.clusterColdStart,panel.sourceDay,period) : null;
   return {period,interval,sites,channelReview};
 }
-export type ClusterWeek = ReturnType<typeof clusterWeek>;
+export type ClusterWeek = ReturnType<typeof clusterWeek> & {provisional?:boolean;reportingZone?:string};

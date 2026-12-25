@@ -325,9 +325,93 @@ function retainTraffic(old:TrafficObservation,next:TrafficObservation){
   }
 }
 
-export const signalSchema=z.discriminatedUnion("channel",[ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic])
+// No user or session identifier, URL, query, arbitrary action name or CTA revenue
+// may enter the display store. GA4 outcomes and Clarity sessions are independent.
+const exactEntry = z.enum(["root","pt","br","chinaApi","models","pricing","compute","prompts","blog","playground"]);
+const candidate = z.enum(["ambiguous","publicCandidate"]);
+const pathCount = z.strictObject({events:count.positive(),excluded:count,
+  buckets:z.strictObject({ambiguous:count,publicCandidate:count,otherCandidate:count,unknown:count}),
+  examples:z.array(z.strictObject({route:exactEntry,candidate,events:count.positive()})).max(10)
+}).refine(p=>Object.values(p.buckets).reduce((a,b)=>a+b,0)===p.events &&
+  new Set(p.examples.map(r=>r.route)).size===p.examples.length &&
+  candidate.options.every(k=>p.examples.filter(r=>r.candidate===k).reduce((n,r)=>n+r.events,0)<=p.buckets[k]));
+const activity = {events:count.positive(),users:count};
+const outcome = z.strictObject({...activity,micros:z.int().nonnegative(),paths:pathCount.nullable()})
+  .refine(r=>r.users<=r.events && (!r.paths||r.paths.events+r.paths.excluded===r.events));
+const behaviorWeek = z.strictObject({start:date,end:date,signup:outcome.nullable(),purchase:outcome.nullable()})
+  .refine(w=>(!w.signup||w.signup.micros===0) && !w.purchase?.paths?.excluded);
+const entryPositions = z.strictObject({events:count.positive(),missing:count}).refine(r=>r.missing<=r.events);
+const stepEntry = z.strictObject({...activity,entry:z.enum(["signup_prompt","offer_link","return_prompt","workbench","page_prompt","unknown"])})
+  .refine(e=>e.users<=e.events);
+const checkoutStep = z.strictObject({...activity,step:z.enum(["review_opened","payment_form_opened","pay_clicked","pay_failed","paid_shown"]),
+  entries:z.array(stepEntry).min(1).max(6).nullable()}).refine(step=>{
+    const items=step.entries;
+    return step.users<=step.events && (!items||(
+      items.every(i=>i.users<=step.users)&&new Set(items.map(i=>i.entry)).size===items.length&&
+      items.reduce((n,i)=>n+i.events,0)===step.events && items.reduce((n,i)=>n+i.users,0)>=step.users));
+  });
+const checkoutView = z.strictObject({signupPosition:entryPositions.nullable(),purchasePosition:entryPositions.nullable(),
+  steps:z.array(checkoutStep).max(5)}).refine(v=>new Set(v.steps.map(r=>r.step)).size===v.steps.length);
+const optionalCount=count.nullable();
+const clarityRow=z.strictObject({
+  key:z.string().regex(/^(?:site:(?:all|console|sign-up|wallet|sign-up\+wallet)|(?:root|pt|br|prompts|models|blog|compute|pricing):(?:wallet|sign-up))$/),
+  at:z.iso.datetime(),sessions:count,botsExcluded:count,
+  intent:z.strictObject({signUp:optionalCount,checkout:optionalCount,beginCheckout:optionalCount,form:optionalCount}).nullable(),
+  friction:z.strictObject({dead:optionalCount,quick:optionalCount,rage:optionalCount}).nullable(),
+  devices:z.array(count).length(3).nullable(),brazil:optionalCount,
+}).refine(r=>[...Object.values(r.intent??{}),...Object.values(r.friction??{}),r.brazil]
+      .every(n=>n===null||n<=r.sessions)&&(!r.devices||r.devices.reduce((a,b)=>a+b,0)===r.sessions));
+function behaviorClock(value:string,day:string,end:string) {
+  const d=new Date(value);
+  return Number.isFinite(+d)&&today(d)===day&&offset(laDate.format(d),-1)===end;
+}
+const behavior = z.strictObject({...base,channel:z.literal("behavior"),scope:z.literal("flatkey-aggregate-behavior-v1"),
+  reportingZone:z.literal(zone),cutoff:date,trafficSource:hash.nullable(),gaSource:hash.nullable(),claritySource:hash.nullable(),
+  weeks:z.array(behaviorWeek).max(2),checkout:checkoutView.nullable(),clarity:z.array(clarityRow).max(21),
+  researchOnly:z.literal(true),sessionJoin:z.literal(false),attributedRegistrations:z.null(),attributedRevenue:z.null()
+}).refine(r=>{
+  const pins=[r.source,r.trafficSource,r.gaSource,r.claritySource].filter(Boolean);
+  if(!behaviorClock(r.observedAt,r.day,r.cutoff)||new Set(pins).size!==pins.length||
+     (!r.gaSource&&!r.claritySource)||!!r.claritySource!==!!r.clarity.length||
+     !!r.gaSource!==!!r.trafficSource||r.weeks.length!==(r.gaSource?2:0))return false;
+  if(r.weeks.some((w,i)=>w.end!==offset(r.cutoff,-7*i)||w.start!==offset(w.end,-6)))return false;
+  if(r.checkout && (!r.gaSource || (r.weeks[0]?.purchase && r.weeks[0].purchase.events!==r.checkout.purchasePosition?.events)))return false;
+  return new Set(r.clarity.map(c=>c.key)).size===r.clarity.length &&
+    r.clarity.every(c=>behaviorClock(c.at,r.day,r.cutoff)&&Date.parse(c.at)<=Date.parse(r.observedAt));
+});
+export type BehaviorObservation=z.infer<typeof behavior>;
+export function matchesBehaviorTraffic(r:BehaviorObservation,t:TrafficObservation | null){
+  if(!r.gaSource)return true;
+  return !!t && t.source===r.trafficSource && t.day===r.day && t.cutoff===r.cutoff &&
+    Date.parse(t.observedAt)<=Date.parse(r.observedAt) && r.weeks.every((w,i)=>{
+      const target=t.windows[i],p=target?.organic;
+      return w.start===target?.start&&w.end===target.end&&(!p?!w.purchase:
+        w.purchase?.events===p.events&&w.purchase.users===p.payers&&w.purchase.micros===p.micros);
+    });
+}
+function retainBehavior(old:BehaviorObservation,next:BehaviorObservation){
+  if(old.cutoff!==next.cutoff){
+    if(next.cutoff<=old.cutoff)throw Error("source_conflict");
+    return;
+  }
+  const equal=(x:unknown,y:unknown)=>JSON.stringify(x)===JSON.stringify(y);
+  const lostClarity=old.clarity.some(a=>{
+    const b=next.clarity.find(c=>c.key===a.key);
+    return !b||Date.parse(b.at)<Date.parse(a.at)||(a.at===b.at&&!equal(a,b));
+  });
+  const lostGa=old.weeks.some((w,i)=>(["signup","purchase"] as const).some(k=>
+    (w[k]&&!next.weeks[i]?.[k])||(w[k]?.paths&&!next.weeks[i]?.[k]?.paths)));
+  const lostStep=old.checkout?.steps.some(s=>!next.checkout?.steps.some(t=>t.step===s.step&&(!s.entries||t.entries)));
+  if(lostClarity||lostGa||lostStep||(old.checkout&&!next.checkout)||
+      (old.claritySource===next.claritySource&&!equal(old.clarity,next.clarity))||
+      (old.gaSource===next.gaSource&&(!equal(old.weeks,next.weeks)||!equal(old.checkout,next.checkout)))||
+      (old.gaSource&&old.gaSource!==next.gaSource&&Date.parse(old.observedAt)>=Date.parse(next.observedAt)))
+    throw Error("source_conflict");
+}
+
+export const signalSchema=z.discriminatedUnion("channel",[ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior])
   .refine(r=>today(new Date(r.observedAt))===r.day);
-export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic"])});
+export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior"])});
 export const saveSignalArgs=z.strictObject({expectedRevision:count,report:signalSchema});
 export type Signal=z.infer<typeof signalSchema>;
 export type SignalRecord={revision:number;digest:string;report:Signal};
@@ -335,6 +419,7 @@ export const signalDigest=(r:Signal)=>createHash("sha256").update(JSON.stringify
 export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new Date()):SignalRecord{
   const {report,expectedRevision}=saveSignalArgs.parse(input);
   if(report.day!==today(now)||Date.parse(report.observedAt)>+now)throw Error("invalid_date");
+  if(report.channel==="behavior"&&!behaviorClock(now.toISOString(),report.day,report.cutoff))throw Error("invalid_date");
   const digest=signalDigest(report);
   if(previous?.digest===digest)return previous;
   if((previous?.revision??0)!==expectedRevision)throw Error("revision_conflict");
@@ -342,6 +427,7 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
     const old=previous.report;
     if(old.day!==report.day||old.channel!==report.channel||old.source===report.source||
       Date.parse(old.observedAt)>Date.parse(report.observedAt))throw Error("source_conflict");
+    if(old.channel==="behavior"&&report.channel==="behavior")retainBehavior(old,report);
     if(old.channel==="module-traffic"&&report.channel==="module-traffic")retainTraffic(old,report);
     if(old.channel==="overview"&&report.channel==="overview")retainOverview(old,report);
     if(old.channel==="cold-start"&&report.channel==="cold-start"&&
