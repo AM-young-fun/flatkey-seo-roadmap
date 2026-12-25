@@ -329,15 +329,26 @@ function retainTraffic(old:TrafficObservation,next:TrafficObservation){
 // may enter the display store. GA4 outcomes and Clarity sessions are independent.
 const exactEntry = z.enum(["root","pt","br","chinaApi","models","pricing","compute","prompts","blog","playground"]);
 const candidate = z.enum(["ambiguous","publicCandidate"]);
+const pathModule = z.strictObject({
+  group:z.enum(["home","other","gpu","prompt","api","blog","tool","unclassified","ambiguous","otherCandidate","unknown"]),
+  events:count.positive(),micros:z.int().nonnegative(),
+});
 const pathCount = z.strictObject({events:count.positive(),excluded:count,
   buckets:z.strictObject({ambiguous:count,publicCandidate:count,otherCandidate:count,unknown:count}),
+  modules:z.array(pathModule).min(1).max(11).optional(),
   examples:z.array(z.strictObject({route:exactEntry,candidate,events:count.positive()})).max(10)
 }).refine(p=>Object.values(p.buckets).reduce((a,b)=>a+b,0)===p.events &&
   new Set(p.examples.map(r=>r.route)).size===p.examples.length &&
+  (!p.modules || (new Set(p.modules.map(m=>m.group)).size===p.modules.length &&
+    p.modules.every((m,i,a)=>i===0 || a[i-1].group<m.group) &&
+    p.modules.reduce((n,m)=>n+m.events,0)===p.events &&
+    (["ambiguous","otherCandidate","unknown"] as const).every(k=>
+      (p.modules?.find(m=>m.group===k)?.events??0)===p.buckets[k]))) &&
   candidate.options.every(k=>p.examples.filter(r=>r.candidate===k).reduce((n,r)=>n+r.events,0)<=p.buckets[k]));
 const activity = {events:count.positive(),users:count};
 const outcome = z.strictObject({...activity,micros:z.int().nonnegative(),paths:pathCount.nullable()})
-  .refine(r=>r.users<=r.events && (!r.paths||r.paths.events+r.paths.excluded===r.events));
+  .refine(r=>r.users<=r.events && (!r.paths||r.paths.events+r.paths.excluded===r.events) &&
+    (!r.paths?.modules || r.paths.modules.reduce((n,m)=>n+m.micros,0)===r.micros));
 const behaviorWeek = z.strictObject({start:date,end:date,signup:outcome.nullable(),purchase:outcome.nullable()})
   .refine(w=>(!w.signup||w.signup.micros===0) && !w.purchase?.paths?.excluded);
 const entryPositions = z.strictObject({events:count.positive(),missing:count}).refine(r=>r.missing<=r.events);
@@ -375,6 +386,8 @@ const behavior = z.strictObject({...base,channel:z.literal("behavior"),scope:z.l
      (!r.gaSource&&!r.claritySource)||!!r.claritySource!==!!r.clarity.length||
      !!r.gaSource!==!!r.trafficSource||r.weeks.length!==(r.gaSource?2:0))return false;
   if(r.weeks.some((w,i)=>w.end!==offset(r.cutoff,-7*i)||w.start!==offset(w.end,-6)))return false;
+  const paths=r.weeks.flatMap(w=>[w.signup?.paths,w.purchase?.paths]).filter(Boolean);
+  if(paths.some(p=>p?.modules)&&paths.some(p=>!p?.modules))return false;
   if(r.checkout && (!r.gaSource || (r.weeks[0]?.purchase && r.weeks[0].purchase.events!==r.checkout.purchasePosition?.events)))return false;
   return new Set(r.clarity.map(c=>c.key)).size===r.clarity.length &&
     r.clarity.every(c=>behaviorClock(c.at,r.day,r.cutoff)&&Date.parse(c.at)<=Date.parse(r.observedAt));
@@ -399,12 +412,22 @@ function retainBehavior(old:BehaviorObservation,next:BehaviorObservation){
     const b=next.clarity.find(c=>c.key===a.key);
     return !b||Date.parse(b.at)<Date.parse(a.at)||(a.at===b.at&&!equal(a,b));
   });
+  // A v1 observation may gain its complete path-only breakdown exactly once.
+  // Preserve every pre-existing field, including every timestamp and total.
+  const sameMeasurements=()=>{
+    if(equal(old.weeks,next.weeks))return true;
+    if(old.trafficSource!==next.trafficSource || old.observedAt!==next.observedAt ||
+       old.weeks.some(w=>w.signup?.paths?.modules||w.purchase?.paths?.modules))return false;
+    const stripped=structuredClone(next.weeks);
+    for(const w of stripped)for(const o of [w.signup,w.purchase])if(o?.paths)delete o.paths.modules;
+    return equal(old.weeks,stripped);
+  };
   const lostGa=old.weeks.some((w,i)=>(["signup","purchase"] as const).some(k=>
-    (w[k]&&!next.weeks[i]?.[k])||(w[k]?.paths&&!next.weeks[i]?.[k]?.paths)));
+    (w[k]&&!next.weeks[i]?.[k])||(w[k]?.paths&&!next.weeks[i]?.[k]?.paths)||(w[k]?.paths?.modules&&!next.weeks[i]?.[k]?.paths?.modules)));
   const lostStep=old.checkout?.steps.some(s=>!next.checkout?.steps.some(t=>t.step===s.step&&(!s.entries||t.entries)));
   if(lostClarity||lostGa||lostStep||(old.checkout&&!next.checkout)||
       (old.claritySource===next.claritySource&&!equal(old.clarity,next.clarity))||
-      (old.gaSource===next.gaSource&&(!equal(old.weeks,next.weeks)||!equal(old.checkout,next.checkout)))||
+      (old.gaSource===next.gaSource&&(!sameMeasurements()||!equal(old.checkout,next.checkout)))||
       (old.gaSource&&old.gaSource!==next.gaSource&&Date.parse(old.observedAt)>=Date.parse(next.observedAt)))
     throw Error("source_conflict");
 }

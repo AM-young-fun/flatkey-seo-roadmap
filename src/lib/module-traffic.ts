@@ -76,6 +76,20 @@ function classify(path: string) {
   return "unclassified";
 }
 
+// Event exports have a path, not the host at entry. The caller must isolate
+// ambiguous and non-web hosts first. Do not persist any incoming path.
+export function publicPathGroup(path: string) {
+  try {
+    const id = classify(path);
+    if (id === "gpuContent" || id === "promptContent" || id === "apiContent") {
+      return id === "gpuContent" ? "gpu" : id === "apiContent" ? "api" : "prompt";
+    }
+    return id;
+  } catch {
+    return "unclassified";
+  }
+}
+
 const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
 
 export function aggregateLandings(landing: Landing) {

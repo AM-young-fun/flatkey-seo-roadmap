@@ -180,9 +180,19 @@ test("PostgreSQL serializes human decisions, duplicate publishing and withdrawal
  const resumed=await save(original.record.version);
  assert.equal(resumed.record.version,original.record.version+1);
  const item={id:"en",taskId,operation:"new",pageUrl,language:"en",contentVersion:"v1",baseContentVersion:null,changeSummary:"Full new page",beforeSummary:null,afterSummary:"Reviewed full page",draftUrl:null,previewUrl:"https://staging-website.flatkey.ai/review",previewContentVersion:"v1",reviewContent:"Full isolated test draft",reviewFormat:"text",beforeContent:null,evidence:[...evidence,{label:"Desktop screenshot",url:"https://staging-website.flatkey.ai/review.jpg",observedAt:"2026-11-10T06:00:00Z"},{label:"Mobile screenshot",url:"https://staging-website.flatkey.ai/mobile.jpg",observedAt:"2026-11-10T06:00:00Z"}]};
- const pending={id,weekStart,siteDomain:"flatkey.ai",title:"Two exact pages",requestedBy:"fixture",submittedAt:stamp,status:"pending",items:[item,{...item,id:"ja",language:"ja",pageUrl:pageUrl+"-ja",contentVersion:"v1-ja",previewContentVersion:"v1-ja"}],decisions:[],supersedesApprovalIds:[],evidence};
+ // A multilingual submission cannot reuse an original. The second decision must
+ // apply to a separate, independently stored article in the same market.
+ const blocked={id,weekStart,siteDomain:"flatkey.ai",title:"Two exact pages",requestedBy:"fixture",submittedAt:stamp,status:"pending",items:[item,{...item,id:"ja",language:"ja",pageUrl:pageUrl+"-ja",contentVersion:"v1-ja",previewContentVersion:"v1-ja"}],decisions:[],supersedesApprovalIds:[],evidence};
+ await assert.rejects(saveWorkflowMutation({requestId:id+"-translation",action:"save_approval",expectedVersion:0,record:blocked},"collector"),{code:"blog_single_language"});
+ const otherId=taskId+"-other", otherUrl=pageUrl+"-other", otherKeyword="service cost "+nonce;
+ const other={...resumed.record,id:otherId,version:1,pageUrl:otherUrl,keywordId:task.keywordId+"-other",keyword:otherKeyword,
+  researchReview:{...task.researchReview,keyword:otherKeyword},title:"独立页面审核测试"};
+ await prisma.keyword.create({data:{id:other.keywordId,text:otherKeyword}});
+ await prisma.siteKeyword.create({data:{siteDomain:task.siteDomain,keywordId:other.keywordId,topicId:task.topicId,pool:"FORMAL"}});
+ await prisma.seoWorkflowRecord.create({data:{kind:"task",key:"task:"+otherId,recordId:otherId,weekStart,version:1,status:other.status,payload:other}});
+ const pending={...blocked,items:[item,{...item,id:"other",taskId:otherId,pageUrl:otherUrl}]};
  await saveWorkflowMutation({requestId:id+"-submit",action:"save_approval",expectedVersion:0,record:pending},"collector");
- const decided={...pending,status:"approved",decisions:[{id:"approve",itemIds:["en","ja"],decision:"approved",decidedBy:"Human fixture",decidedAt:new Date().toISOString(),note:"Reviewed exact local fixture",evidence}]};
+ const decided={...pending,status:"approved",decisions:[{id:"approve",itemIds:["en","other"],decision:"approved",decidedBy:"Human fixture",decidedAt:new Date().toISOString(),note:"Reviewed exact local fixture",evidence}]};
  await assert.rejects(saveWorkflowMutation({requestId:id+"-forged",action:"save_approval",expectedVersion:1,record:decided},"collector"),/负责人登录/);
  const choices=await Promise.allSettled([1,2].map(index=>saveWorkflowMutation({requestId:id+"-review-"+index,action:"save_approval",expectedVersion:1,record:decided},"human")));
  assert.equal(choices.filter(result=>result.status==="fulfilled").length,1);
@@ -192,14 +202,13 @@ test("PostgreSQL serializes human decisions, duplicate publishing and withdrawal
  const publication={id:id+"-pub",taskId,approvalId:id,approvalItemId:"en",weekStart,runId:"review-run-"+nonce,siteDomain:"flatkey.ai",pageUrl,country:"US",language:"en",keyword:task.keyword,contentVersion:"v1",title:task.title,kind:"source_blog",sourcePublicationId:null,publishedAt:new Date().toISOString(),verifiedAt:null,status:"published",liveCheck:null,evidence,failureReason:null};
  const publications=await Promise.allSettled([1,2].map(index=>saveWorkflowMutation({requestId:id+"-publish-"+index,action:"record_publication",expectedVersion:0,record:{...publication,id:publication.id+index}},"collector")));
  assert.equal(publications.filter(result=>result.status==="fulfilled").length,1);
- const accepted=publications.find(result=>result.status==="fulfilled").value.record;
- const jaCheck={approvalId:id,itemId:"ja",taskId,pageUrl:pageUrl+"-ja",language:"ja",contentVersion:"v1-ja"};
- assert.equal((await checkWorkflowApprovalRequest(jaCheck)).allowed,true);
- const withdrawal={...decided,decisions:[...decided.decisions,{id:"withdraw-ja",itemIds:["ja"],decision:"withdrawn",decidedBy:"Human fixture",decidedAt:new Date().toISOString(),note:"Withdraw after preflight",evidence}]};
+ const otherCheck={approvalId:id,itemId:"other",taskId:otherId,pageUrl:otherUrl,language:"en",contentVersion:"v1"};
+ assert.equal((await checkWorkflowApprovalRequest(otherCheck)).allowed,true);
+ const withdrawal={...decided,decisions:[...decided.decisions,{id:"withdraw-other",itemIds:["other"],decision:"withdrawn",decidedBy:"Human fixture",decidedAt:new Date().toISOString(),note:"Withdraw after preflight",evidence}]};
  withdrawal.status=workflowApprovalStatus(withdrawal.decisions,withdrawal.items);
  await saveWorkflowMutation({requestId:id+"-withdraw",action:"save_approval",expectedVersion:2,record:withdrawal},"human");
- await assert.rejects(checkWorkflowApprovalRequest(jaCheck),/撤回/);
- await assert.rejects(saveWorkflowMutation({requestId:id+"-late-publish",action:"record_publication",expectedVersion:0,record:{...publication,id:id+"-ja-pub",approvalItemId:"ja",pageUrl:pageUrl+"-ja",country:null,keyword:null,language:"ja",contentVersion:"v1-ja",kind:"translation",sourcePublicationId:accepted.id,publishedAt:new Date().toISOString()}},"collector"),/撤回/);
+ await assert.rejects(checkWorkflowApprovalRequest(otherCheck),/撤回/);
+ await assert.rejects(saveWorkflowMutation({requestId:id+"-late-publish",action:"record_publication",expectedVersion:0,record:{...publication,id:id+"-other-pub",taskId:otherId,approvalItemId:"other",pageUrl:otherUrl,keyword:otherKeyword,title:other.title,publishedAt:new Date().toISOString()}},"collector"),/撤回/);
  const history=await prisma.seoWorkflowEvent.findMany({where:{recordKey:"approval:"+id},orderBy:{version:"asc"}});
  assert.deepEqual(history.map(row=>row.version),[1,2,3]);assert.equal(history[1].payload.decisions[0].decision,"approved");
 });

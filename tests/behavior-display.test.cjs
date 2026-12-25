@@ -120,3 +120,25 @@ test("LA rollover retains yesterday only in a dated live module, never a wrong a
  const updated=selectObservations([row,{parent:newest,record:null}],"2026-03-03","2026-03-09",true);
  assert.equal(updated.parent,newest);assert.equal(updated.behavior,null);
 });
+
+test("legacy path diagnostics may gain an anonymous breakdown once without changing totals",()=>{
+ const old=example();
+ const prior=advanceSignal(null,{expectedRevision:0,report:old},now);
+ const extended=structuredClone(old);
+ extended.source="e".repeat(64);
+ for(const week of extended.weeks)week.signup.paths.modules=[
+   {group:"ambiguous",events:2,micros:0},{group:"api",events:1,micros:0},{group:"otherCandidate",events:1,micros:0}];
+ const upgrade=advanceSignal(prior,{expectedRevision:1,report:extended},now);
+ assert.equal(upgrade.revision,2);
+ assert.throws(()=>advanceSignal(upgrade,{expectedRevision:2,report:old},now),/source_conflict/);
+ for(const fn of [
+   w=>{w.signup.users=4;}, w=>{w.signup.paths.modules[0].group="home";},w=>{w.signup.paths.modules[2].micros=1;},
+   w=>{w.signup.paths.modules[1].path="/";}, w=>{w.signup.paths.modules[1].events++;},
+   w=>{w.signup.paths.modules[1].group="ambiguous";},w=>{delete w.signup.paths.modules;}
+ ]){
+   const bad=structuredClone(extended);fn(bad.weeks[0]);
+   assert.throws(()=>advanceSignal(prior,{expectedRevision:1,report:bad},now));
+ }
+ const overwrite=structuredClone(extended);overwrite.source="f".repeat(64);overwrite.weeks[0].signup.paths.modules[1].group="blog";
+ assert.throws(()=>advanceSignal(upgrade,{expectedRevision:2,report:overwrite},now),/source_conflict/);
+});

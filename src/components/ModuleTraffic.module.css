@@ -1,11 +1,57 @@
-.panel {padding:var(--inset);border:1px solid var(--line);border-radius:16px;background:white;margin:18px 0;min-width:0;font-size:14px;line-height:1.7;color:var(--ink);overflow-wrap:anywhere}
-.panel h2 {font-size:19px}
-.panel h3 {font-size:15px;margin:18px 0 6px}
-.panel small {color:var(--muted);font-size:12px}
-.layout {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:4%}
-.layout strong {font-size:32px;color:var(--accent)}
-.row {display:grid;grid-template-columns:minmax(0,1fr) 15% 20% 23%;position:relative;padding:7px 0;border-bottom:1px solid var(--line);text-align:right}
-.row span:first-child {text-align:left}
-.row i {position:absolute;bottom:0;height:3px;background:var(--accent)}
-.peer {display:flex;justify-content:space-between}
-@media(max-width:800px){.layout{display:block}.row{font-size:12px}}
+.panel {
+  padding: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: white;
+  margin: 18px 0;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.panel h2 {font-size: 19px}
+.panel h3 {font-size: 15px; margin: 16px 0 6px}
+.panel small,.panel p.note {color: var(--muted);font-size: 12px;line-height:1.65}
+.panel p.note {margin-top: 8px}
+.tabs,.inline {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.tabs {margin: 16px 0; padding-bottom: 12px; border-bottom:1px solid var(--line)}
+.tabs button {appearance:none; background:none; border:1px solid transparent; cursor:pointer; border-radius:8px;
+  min-height:38px; padding: 6px 12px; color:var(--muted); font-size:14px; font-weight:550; line-height:1.4}
+.tabs button:hover {color:var(--accent);background:var(--wash)}
+.tabs button[aria-selected=true] {color:white; background:var(--accent)}
+.tabs button:focus-visible,.panel [role=tabpanel]:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.inline {gap:6px 22px;font-size:13px;color:var(--muted);padding:14px 0 2px}
+.inline b {color:var(--ink)}
+.figures {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px}
+.figures div {background:#f8f8fc;border-radius:10px;padding:14px;min-width:0}
+.figures dt {font-size:13px;color:var(--muted)}
+.figures dd {font-size:clamp(21px,2.1vw,29px);font-weight:650;letter-spacing:-.02em;line-height:1.6}
+.figures div:last-child {background:var(--wash)}
+.figures div:last-child dd {color:var(--accent)}
+.figures span {white-space:nowrap;color:#a13e33}
+.figures span[data-up=true] {color:#087457}
+.callout {background:var(--wash);border-radius:9px;padding:12px 16px}
+.panel table {border-collapse:collapse;width:100%;text-align:right;font-size:13px;table-layout:fixed;margin:12px 0}
+.panel th,.panel td {border-bottom: 1px solid var(--line);padding:10px 6px;font-variant-numeric:tabular-nums;text-align:right}
+.panel thead th {background:#f8f9fc;color:var(--muted);font-weight:500}
+.panel th:first-child {text-align:left;width:32%;font-weight:550}
+.panel table td:last-child,.panel table th:last-child {width:21%}
+@media(max-width:850px){
+  .figures {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tabs {gap:4px}
+  .tabs button {padding:6px 9px;font-size:13px;min-height:40px}
+}
+@media(max-width:520px){
+  .panel {padding:12px}
+  .panel h2 {font-size:17px}
+  .figures {gap:6px}
+  .figures div {padding:10px}
+  .figures dt,.figures small {font-size:12px}
+  .figures span {display:block}
+  .panel th,.panel td {padding:8px 2px;line-height:1.4;font-size:12px}
+  .panel th:first-child {width:26%}
+  .panel table td:last-child,.panel table th:last-child {width:23%}
+  .tabs button {padding:6px 7px}
+  .inline {display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:12px}
+}

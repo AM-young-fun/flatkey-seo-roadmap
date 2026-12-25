@@ -284,7 +284,7 @@ function Summary({ data }: { data: OverviewReport }) {
     </div>
     {data.latestClosed&&p.start===p.current&&data.moduleTraffic?.[0]&&data.moduleTraffic[0].end<data.latestClosed&&
       <p role="status">截至 {data.latestClosed} 的数据尚在核对。下方渠道与入口分析保留上次已核实的时段。</p>}
-    <ModuleTraffic windows={data.moduleTraffic}/>
+    <ModuleTraffic windows={data.moduleTraffic} behavior={data.behavior}/>
     <BehaviorPanel report={data.behavior} preliminary={data.browserOverview ?? null}/>
     <ClusterSummary week={p.start} primary={data}/>
     <div className={s.layout}><Traffic data={data} /><OverviewRankings signals={data.signals}/></div>

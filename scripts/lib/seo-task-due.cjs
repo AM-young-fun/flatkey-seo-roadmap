@@ -32,6 +32,11 @@ function websiteTaskAllowed(task) {
       ![task.siteDomain, "www." + task.siteDomain].includes(url.hostname) || /^\/(?:api|console|router|admin|sign-in|sign-up)(?:\/|$)/.test(url.pathname)) return false;
   }
   const blog = task.kind === "blog" || task.pageType === "blog" || /\/(?:blog|blogs)(?:\/|$)/.test(url?.pathname || "");
+  if (blog && task.siteDomain==="flatkey.ai" && !["technical","review"].includes(task.kind)) {
+    if (["translation","backfill_translation"].includes(task.kind) || task.sourcePublicationId ||
+        task.translationOf || task.autoTranslate || task.translateTo || task.translationLanguages?.length ||
+        task.locales?.length > 1 || task.targetLanguages?.length > 1) return false;
+  }
   return !blog || ["flatkey.ai", "modelfit.cc"].includes(task.siteDomain);
 }
 const scopes = {
