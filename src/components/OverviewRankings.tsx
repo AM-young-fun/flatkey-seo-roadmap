@@ -131,9 +131,9 @@ function Coverage({period,snapshot,showMovement}:{period:RankingPeriod;snapshot:
 
 type PageData = {metrics:OverviewPageMetrics; paths:OverviewConversions["paths"]};
 const la = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"});
-function useRankingPages(period:RankingPeriod,latestEnd?:string) {
+function useRankingPages(period:RankingPeriod,latestEnd?:string|null) {
   const date=period.serp?.collectedAt??period.mobile?.collectedAt??period.database?.collectedAt;
-  const end=latestEnd??(date?la.format(new Date(date)):null);
+  const end=latestEnd===null?null:latestEnd??(date?la.format(new Date(date)):null);
   const {data,error,retry}=useOverviewRead<PageData>(end?"/api/seo/library-overview?rankEnd="+end:null);
   const metrics=data?.metrics?.range.end===end?data.metrics:null;
   const pages=useMemo(()=>new Map(metrics?.items.map(item=>[item.url,item])),[metrics]);
@@ -175,7 +175,7 @@ function nonBrandTopTen(snapshot?:CombinedSnapshot|null) {
   return snapshot?.ranked.filter(row=>row.rank<=10 && !isOwnedBrandKeyword(row.keyword)).length ?? null;
 }
 
-type RankProps={latestEnd?:string;signals?:OverviewSignals|null};
+type RankProps={latestEnd?:string|null;signals?:OverviewSignals|null};
 function Results({data,latestEnd,signals}:{data:RankingTimeline}&RankProps) {
   const [focus,setFocus]=useState<number|null>(null);
   const [onlyNew,setOnlyNew]=useState(false);

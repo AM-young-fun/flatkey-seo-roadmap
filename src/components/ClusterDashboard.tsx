@@ -15,6 +15,7 @@ import { Weeks } from "./OverviewWeeks";
 import Link from "./AppLink";
 import s from "./ClusterDashboard.module.css";
 import overview from "./LibraryOverview.module.css";
+import { browserForDisplay, displayWeekEnd } from "@/lib/overview-display-scope";
 
 const fmt = (n?: number | null) => n == null ? "—" : n.toLocaleString("zh-CN",{maximumFractionDigits:1});
 type ClusterSite = ClusterWeek["sites"][number];
@@ -291,8 +292,9 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
   if (primary) rows.unshift(flatkeyRow(primary));
   const cutoff=data?.interval?.current.end;
   const [archive,setArchive]=useState(false);
-  const browser=!expanded&&primary?.browserOverview&&(!cutoff||primary.browserOverview.cutoff>cutoff)
-    ?primary.browserOverview:null;
+  const browserCandidate=primary?.browserOverview ? browserForDisplay(primary.browserOverview,{start:week,end:displayWeekEnd(week)}) : null;
+  const browser=!expanded&&browserCandidate&&(!cutoff||browserCandidate.cutoff>cutoff)
+    ?browserCandidate:null;
   const fresh=archive?null:browser;
   const snapshots=fresh?rows.map(s=>daySnapshot(fresh,s.domain)):null;
   const latest=rows.map(site=>site.current.daily.find(day=>day.date===cutoff));

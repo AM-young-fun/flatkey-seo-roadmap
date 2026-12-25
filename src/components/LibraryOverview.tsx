@@ -19,6 +19,7 @@ import m from "./OverviewSignals.module.css";
 import {OverviewRankings} from "./OverviewRankings";
 import {OverviewSignals} from "./OverviewSignals";
 import {planHref} from "./EditorialMarker";
+import { browserTrafficForDisplay, rollingForDisplay } from "@/lib/overview-display-scope";
 
 const labels = {
   organicSessions: "自然搜索会话", totalSessions: "全部会话", organicRegistrations: "首次来自自然搜索的注册人数",
@@ -139,8 +140,9 @@ function Traffic({ data }: { data: OverviewReport }) {
   const p = data.window;
   const currentWeek = p.start === p.current;
   const [archived,setArchived]=useState(false);
-  const latest=currentWeek?data.browserOverview:null;
-  const end=data.rolling?.range.end;
+  const latest=currentWeek?browserTrafficForDisplay(data.browserOverview,p):null;
+  const rolling=currentWeek?rollingForDisplay(data.rolling,p):null;
+  const end=rolling?.range.end;
   const switcher=latest&&latest.week&&end&&end<latest.cutoff?
     <ObservationSwitch label="流量数据时间范围" showCurrent={!archived} onChange={value=>setArchived(!value)}
       current={md(latest.cutoff)+" 快报"} prior={md(end)+" 归档趋势"}/>:null;
@@ -148,16 +150,16 @@ function Traffic({ data }: { data: OverviewReport }) {
       <div className={s.heading}><h2>流量与转化</h2></div>
       {switcher}<BrowserTraffic report={latest}/>
     </section>;
-  return <ArchivedTraffic data={data} switcher={switcher}/>;
+  return <ArchivedTraffic data={data} rolling={rolling} switcher={switcher}/>;
 }
 
-function ArchivedTraffic({data,switcher}:{data:OverviewReport;switcher:React.ReactNode}) {
+function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:OverviewReport["rolling"]|null;switcher:React.ReactNode}) {
   const p = data.window;
   const currentWeek = p.start === p.current;
-  const report = currentWeek ? data.rolling : data;
+  const report = currentWeek ? rolling : data;
   const cards: Metric[] = ["organicSessions", "totalSessions", "clicks", "impressions"];
   const [metric,setMetric] = useState<Metric>("organicSessions");
-  const range = currentWeek ? data.rolling?.range : p;
+  const range = currentWeek ? rolling?.range : p;
   const closed = data.latestClosed ?? p.closed;
   if (!report || !range || range.start > closed || currentWeek && range.end > closed) {
     return <section className={s.panel}><h2>流量与转化</h2>
@@ -169,7 +171,7 @@ function ArchivedTraffic({data,switcher}:{data:OverviewReport;switcher:React.Rea
   const daily = report.daily.filter(day=>day.date>=matched.start && day.date<=matched.end);
   const {metrics} = report;
   const basis = currentWeek && (metric === "organicSessions" || metric === "totalSessions")
-    ? data.rolling?.sessionBasisByMetric?.[metric] : null;
+    ? rolling?.sessionBasisByMetric?.[metric] : null;
   const current = sameRange(data.conversions?.range,matched) ? data.conversions : null;
   const prior = sameRange(data.priorConversions?.range,previous) ? data.priorConversions : null;
   const pages = sameRange(data.landingPages?.range,matched) ? data.landingPages : null;
@@ -242,22 +244,24 @@ function Schedule({data}:{data:OverviewReport}) {
     ["废弃页面回收",q.retirement,"410 生效 / 清单"+(q.retirementDay?" · "+md(q.retirementDay):""),"/retirements?tab=410"],
     ["新增工具",q.tools,"已上线 / 周上限",work("tool")],
   ] as const;
-  return <section className={s.panel+" "+m.week}>
+  const checks = [["多语交付",q.delivery],["增长复查",q.growth],["热点验收",q.hotfix]] as const;
+  return <section className={s.channels}>
     <div className={s.heading}>
-      <h2>周进度</h2>
+      <h2>周进度 <small>{rangeText(p)} · 已完成 / 总数</small></h2>
       <Link className={s.more} href={planHref(p.start)}>查看排期 <ArrowRight size={14} aria-hidden="true"/></Link>
     </div>
-    <p className={m.note}>{rangeText(p)} · 已完成 / 总数</p>
-    <div className={m.lanes}>{items.map(([label,item,detail,href])=>
+    <div className={s.lanes}>{items.map(([label,item,detail,href])=>
       <Link key={label} prefetch={false} href={href} title={detail}>
-        <span>{label}</span>
-        <span className={m.track} aria-hidden="true"><i style={{width:Math.min(100,item.total&&item.done?100*item.done/item.total:0)+"%"}}/></span>
-        <strong>{fmt(item.done)}<span> / {fmt(item.total)}</span></strong>
-
+        <span>{label}</span><strong>{fmt(item.done)}<span> / {fmt(item.total)}</span></strong>
+        <small>{detail}</small>
       </Link>)}</div>
-    {!!q.deferredBlogs?.total && <p className={m.note}>
-      另有 {fmt(q.deferredBlogs.total)} 篇 GPU 文章暂缓排期{q.deferredBlogs.done===null?"，上线情况待核":"，其中已核实上线 "+fmt(q.deferredBlogs.done)+" 篇"}。
-    </p>}
+    <div className={s.checks}>
+      {checks.map(([name,item])=>item.total>0 && <span key={name}>{name} {item.done}/{item.total}</span>)}
+      {q.ctr && <span>点击率优化（{md(q.ctr.day)}）{q.ctr.done}/{q.ctr.total}</span>}
+      {q.checkedAt && <span>博客核验 {new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",month:"2-digit",day:"2-digit",
+        hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(q.checkedAt))} 北京时间</span>}
+      {!!q.deferredBlogs?.total && <span>GPU 暂缓 {fmt(q.deferredBlogs.total)} · 已核实上线 {q.deferredBlogs.done==null?"待核":fmt(q.deferredBlogs.done)}</span>}
+    </div>
   </section>;
 }
 
@@ -271,7 +275,7 @@ function Summary({ data }: { data: OverviewReport }) {
       {data.signals&&<OverviewSignals data={data.signals}/>}
     </div>
     <ClusterSummary week={p.start} primary={data}/>
-    <div className={s.layout}><Traffic data={data} /><OverviewRankings signals={data.signals} latestEnd={data.rolling?.range.end}/></div>
+    <div className={s.layout}><Traffic data={data} /><OverviewRankings signals={data.signals}/></div>
 
   </>;
 }
