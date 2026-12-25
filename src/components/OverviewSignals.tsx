@@ -36,7 +36,7 @@ function Topics({data:r}:{data:Report}){
     <div className={s.heading}><h2>近期热门话题</h2>
       <Link className={s.more} href="/opportunities?tab=hotspots">热点库 <ArrowRight size={14} aria-hidden="true"/></Link>
     </div>
-    <p className={m.note}>{short(r.start)} – {short(r.day)} · 近 7 天 · 北京时间</p>
+    <p className={m.note}>{short(r.start)} – {short(r.day)} · 本周执行区间 · 北京时间</p>
     <div className={m.filters} role="group" aria-label="话题分类">{groups.map((g,i)=>
       <button type="button" key={g.name} aria-pressed={tab===i} onClick={()=>setTab(i)}>{g.name} <b>{g.items.length}</b></button>)}</div>
     <div className={m.feed}>{rows.length?<ul className={m.list}>{rows.slice(0,3).map(row)}</ul>:<p className={m.note}>本期暂无{groups[tab].name}记录。</p>}
@@ -56,7 +56,7 @@ function Authority({report:r}:{report:Report["ahrefs"]}){
     {r&&a?<><p className={m.note}>Ahrefs · 含子域名 · {short(r.day)} 采集</p>
       <dl className={m.metrics}>{([["域名评分 DR",a.dr],["首页评分 UR",a.ur],["当前外链",a.backlinks],["引荐域名",a.referringDomains]] as const)
         .map(([label,n])=><div key={label}><dt>{label}</dt><dd>{number(n)}</dd></div>)}</dl>
-    </>:<p className={m.note}>近 7 天暂无可核验的 Ahrefs 记录。</p>}
+    </>:<p className={m.note}>本周暂无可核验的 Ahrefs 记录。</p>}
   </section>;
 }
 

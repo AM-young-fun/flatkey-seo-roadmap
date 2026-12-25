@@ -34,6 +34,15 @@ test("dated topic leads age out. Repeated model observations, empty scans and st
  assert.equal(feed.topics[0].status,"pending");
  assert.equal(buildSignals(range,undefined,null,data,new Date(+now+86400000)).topics.length,0);
 });
+test("the current execution week does not inherit topics from the preceding Thursday",()=>{
+ const current={start:"2026-12-25",end:"2026-12-31",current:"2026-12-25"};
+ const sources={...data,topics:[{...report,items:[
+   {...item,date:"2026-12-24",title:"old week"},
+   {...item,date:"2026-12-25",title:"current week"},
+ ]}]};
+ const feed=buildSignals(current,undefined,null,sources,new Date("2026-12-25T07:00:00Z"));
+ assert.deepEqual(feed.topics.map(t=>t.title),["current week"]);
+});
 test("Ahrefs does not accept a different target or an all-time total as a second measure",()=>{
  const r={...base,channel:"ahrefs",urUrl:"https://flatkey.ai/",visibility:{prompts:2,pages:1,platforms:[]},
    metrics:{dr:40,ur:4.9,backlinks:8,referringDomains:5,organicTraffic:2,organicKeywords:3,top3OrganicKeywords:1}};

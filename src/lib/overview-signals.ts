@@ -22,10 +22,17 @@ type Signals={
   missing:string[];
 };
 export function buildSignals(range:DateRange,snapshot:Inputs[1],panel:Inputs[2],sources:Signals,now=new Date()){
-  const day=seoToday(now), start=shiftDay(day,-6);
+  // The overview's selected execution week is the only display scope.  The
+  // previous rolling seven-day window made a new Friday show Thursday's old
+  // topics under the new week header.  Future days remain naturally empty
+  // because every source record is still bounded by its observed date.
+  const day=seoToday(now);
+  const executionWeek="current" in range && range.start===range.current;
+  const start=executionWeek ? range.start : shiftDay(day,-6);
+  const end=executionWeek ? range.end : day;
   const rows:Row[]=[],keys=new Set<string>();
   const add=(row:Row,key:string)=>{
-    if(row.date<start||row.date>day||keys.has(key))return;
+    if(row.date<start||row.date>end||row.date>day||keys.has(key))return;
     rows.push(row);
     keys.add(key);
   };
