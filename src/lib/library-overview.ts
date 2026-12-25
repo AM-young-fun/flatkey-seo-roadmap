@@ -15,7 +15,12 @@ export function overviewPeriod(week?: string | null, now = new Date()) {
   if (!validRange({ start, end: start }) || start < "2000-01-01" || start > shiftDay(current, 730)
     || new Date(start).getUTCDay() !== 5) throw Error("invalid_week");
   const end = shiftDay(start, 6);
-  return { start, end, current, today, laToday: shiftDay(closed, 1), closed };
+  // The planning board is keyed by a Beijing Friday. Traffic evidence is
+  // bucketed by the LA calendar, so a historical Beijing Friday starts on
+  // the preceding LA day. Keep both identities so schedule links remain on
+  // the original plan while traffic cards use the source timezone.
+  const trafficStart = start < current && closed < end ? shiftDay(start, -1) : start;
+  return { start, end, trafficStart, current, today, laToday: shiftDay(closed, 1), closed };
 }
 export type OverviewPeriod = ReturnType<typeof overviewPeriod>;
 
@@ -105,10 +110,11 @@ function queryChanges(source: Evidence, available: string[]) {
   };
 }
 
-function traffic(window: DateRange & { closed: string }, source: Evidence, scope: "available" | "whole" = "available") {
-  const available = days(window).filter(d => d <= window.closed);
+function traffic(window: DateRange & { closed: string; trafficStart?: string }, source: Evidence, scope: "available" | "whole" = "available") {
+  const sourceWindow = { ...window, start: window.trafficStart ?? window.start };
+  const available = days(sourceWindow).filter(d => d <= window.closed);
   const read = (date: string) => date <= window.closed ? source.daily.get(date) ?? emptyDay() : emptyDay();
-  const daily = days(window).map(date => ({
+  const daily = days(sourceWindow).map(date => ({
     date, current: read(date), previousDate: shiftDay(date, -7), previous: date <= window.closed ? read(shiftDay(date, -7)) : emptyDay(),
   }));
   const metric = (name: Metric) => {
@@ -118,7 +124,7 @@ function traffic(window: DateRange & { closed: string }, source: Evidence, scope
     const registration=name==="organicRegistrations"||name==="totalRegistrations";
     const standalone=registration ? source.registrationPeriods??[] : [];
     const dates = scope === "whole" ? available : available.filter(date => read(date)[name] !== null ||
-      [...periods,...standalone].some(p => p.start >= window.start && p.end <= window.closed && p.end <= window.end &&
+      [...periods,...standalone].some(p => p.start >= sourceWindow.start && p.end <= window.closed && p.end <= window.end &&
         p.start <= date && date <= p.end));
     const exactUsers=(r:DateRange)=>{
       if(!registration)return null;
@@ -200,10 +206,11 @@ export function rollingTraffic(source: Evidence, latestClosed: string) {
 // still be useful in a dated Flatkey card, but never as a whole-row total.
 function siteTotals(window: OverviewPeriod, source: Evidence, selected: ReturnType<typeof traffic>) {
   const end=window.closed<window.end?window.closed:window.end;
+  const start=window.trafficStart ?? window.start;
   function period(which:"current"|"previous") {
     const exact=(key:Metric)=>{
       const metric=selected.metrics[key];
-      return metric.range?.start===window.start && metric.range.end===end ? metric[which] : null;
+      return metric.range?.start===start && metric.range.end===end ? metric[which] : null;
     };
     const daily=selected.daily.filter(row=>row.date<=end).map(row=>{
       const date=which==="current"?row.date:row.previousDate;
@@ -223,13 +230,13 @@ function siteTotals(window: OverviewPeriod, source: Evidence, selected: ReturnTy
 
 export function buildOverview(window: OverviewPeriod, source: Evidence) {
   const selected = traffic(window, source);
-  const available = days(window).filter(d => d <= window.closed);
+  const available = days({ ...window, start: window.trafficStart ?? window.start }).filter(d => d <= window.closed);
   let priorTraffic = null;
   // Never substitute one archive week for another. In an empty current
   // week only, show a separately dated comparison from the previous week.
   if (window.start === window.current && Object.values(selected.metrics).every(metric => !metric.range)) {
     const range = previous(window);
-    const prior = traffic({ ...window, ...range }, source);
+    const prior = traffic({ ...window, ...range, trafficStart: range.start }, source);
     const sessions = prior.metrics.organicSessions;
     if (sessions.current !== null && sessions.range?.start === range.start) {
       if (sessions.range.end === range.end) {
@@ -239,7 +246,7 @@ export function buildOverview(window: OverviewPeriod, source: Evidence) {
         // Recompute every card against the same cutoff. Preserve the seven
         // weekday labels but leave both lines empty beyond the compared range.
         const cutoff = sessions.range.end;
-        const matched = traffic({ ...window, ...range, closed: cutoff }, source);
+        const matched = traffic({ ...window, ...range, trafficStart: range.start, closed: cutoff }, source);
         const daily = matched.daily.map(day => day.date <= cutoff ? day :
           { ...day, current: emptyDay(), previous: emptyDay() });
         priorTraffic = { ...matched, daily, range: sessions.range };

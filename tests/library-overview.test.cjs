@@ -18,8 +18,25 @@ test("each historical Friday has a distinct range, including across the planning
 
 test("the next-week archive advances to the latest closed LA day while the live week stays isolated", () => {
   const fridayMorning = new Date("2026-12-25T02:45:00Z");
-  assert.equal(overviewDisplayPeriod("2026-12-18", fridayMorning).closed, "2026-12-23");
+  const archived = overviewDisplayPeriod("2026-12-18", fridayMorning);
+  assert.equal(archived.closed, "2026-12-23");
+  assert.equal(archived.start, "2026-12-18");
+  assert.equal(archived.trafficStart, "2026-12-17");
   assert.equal(overviewDisplayPeriod("2026-12-25", fridayMorning).closed, overviewPeriod("2026-12-25", fridayMorning).closed);
+});
+
+test("historical traffic uses the LA source day before the Beijing planning Friday", () => {
+  const period = overviewDisplayPeriod("2026-12-18", new Date("2026-12-25T02:45:00Z"));
+  const evidence = source();
+  for (let i = 0; i < 7; i++) {
+    const day = shiftDay("2026-12-17", i);
+    evidence.daily.set(day, { ...emptyDay(), organicSessions: 10 + i });
+    evidence.daily.set(shiftDay(day, -7), { ...emptyDay(), organicSessions: 5 + i });
+  }
+  const report = buildOverview(period, evidence);
+  assert.deepEqual(report.metrics.organicSessions.range, { start: "2026-12-17", end: "2026-12-23" });
+  assert.equal(report.daily[0].date, "2026-12-17");
+  assert.equal(report.daily.at(-1).date, "2026-12-23");
 });
 
 test("partial weeks compare matching weekdays, respect LA closure, and keep observed zero", () => {
