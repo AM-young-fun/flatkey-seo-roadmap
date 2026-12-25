@@ -418,7 +418,26 @@ function assertPlan(plan: WorkflowPlan, previous: WorkflowPlan | undefined, all:
 const approvalRows = (all: WorkflowStoredRow[]) => all.filter(row => row.kind === "approval").map(row => row.record as WorkflowApproval);
 const decisionInput = (decision: WorkflowApproval["decisions"][number]) => Object.fromEntries(Object.entries(decision).filter(([key]) => key !== "recordedAt"));
 
-function checkApprovalItemContext(item: WorkflowApproval["items"][number], siteDomain: string, all: WorkflowStoredRow[], currentPublicationId?: string) {
+// The activation clock belongs to the server. Never infer eligibility from a
+// client-supplied publication date. Historical verifications retain identity.
+function singleBlog(task:WorkflowTask, item:{language:string|null;pageUrl:string;kind?:string}, now:Date) {
+  if(task.siteDomain!=="flatkey.ai" || seoToday(now)<"2026-12-25")return;
+  const blog=task.kind==="blog"||task.pageType==="blog"||/\/blogs?\//i.test(item.pageUrl);
+  if(!blog || ["technical","review"].includes(task.kind))return;
+  const path=new URL(item.pageUrl).pathname;
+  const source=(task.language??"").replace("_","-").toLowerCase();
+  const target=(item.language??"").replace("_","-").toLowerCase();
+  const lang=source.split("-")[0];
+  const market=({en:"US",es:"ES",pt:"BR"} as Record<string,string>)[lang];
+  const expected=lang==="en"?"/blog/":"/"+lang+"/blog/";
+  if(!market||task.country!==market||![lang,lang+"-"+market.toLowerCase()].includes(source)||
+      source!==target||!path.startsWith(expected)||!task.pageUrl||task.pageUrl!==item.pageUrl||
+      ["translation","backfill_translation"].includes(item.kind??"")) {
+    reject("blog_single_language","每篇博客只允许原单的语言、市场和网址。其他语种须独立选题，不得翻译或补译。");
+  }
+}
+
+function checkApprovalItemContext(item: WorkflowApproval["items"][number], siteDomain: string, all: WorkflowStoredRow[], now: Date, currentPublicationId?: string) {
   const task = all.find(row => row.kind === "task" && row.record.id === item.taskId)?.record as WorkflowTask | undefined;
   if (!task || task.deletedAt || task.siteDomain !== siteDomain || !["blog", "landing", "optimization", "cluster", "technical"].includes(task.kind)) reject("approval_task_missing", "审批项必须关联同站点真实页面任务，历史归档不能提供发布授权");
   if (contentKinds.has(task.kind) && ["planned", "researching"].includes(task.status)) reject("approval_task_not_ready", "先完成关键词研究并进入制作或待审阶段，再提交页面审批");
@@ -430,6 +449,7 @@ function checkApprovalItemContext(item: WorkflowApproval["items"][number], siteD
       reject("post_publication_unverified", "集群站上线后审核需要同站、同页面和同提交的真实生产发布回执");
     return task;
   }
+  singleBlog(task,item,now);
   const translation = task.kind === "blog" && item.language !== task.language;
   if (!translation && (task.codeSource || item.codeSource) && (!same(task.codeSource, item.codeSource) || item.previewUrl !== task.artifactUrl)) reject("approval_branch_mismatch", "审批须绑定当前页面工作分支、提交和同版本测试链接");
   if (!translation && task.contentVersion !== item.contentVersion) reject("approval_task_version_mismatch", "审批稿件版本与当前任务不一致；请先保留新稿版本");
@@ -445,7 +465,7 @@ function checkApprovalItemContext(item: WorkflowApproval["items"][number], siteD
   return task;
 }
 
-function assertApproval(value: WorkflowApproval, previous: WorkflowApproval | undefined, all: WorkflowStoredRow[], actor: WorkflowActor) {
+function assertApproval(value: WorkflowApproval, previous: WorkflowApproval | undefined, all: WorkflowStoredRow[], actor: WorkflowActor, now:Date) {
   for (const item of value.items) {
     const task = all.find(row => row.kind === "task" && row.record.id === item.taskId)?.record as WorkflowTask | undefined;
     if ((!previous || previous.status === "draft") && value.status !== "draft" && value.siteDomain !== "flatkey.ai" && value.channel !== "github" && !item.postPublicationId) reject("cluster_review_after_release", "集群站先发布并验证，再提交上线后审核");
@@ -476,13 +496,13 @@ function assertApproval(value: WorkflowApproval, previous: WorkflowApproval | un
         if (task && !approvalItemNeedsHuman(item, [task])) reject("approval_not_needed", "关键词研究和常规博客不需要页面审批");
         const readiness = approvalReviewReadiness(item);
         if (!readiness.ready) reject("approval_preview_missing", "批准前须补齐：" + readiness.missing.join("、"));
-        checkApprovalItemContext(item, value.siteDomain, all);
+        checkApprovalItemContext(item, value.siteDomain, all,now);
       }
     }
     decided.push(decision);
   }
   if (!previous || previous.status === "draft") {
-    for (const item of value.items) checkApprovalItemContext(item, value.siteDomain, all);
+    for (const item of value.items) checkApprovalItemContext(item, value.siteDomain, all,now);
     if (value.status !== "draft") {
       if (value.items.some(item => item.postPublicationId) && !value.items.every(item => item.postPublicationId)) reject("approval_mode_mixed", "上线前和上线后审核不能混用同一单");
       const tasks = all.filter(row => row.kind === "task").map(row => row.record as WorkflowTask).filter(task => !task.deletedAt);
@@ -524,15 +544,16 @@ export function checkWorkflowApproval(input: WorkflowApprovalCheck, all: Workflo
   if (!decision.recordedAt) reject("publication_approval_unverified", "审批缺少服务器记录的决定时刻");
   const readiness = approvalReviewReadiness(item);
   if (!readiness.ready) reject("approval_preview_missing", "发布前须补齐：" + readiness.missing.join("、"));
-  const task = checkApprovalItemContext(item, approval.siteDomain, all);
+  const task = checkApprovalItemContext(item, approval.siteDomain, all,now);
   if (!approvalItemNeedsHuman(item, [task])) reject("approval_not_needed", "常规博客按 CMS 自动发布流程执行");
   for (const dependency of task.dependencies) if (!all.some(row => row.kind === "task" && row.record.id === dependency && ["verified", "observing"].includes(row.record.status))) reject("dependency_incomplete", "前置任务尚未验收，不能发布");
   return { allowed: true as const, request: { ...input }, approvalId: approval.id, itemId: item.id, decisionId: decision.id, decisionVersion: approval.version, decisionRecordedAt: decision.recordedAt, checkedAt: now.toISOString() };
 }
 
-function assertPublication(value: WorkflowPublication, previous: WorkflowPublication | undefined, all: WorkflowStoredRow[]) {
+function assertPublication(value: WorkflowPublication, previous: WorkflowPublication | undefined, all: WorkflowStoredRow[], now:Date) {
   const task = all.find(row => row.kind === "task" && row.record.id === value.taskId)?.record as WorkflowTask | undefined;
   if (!task || (task.deletedAt && !previous) || task.siteDomain !== value.siteDomain || task.weekStart !== value.weekStart) reject("publication_task_missing", "发布记录需要对应同站点工作任务");
+  if(!previous || !["published","verified"].includes(previous.status))singleBlog(task,value,now);
   const originalVerifiedQa = previous?.status === "verified" && same(previous.maintenanceQa, value.maintenanceQa);
   const maintenanceProblems = originalVerifiedQa ? [] : [...maintenancePublicationProblems(task, value), ...maintenanceHistoryProblems(task, maintenanceHistory(all), value)];
   if (maintenanceProblems.length) reject("maintenance_qa_incomplete", maintenanceProblems.join("；"));
@@ -603,7 +624,7 @@ function assertPublication(value: WorkflowPublication, previous: WorkflowPublica
   // A previous accepted live receipt can finish verification after withdrawal;
   // withdrawal does not erase a real earlier delivery. New deliveries always recheck.
   if (!automatic && (!previous || !["published", "verified"].includes(previous.status))) {
-    const allowed = checkWorkflowApproval({ approvalId: value.approvalId!, itemId: value.approvalItemId!, taskId: value.taskId, pageUrl: value.pageUrl, language: value.language, contentVersion: value.contentVersion }, all);
+    const allowed = checkWorkflowApproval({ approvalId: value.approvalId!, itemId: value.approvalItemId!, taskId: value.taskId, pageUrl: value.pageUrl, language: value.language, contentVersion: value.contentVersion }, all,now);
     if (Date.parse(value.publishedAt) < Date.parse(allowed.decisionRecordedAt)) reject("publication_before_approval", "实际发布时间不能早于服务器保存的负责人审批决定");
   }
   const isTranslation = ["translation", "backfill_translation"].includes(value.kind);
@@ -691,7 +712,7 @@ export function prepareWorkflowMutation(input: unknown, all: WorkflowStoredRow[]
     ...(kind === "historical_import" ? { publications: (parsed as WorkflowHistoricalImport).publications.map(item => ({ ...item, verificationRecordedAt: item.verificationState === "live_verified" ? stamp : null })) } : {}),
   } as WorkflowRecord;
   if (previous && "siteDomain" in previous && "siteDomain" in record && previous.siteDomain !== record.siteDomain) reject("identity_changed", "记录站点不能改变");
-  if (kind === "approval") assertApproval(record as WorkflowApproval, previous as WorkflowApproval | undefined, all, actor);
+  if (kind === "approval") assertApproval(record as WorkflowApproval, previous as WorkflowApproval | undefined, all, actor,now);
   if (kind === "task") {
     const task = record as WorkflowTask;
     const oldTask = previous as WorkflowTask | undefined;
@@ -735,7 +756,7 @@ export function prepareWorkflowMutation(input: unknown, all: WorkflowStoredRow[]
   if (kind === "publication") {
     const publication = record as WorkflowPublication;
     if (publication.maintenanceQa === undefined && (previous as WorkflowPublication | undefined)?.maintenanceQa) publication.maintenanceQa = (previous as WorkflowPublication).maintenanceQa;
-    assertPublication(publication, previous as WorkflowPublication | undefined, all);
+    assertPublication(publication, previous as WorkflowPublication | undefined, all, now);
   }
   if (kind === "optimization") assertOptimization(record as WorkflowOptimization, previous as WorkflowOptimization | undefined, all);
   if (kind === "run" && (previous as WorkflowRun | undefined)?.status === "completed") reject("run_completed", "已完成回执不可回退；修正请增加单独复核记录");

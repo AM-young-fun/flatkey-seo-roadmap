@@ -244,3 +244,17 @@ test("verified source correction requires its exact unfinished original delivery
  assert.throws(()=>save(update,[...rows.slice(0,-1),{...run,record:{...run.record,status:"completed"}}],"record_publication"));
  assert.throws(()=>save({...update,runId:"foreign-run"},rows,"record_publication"));
 });
+
+test("single-market blog policy rejects new translations, backfills and foreign correction paths even with backdated timestamps",()=>{
+ const t=save(task()),source=save(pub(),[t,plan],"record_publication");
+ const lang=pub({id:"es",kind:"translation",sourcePublicationId:"pub",country:null,language:"es",keyword:null,
+   pageUrl:"https://flatkey.ai/es/blog/gpu-rental",automaticWrite:{...pub().automaticWrite,sourceId:"cms-es"}});
+ const execute=(record,all,expectedVersion=0)=>prepareWorkflowMutation({requestId:"new-fixture",action:"record_publication",expectedVersion,record},all,"collector",new Date("2026-12-25T06:00:00Z"));
+ for (const kind of ["translation","backfill_translation"])assert.throws(()=>execute({...lang,kind},[t,plan,source]),e=>e.code==="blog_single_language");
+ assert.throws(()=>execute(pub({pageUrl:lang.pageUrl}),[t,plan]),/每篇博客/);
+ assert.throws(()=>execute(pub({language:"es-ES",country:"ES",pageUrl:lang.pageUrl}),[t,plan]),/每篇博客/);
+ assert.equal(execute(pub(),[t,plan]).record.language,"en");
+ const old=save(lang,[t,plan,source],"record_publication");
+ const check={...lang,status:"verified",verifiedAt:now.toISOString(),liveCheck:{checkedAt:now.toISOString(),httpStatus:200,canonicalUrl:lang.pageUrl,language:"es",contentVersion:"v2",contentMatched:true,linksChecked:true,sourceReceipt:"actual-cms-initial",evidence}};
+ assert.equal(execute(check,[t,plan,source,old],1).record.status,"verified");
+});

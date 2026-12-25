@@ -431,3 +431,36 @@ test("moving the corrected destination retires only the superseded page and leav
   assert.deepEqual(tasks().find(task=>task.id===sibling.id),sibling);
   assert.equal(pending.find(task=>task.pageUrl===moved.url).taskId,reports()[0].payload.taskLinks.loss);
 });
+
+test("new catalog details are mandatory right away, independent of blog slots and media production",async()=>{
+  const stamp=Date.now();
+  const actions=Array.from({length:9},(_,i)=>({...loss,kind:"官网验收 · 模型详情",id:"live-"+i,
+    title:"vendor/model-"+i,url:"https://flatkey.ai/models/vendor~2Fmodel-"+i}));
+  const report=issue(actions,day,"-models-3");
+  await publish(report);
+  assert.equal(tasks().length,9);
+  for (const task of tasks()){
+    assert.equal(task.loopWork.group,"models");
+    assert.equal(task.kind,"review");
+    assert.equal(task.status,"researching");
+    assert.equal(task.keyword,null);
+    assert.ok(Date.parse(task.dueAt)>=stamp && Date.parse(task.dueAt)<=Date.now());
+    assert.match(task.nextAction,/模型详情 MCP/);
+    assert.doesNotMatch(task.nextAction,/每页七/);
+  }
+  const first=tasks().map(t=>[t.id,t.dueAt]);
+  await publish(report);
+  assert.deepEqual(tasks().map(t=>[t.id,t.dueAt]),first);
+  const wrong=issue([{...actions[0],url:"https://flatkey.ai/models/other"}],day,"-models-4");
+  assert.throws(()=>workScopes(payload(wrong)),/型号/);
+});
+
+test("blog verification remains source-only, including legacy multilingual report recovery",async()=>{
+ for(const kind of ["博客原版核验","多语交付"]){
+   await publish(issue([{...loss,kind,url:"https://flatkey.ai/es/blog/original"}],day,"-locales"));
+   const t=tasks()[0];
+   assert.equal(t.loopWork.group,"delivery");
+   assert.match(t.nextAction,/不得翻译或补译/);
+   assert.doesNotMatch(t.acceptanceCriteria.join(""),/十种语言/);
+ }
+});

@@ -79,6 +79,16 @@ test("all production scopes pause on ordinary weekends and official weekday holi
   }
 });
 
+test("Flatkey blog follow-ups cannot enqueue sibling translations, while tool pages stay independent",()=>{
+ const {websiteTaskAllowed}=require("../scripts/lib/seo-task-due.cjs");
+ const a=task("one","2026-12-25",{pageUrl:"https://flatkey.ai/blog/example"});
+ assert.equal(websiteTaskAllowed(a),true);
+ for(const patch of [{kind:"translation"},{kind:"backfill_translation"},{autoTranslate:true},{translationOf:a.id},{targetLanguages:["en","es"]}]){
+   assert.equal(websiteTaskAllowed({...a,...patch}),false);
+ }
+ assert.equal(websiteTaskAllowed({...a,kind:"translation",sourcePublicationId:"tool",pageType:"tool",pageUrl:"https://flatkey.ai/es/tools/x"}),true);
+});
+
 test("makeup weekends do not start overdue production", () => {
   for (const day of ["2026-10-10", "2027-01-31", "2027-05-08"]) {
     assert.equal(isSeoWorkday(instant(day)), false);

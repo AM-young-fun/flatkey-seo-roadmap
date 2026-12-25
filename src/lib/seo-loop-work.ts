@@ -7,6 +7,7 @@ import { isSeoKeywordText } from "./seo-keyword-scope";
 type Group = LoopWork["group"];
 type Signal = LoopWork["signals"][number];
 type Scope = { group: Group; key: string; actions: SeoLoopAction[] };
+const listedModel = "官网验收 · 模型详情";
 const traffic = new Set(["冲击前十","点击率","搜索发现","技术检查","点击下滑","增长加推","展示增长","展示下滑","排名提升","排名下降","流量增长","流量下滑","点击增长","增长跟进","下滑改进"]);
 const targetSuffix=/\s*·\s*(US|ES|BR)$/u;
 const targetLocale={US:"en",ES:"es-ES",BR:"pt-BR"} as const;
@@ -42,7 +43,7 @@ function groupOf(reportId:string, item:SeoLoopAction):Group | undefined {
     if (explicit && (!word.trim() || !isSeoKeywordText(word))) return;
     return "growth";
   }
-  if (/^-locales(?:-\d+)?$/.test(suffix) && item.kind.endsWith("多语交付") && item.url) return "delivery";
+  if (/^-locales(?:-\d+)?$/.test(suffix) && (item.kind.endsWith("多语交付") || item.kind==="博客原版核验") && item.url) return "delivery";
   if (/^-models(?:-(?:part-)?\d+)?$/.test(suffix) && /^(?:模型示例|官网验收)/.test(item.kind)) return "models";
   if (suffix.startsWith("-hotspot") && /^(?:热点 · )?(?:工具验收|发布对账)$/.test(item.kind) && item.url) return "hotfix";
 }
@@ -54,6 +55,11 @@ export function workScopes(payload:SeoLoopStored) {
   for (const item of payload.report.actions) {
     const group=groupOf(payload.report.id,item);
     if (!group) continue;
+    if (group==="models" && item.kind===listedModel &&
+      (!/^[A-Za-z0-9][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9][A-Za-z0-9_.-]*)*$/.test(item.title) ||
+       item.url!=="https://flatkey.ai/models/"+item.title.replaceAll("/","~2F"))) {
+      throw new WorkflowError("model_detail_identity","请核对上架型号与模型详情页。",422);
+    }
     const identity = group==="models" ? item.id : item.url;
     const key="seo-improve-"+group+"-"+workflowHash(["flatkey.ai",identity]).slice(0,28);
     const scope=scopes.get(key) ?? { group,key,actions:[] };
@@ -107,11 +113,12 @@ export function prepareLoopWork(scope:Scope,payload:SeoLoopStored,prior:Workflow
   if (current && workflowHash(current.loopWork)===workflowHash(loopWork)) return {id};
   const pageUrl=actions[0]?.url ?? current?.pageUrl ?? null;
   const deliveryDate=nextSeoWorkdayDate(now);
-  const dueAt=current?.dueAt ?? deliveryDate+"T14:15:00+08:00";
+  const catalog=group==="models"&&signals.some(s=>s.kind===listedModel);
+  const dueAt=current?.dueAt ?? (catalog?now.toISOString():deliveryDate+"T14:15:00+08:00");
   const done=signals.every(s=>s.decision==="done" && !!s.note.trim());
-  const keepBlock=current?.status==="blocked"&&!current.loopWork?.withdrawn&&incoming.some(s=>s.id.startsWith("ctr10-"));
+  const keepBlock=current?.status==="blocked"&&!current.loopWork?.withdrawn&&(catalog||incoming.some(s=>s.id.startsWith("ctr10-")));
   const status=withdrawn||keepBlock ? "blocked" : done ? "verified" :
-    signals.some(s=>s.decision!=="pending"||s.id.startsWith("ctr10-")) ? "researching" : "planned";
+    catalog||signals.some(s=>s.decision!=="pending"||s.id.startsWith("ctr10-")) ? "researching" : "planned";
   const keyword=first.title.replace(targetSuffix,"").replace(/[「」]/g,"").slice(0,350);
   const country=group==="growth" ? reviewMarket(first.title,pageUrl) : null;
   const language=country ? targetLocale[country] : null;
@@ -121,9 +128,12 @@ export function prepareLoopWork(scope:Scope,payload:SeoLoopStored,prior:Workflow
   const more=signals.length>1?" 等 "+signals.length+" 项":"";
   const reason="需要核对原始数据、页面版本和实际原因。"+first.reason;
   const ctr=group==="growth" && signals.some(s=>s.kind==="点击率" && s.decision!=="done");
-  const change=withdrawn ? "本期报告已订正，原信号已撤回，保留历史供追溯。" : ctr ?
+  const article=group==="delivery" && pageUrl && /\/blogs?\//i.test(new URL(pageUrl).pathname);
+  const change=withdrawn ? "本期报告已订正，原信号已撤回，保留历史供追溯。" : article ?
+    "仅核原单所选语言的版本、网址、关键词和发布回执。保留其他语言的历史记录，不得翻译或补译。" : catalog ?
+    "立即用模型详情 MCP 核对正式型号、当前版本和缺失内容，补齐能力、调用示例、价格与限制。仅图片或视频生成模型另核首屏和六个场景。" : ctr ?
     "优先核查原词、命中页与市场。逐一阅读当地自然搜索前 10 个结果，区分排名、摘要、设备和搜索意图。相同需求沿原单改进，意图不同先查重再关联任务。" : checks[group];
-  const verify=ctr ? "独立评分至少 90 分且关键检查全部通过，再核实原单授权与双端展示。正式读回后按网址去重，单独计入点击率优化。"+criteria[group] : criteria[group];
+  const verify=article ? "核对原语言稿件、事实来源、同语内链、规范网址、独立审核与双端展示。" : ctr ? "独立评分至少 90 分且关键检查全部通过，再核实原单授权与双端展示。正式读回后按网址去重，单独计入点击率优化。"+criteria[group] : criteria[group];
   const record={
     id,weekStart:workflowWeek(new Date(dueAt)),dueAt,kind:"review",siteDomain:"flatkey.ai",source:"automation",
     sourceRowId:key,problemKey:key,loopWork,status,owner:current?.owner ?? (group==="growth"?"SEO 增长":"SEO 交付"),
