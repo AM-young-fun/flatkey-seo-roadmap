@@ -241,8 +241,8 @@ function Summary({ data }: { data: OverviewReport }) {
   return <>
     {data.unavailable.length > 0 && <p role="alert">{data.unavailable.join(" · ")} 读取失败，请重试。</p>}
     {p.closed < p.start && <p role="status">该周还没有完整统计日。</p>}
+    <Schedule data={data}/>
     <div className={m.signals}>
-      <Schedule data={data}/>
       {data.signals&&<OverviewSignals data={data.signals}/>}
     </div>
     <ClusterSummary week={p.start} primary={data}/>

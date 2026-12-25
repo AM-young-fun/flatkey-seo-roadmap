@@ -2,7 +2,7 @@ import { exactRegistration } from "./dashboard-registration";
 import type { AcquisitionPeriod } from "./seo-acquisition-period";
 import type { PropertyLine } from "../../scripts/lib/keyword-day.cjs";
 import { countryCode, countryLabel } from "./keyword-topics";
-import { dashboardRange, seoToday, shiftDay, validRange, workWeekDateRange, type DateRange } from "./seo-date-range";
+import { dashboardRange, latestClosedLa7DayRange, seoToday, shiftDay, validRange, workWeekDateRange, type DateRange } from "./seo-date-range";
 import type { TrafficSummaryPeriod } from "./seo-traffic-summary";
 
 // Planning uses Beijing Fridays; traffic closes at LA midnight. An archive
@@ -18,6 +18,19 @@ export function overviewPeriod(week?: string | null, now = new Date()) {
   return { start, end, current, today, laToday: shiftDay(closed, 1), closed };
 }
 export type OverviewPeriod = ReturnType<typeof overviewPeriod>;
+
+/**
+ * A previously closed planning week must use the latest closed LA source day
+ * once the next week's collector has run. The scheduled dashboard cutoff is
+ * still retained for the live week, so an open week never inherits prior data.
+ */
+export function overviewDisplayPeriod(week?: string | null, now = new Date()) {
+  const period = overviewPeriod(week, now);
+  if (period.start >= period.current) return period;
+  const latestClosed = latestClosedLa7DayRange(now).end;
+  const closed = latestClosed < period.end ? latestClosed : period.end;
+  return closed > period.closed ? { ...period, closed } : period;
+}
 export type DailyMetrics = {
   organicSessions: number | null; totalSessions: number | null;
   organicRegistrations: number | null; totalRegistrations: number | null;

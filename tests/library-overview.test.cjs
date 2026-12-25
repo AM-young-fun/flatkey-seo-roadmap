@@ -1,6 +1,6 @@
 const test = require("node:test"), assert = require("node:assert/strict");
 require("./register-ui-modules.cjs");
-const { buildOverview, overviewPeriod, emptyDay } = require("../src/lib/library-overview.ts");
+const { buildOverview, overviewPeriod, overviewDisplayPeriod, emptyDay } = require("../src/lib/library-overview.ts");
 const { shiftDay } = require("../src/lib/seo-date-range.ts");
 const now = new Date("2026-12-20T04:30:00Z");
 const source = () => ({ daily: new Map(), periods: [], keywords: new Map() });
@@ -14,6 +14,12 @@ test("each historical Friday has a distinct range, including across the planning
   assert.throws(() => overviewPeriod("2026-12-17", now), /invalid_week/);
   assert.throws(() => overviewPeriod("2026-02-30", now), /invalid_week/);
   assert.throws(() => overviewPeriod("../../secrets", now), /invalid_week/);
+});
+
+test("the next-week archive advances to the latest closed LA day while the live week stays isolated", () => {
+  const fridayMorning = new Date("2026-12-25T02:45:00Z");
+  assert.equal(overviewDisplayPeriod("2026-12-18", fridayMorning).closed, "2026-12-23");
+  assert.equal(overviewDisplayPeriod("2026-12-25", fridayMorning).closed, overviewPeriod("2026-12-25", fridayMorning).closed);
 });
 
 test("partial weeks compare matching weekdays, respect LA closure, and keep observed zero", () => {
