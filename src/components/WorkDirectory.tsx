@@ -1,6 +1,7 @@
 "use client";
 import {PublisherReply} from "./PublisherReply";
 import {BacklinkTabs, FlowNote, PriceReview} from "./BacklinkFlow";
+import {BacklinkStats, type WithOutreach} from "./BacklinkStats";
 import {flowTabs} from "@/lib/backlink-flow";
 import {editorialLabels as copy} from "@/lib/editorial-labels";
 
@@ -312,7 +313,7 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
   const title=selectedType && Object.hasOwn(taskTypes,selectedType) ? taskTypes[selectedType as keyof typeof taskTypes] : null;
   const direct=["record","term","target","search","dir0"].some(k=>search.has(k));
   const week=search.get("planWeek")||planWeek||(!library&&(work||direct)?"all":workWeekDateRange(seoToday()).start);
-  const [data,setData]=useState<DirectoryData|null>(null);
+  const [data,setData]=useState<WithOutreach<DirectoryData>|null>(null);
   const [error,setError]=useState(""), [retry,refresh]=useState(0);
   const [busy,setBusy]=useState(false), [notice,setNotice]=useState("");
   const saving=useRef(false);
@@ -372,6 +373,7 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
         !ready?<div className={s.loader} role="status">正在读取…</div>:<>
           {data.warnings.length>0&&<p className={s.warning}>{data.warnings.join(" · ")}</p>}
           {!work&&data.opportunities&&<div className={d.limit}><b>{data.opportunities.week} · 当前周</b> {data.opportunities.used} / {data.opportunities.limit} · {copy.limit}</div>}
+          {!work&&<BacklinkStats outreach={data.outreach}/>}
           {work&&<ChannelPicker items={data.rows} value={search.get("channel")||""} onChange={channel=>navigateDirectory({...reset,channel,stage:"all"})}/>}
           {work&&data.schedule&&!search.get("channel")&&<Schedule plan={data.schedule} current={data.current}/>}
           <Content data={data} query={search.toString()} review={!work&&data.ledgerVersion?{busy,save:savePrice,version:data.ledgerVersion}:undefined}/>

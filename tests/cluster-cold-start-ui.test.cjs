@@ -63,7 +63,8 @@ test("daily catalog covers all named workflows and the platform uses one global 
  for(const keyword of ["DataForSEO","Prompt 导入预检","Prompt 导入后复查","集群站点免费冷启动","任务排期","60 个完整日","外部入链","清理内链","生产页实际返回 410"]) assert.ok(src.includes(keyword),keyword);
  const filters=fs.readFileSync("src/components/PlatformKnowledgePage.tsx","utf8");
  assert.doesNotMatch(filters,/<select[\s>]/i);
- assert.equal(filters.match(/<UiSelect /g).length,11);
+ assert.equal(filters.match(/<UiSelect /g).length,12);
+ assert.match(filters, /<UiSelect aria-label="按设备状态筛选"/);
  assert.match(filters, /<UiSelect aria-label="分析结论"/);
  assert.match(filters, /<UiSelect aria-label="优化市场"/);
  for(const page of [src,fs.readFileSync("src/components/WorkDirectory.tsx","utf8")]){

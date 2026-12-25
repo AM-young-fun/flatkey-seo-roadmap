@@ -29,6 +29,7 @@ test('navigation includes backlink management and legacy analysis deep links rem
   ['overview','/','总览','LayoutDashboard'],
   ['opportunities','/library','总词库','Library'],
   ['backlinks','/backlinks','外链库','Link2'],
+  ['cold-library','/cold-library','冷启动库','FolderSearch'],
   ['clusters','/clusters','集群站点','Network'],
   ['retirements','/retirements','废弃页面','Archive'],
   ['knowledge','/knowledge','SEO 研究与运营','BookOpen'],

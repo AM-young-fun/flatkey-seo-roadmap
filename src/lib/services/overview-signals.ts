@@ -4,15 +4,16 @@ import { seoLoopStoredSchema } from "../seo-loop";
 import { readSignal,ctrTasks } from "./seo-signals";
 import { signalSchema } from "../seo-signals";
 
-export async function overviewSources(day:string){
-  const start=shiftDay(day,-6);
+export async function overviewSources(day:string,start=shiftDay(day,-6),live=true){
+  const lookback=(Date.parse(day)-Date.parse(start))/86400000;
+  if(!Number.isInteger(lookback)||lookback<0||lookback>6)throw Error("invalid_signal_week");
   const missing:string[]=[];
   const optional=async <T>(name:string,load:()=>Promise<T>)=>{
     try{return await load()}catch{missing.push(name);return null}
   };
   const [ahrefs,ctr,topics,loops]=await Promise.all([
-    optional("Ahrefs",()=>readSignal(day,"ahrefs",6)),
-    optional("CTR",()=>readSignal(day,"ctr",6)),
+    optional("Ahrefs",()=>readSignal(day,"ahrefs",lookback)),
+    live?optional("CTR",()=>readSignal(day,"ctr",6)):null,
     optional("行业线索",async()=>{
       const rows=await prisma.seoReportVersion.findMany({
         where:{kind:"SEO_OVERVIEW_V1_TOPICS",siteDomain:"flatkey.ai",periodStart:{gte:new Date(start),lte:new Date(day)}},
@@ -37,7 +38,12 @@ export async function overviewSources(day:string){
     })
   ]);
   const report=ctr?.report.channel==="ctr"?ctr.report:null;
-  const tasks=report?await optional("低点击任务",()=>ctrTasks(report)):[];
-  return {ahrefs:ahrefs?.report.channel==="ahrefs"?ahrefs.report:null,ctr:report,tasks:tasks??[],
+  // A sparse week may end several days after its last capture. Compare that
+  // capture to the same weekday, even if later prior-week captures exist.
+  const [prior,tasks]=await Promise.all([
+    ahrefs ? optional("Ahrefs 上期",()=>readSignal(shiftDay(ahrefs.report.day,-7),"ahrefs",0)) : null,
+    report ? optional("低点击任务",()=>ctrTasks(report)) : []
+  ]);
+  return {previousAhrefs:prior?.report.channel==="ahrefs"?prior.report:null,ahrefs:ahrefs?.report.channel==="ahrefs"?ahrefs.report:null,ctr:report,tasks:tasks??[],
     topics:topics??[],loops:loops??[],missing};
 }

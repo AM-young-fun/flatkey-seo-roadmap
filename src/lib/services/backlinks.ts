@@ -1,5 +1,6 @@
 import "server-only";
 import { auditBacklinks } from "../backlink-audit";
+import { outreachStats } from "../outreach-stats";
 import {flowInput,flowSnapshot,recordFlow} from "../backlink-events";
 import {backlinkFlow} from "../backlink-flow";
 import { checkDestination } from "../../../scripts/lib/backlink-destination.cjs";
@@ -232,7 +233,16 @@ async function readTasks(book: BacklinkBook): Promise<Tasks> {
   return tasks;
 }
 
-export async function backlinkWorkspace(localPreview: boolean, input?: unknown, compact=false): Promise<BacklinkResponse> {
+// Compute from this exact full ledger revision, before any week or queue
+// filters. An unreadable historic entry must not turn a saved edit into a
+// failed write or produce an apparently empty cohort.
+function outreachSummary(book: BacklinkBook, now: Date) {
+  try { return outreachStats(book, now); }
+  catch { return null; }
+}
+
+export async function backlinkWorkspace(localPreview: boolean, input?: unknown, compact=false):
+  Promise<BacklinkResponse & { outreach?: ReturnType<typeof outreachSummary> }> {
   const directory = localPreview ? previewDirectory() : null;
   if (!directory && !process.env.DATABASE_URL) {
     throw new WorkflowError("backlinks_unavailable", "外链台账尚未接通数据库。", 503);
@@ -245,7 +255,8 @@ export async function backlinkWorkspace(localPreview: boolean, input?: unknown, 
     directory ? {} : readTasks(snapshot.book).catch(() => ({})),
     loadBacklinkTargets(localPreview,new Date(),snapshot.book.spanishCore).catch(()=>({targets:[],warning:"选词依据暂不可用。"})),
   ]);
-  return { ...snapshot, scope:attachBook(scope,snapshot.book,compact), tasks, storage: directory ? "local" : "database" };
+  return { ...snapshot, scope:attachBook(scope,snapshot.book,compact), tasks, storage: directory ? "local" : "database",
+    ...(compact ? { outreach: outreachSummary(snapshot.book, new Date()) } : {}) };
 }
 
 // Never expose contacts, budgets, review notes, tasks or other private workspace fields.
@@ -336,7 +347,7 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
 }
 
 // Authenticated read-only weekly projection. Never expose contact details or outreach drafts.
-export async function weeklyBacklinks(localPreview:boolean) {
+export async function weeklyBacklinks(localPreview:boolean, outreachAt?:Date) {
   const {version,book}=await readSnapshot(localPreview ? previewDirectory() : null);
-  return {...book,ledgerVersion:version};
+  return {...book,ledgerVersion:version, ...(outreachAt ? {outreach:outreachSummary(book,outreachAt)} : {})};
 }

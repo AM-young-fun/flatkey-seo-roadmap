@@ -366,6 +366,82 @@ const perfActions = {
   tbt:"减少主线程阻塞", images:"压缩并适配图片", blocking:"减少阻塞渲染的资源", scripts:"减少脚本开销",
   cache:"核查缓存策略", response:"缩短首字节时间", review:"复测性能变化",
 } as const;
+const speedSections:Record<string,string>={compute:"GPU",models:"模型",prompts:"Prompt",docs:"文档",compare:"对比",
+  blog:"博客",pricing:"定价",tools:"工具",other:"其他"};
+const speedState={ok:"已测",held:"地址待核",retest:"待复测",stale:"报告过期",missing:"缺少报告",failed:"检测失败"};
+function PendingPages({report}:{report:NonNullable<PlatformPanel["siteSpeed"]>}) {
+  const [query,setQuery]=useState(""),[filter,setFilter]=useState(""),[page,setPage]=useState(0);
+  const list=report.missing.filter(r=>r.path.toLowerCase().includes(query.trim().toLowerCase())&&
+    (!filter||r.mobile===filter||r.desktop===filter));
+  const limit=12, pages=Math.ceil(list.length/limit),current=Math.min(page,Math.max(0,pages-1));
+  if(!report.pending)return null;
+  return <details className={s.details}>
+    <summary>待核对或复测的页面 · {number(report.pending)}</summary>
+    {report.pending>report.missing.length&&<p className={s.note}>这里只列出可安全展示的公开路径，最多 5,000 条。另有 {number(report.pending-report.missing.length)} 条未列出。</p>}
+    {report.missing.length>0&&<>
+      <div className={s.toolbar}>
+        <input type="search" aria-label="搜索待核对的路径" placeholder="搜索页面路径" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}}/>
+        <UiSelect aria-label="按设备状态筛选" value={filter} onChange={v=>{setFilter(v);setPage(0);}}
+          options={[{value:"",label:"全部状态"},...Object.entries(speedState).filter(([k])=>k!=="ok").map(([value,label])=>({value,label}))]}/>
+        <span aria-live="polite">{number(list.length)} 条</span>
+        {pages>1&&<><button disabled={!current} onClick={()=>setPage(current-1)}>上一页</button><span>{current+1} / {pages}</span>
+          <button disabled={current+1>=pages} onClick={()=>setPage(current+1)}>下一页</button></>}
+      </div>
+      {list.length?<table className={s.linkTable+" "+s.registrations}>
+        <thead><tr><th>页面路径</th><th>语言</th><th>手机</th><th>桌面</th></tr></thead>
+        <tbody>{list.slice(current*limit,(current+1)*limit).map(r=><tr key={r.path}>
+          <td data-label="页面路径">{r.path}</td><td data-label="语言">{r.locale==="other"?"其他":r.locale.toUpperCase()}</td>
+          <td data-label="手机">{speedState[r.mobile]}</td><td data-label="桌面">{speedState[r.desktop]}</td>
+        </tr>)}</tbody>
+      </table>:<p className={s.note}>没有符合条件的页面。</p>}
+    </>}
+  </details>;
+}
+const toolReasons={locale_not_yet_supported:"暂不支持该语言",target_url_missing:"缺少目标地址",target_url_scope_invalid:"目标地址待核",
+  version_stale:"页面版本已变更",source_pair_mismatch:"任务来源不一致",availability_readback_incomplete:"功能验收未完成",
+  original_query_language_missing:"原始关键词语言待核",language_inventory_missing:"缺少语言清单",existing_reservation:"已占用制作名额",
+  local_demand_missing:"当地需求待核",version_not_verified:"待核实版本"};
+const toolStates={pending:"待制作",available:"已验证可用",blocked:"待补充",unsupported:"暂不支持"};
+export function ToolCoverage({report,day}:{report:PlatformPanel["toolLanguages"];day?:string|null}) {
+  return <Card title="工具页多语言进度">
+    {!report?<p className={s.note}>等待原排期和各语种验收记录。</p>:<>
+      <p className={s.note}>{observationStamp(report.at)} · {report.day!==day?"上次记录":"本次记录"} · 仅已验证可用的语种可出现在官网语言菜单。</p>
+      {!report.items.length&&<p>本周未发现工具页任务。</p>}
+      {report.items.map(t=><details className={s.details} key={t.path}>
+        <summary>{t.path} · 第 {t.version} 版 · 已验证 {t.rows.filter(r=>r.status==="available").length} / {t.rows.length} 种语言</summary>
+        <table className={s.linkTable+" "+s.registrations}>
+          <thead><tr><th>语言</th><th>进度</th><th>待核事项</th></tr></thead>
+          <tbody>{t.rows.map(r=><tr key={r.locale}><td data-label="语言">{r.locale.toUpperCase()}</td>
+            <td data-label="进度">{toolStates[r.status]}</td><td data-label="待核事项">{r.reason?toolReasons[r.reason]:"—"}</td></tr>)}</tbody>
+        </table>
+      </details>)}
+    </>}
+  </Card>;
+}
+export function SiteSpeedCoverage({report,day}:{report:PlatformPanel["siteSpeed"];day?:string|null}) {
+  if(!report)return <Card title="官网子页面性能"><p className={s.note}>等待核对站内导航、站点地图和公开路由。首页测试单独统计。</p></Card>;
+  const total=report.total;
+  const title=total.pages ? number(total.paired)+" / "+number(total.pages)+" 页 · "+(100*total.paired/total.pages).toFixed(1)+"%" : "待核对页面清单";
+  const table=(locale:boolean)=>{
+    const headings=[locale?"语言":"栏目","发现页数","手机已测","桌面已测","双端已测","待核地址","异常项"];
+    return <table className={s.linkTable+" "+s.vitals}>
+      <thead><tr>{headings.map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
+      <tbody>{(locale?report.locales:report.sections).map(r=><tr key={r.name}>
+        {[speedSections[r.name]??r.name.toUpperCase(),r.pages,r.mobile,r.desktop,r.paired,r.unresolved,r.alerts].map((v,i)=>
+          <td key={headings[i]} data-label={headings[i]}>{typeof v==="string"?v:number(v)}</td>)}
+      </tr>)}</tbody>
+    </table>;
+  };
+  return <Card title="官网子页面性能">
+    <p className={s.note}>{observationStamp(report.at)} · {day!==report.day?"上次记录":report.status==="complete"?"本次巡检已覆盖":"本次巡检未完成"}</p>
+    <p><strong>双端覆盖 {title}</strong> · 还有 {number(total.pages-total.paired)} 页缺少手机或桌面报告</p>
+    {!report.reconciled && <p className={s.warning}>页面清单尚未核全，覆盖率只按已发现的子页面计算。</p>}
+    {total.pages>0&&<>{table(false)}<details className={s.details}><summary>按语言查看</summary>{table(true)}</details></>}
+    <PendingPages key={report.source} report={report}/>
+    <p className={s.note}>每页每种设备分别计数。检测失败 {number(total.failed)} 项，发现异常 {number(total.alerts)} 项。真实用户样本覆盖 {number(total.field)} 项，另有 {number(total.origin)} 项仅有整站样本。</p>
+    <p className={s.note}>排查组 {number(report.groups)} · 待复测 {number(report.retests)} · 复测未通过 {number(report.reopened)} · 观察 28 天 {number(report.observing)} · 真实体验通过 {number(report.verified)}</p>
+  </Card>;
+}
 function WebVitals({report}:{report:NonNullable<PlatformPanel["performance"]>}) {
   const headings=["首页与设备","实验室评分","较前一天","真实用户体验 · P75","排查项"];
   const duration=(n:number|null)=>n===null?"—":n<1000?number(n)+" ms":number(n/1000)+" s";
@@ -559,6 +635,8 @@ export function Knowledge({ data, initial, update }: {data: PlatformPanel; initi
       </Card>}
     </> : <>
       {data.ctr && <CtrDetails report={data.ctr}/>}
+      <ToolCoverage report={data.toolLanguages} day={data.sourceDay}/>
+      <SiteSpeedCoverage report={data.siteSpeed} day={data.sourceDay}/>
       {data.performance && <WebVitals report={data.performance}/>}
       <RegistrationReport report={row(data.browserGa4)}/>
       {data.sourceCoverage && <SourceDetails report={data.sourceCoverage}/>}

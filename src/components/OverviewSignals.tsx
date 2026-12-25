@@ -37,7 +37,7 @@ function Topics({data:r}:{data:Report}){
     <div className={s.heading}><h2>近期热门话题</h2>
       <Link className={s.more} href="/opportunities?tab=hotspots">热点库 <ArrowRight size={14} aria-hidden="true"/></Link>
     </div>
-    <p className={m.note}>{short(r.start)} – {short(r.day)} · 本周排期 · 事件按洛杉矶时间，公告保留原日期</p>
+    <p className={m.note}>{short(r.start)} – {short(r.day)} · 所选周排期 · 事件按洛杉矶时间，公告保留原日期</p>
     <div className={m.filters} role="group" aria-label="话题分类">{groups.map((g,i)=>
       <button type="button" key={g.name} aria-pressed={tab===i} onClick={()=>setTab(i)}>{g.name} <b>{g.items.length}</b></button>)}</div>
     <div className={m.feed}>{rows.length?<ul className={m.list}>{rows.slice(0,3).map(row)}</ul>:<p className={m.note}>本期暂无{groups[tab].name}记录。</p>}
@@ -45,19 +45,25 @@ function Topics({data:r}:{data:Report}){
     </div>
     {tab===0&&<p className={m.note}>热点需同时核实官方来源和搜索需求。</p>}
     {tab===1&&<p className={m.note}>日期为原目录巡检日。点击型号可查看原报告。</p>}
-    {tab===2&&<p className={m.note}>按原任务展示本周选题。</p>}
+    {tab===2&&<p className={m.note}>按原任务展示所选周选题。</p>}
   </section>;
 }
 
-function Authority({report:r}:{report:Report["ahrefs"]}){
+function Authority({report:r,previous}:{report:Report["ahrefs"];previous?:Report["previousMetrics"]}){
   const a=r?.metrics;
   return <section className={s.panel}>
     <div className={s.heading}><h2>网站指标</h2>
       <Link className={s.more} href="/backlinks">外链建设 <ArrowRight size={14} aria-hidden="true"/></Link></div>
     {r&&a?<><p className={m.note}>Ahrefs · 含子域名 · {r.overviewObservedAt?observationStamp(r.overviewObservedAt)+" 洛杉矶时间采集":r.observedAt?"记录于 "+observationStamp(r.observedAt)+" 洛杉矶时间，采集时间待核":"采集时间待核"}</p>
-      <dl className={m.metrics}>{([["域名评分 DR",a.dr],["首页评分 UR",a.ur],["当前外链",a.backlinks],["引荐域名",a.referringDomains]] as const)
-        .map(([label,n])=><div key={label}><dt>{label}</dt><dd>{number(n)}</dd></div>)}</dl>
-    </>:<p className={m.note}>本周暂无可核验的 Ahrefs 记录。</p>}
+      <dl className={m.metrics}>{([["域名评分 DR","dr"],["首页评分 UR","ur"],["当前外链","backlinks"],["引荐域名","referringDomains"]] as const)
+        .map(([label,key])=>{
+          const delta=previous?Number((a[key]-previous[key]).toFixed(2)):null;
+          return <div key={key}><dt>{label}</dt><dd>{number(a[key])}</dd>
+            <dd className={m.delta} data-trend={delta==null?"unknown":delta>0?"up":delta<0?"down":"flat"}>
+              {delta==null?"上周同期待核":delta===0?"与上周持平":"较上周 "+(delta>0?"+":"")+number(delta)}
+            </dd></div>;
+        })}</dl>
+    </>:<p className={m.note}>所选周暂无可核验的 Ahrefs 记录。</p>}
   </section>;
 }
 
@@ -90,6 +96,8 @@ export function CtrCases({data,focus}:{data:Report;focus?:number}){
       })}
   </div>;
 }
-export function OverviewSignals({data}:{data:Report}){
-  return <><Topics data={data}/><Authority report={data.ahrefs}/></>;
+export function OverviewSignals({data}:{data?:Report|null}){
+  if(!data)return <><section className={s.panel}><h2>近期热门话题</h2>
+    <p className={m.note}>所选周暂无可核验的话题记录。</p></section><Authority report={null}/></>;
+  return <><Topics data={data}/><Authority report={data.ahrefs} previous={data.previousMetrics}/></>;
 }

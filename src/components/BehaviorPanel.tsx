@@ -60,7 +60,7 @@ function Clarity({rows}:{rows: Data["clarity"]}) {
       <tbody>{views.map(([key,label])=><tr key={key}><th scope="row">{label}</th><td>{session(key)}</td>
         <td>{fmt(byKey.get(key)?.friction?.quick)}</td></tr>)}</tbody></table>
     <p className={styles.note}>已排除机器人。各行会话可能重叠，访问顺序未知，快速后退也可能来自登录跳转。</p>
-    <details><summary>按官网入口查看</summary>
+    <section className={styles.diagnostic}><h3>按官网入口查看</h3>
       <table aria-label="各入口到注册页和钱包页的访问"><thead><tr><th>入口</th><th>到注册页</th><th>到钱包页</th></tr></thead>
         <tbody>{endpoints.map(([id,label])=><tr key={id}><th scope="row">{label}</th><td>{session(id+":sign-up")}</td><td>{session(id+":wallet")}</td></tr>)}</tbody>
       </table>
@@ -68,12 +68,12 @@ function Clarity({rows}:{rows: Data["clarity"]}) {
       {signup?.devices&&<p>注册页访问中，桌面端 {signup.devices[0]} 次，移动端 {signup.devices[1]} 次，其他设备 {signup.devices[2]} 次。</p>}
       {wallet?.devices&&<p>钱包页访问中，桌面端 {wallet.devices[0]} 次，移动端 {wallet.devices[1]} 次，其他设备 {wallet.devices[2]} 次。</p>}
       {wallet && wallet.brazil!=null && <p>钱包页访问中，巴西占 {wallet.brazil} / {wallet.sessions} 个会话。</p>}
-    </details>
+    </section>
   </div>;
 }
 function CheckoutDetail({checkout}: {checkout: Checkout}) {
-  return <details>
-    <summary>查看付款流程和各入口表现</summary>
+  return <section className={styles.diagnostic}>
+    <h3>查看付款流程和各入口表现</h3>
     <p>注册后的首付优惠会自动弹出。钱包优惠链接由用户主动打开。各步骤分别统计，同一人可能多次操作。</p>
     {checkout.steps.map(s=><div className={styles.step} key={s.step}>
       <h4>{steps[s.step]} <span>{sumLabel(s)}</span></h4>
@@ -81,7 +81,7 @@ function CheckoutDetail({checkout}: {checkout: Checkout}) {
         <span className={styles.note}>入口明细待核验</span>}
     </div>)}
     <p className={styles.note}>付款成功提示只反映前端显示。成交以 GA4 购买事件为准。各步骤没有逐人关联，不能相减计算放弃人数。</p>
-  </details>;
+  </section>;
 }
 function PathDetail({weeks}: {weeks: Week[]}) {
   const [current,prior]=weeks;
@@ -90,8 +90,8 @@ function PathDetail({weeks}: {weeks: Week[]}) {
   const keys=Object.keys(routes) as (keyof typeof routes)[];
   const count=(row: Week, key: keyof typeof routes, field: "signup"|"purchase")=>
     row[field]?.paths?.examples.find(r=>r.route===key)?.events;
-  return <details>
-    <summary>核查着陆路径和跨域重名</summary>
+  return <section className={styles.diagnostic}>
+    <h3>核查着陆路径和跨域重名</h3>
     <p>以下为 GA4 事件所带的着陆路径。域名和按钮仍需同一会话的证据。注册统计覆盖官网与控制台，购买统计还包括路由服务。</p>
     <table aria-label="着陆路径中的事件次数"><thead><tr><th>路径样本</th><th>本期注册</th><th>上期注册</th><th>本期购买</th></tr></thead>
       <tbody>{keys.filter(k=>weeks.some(w=>count(w,k,"signup")!=null||count(w,k,"purchase")!=null)).map(k=>
@@ -100,30 +100,17 @@ function PathDetail({weeks}: {weeks: Week[]}) {
     </table>
     <p className={styles.note}>只列出可公开的路径样本。— 表示没有可核实的明细。{paths && <>本期注册中，{paths.buckets.ambiguous} 次涉及跨域重名，{paths.excluded} 次未分配到路径。</>}
       {orders && <>本期购买中，{orders.buckets.ambiguous} 次涉及跨域重名。</>}</p>
-  </details>;
+  </section>;
 }
 export function BehaviorPanel({report,preliminary}:{report?:BehaviorDisplay;preliminary?:BrowserOverviewView|null}) {
   if (!report) return null;
   const {weeks,clarity,checkout}=report;
-  const action=checkout?.steps.find(s=>s.step==="pay_clicked");
-  const offer=action?.entries?.find(e=>e.entry==="offer_link");
-  const promo=action?.entries?.find(e=>e.entry==="signup_prompt");
-  const missing=checkout?.purchasePosition;
-  const noPlace=checkout?.signupPosition;
-  const root=weeks.map(w=>w.signup?.paths?.examples.find(e=>e.route==="root"&&e.candidate==="ambiguous")?.events);
-  const unmarked=action?.entries?.find(e=>e.entry==="unknown");
   return <section className={styles.panel} aria-label="注册与付费入口">
     <h2>注册与付费入口</h2>
     <div className={styles.columns}>
       {weeks.length===2&&<Outcomes current={weeks[0]} prior={weeks[1]} preliminary={preliminary}/>}
       {!!clarity.length&&<Clarity rows={clarity}/>}
     </div>
-    {checkout&&<div className={styles.insight}>
-      {root[0]!=null&&root[1]!=null&&root[0]!==root[1]&&<p>根路径的注册成功事件从 <b>{root[1]}</b> 次变为 <b>{root[0]}</b> 次。官网和控制台都有这个路径，需先核对入口域名。</p>}
-      {offer&&promo&&<p>钱包优惠链接记录了 <b>{offer.events}</b> 次付款点击，注册后弹窗记录了 <b>{promo.events}</b> 次。{unmarked&&<>还有 {unmarked.events} 次未标记入口。</>}</p>}
-      {noPlace&&<p>含路由服务的报表中，{noPlace.events} 次注册成功事件有 {noPlace.missing} 次未标记操作位置。</p>}
-      {missing&&<p>{missing.events} 次购买中有 {missing.missing} 次未标记操作位置。各入口带来的收入仍待核实。</p>}
-    </div>}
     {!report.aligned&&<p className={styles.note}>营收来源有更新，正在重新核对自然搜索数据。</p>}
     {checkout&&<CheckoutDetail checkout={checkout}/>}
     <PathDetail weeks={weeks}/>

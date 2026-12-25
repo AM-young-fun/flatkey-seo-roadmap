@@ -1,3 +1,4 @@
+import { editorialTopics } from "@/lib/services/editorial-topics";
 import { weeklyProgressReport } from "@/lib/overview-progress";
 import { seoToday, shiftDay, validRange } from "@/lib/seo-date-range";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
@@ -37,9 +38,13 @@ export async function GET(request:Request){
          weeks[0].planIds.length!==1 || weeks[0].releaseAllowed!==false)conflict();
       return respond(weeklyProgressReport(range,snapshot,knowledge,now));
     }
-    const rows=await prisma.seoWorkflowRecord.findMany({where:{kind:agendaKind,siteDomain},select:{payload:true},orderBy:{weekStart:"desc"},take:8});
-    const agendas=rows.map(r=>r.payload as unknown as Agenda);
-    return respond({storage:"database",agendas,receipts:agendas.map(agendaReceipt),releaseAllowed:false});
+    const result=await prisma.$transaction(async tx=>{
+      const rows=await tx.seoWorkflowRecord.findMany({where:{kind:agendaKind,siteDomain},select:{payload:true},orderBy:{weekStart:"desc"},take:8});
+      const agendas=rows.map(r=>r.payload as unknown as Agenda);
+      const ownedTopics=await editorialTopics(tx,agendas);
+      return {storage:"database",agendas,receipts:agendas.map(agendaReceipt),ownedTopics,releaseAllowed:false};
+    },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,timeout:20000});
+    return respond(result);
   }catch(err){return workflowErrorResponse(err);}
 }
 export async function POST(request:Request){
@@ -56,7 +61,18 @@ export async function POST(request:Request){
       const rows=await tx.seoWorkflowRecord.findMany({where:{OR:[{kind:"plan"},{kind:{in:[agendaKind,"task","publication"]},siteDomain}]},
         select:{kind:true,payload:true}});
       const get=<T,>(kind:string)=>rows.filter(row=>row.kind===kind).map(r=>r.payload as unknown as T);
-      const saved=prepareAgenda(input,get<Agenda>(agendaKind),{
+      const agendas=get<Agenda>(agendaKind);
+      if(input.action==="claim"){
+        const current=agendas.find(a=>a.start===input.start);
+        const order=current?.orders.find(o=>o.id===input.id);
+        if(current&&order?.lane==="regular"){
+          const matches=(await editorialTopics(tx,[current])).filter(row=>row.ownedTopic.originalOrderId===order.id);
+          if(matches.length!==1 || matches[0].ownedTopic.sourceHash!==input.sourceHash ||
+             matches[0].ownedTopic.targetUrl!==input.pageUrl || matches[0].ownedTopic.query!==input.keyword ||
+             matches[0].ownedTopic.queryLanguage!==input.queryLanguage)conflict();
+        }
+      }
+      const saved=prepareAgenda(input,agendas,{
         tasks:get<WorkflowTask>("task"),plans:get<WorkflowPlan>("plan"),publications:get<WorkflowPublication>("publication")
       });
       const key=agendaKind+":"+saved.start,version=saved.version;

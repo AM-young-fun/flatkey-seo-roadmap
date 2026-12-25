@@ -11,9 +11,7 @@
 .panel td:first-of-type {color:var(--accent)}
 .columns {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));column-gap:4%}
 .columns>div {min-width:0}
-.insight:not(:empty) {margin:14px 0;padding:8px 14px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 5%,white)}
-.panel summary {cursor:pointer;color:var(--accent);font-weight:600;padding:10px 0;min-height:44px}
-.panel details {border-top:1px solid var(--line)}
+.diagnostic {border-top:1px solid var(--line);margin-top:16px;min-width:0}
 .step {padding:10px 0;border-bottom:1px solid var(--line)}
 .step h4 {display:flex;flex-wrap:wrap;gap:4px 18px;margin:0}
 .step h4 span {color:var(--accent)}

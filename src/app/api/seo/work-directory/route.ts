@@ -27,8 +27,9 @@ export async function GET(request: Request) {
       throw new WorkflowError("invalid_week", "请选择有效的周五日期。", 400);
 
     if (view === "backlinks") {
-      const book=await weeklyBacklinks(localPreview);
+      const book=await weeklyBacklinks(localPreview,now);
       return Response.json({...backlinkDirectory(book.items,planWeek,now,book.landingChecks),
+        outreach:book.outreach,
         ledgerVersion:book.ledgerVersion,
         opportunities:{week:opportunityWeek(now),used:countOpportunities(book,now),limit:2}}, {headers:workflowHeaders});
     }
