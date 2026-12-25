@@ -13,11 +13,12 @@ const base = {day:date, observedAt:z.iso.datetime(), source:hash, site:z.literal
 const platform = z.strictObject({label:text,prompts:count,pages:count,pausedLabel:z.boolean()});
 const organicRow=z.strictObject({keyword:text,country:z.string().regex(/^[A-Z]{2}$/),rank:z.int().min(1).max(100),
   url:z.string().max(1000).url().regex(/^https:\/\/flatkey\.ai\//),updated:text});
-const ahrefs = z.strictObject({...base,channel:z.literal("ahrefs"),urUrl:z.literal("https://flatkey.ai/"),
+const ahrefs = z.strictObject({...base,channel:z.literal("ahrefs"),urUrl:z.literal("https://flatkey.ai/"),overviewObservedAt:z.iso.datetime().optional(),
   rankings:z.array(organicRow).max(400).optional(),
   metrics:z.strictObject({dr:score,ur:score,backlinks:count,referringDomains:count,organicTraffic:count,organicKeywords:count,top3OrganicKeywords:count}),
   visibility:z.strictObject({prompts:count,pages:count,platforms:z.array(platform).max(20)})})
-  .refine(r=>r.metrics.referringDomains<=r.metrics.backlinks && r.metrics.top3OrganicKeywords<=r.metrics.organicKeywords &&
+  .refine(r=>(!r.overviewObservedAt||Date.parse(r.overviewObservedAt)<=Date.parse(r.observedAt)&&today(new Date(r.overviewObservedAt))===r.day)&&
+    r.metrics.referringDomains<=r.metrics.backlinks && r.metrics.top3OrganicKeywords<=r.metrics.organicKeywords &&
     (!r.rankings || (new Set(r.rankings.map(t=>t.keyword)).size===r.metrics.organicKeywords &&
       new Set(r.rankings.filter(t=>t.rank<=3).map(t=>t.keyword)).size===r.metrics.top3OrganicKeywords &&
       new Set(r.rankings.map(t=>t.country+"|"+t.keyword)).size===r.rankings.length)) &&
@@ -252,9 +253,81 @@ export function overviewForDisplay(record:SignalRecord|null,closed:string){
 }
 export type BrowserOverviewView=NonNullable<ReturnType<typeof overviewForDisplay>>;
 
-export const signalSchema=z.discriminatedUnion("channel",[ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline])
+// The storage day identifies the original collector. Both statistical dates
+// and exact UTC boundaries belong to Los Angeles, including 23/25-hour days.
+const zone = "America/Los_Angeles";
+const midnight = new Intl.DateTimeFormat("en-CA", { timeZone: zone, hour: "2-digit", minute: "2-digit",
+  second: "2-digit", hourCycle: "h23" });
+function boundary(at:string, day:string) {
+  const d = new Date(at);
+  return Number.isFinite(+d) && !d.getUTCMilliseconds() && laDate.format(d)===day && midnight.format(d)==="00:00:00";
+}
+const observedQuality=z.enum(["observed","intraday"]);
+const breakdown=z.strictObject({home:count,other:count,blog:count,tool:count,nonPublic:count,gpu:count,
+  gpuContent:count,prompt:count,promptContent:count,api:count,apiContent:count,unassigned:count,unclassified:count});
+const moduleLanding=z.strictObject({...capture,freshness:observedQuality,rows:count.positive(),sessions:count,
+  visibleSum:count,residual:z.int(),buckets:breakdown}).refine(r=>r.sessions-r.visibleSum===r.residual &&
+    Object.values(r.buckets).reduce((a,b)=>a+b,0)===r.visibleSum);
+const purchase=z.strictObject({...capture,freshness:observedQuality,currency:z.literal("USD"),
+  payers:count,events:count.positive(),micros:z.int().nonnegative()}).refine(p=>p.payers<=p.events);
+const otherSite=z.enum(["jev-llm.com","mochichatbot.com","modelfit.cc","rackrate.org","rougecue.org"]);
+const alignedPeer=z.strictObject({
+  site:otherSite,sessions:count.nullable(),source:hash.nullable(),at:z.iso.datetime().nullable(),
+  sourceTimezone:z.enum(["America/Los_Angeles","Asia/Shanghai"]),
+  method:z.enum(["native_scalar","source_hour_filter_scalar"]).nullable(),
+  freshness:z.enum(["observed","intraday","empty"]).nullable(),
+  reason:z.enum(["missing_aligned_window","empty_export_unknown"]).nullable()
+}).refine(p=>{
+  if((p.site==="modelfit.cc"||p.site==="rackrate.org")!==(p.sourceTimezone==="Asia/Shanghai"))return false;
+  if(p.method===null)return p.reason==="missing_aligned_window"&&p.sessions===null&&p.source===null&&p.at===null&&p.freshness===null;
+  return !!p.source && !!p.at && (p.method==="native_scalar" ? p.sourceTimezone===zone : p.sourceTimezone==="Asia/Shanghai") &&
+    (p.sessions===null ? p.freshness==="empty"&&p.reason==="empty_export_unknown" :
+      p.reason===null && (p.freshness==="observed"||p.freshness==="intraday"));
+});
+const trafficWindow=z.strictObject({start:date,end:date,intervalStart:z.iso.datetime(),intervalEnd:z.iso.datetime(),
+  landing:moduleLanding.nullable(),peers:z.array(alignedPeer).length(5),organic:purchase.nullable(),all:purchase.nullable()})
+  .refine(w=>new Set(w.peers.map(p=>p.site)).size===5 && Number.isFinite(Date.parse(w.end)) && boundary(w.intervalStart,w.start) && boundary(w.intervalEnd,offset(w.end,1)) &&
+    (!w.organic||!w.all||w.organic.events<=w.all.events&&w.organic.payers<=w.all.payers&&w.organic.micros<=w.all.micros));
+const moduleTraffic=z.strictObject({...base,channel:z.literal("module-traffic"),reportingZone:z.literal(zone),
+  cutoff:date,scope:z.literal("ga4-organic-landing-purchase-v1"),windows:z.array(trafficWindow).min(1).max(3)})
+  .refine(r=>{
+    if(!Number.isFinite(Date.parse(r.observedAt))||!Number.isFinite(Date.parse(r.cutoff))||offset(laDate.format(new Date(r.observedAt)),-1)!==r.cutoff)return false;
+    const seen=new Set<string>();
+    for(const [i,w] of r.windows.entries()){
+      if(w.end!==offset(r.cutoff,i===1?-7:0)||w.start!==offset(w.end,i===2?0:-6))return false;
+      for(const v of [w.organic,w.all,w.landing,...w.peers]){
+        if(!v?.source)continue;
+        if(!v.at||Date.parse(v.at)>Date.parse(r.observedAt)||Date.parse(v.at)<Date.parse(w.intervalEnd)||
+          seen.has(v.source)||v.source===r.source)return false;
+        seen.add(v.source);
+      }
+    }
+    return seen.size>0;
+  });
+export type TrafficObservation=z.infer<typeof moduleTraffic>;
+function retainTraffic(old:TrafficObservation,next:TrafficObservation){
+  if(old.cutoff!==next.cutoff){
+    if(next.cutoff<=old.cutoff)throw Error("source_conflict");
+    return;
+  }
+  const keep=(a:{source:string|null;at:string|null;freshness:string|null}|null,
+              b:{source:string|null;at:string|null;freshness:string|null}|null|undefined)=>{
+    if(!a?.source)return;
+    if(!b?.source||!a.at||!b.at||Date.parse(b.at)<Date.parse(a.at)||
+       (a.freshness==="observed"&&b.freshness!=="observed")||(a.freshness!=="empty"&&b.freshness==="empty")||
+       (a.source===b.source&&JSON.stringify({...a,at:null,freshness:null})!==JSON.stringify({...b,at:null,freshness:null}))||
+       (a.source!==b.source&&Date.parse(b.at)===Date.parse(a.at)))throw Error("source_conflict");
+  };
+  for(const [i,w] of old.windows.entries()){
+    const n=next.windows[i];
+    for(const key of ["organic","all","landing"] as const)keep(w[key],n?.[key]);
+    for(const p of w.peers)keep(p,n?.peers.find(r=>r.site===p.site));
+  }
+}
+
+export const signalSchema=z.discriminatedUnion("channel",[ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic])
   .refine(r=>today(new Date(r.observedAt))===r.day);
-export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline"])});
+export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic"])});
 export const saveSignalArgs=z.strictObject({expectedRevision:count,report:signalSchema});
 export type Signal=z.infer<typeof signalSchema>;
 export type SignalRecord={revision:number;digest:string;report:Signal};
@@ -269,6 +342,7 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
     const old=previous.report;
     if(old.day!==report.day||old.channel!==report.channel||old.source===report.source||
       Date.parse(old.observedAt)>Date.parse(report.observedAt))throw Error("source_conflict");
+    if(old.channel==="module-traffic"&&report.channel==="module-traffic")retainTraffic(old,report);
     if(old.channel==="overview"&&report.channel==="overview")retainOverview(old,report);
     if(old.channel==="cold-start"&&report.channel==="cold-start"&&
        (old.collection===report.collection||Date.parse(old.observedAt)>=Date.parse(report.observedAt)))throw Error("source_conflict");

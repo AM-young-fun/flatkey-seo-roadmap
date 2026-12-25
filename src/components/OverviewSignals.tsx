@@ -53,7 +53,7 @@ function Authority({report:r}:{report:Report["ahrefs"]}){
   return <section className={s.panel}>
     <div className={s.heading}><h2>网站指标</h2>
       <Link className={s.more} href="/backlinks">外链建设 <ArrowRight size={14} aria-hidden="true"/></Link></div>
-    {r&&a?<><p className={m.note}>Ahrefs · 含子域名 · {short(r.day)} 采集</p>
+    {r&&a?<><p className={m.note}>Ahrefs · 含子域名 · {r.overviewObservedAt?new Intl.DateTimeFormat("zh-CN",{timeZone:"America/Los_Angeles",month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}).format(new Date(r.overviewObservedAt))+" 洛杉矶时间采集":"采集时间待核"}</p>
       <dl className={m.metrics}>{([["域名评分 DR",a.dr],["首页评分 UR",a.ur],["当前外链",a.backlinks],["引荐域名",a.referringDomains]] as const)
         .map(([label,n])=><div key={label}><dt>{label}</dt><dd>{number(n)}</dd></div>)}</dl>
     </>:<p className={m.note}>本周暂无可核验的 Ahrefs 记录。</p>}

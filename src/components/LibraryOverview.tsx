@@ -3,6 +3,7 @@
 import { useOverviewRead } from "./useSeoAnalytics";
 import { useState } from "react";
 import { Weeks } from "./OverviewWeeks";
+import { ModuleTraffic } from "./ModuleTraffic";
 import { BrowserTraffic, ObservationSwitch } from "./OverviewBrowser";
 import { ClusterSummary } from "./ClusterDashboard";
 import { ArrowRight } from "lucide-react";
@@ -78,7 +79,7 @@ const pct = (n?: number | null) => n == null ? "—" : (n * 100).toFixed(2) + "%
 const sameRange = (a: DateRange | undefined, b: DateRange) => a?.start === b.start && a.end === b.end;
 const amount = (n?: number | null) => n == null ? "—" : n.toLocaleString("zh-CN", {minimumFractionDigits:2,maximumFractionDigits:2});
 
-function Conversions({current,previous}:{current?: OverviewConversions|null; previous?: OverviewConversions|null}) {
+function Conversions({current,previous,separateRevenue}:{separateRevenue?:boolean; current?: OverviewConversions|null; previous?: OverviewConversions|null}) {
   const period = current?.organicPeriod;
   const prior = previous?.organicPeriod;
   const comparable = prior?.registrationEvent === period?.registrationEvent;
@@ -93,9 +94,9 @@ function Conversions({current,previous}:{current?: OverviewConversions|null; pre
       previous?.currency === current?.currency ? previous?.revenue : null, "money"],
   ] as const;
   return <div className={ot.section}>
-    <div className={s.heading}><h3>自然搜索带来的注册和付费</h3><span className={s.sub}>GA4 · 按会话来源统计</span></div>
+    <div className={s.heading}><h3>{separateRevenue?"自然搜索注册":"自然搜索带来的注册和付费"}</h3><span className={s.sub}>GA4 · 按会话来源统计</span></div>
     <dl className={ot.metrics}>
-      {metrics.map(([label,value,last,kind])=><div key={label}>
+      {(separateRevenue?metrics.slice(0,3):metrics).map(([label,value,last,kind])=><div key={label}>
         <dt>{label}</dt>
         <dd>{kind==="rate" ? pct(value) : kind==="money" ? amount(value) : fmt(value)}</dd>
         {value!=null && last!=null && <dd className={ot.delta}>上期 {kind==="rate" ? pct(last) : kind==="money" ? amount(last) : fmt(last)}</dd>}
@@ -159,7 +160,7 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
   const report = currentWeek ? rolling : data;
   const cards: Metric[] = ["organicSessions", "totalSessions", "clicks", "impressions"];
   const [metric,setMetric] = useState<Metric>("organicSessions");
-  const range = currentWeek ? rolling?.range : {start:p.trafficStart ?? p.start, end:p.end};
+  const range = currentWeek ? rolling?.range : {start:p.trafficStart ?? p.start, end:p.trafficEnd??p.end};
   const closed = data.latestClosed ?? p.closed;
   if (!report || !range || range.start > closed || currentWeek && range.end > closed) {
     return <section className={s.panel}><h2>流量与转化</h2>
@@ -225,7 +226,7 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
       data.metrics.organicRegistrations.current!==null && sameRange(data.metrics.organicRegistrations.range ?? undefined,data.metrics.totalRegistrations.range) &&
       <p className={ot.note}>Flatkey · {rangeText(data.metrics.totalRegistrations.range)} · {labels.totalRegistrations} {fmt(data.metrics.totalRegistrations.current)}
         {" · "}{labels.organicRegistrations} {fmt(data.metrics.organicRegistrations.current)}</p>}
-    {(currentWeek || current) && <Conversions current={current} previous={prior}/>}
+    {(currentWeek || current) && <Conversions current={current} previous={prior} separateRevenue={!!data.moduleTraffic?.[0]?.organic && sameRange(data.moduleTraffic[0],matched)}/>}
     {(currentWeek || pages) && <LandingPages pages={pages ?? null} conversions={current}/>}
   </section>;
 }
@@ -274,6 +275,7 @@ function Summary({ data }: { data: OverviewReport }) {
     <div className={m.signals}>
       {data.signals&&<OverviewSignals data={data.signals}/>}
     </div>
+    <ModuleTraffic windows={data.moduleTraffic}/>
     <ClusterSummary week={p.start} primary={data}/>
     <div className={s.layout}><Traffic data={data} /><OverviewRankings signals={data.signals}/></div>
 
