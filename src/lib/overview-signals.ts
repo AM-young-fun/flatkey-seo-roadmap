@@ -16,6 +16,7 @@ type Row = {
 type Inputs=Parameters<typeof weeklyAssignments>;
 type Signals={
   tasks?:{index:number;id:string;week:string;status:string;version:number}[];
+  previousAhrefs?:Extract<Signal,{channel:"ahrefs"}>|null;
   ahrefs:Extract<Signal,{channel:"ahrefs"}>|null;
   ctr:Extract<Signal,{channel:"ctr"}>|null;
   topics:Extract<Signal,{channel:"topics"}>[];
@@ -27,8 +28,10 @@ export function buildSignals(range:DateRange,snapshot:Inputs[1],panel:Inputs[2],
   // previous rolling seven-day window made a new Friday show Thursday's old
   // topics under the new week header.  Future days remain naturally empty
   // because every source record is still bounded by its observed date.
-  const day=seoToday(now);
-  const executionWeek="current" in range && range.start===range.current;
+  const executionWeek="current" in range;
+  const today=seoToday(now);
+  const day=executionWeek && range.end<today?range.end:today;
+  const asOf=day<today?new Date(day+"T23:59:59.999+08:00"):now;
   const start=executionWeek ? range.start : shiftDay(day,-6);
   const end=executionWeek ? range.end : day;
   const rows:Row[]=[],keys=new Set<string>();
@@ -40,18 +43,18 @@ export function buildSignals(range:DateRange,snapshot:Inputs[1],panel:Inputs[2],
   const tasks=new Map((snapshot?.tasks??[]).map(t=>[t.id,t]));
   for(const task of tasks.values()){
     if(task.siteDomain!=="flatkey.ai"||task.deletedAt||task.loopWork?.withdrawn||userCancelled(task))continue;
-    const active=activeHotspotPriority(task,now);
-    if(active&&Date.parse(active.expiresAt)>+now){
+    const active=activeHotspotPriority(task,asOf);
+    if(active&&Date.parse(active.expiresAt)>+asOf){
       add({title:task.keyword||task.title,date:seoToday(new Date(active.at)),displayDate:observationDay(active.at),href:"/opportunities?tab=hotspots",
         kind:"hot",status:"verified"},"event:"+active.eventKey);
     }
   }
-  const {week,assignments}=weeklyAssignments(range,snapshot,panel,now);
+  const {week,assignments}=weeklyAssignments(range,snapshot,panel,asOf);
   for(const slot of week?.slots??[]){
     const o=slot.order;
     if(!o||!["extra","rapid"].includes(o.lane)||slot.gpuDeferred||slot.kind==="tool")continue;
     const entry=assignments.get(o.id);
-    if(!entry||o.story&&!validateStory(o,now)||!o.story&&o.lane==="rapid")continue;
+    if(!entry||o.story&&!validateStory(o,asOf)||!o.story&&o.lane==="rapid")continue;
     const kind=o.story?.kind==="rapid_hotspot"?"hot":o.story?.kind==="planned_hotspot"?"planned":"series";
     const date=o.story?seoToday(new Date(o.story.eventAt||o.story.observedAt)):o.date;
     const href="/library?"+new URLSearchParams({view:"plan",planWeek:range.start,channel:entry.channel,stage:"all"});
@@ -73,6 +76,15 @@ export function buildSignals(range:DateRange,snapshot:Inputs[1],panel:Inputs[2],
   }
   const priority={hot:0,lead:1,planned:2,model:3,series:4};
   rows.sort((a,b)=>priority[a.kind]-priority[b.kind]||b.date.localeCompare(a.date));
-  return {start,day,asOf:now.toISOString(),topics:rows,missing:sources.missing,ahrefs:sources.ahrefs,ctr:sources.ctr,tasks:sources.tasks??[]};
+  const current=sources.ahrefs, prior=sources.previousAhrefs;
+  const ahrefs=current && current.day>=start && current.day<=day ? current : null;
+  const comparable=ahrefs?.overviewObservedAt && prior?.overviewObservedAt &&
+    prior.day===shiftDay(ahrefs.day,-7) && prior.urUrl===ahrefs.urUrl && prior.source!==ahrefs.source &&
+    observationDay(prior.overviewObservedAt)===shiftDay(observationDay(ahrefs.overviewObservedAt),-7) &&
+    Date.parse(prior.overviewObservedAt)<Date.parse(ahrefs.overviewObservedAt);
+  const previousMetrics=comparable?prior.metrics:null;
+  const historical="current" in range && range.start!==range.current;
+  return {start,day,asOf:asOf.toISOString(),topics:rows,missing:sources.missing,ahrefs,previousMetrics,
+    ctr:historical?null:sources.ctr,tasks:historical?[]:sources.tasks??[]};
 }
 export type OverviewSignals=ReturnType<typeof buildSignals>;

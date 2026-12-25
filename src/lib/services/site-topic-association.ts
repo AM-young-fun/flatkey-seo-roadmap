@@ -37,7 +37,7 @@ async function lockState(tx: Prisma.TransactionClient, identity: TopicAssociatio
   await tx.$queryRaw`SELECT "topicId" FROM "SiteTopic" WHERE "siteDomain" = ${identity.siteDomain} AND "topicId" = ${identity.topicId} FOR SHARE`;
   await tx.$queryRaw`SELECT "topicId" FROM "SiteKeywordTopic" WHERE "siteDomain" = ${identity.siteDomain} AND "keywordId" = ${identity.keywordId} ORDER BY "topicId" FOR UPDATE`;
 }
-function auditReceipt(audit: Audit, requestId: string, requestHash?: string) {
+export function auditReceipt(audit: Audit, requestId: string, requestHash?: string) {
   const summary = audit.summary as { receipt?: Receipt; receiptHash?: string } | null, receipt = summary?.receipt;
   if (audit.id !== associationAuditId(requestId) || audit.status !== TOPIC_ASSOCIATION_AUDIT_STATUS
     || !receipt || receipt.version !== "site-topic-association-v1" || receipt.requestId !== requestId || receipt.actor !== "human"

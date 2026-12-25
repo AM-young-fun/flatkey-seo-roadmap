@@ -280,7 +280,7 @@ function Summary({ data }: { data: OverviewReport }) {
     </p>}
     <Schedule data={data}/>
     <div className={m.signals}>
-      {data.signals&&<OverviewSignals data={data.signals}/>}
+      <OverviewSignals key={p.start} data={data.signals}/>
     </div>
     {data.latestClosed&&p.start===p.current&&data.moduleTraffic?.[0]&&data.moduleTraffic[0].end<data.latestClosed&&
       <p role="status">截至 {data.latestClosed} 的数据尚在核对。下方渠道与入口分析保留上次已核实的时段。</p>}

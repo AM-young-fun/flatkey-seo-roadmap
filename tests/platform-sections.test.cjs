@@ -1,7 +1,7 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs");
 test("platform has the unified navigation and lifecycle routes",()=>{
  const header=fs.readFileSync(require.resolve("../src/components/PageHeader.tsx"),"utf8");
- for(const [key,path,label] of [["overview","/","总览"],["opportunities","/library","总词库"],["backlinks","/backlinks","外链库"],["clusters","/clusters","集群站点"],["retirements","/retirements","废弃页面"],["knowledge","/knowledge","SEO 研究与运营"]]){
+ for(const [key,path,label] of [["overview","/","总览"],["opportunities","/library","总词库"],["backlinks","/backlinks","外链库"],["cold-library","/cold-library","冷启动库"],["clusters","/clusters","集群站点"],["retirements","/retirements","废弃页面"],["knowledge","/knowledge","SEO 研究与运营"]]){
   assert.match(header,new RegExp('"'+key+'"[,\\s]+"'+path+'"'));assert.match(header,new RegExp(label));
  }
  for(const file of ["competitors","retirements","knowledge","daily-seo-work-items"])assert.ok(fs.existsSync("src/app/"+file+"/page.tsx"));

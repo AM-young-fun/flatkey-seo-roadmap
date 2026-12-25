@@ -12,7 +12,7 @@ const kinds = ["competitors", "knowledge", "retirements"] as const;
 const sharedFields = ["kind","version","status","checkedAt","sourceDay","issues","stats","releaseAllowed"];
 const fields = {
   competitors:new Set([...sharedFields,"sourceHash","sources","opportunities","research"]),
-  knowledge:new Set([...sharedFields,"cutoff","final","brand","rules","markets","workflow","brands","reform","browserGsc","browserGa4","browserGscPages","clusterColdStart","sourceCoverage","performance","ctr","blogReadback"]),
+  knowledge:new Set([...sharedFields,"cutoff","final","brand","rules","markets","workflow","brands","reform","browserGsc","browserGa4","browserGscPages","clusterColdStart","sourceCoverage","performance","siteSpeed","toolLanguages","ctr","blogReadback"]),
   retirements:new Set([...sharedFields,"window","rows","sourceHash","checks","candidates","batchPlan","batchPlans","modelPhases","observationDays","mergeObservations","protected","productionChecks","externalCoverage"]),
 };
 const prefix = "seo-panels-v3:";
@@ -147,6 +147,12 @@ function checkObservedSources(previous:Packet, next:Packet) {
     }
   }
   const before=previous.panels.knowledge, after=next.panels.knowledge;
+  if(before.toolLanguages && (!after.toolLanguages || before.toolLanguages.day>after.toolLanguages.day ||
+      (before.toolLanguages.day===after.toolLanguages.day&&!isDeepStrictEqual(before.toolLanguages,after.toolLanguages))))
+    reject("observation_source_regression",409);
+  if(before.siteSpeed && (!after.siteSpeed || before.siteSpeed.day>after.siteSpeed.day ||
+      (before.siteSpeed.day===after.siteSpeed.day&&!isDeepStrictEqual(before.siteSpeed,after.siteSpeed))))
+    reject("observation_source_regression",409);
   if(!preservesCtr(before.ctr,after.ctr))reject("observation_source_regression",409);
   if(before.blogReadback && (!after.blogReadback ||
     Date.parse(before.blogReadback.checkedAt)>Date.parse(after.blogReadback.checkedAt) ||

@@ -21,6 +21,7 @@ import { SeoAnchor } from "./SeoAnchor";
 import { SeoTablePagination } from "./SeoTablePagination";
 import { BacklinkEditor, BacklinkDetail } from "./BacklinkDetail";
 import { BacklinkTabs } from "./BacklinkFlow";
+import { BacklinkStats, type WithOutreach } from "./BacklinkStats";
 import { backlinkFlow,currentPrice,flowTabs,type FlowTab } from "@/lib/backlink-flow";
 import { bindComparisons, sourcePriority } from "@/lib/backlink-scope";
 import { BacklinkScope, ScopeLabel, reviewCounts, scopeOptions, scopeMatches, type SourceDefaults } from "./BacklinkScope";
@@ -41,7 +42,7 @@ function shiftMonth(month: string, step: number) {
   return new Date(Date.UTC(y,m-1+step,1)).toISOString().slice(0,7);
 }
 
-async function request(init?: RequestInit): Promise<BacklinkResponse> {
+async function request(init?: RequestInit): Promise<WithOutreach<BacklinkResponse>> {
   const res = await fetch(endpoint, { cache:"no-store", ...init });
   const value = await res.json().catch(() => null);
   if (res.status === 401 || res.redirected && !value) throw new Error("登录已失效，请重新登录后再试。");
@@ -51,7 +52,7 @@ async function request(init?: RequestInit): Promise<BacklinkResponse> {
 }
 
 export function BacklinkWorkspace({ taskId }: { taskId: string }) {
-  const [data,setData] = useState<BacklinkResponse>();
+  const [data,setData] = useState<WithOutreach<BacklinkResponse>>();
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
   const [loading,setLoading] = useState(true);
@@ -291,6 +292,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
           ["live","已验收上线",live.length,new Set(live.map(i=>new URL(i.sourceUrl).hostname.replace(/^www\./,""))).size+" 个来源域名"]] as const).map(([key,label,n,subtitle])=>
           <Button className={s.stat} key={key} aria-pressed={tab===key} onClick={()=>reset(key)}><span>{label}</span><b>{n}</b><small>{subtitle}</small></Button>)}
       </div>
+      <BacklinkStats outreach={data.outreach}/>
       <section className={s.panel}>
         {tab!=="scope"&&<BacklinkTabs active={queue} counts={queueCounts}
           change={next=>selectFilter("stage",next==="all"?"":next)}/>}

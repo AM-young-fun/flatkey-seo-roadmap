@@ -138,7 +138,8 @@ export async function GET(request: Request) {
       : null;
     const research = live && !localPreview ? readBatch(window.today).catch(()=>null) : null;
     const registration = !localPreview && trafficStart<=range.end ? readSignal(shiftDay(range.end,2),"registration").catch(()=>null) : null;
-    const signals = live && !localPreview ? overviewSources(window.today).catch(()=>null) : null;
+    const signals = window.start<=window.today && !localPreview ?
+      overviewSources(window.end<window.today?window.end:window.today,window.start,live).catch(()=>null) : null;
     const trafficRange = live ? {start:shiftDay(latestClosed,-34),end:latestClosed} : range;
     const source: Evidence = { daily: new Map(), periods: [], positions: new Map() };
     const [traffic, workflow, registrations, evidence, retirements, backlinks] = await Promise.allSettled([

@@ -10,6 +10,24 @@ const report={...base,items:[item],channel:"topics"};
 const args={expectedRevision:0,report};
 const range={start:"2026-12-18",end:day};
 const data={ahrefs:null,ctr:null,topics:[report],loops:[],missing:[]};
+test("a sparse historical week selects the exact previous capture weekday and makes no CTR request",async t=>{
+ const Module=require("node:module"),load=Module._load,calls=[];
+ const table={findMany:async()=>[]};
+ t.mock.method(Module,"_load",function(id,...rest){
+   if(id==="../prisma")return {prisma:{seoReportVersion:table,seoWorkflowRecord:table}};
+   if(id==="./seo-signals"&&rest[0]?.filename.endsWith("services/overview-signals.ts"))
+    return {readSignal:async(day,channel,span)=>{
+      calls.push([day,channel,span]);
+      return {report:{channel,day:span?"2026-12-21":day}};
+    }};
+   return load.call(this,id,...rest);
+ });
+ const {overviewSources}=require("../src/lib/services/overview-signals.ts");
+ const result=await overviewSources("2026-12-24","2026-12-18",false);
+ assert.deepEqual(calls,[["2026-12-24","ahrefs",6],["2026-12-14","ahrefs",0]]);
+ assert.equal(result.previousAhrefs.day,"2026-12-14");
+ assert.deepEqual(result.missing,[]);
+});
 test("topic sources bind publication date and a public origin; replay does not write",()=>{
  const saved=advanceSignal(null,args,now);
  assert.equal(advanceSignal(saved,args,now),saved);
@@ -92,4 +110,19 @@ test("registration-only evidence never fills a session denominator or a differen
  assert.equal(buildOverview({...window,closed:"2026-12-21"},source).metrics.totalRegistrations.current,null);
  const conflict={...source,periods:[{start:periods[0].start,end:periods[0].end,totalRegistrations:{value:39}}]};
  assert.equal(buildOverview(window,conflict).metrics.totalRegistrations.current,null);
+});
+
+test("archived weeks have their own topics and distinct comparable Ahrefs dates, never live CTR or neighbouring captures",()=>{
+ const previous={...range,current:"2026-12-25"};
+ const a={...base,channel:"ahrefs",overviewObservedAt:base.observedAt,urUrl:"https://flatkey.ai/",metrics:{dr:12}};
+ const before={...a,day:"2026-12-17",overviewObservedAt:"2026-12-17T07:00:00Z",source:"b".repeat(64),metrics:{dr:9}};
+ const later=new Date("2027-01-01T08:00:00Z");
+ const project=(ahrefs,previousAhrefs)=>buildSignals(previous,undefined,null,{...data,ahrefs,previousAhrefs,ctr:{day:"2027-01-01"}},later);
+ const r=project(a,before);
+ assert.equal(r.start,range.start);assert.equal(r.day,range.end);
+ assert.equal(r.topics[0].title,item.title);assert.equal(r.previousMetrics.dr,9);assert.equal(r.ctr,null);
+ assert.equal(project({...a,day:"2026-12-25"},before).ahrefs,null);
+ for(const bad of [{...before,source:hash},{...before,overviewObservedAt:null},{...before,day:"2026-12-16"},
+   {...before,overviewObservedAt:"2026-12-17T15:00:00Z"}])
+   assert.equal(project(a,bad).previousMetrics,null);
 });

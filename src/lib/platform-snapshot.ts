@@ -1,6 +1,7 @@
 import { ctrSchema, type CtrReport } from "./ctr-report";
 import { blogReadbackSchema, type BlogReadback } from "./blog-readback";
 import { performanceSchema, type PerformanceReport } from "./performance-review";
+import { verifiedToolLanguages, type ToolLanguages, verifiedSiteSpeed, type SiteSpeed } from "./site-speed";
 import { sourceCoverageSchema, type SourceCoverage } from "./source-coverage";
 import { validMarketPages, type MarketSearchReport } from "../../scripts/lib/gsc-market-pages.cjs";
 import { validRange } from "./seo-date-range";
@@ -19,6 +20,8 @@ export type PlatformPanel = {
   issues?: string[];
   sourceCoverage?: SourceCoverage;
   performance?: PerformanceReport;
+  siteSpeed?: SiteSpeed;
+  toolLanguages?: ToolLanguages;
   ctr?: CtrReport;
   blogReadback?: BlogReadback;
   browserGscPages?: MarketSearchReport;
@@ -73,6 +76,8 @@ export function parsePlatformPanel(value: unknown, kind: PlatformKind, asOf = Da
     if(result.data.reviews && (typeof panel.checkedAt!=="string" || !Number.isFinite(Date.parse(panel.checkedAt)) ||
         result.data.reviews.some(r=>Date.parse(r.checkedAt)>Math.min(Date.parse(String(panel.checkedAt)),asOf)+60000))) return null;
   }
+  if (kind==="knowledge" && panel.toolLanguages!==undefined && !verifiedToolLanguages(panel.toolLanguages,panel.sourceDay,asOf))return null;
+  if (kind==="knowledge" && panel.siteSpeed!==undefined && !verifiedSiteSpeed(panel.siteSpeed,panel.sourceDay,asOf))return null;
   if (kind==="knowledge" && panel.performance!==undefined) {
     const result=performanceSchema.safeParse(panel.performance);
     if (!result.success || result.data.day!==panel.sourceDay || Date.parse(result.data.checkedAt)>asOf+60000) return null;
@@ -125,6 +130,14 @@ const fieldsV3: Record<string,string> = {
   "knowledge.sourceCoverage.registrations[]": "market date users events scalar",
   "knowledge.sourceCoverage.paths[]": "market date users events path",
   "knowledge.sourceCoverage.pages[]": "site market date clicks impressions visibleClicks visibleImpressions visibleRows",
+  "knowledge.toolLanguages":"day week at source items",
+  "knowledge.toolLanguages.items[]":"path version rows",
+  "knowledge.toolLanguages.items[].rows[]":"locale status reason",
+  "knowledge.siteSpeed.missing[]":"path locale mobile desktop",
+  "knowledge.siteSpeed":"pending missing day at source status reconciled roots total sections locales groups retests reopened observing verified",
+  "knowledge.siteSpeed.total":"pages mobile desktop paired unresolved failed alerts field origin",
+  "knowledge.siteSpeed.sections[]":"name pages mobile desktop paired unresolved failed alerts field origin",
+  "knowledge.siteSpeed.locales[]":"name pages mobile desktop paired unresolved failed alerts field origin",
   "knowledge.performance":"day checkedAt rows",
   "knowledge.performance.rows[]":"site device lab field actions recurring delta",
   "knowledge.performance.rows[].lab":"source version score lcp fcp cls tbt",
@@ -134,7 +147,7 @@ const fieldsV3: Record<string,string> = {
   "knowledge.ctr.rows[]":"id url country language queryLanguage query impressions clicks position days state score otherPages tasks",
   "knowledge.blogReadback":"source checkedAt receipt releaseAllowed rows",
   "knowledge.blogReadback.rows[]":"orderId sourceHash contentHash locale query url kind planned firstPublished version score desktop mobile http selfCanonical sitemap published",
-  "knowledge": "blogReadback ctr performance sourceCoverage clusterColdStart browserGscPages browserGa4 browserGsc brand brands checkedAt cutoff final issues kind markets origin reform releaseAllowed rules sourceDay stats status version workflow",
+  "knowledge": "blogReadback ctr performance siteSpeed toolLanguages sourceCoverage clusterColdStart browserGscPages browserGa4 browserGsc brand brands checkedAt cutoff final issues kind markets origin reform releaseAllowed rules sourceDay stats status version workflow",
   "knowledge.clusterColdStart": "schema day checkedAt mode status sites releaseAllowed sendAllowed paidRequests",
   "knowledge.clusterColdStart.sites[]": "siteDomain total ready pending excluded completed groups",
   "knowledge.clusterColdStart.sites[].groups[]": "state reason count lastObserved undated",
