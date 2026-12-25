@@ -93,7 +93,24 @@ test("the selected Beijing week, stage and exact binding show only sanitized cur
   assert.match(html,/人工回复 · 2026-12-17/);
   assert.match(html,/发布方条件 · <bdi>One link/);
   assert.match(html,/编辑报价 · EUR 10/);
-  assert.match(html,/待人工复核/);
+  assert.match(html,/待审核金额/);
+  assert.match(html,/审核后再回复/);
   assert.match(html,/href="\/competitors\?q=Precio\+%2B\+API&amp;country=ES&amp;site=flatkey.ai"/);
   assert.doesNotMatch(html,/Mismatch|private mailbox|aaaaaaaaaaa/);
+});
+test("the ledger exposes exactly six queues, including zeros, and never credits a missing publication",t=>{
+  t.after(()=>{query="view=scope";});
+  const base={market:"US",category:"other",channel:"editorial",stage:"live",sourceUrl:"https://sample.example/post",
+    targetUrl:"https://flatkey.ai/blog/api",keyword:"API",expenses:[],history:[]};
+  const source={version:2,book:{items:[{...base,id:"a",name:"MissingReceipt"},{...base,id:"b",name:"Validated",
+    publication:{date:"2026-12-15",anchor:"API",rel:"editorial",url:base.sourceUrl}},
+    {...base,id:"c",name:"OptedOut",stage:"closed",history:[{at:"2026-12-17T16:00:00Z",label:"退订",note:"SECRET"}]}]}};
+  function view(q){query=q;cached=source;return render(React.createElement(BacklinkWorkspace,{taskId:""}));}
+  const html=view("view=all&stage=waiting&country=US");
+  assert.deepEqual([...html.matchAll(/data-queue="(\w+)"[^>]*>([^<]+) <span>(\d+)<\/span>/g)].map(m=>m.slice(1)),
+    [["all","全部","3"],["contact","待联系","0"],["waiting","待回复","1"],["quote","待审核金额","0"],["returned","已退回","1"],["live","已上线","1"]]);
+  assert.match(html,/MissingReceipt/);assert.doesNotMatch(html,/OptedOut|Validated|SECRET/);
+  assert.doesNotMatch(view("view=live"),/MissingReceipt/);
+  assert.match(view("view=all&stage=returned"),/OptedOut/);
+  assert.doesNotMatch(view("view=all&stage=live&country=ES"),/Validated/);
 });

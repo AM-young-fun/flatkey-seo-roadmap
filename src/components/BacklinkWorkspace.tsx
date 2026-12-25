@@ -20,6 +20,8 @@ import { FeedbackButton as Button } from "./FeedbackButton";
 import { SeoAnchor } from "./SeoAnchor";
 import { SeoTablePagination } from "./SeoTablePagination";
 import { BacklinkEditor, BacklinkDetail } from "./BacklinkDetail";
+import { BacklinkTabs } from "./BacklinkFlow";
+import { backlinkFlow,currentPrice,flowTabs,type FlowTab } from "@/lib/backlink-flow";
 import { bindComparisons, sourcePriority } from "@/lib/backlink-scope";
 import { BacklinkScope, ScopeLabel, reviewCounts, scopeOptions, scopeMatches, type SourceDefaults } from "./BacklinkScope";
 import frame from "./SeoWorkspace.module.css";
@@ -58,6 +60,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   const params = useSearchParams();
   const view = params.get("view");
   const tab = (Object.keys(filters) as Filter[]).find(key=>key===view) ?? "all";
+  const queue=(Object.keys(flowTabs) as FlowTab[]).find(key=>key===params.get("stage"))??"all";
   const freeReview = tab==="free-review";
   const [month,setMonth] = useState(() => seoToday().slice(0,7));
   const [page,setPage] = useState(1);
@@ -107,9 +110,11 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   const budget = budgetFor(book,month);
   const cap = book.budget?.ceilingCents ?? 0;
   const base = book.budget?.referenceCents ?? 0;
-  const due = (i: Backlink) => Boolean((i.channel!=="sponsor" || i.stage==="live") && i.nextDate && i.nextDate <= today);
-  const pending = (i: Backlink) => (i.channel!=="sponsor" && i.stage === "pending") || needsAcceptance(i) ||
-    i.expenses.some(e=>e.state==="pending" && isArticleQuote(i,e));
+  const flowFor=(i:Backlink)=>backlinkFlow(i,data?.book.landingChecks?.[i.targetUrl]);
+  const due = (i: Backlink) => Boolean((i.channel!=="sponsor" || i.stage==="live") && i.nextDate && i.nextDate <= today &&
+    !["returned","quote",""].includes(flowFor(i).bucket||""));
+  const pending = (i: Backlink) => flowFor(i).bucket!=="returned" && ((i.channel!=="sponsor" && i.stage === "pending") ||
+    needsAcceptance(i) || flowFor(i).bucket==="quote" || i.expenses.some(e=>e.state==="pending" && isArticleQuote(i,e)));
   const query = search.trim().toLowerCase();
   const week=params.get("planWeek")||"all";
   const currentWeek=opportunityWeek(new Date());
@@ -121,24 +126,31 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
     if (freeReview && !freePending(i)) return [];
     if (freeReview && scopeFilter && !scopeMatches(i,data?.scope,scopeFilter)) return [];
     if (tab==="visits" && !i.watch) return [];
-    if (tab==="todo" && !pending(i) || tab==="due" && !due(i) || tab==="live" && i.stage!=="live") return [];
+    if (tab==="todo" && !pending(i) || tab==="due" && !due(i) || tab==="live" && flowFor(i).bucket!=="live") return [];
     if (tab==="cost" && !i.expenses.some(e=>e.month===month)) return [];
     if (category && category!==i.category || channel && channel!==i.channel) return [];
     const current = currentStatus(i);
+    const flow=flowFor(i);
     if (query && ![i.name,i.sourceUrl,i.targetUrl,i.keyword,...(i.relatedKeywords??[]),i.competitor?.url,i.competitor?.keyword,i.contact,i.rivalUrl,i.owner,i.taskId,i.profile?.requirements,
+      flow.bucket&&flowTabs[flow.bucket],flow.step,flow.price,flow.reason,flow.next,
       i.profile && submissionMethods[i.profile.method],statusLabels[current.key],current.reason].join(" ").toLowerCase().includes(query)) return [];
-    return [{item:i,current}];
+    return [{item:i,current,flow}];
   });
   const totals = new Map<Status,number>();
-  for (const {current} of matches) totals.set(current.key,(totals.get(current.key)??0)+1);
-  const results = matches.filter(row=>!status || row.current.key===status).map(row=>row.item);
+  const inQueue=matches.filter(row=>queue==="all"||row.flow.bucket===queue);
+  for (const {current} of inQueue) totals.set(current.key,(totals.get(current.key)??0)+1);
+  const grouped=matches.filter(row=>(!status||row.current.key===status)&&
+    (!freeReview||discovery==="all"||Boolean(row.item.competitor)===(discovery==="competitor")));
+  const queueCounts:Record<string,number>=Object.fromEntries(Object.keys(flowTabs).map(k=>[k,0]));
+  queueCounts.all=grouped.length;
+  for(const {flow} of grouped)if(flow.bucket)queueCounts[flow.bucket]++;
+  const filtered = grouped.filter(row=>queue==="all"||row.flow.bucket===queue).map(row=>row.item);
   if (tab==="cost") {
     const tier=(i:Backlink)=>sourcePriority(i,data?.scope)??"Z";
-    results.sort((a,b)=>tier(a).localeCompare(tier(b)));
+    filtered.sort((a,b)=>tier(a).localeCompare(tier(b)));
   }
-  const competitorCount=freeReview?results.filter(i=>i.competitor).length:0;
-  const discoveryCounts={all:results.length,competitor:competitorCount,daily:results.length-competitorCount};
-  const filtered=freeReview&&discovery!=="all"?results.filter(i=>Boolean(i.competitor)===(discovery==="competitor")):results;
+  const competitorCount=freeReview?inQueue.filter(r=>r.item.competitor).length:0;
+  const discoveryCounts={all:inQueue.length,competitor:competitorCount,daily:inQueue.length-competitorCount};
   const pagination = seoTablePage(filtered,page);
   function changeMonth(next: string) {
     setMonth(next);
@@ -161,7 +173,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   function reset(next?:Filter) {
     setPage(1);setSearch("");setCategory("");setChannel("");setScopeFilter("");setDiscovery("all");
     const url = new URL(location.href);
-    for (const key of ["status","country","dir0","term","target","reply","planWeek"]) url.searchParams.delete(key);
+    for (const key of ["status","stage","country","dir0","term","target","reply","planWeek"]) url.searchParams.delete(key);
     if (next) {
       url.searchParams.delete("taskId");
       url.searchParams.set("view",next);
@@ -188,6 +200,23 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
     if (!data || locked.current || loading) return;
     locked.current=true;setSaving(true);setError("");setNotice("");
     try {
+      if(change.action==="reviewPrice"){
+        const proof=item&&currentPrice(item,new Date())?.proof;
+        if(!proof||item?.id!==change.id)throw Error("报价已更新，请先核对。");
+        // An unknown POST is reconciled by an independent read, never a second POST.
+        const sent=await request({method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({version:data.version,change})}).catch(()=>null);
+        const checked=await request().catch(()=>null);
+        if(!checked){
+          setData(undefined);setSelected("");setError("审核结果待核，请重新读取台账。");return;
+        }
+        setData(checked);
+        const reviewed=checked.book.items.find(i=>i.id===change.id)?.flow?.review;
+        if(checked.version>data.version&&(!sent||checked.version>=sent.version)&&
+           reviewed?.proof===proof&&reviewed.choice===change.decision)setNotice("已核对金额审核记录。未发信或付款。");
+        else setError("未确认这次金额审核，请核对最新记录。");
+        return;
+      }
       const next = await request({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({version:data.version,change})});
       setData(next);
       if (change.action==="import" || change.action==="create") {
@@ -216,10 +245,10 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
     } catch {setError("请选择外链 JSON 文件，每次最多 100 条、126 KB。");}
   }
   const alert = error ? <p className={s.error} role="alert">{error}</p> : notice ? <p className={s.success} role="status">{notice}</p> : null;
-  const hasFilter = Boolean(week!=="all" || ["country","dir0","term","target","reply"].some(k=>params.has(k)) || search || channel || category || status || scopeFilter || discovery!=="all");
+  const hasFilter = Boolean(queue!=="all" || week!=="all" || ["country","dir0","term","target","reply"].some(k=>params.has(k)) || search || channel || category || status || scopeFilter || discovery!=="all");
   const freeCandidates = rows.filter(freePending);
   const counts = freeReview&&data?.scope ? reviewCounts(filtered,data.scope) : undefined;
-  const live = rows.filter(i=>i.stage==="live");
+  const live = rows.filter(i=>backlinkFlow(i,data?.book.landingChecks?.[i.targetUrl]).bucket==="live");
   const submitted = rows.filter(i=>i.watch);
   const found = submitted.filter(needsAcceptance);
   return <main className={frame.shell}>
@@ -263,9 +292,16 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
           <Button className={s.stat} key={key} aria-pressed={tab===key} onClick={()=>reset(key)}><span>{label}</span><b>{n}</b><small>{subtitle}</small></Button>)}
       </div>
       <section className={s.panel}>
-        <div className={s.tabs} role="group" aria-label="外链视图">{(Object.keys(filters) as Filter[]).map(k=><Button key={k} aria-pressed={tab===k} onClick={()=>reset(k)}>
-          {filters[k]}{k==="free-review"&&<span className={s.tabCount}>{freeCandidates.length}</span>}
-        </Button>)}</div>
+        {tab!=="scope"&&<BacklinkTabs active={queue} counts={queueCounts}
+          change={next=>selectFilter("stage",next==="all"?"":next)}/>}
+        <div className={s.filters}>
+          <UiSelect aria-label="台账范围" value={tab==="scope"?"all":tab}
+            options={Object.entries(filters).filter(([k])=>k!=="scope").map(([value,label])=>({value,label:
+              value==="free-review"?label+" · "+freeCandidates.length:label}))}
+            onChange={k=>reset(k as Filter)}/>
+          <Button className={s.text} aria-pressed={tab==="scope"} onClick={()=>reset(tab==="scope"?"all":"scope")}>选词与范围</Button>
+          {tab==="scope"&&<Button className={s.text} onClick={()=>reset("all")}>返回外链列表</Button>}
+        </div>
         {tab==="scope"?<BacklinkScope data={data} onShow={show} onCreate={createSource} save={save} saving={saving} refreshing={loading}/>:<>
         <div className={s.filters}>
           <UiSelect aria-label="选择周次" value={week} onChange={v=>selectFilter("planWeek",v)}
@@ -279,19 +315,19 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
           {params.get("term")&&<bdi>{params.get("term")}</bdi>}
           {params.get("target")?.startsWith("https://flatkey.ai/")&&<bdi>{params.get("target")?.split(/[?#]/)[0]}</bdi>}
         </div>
-        {!freeReview&&<div className={s.statusFilters} role="group" aria-label="按当前状态筛选">
-          <Button aria-pressed={!status} onClick={()=>selectStatus("")}>全部 <b>{matches.length}</b></Button>
+        {!freeReview&&<details><summary className={s.hint}>按处理细节筛选{status?" · "+statusLabels[status]:""}</summary>
+        <div className={s.statusFilters} role="group" aria-label="按当前状态筛选">
+          <Button aria-pressed={!status} onClick={()=>selectStatus("")}>全部 <b>{inQueue.length}</b></Button>
           {statusKeys.filter(k=>totals.has(k)||k===status||tab==="all"&&(k==="bounced"||k==="live")).map(k=>
             <Button key={k} data-state={k} aria-pressed={k===status} onClick={()=>selectStatus(k===status?"":k)}>
               {statusLabels[k]} <b>{totals.get(k)??0}</b>
             </Button>)}
-        </div>}
+        </div></details>}
         <div className={s.filters}>
           <Input allowClear className={s.search} prefix={<Search size={15} color="#79889e"/>} value={search} placeholder="搜索来源、关键词、网址、负责人或状态" aria-label="搜索外链" onChange={e=>{setSearch(e.target.value);setPage(1);}}/>
           <UiSelect aria-label="方向" options={options("全部方向",categories)} value={category} onChange={v=>{setCategory(v);setPage(1);}}/>
           {!freeReview&&<UiSelect aria-label="渠道" options={options("全部渠道",channels)} value={channel} onChange={v=>{setChannel(v);setPage(1);}}/>}
           {freeReview&&<UiSelect aria-label="目标范围" options={scopeOptions} value={scopeFilter} onChange={v=>{setScopeFilter(v);setPage(1);}}/>}
-          {!freeReview&&<UiSelect aria-label="当前状态" options={options("全部状态",statusLabels)} value={status} onChange={selectStatus}/>}
           {hasFilter&&<Button className={s.text} onClick={()=>reset()}>清除筛选</Button>}
         </div>
         {freeReview&&<div className={s.discovery} role="group" aria-label="发现方式">
@@ -310,6 +346,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
           <tbody>{pagination.rows.map(i=>{
             const cost=i.expenses.find(e=>e.month===month);
             const current = currentStatus(i);
+            const flow = backlinkFlow(i,data.book.landingChecks?.[i.targetUrl]);
             const reply=replyView(i);
             const href=competitorHref(i);
             const screening=i.profile?.screening;
@@ -330,19 +367,22 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
                 {href&&<SeoAnchor href={href}>{loopLabels.competitors} <ArrowUpRight size={12}/></SeoAnchor>}
                 {cost&&isArticleQuote(i,cost)&&<small>{priority==="P0"?"P0 · 正文优先":priority==="P1"?"P1 · 其他核心":"暂缓核准"}</small>}</>}</td>
               <td data-label={freeReview?"投稿方式":"渠道"}>{freeReview&&i.profile?submissionMethods[i.profile.method]:channels[i.channel]}</td>
-              <td data-label="当前状态"><Button className={s.badge} data-state={current.key} aria-label={i.name+" · "+statusLabels[current.key]+" · 查看详情"} onClick={()=>show(i)}>{statusLabels[current.key]}</Button>
+              <td data-label="当前状态"><Button className={s.badge} data-state={flow.bucket==="returned"?"bounced":current.key}
+                aria-label={i.name+" · "+(flow.bucket?flowTabs[flow.bucket]:statusLabels[current.key])+" · 查看详情"}
+                onClick={()=>show(i)}>{flow.bucket?flowTabs[flow.bucket]:statusLabels[current.key]}</Button>
+                <small>{flow.step} · {flow.reason}</small>
                 {current.reason&&<small className={s.reason}>{current.reason}</small>}{i.owner&&<small>{i.owner}</small>}
                 {reply&&<>
                   <small>{reply.kind} · {reply.date}</small>
                   <small dir="auto" title={reply.summary}>{reply.summary}</small>
                   {reply.terms&&<small title={reply.terms}>{copy.terms} · <bdi>{reply.terms}</bdi></small>}
                   {reply.quote&&<small title={copy.noOrder}>{copy.quote} · {reply.quote} {reply.currency}</small>}
-                  <small>{reply.next}</small>
+                  <small>{flow.next}</small>
                 </>}</td>
               {freeReview?<><td data-label="审核周期">{i.profile?.turnaround||"未披露"}</td><td data-label="规则核对日">{i.profile?.checkedAt||"待核"}</td></>:<>
                 <td data-label="费用">{cost?<Button className={s.text} onClick={()=>show(i,true)}>{money(cost.amountCents+cost.extraCents)} · {cost.state==="pending"&&!isArticleQuote(i,cost)?"历史记录":costStages[cost.state]}</Button>:i.priceCents?<span>历史标价</span>:i.channel==="free"?"免费":"—"}</td>
                 <td data-label="跟进" className={due(i)?s.overdue:""}>{i.nextDate||"—"}</td></>}
-              <td><Button className={s.text} aria-label={"查看 "+i.name} onClick={()=>show(i,tab==="cost"||tab==="todo"&&i.stage!=="pending"&&!needsAcceptance(i))}>{needsAcceptance(i)&&tab!=="cost"?"验收":tab==="todo"||freeReview?"审核":"查看"}</Button></td>
+              <td><Button className={s.text} aria-label={"查看 "+i.name} onClick={()=>show(i,tab==="cost"||tab==="todo"&&!flow.price&&i.stage!=="pending"&&!needsAcceptance(i))}>{needsAcceptance(i)&&tab!=="cost"?"验收":tab==="todo"||freeReview?"审核":"查看"}</Button></td>
             </tr>;
           })}</tbody>
         </table>:<div className={s.empty}>{!rows.length?"导入已整理的候选名单，或新增第一条外链来源。":hasFilter?"没有匹配的来源，请调整筛选条件。":tab==="cost"?"所选月份还没有报价。":"当前没有待处理记录。"}</div>}

@@ -290,17 +290,24 @@ function Overview({item,data,save,saving}:Props) {
 }
 
 import {PublisherReply} from "./PublisherReply";
+import {FlowNote,PriceReview} from "./BacklinkFlow";
+import {backlinkFlow,currentPrice} from "@/lib/backlink-flow";
 import {visibleReply,currentReply} from "@/lib/backlink-receipts";
 
 export function BacklinkDetail(props:Props) {
   const {item,focusCost}=props;
   const [tab,setTab]=useState(focusCost?"cost":"details");
   const {key,reason,evidence}=currentStatus(item);
+  const flow=backlinkFlow(item,props.data.book.landingChecks?.[item.targetUrl]);
+  const reply=(flow.bucket==="quote"&&currentPrice(item,new Date())?.display)||visibleReply(item);
   return <div className={s.detail}>
+    <FlowNote value={flow}/>
     <div className={s.actions}><span className={s.badge} data-state={key}>{statusLabels[key]}</span>
       {reason&&<strong>{reason}</strong>}
       {markets[item.market]} · {categories[item.category]} · {channels[item.channel]}</div>
-    {currentReply(item)&&tab==="details"&&<PublisherReply value={visibleReply(item)}/>}
+    {currentReply(item)&&tab==="details"&&<PublisherReply value={reply}/>}
+    {tab==="details"&&<PriceReview key={props.data.version} id={item.id} reply={reply}
+      flow={flow} busy={props.saving} save={props.save}/>}
     {evidence&&!currentReply(item)&&tab==="details"&&<div className={s.evidence} data-state={key}>
       <div className={s.row}><strong>{observationStamp(evidence.at)} 洛杉矶时间</strong>
         <Button className={s.text} onClick={()=>setTab("history")}>查看操作记录</Button></div>

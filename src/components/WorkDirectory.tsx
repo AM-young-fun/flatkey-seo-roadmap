@@ -1,8 +1,10 @@
 "use client";
 import {PublisherReply} from "./PublisherReply";
+import {BacklinkTabs, FlowNote, PriceReview} from "./BacklinkFlow";
+import {flowTabs} from "@/lib/backlink-flow";
 import {editorialLabels as copy} from "@/lib/editorial-labels";
 
-import {useEffect, useMemo, useState} from "react";
+import {useEffect, useMemo, useRef, useState} from "react";
 import {useSearchParams} from "next/navigation";
 import {ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Filter, Search, X} from "lucide-react";
 import type {DirectoryData, DirectoryRow} from "@/lib/work-directory";
@@ -53,11 +55,12 @@ function replyLabel(r:DirectoryRow) {
 function LinkProgress({r}:{r:DirectoryRow}){
   const dates=[
     ["首次记录",r.original], ["联系或投稿",r.contactDate], ["最近跟进",r.followUpDate],
-    ["最近回访",r.checkDate], ["验收上线",r.publishedDate], ["下次跟进",r.nextDate],
+    ["最近回访",r.checkDate], [r.done?"验收上线":"历史上线记录",r.publishedDate], ["下次跟进",r.nextDate],
   ].filter(([,date])=>date);
   return <>
+    {r.flow&&<FlowNote value={r.flow}/>}
     <dl className={d.progress}>
-      <div><dt>外链状态</dt><dd><span className={s.status+" "+d.badge} data-group={r.statusGroup}>{r.status}</span>
+      <div><dt>台账记录</dt><dd><span className={s.status+" "+d.badge} data-group={r.statusGroup}>{r.statusCode==="live"&&!r.done?"历史上线记录":r.status}</span>
         {r.statusReason&&<small>{r.statusReason}</small>}</dd></div>
       <div><dt>回复情况</dt><dd><strong data-reply={r.reply}>{replyLabel(r)}</strong>
         {r.replyDate&&<small>{r.replyDate}</small>}
@@ -72,10 +75,11 @@ function LinkProgress({r}:{r:DirectoryRow}){
   </>;
 }
 
-function Detail({r,work,selectTerm,week}:{r:DirectoryRow;work:boolean;selectTerm:SelectTerm;week:string}){
+type ReviewProps={busy:boolean;version:number;save:(change:Record<string,unknown>)=>Promise<void>};
+function Detail({r,work,selectTerm,week,review}:{r:DirectoryRow;work:boolean;selectTerm:SelectTerm;week:string;review?:ReviewProps}){
   const peers=competitorQuery({site:"flatkey.ai",country:r.country,q:r.keyword||"",
     planWeek:r.executionWeek||week,record:work?r.id:undefined});
-  const links=[["来源页面",r.source],[r.statusCode==="closed"?"历史链接":"已验收链接",r.publishedUrl],["目标页面",r.url]] as const;
+  const links=[["来源页面",r.source],[!r.done?"历史链接":"已验收链接",r.publishedUrl],["目标页面",r.url]] as const;
   return <div className={s.more}>
     <h2 dir="auto">{r.name}</h2>
     <div className={s.byline}>{market(r.country)} · {r.business} · {r.action}</div>
@@ -85,6 +89,7 @@ function Detail({r,work,selectTerm,week}:{r:DirectoryRow;work:boolean;selectTerm
       {r.verification&&<p>复核任务单独统计，不占新稿或重写名额。</p>}
       <p>原词语言 {r.queryLanguage||"待核"} · 页面语言 {r.locale||"待核"}</p>
       {r.original&&<p>原定日期 {r.original}{r.carried?" · 顺延至 "+r.date:""}</p>}</>:<LinkProgress r={r}/>}
+    {!work&&r.flow&&review&&<PriceReview key={JSON.stringify([review.version,r.id,r.replyDetails?.receivedAt,r.flow.price])} id={r.id} flow={r.flow} reply={r.replyDetails} {...review}/>}
     <h3>关联原词</h3>
     {r.keywords.length?r.keywords.map(k=><div key={k} className={d.related}>
       {work?<Link href={keywordHref(r.country,k,r.executionWeek)} dir="auto" prefetch={false}>{k} <ArrowUpRight size={13}/></Link>:
@@ -118,9 +123,11 @@ function Rows({work,rows,open,selectTerm}:{
     <thead><tr>{headers.map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
     <tbody>{rows.map(r=>{
       const src=r.publishedUrl||r.source;
+      const shown=!work&&r.flow?.bucket?flowTabs[r.flow.bucket]:r.status;
       const status=<button className={s.status+" "+d.badge} data-stage={work?stageOf(r):undefined}
-        data-group={r.statusGroup} aria-label={r.name+" · "+r.status+"，查看详情"}
-        onClick={e=>{e.stopPropagation();open(r)}}>{r.status}<ChevronRight aria-hidden="true" size={13}/></button>;
+        data-group={r.flow?.bucket==="returned"?"exception":r.flow?.bucket==="quote"?"verify":r.statusGroup}
+        aria-label={r.name+" · "+shown+"，查看详情"}
+        onClick={e=>{e.stopPropagation();open(r)}}>{shown}<ChevronRight aria-hidden="true" size={13}/></button>;
       return <tr key={r.id} onClick={()=>open(r)}>
         <td><button className={d.name} dir="auto" onClick={event=>{event.stopPropagation();open(r)}}>{r.name}</button>
           {work&&<TaskBadge row={r}/>}
@@ -135,6 +142,7 @@ function Rows({work,rows,open,selectTerm}:{
           <td>{r.date||"未排期"}{r.carried&&<small>从 {r.original} 顺延</small>}</td>
           <td>{status}</td></>:<>
           <td>{status}
+            {r.flow&&<small>{r.flow.failure?r.flow.step+" · ":""}{r.flow.reason}{r.flow.price?" · "+r.flow.price:""}</small>}
             {r.contactDate?<small>{r.statusCode==="submitted"?"投稿":"联系"} {r.contactDate}</small>:r.original&&<small>记录 {r.original}</small>}
             {r.nextDate&&<small>下次跟进 {r.nextDate}</small>}</td>
           <td data-name="回复情况"><button className={d.reply} data-reply={r.reply}
@@ -221,7 +229,7 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
   </details>;
 }
 
-function Content({data,query}:{data:DirectoryData;query:string}) {
+function Content({data,query,review}:{data:DirectoryData;query:string;review?:ReviewProps}) {
   const [drawer,show]=useState(false);
   const p=new URLSearchParams(query);
   const work=data.view==="work";
@@ -235,8 +243,8 @@ function Content({data,query}:{data:DirectoryData;query:string}) {
   const label=work?"工作目录":"外链目录";
   const term=!work&&p.get("term");
   const target=!work&&p.get("target");
-  const stages=Object.fromEntries(Object.entries(stageLabels(work)).filter(([key])=>
-    (work?["all","pending","made",active]:["all","waiting","replied","live",active]).includes(key)||counts[key]>0));
+  const stages=Object.fromEntries(Object.entries(stageLabels(true)).filter(([key])=>
+    ["all","pending","made",active].includes(key)||counts[key]>0));
   function folders(depth:number):React.ReactNode {
     const last=depth===tree.length-1;
     return <ul>{tree[depth].map(folder=>{
@@ -263,14 +271,16 @@ function Content({data,query}:{data:DirectoryData;query:string}) {
   return <div className={s.layout}>
     <aside className={s.side} aria-label={label}>{directory}</aside>
     <section className={s.panel}>
-      <StageTabs label={work?"任务状态":"外链状态"} choices={stages} active={active} counts={counts}
-        change={stage=>update({stage:work?stage:stage==="all"?"":stage})}/>
+      {work?<StageTabs label="任务状态" choices={stages} active={active} counts={counts}
+        change={stage=>update({stage})}/>:<BacklinkTabs active={active} counts={counts}
+          change={stage=>update({stage:stage==="all"?"":stage})}/>}
       <div className={s.toolsRow}>
         <div className={s.crumbs}>
           <button className={s.mobile} onClick={()=>show(true)}><Filter size={15}/>目录</button>
           {path.length?path.map((part,i)=><button key={i} onClick={()=>update(clearFrom(i))}>{part.title}<X size={12}/></button>):<b>{root}</b>}
           {target&&<button title="清除目标页筛选" className={d.chip} onClick={()=>update({target:""})}><bdi>{targetLabel(target)}</bdi><X size={12}/></button>}
           {term&&<button title="清除原词筛选" className={d.chip} onClick={()=>update({term:""})}><bdi>{term}</bdi><X size={12}/></button>}
+          {!work&&!Object.hasOwn(flowTabs,active)&&<button className={d.chip} onClick={()=>update({stage:""})}>{stageLabels(false)[active]}<X size={12}/></button>}
         </div>
         <div className={s.filters}>
           <label><Search size={16}/><input aria-label={placeholder} type="search" placeholder={placeholder} maxLength={500}
@@ -289,8 +299,8 @@ function Content({data,query}:{data:DirectoryData;query:string}) {
       </div>
     </section>
     {drawer&&<Modal label={label} close={()=>show(false)}>{directory}</Modal>}
-    {selected&&<Modal label={work?"任务详情":"外链详情"} wide close={()=>update({record:""},true)}>
-      <Detail r={selected} work={work} selectTerm={selectTerm} week={data.planWeek}/>
+    {selected&&<Modal label={work?"任务详情":"外链详情"} wide close={()=>{if(!review?.busy)update({record:""},true)}}>
+      <Detail r={selected} work={work} selectTerm={selectTerm} week={data.planWeek} review={review}/>
     </Modal>}
   </div>;
 }
@@ -304,6 +314,8 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
   const week=search.get("planWeek")||planWeek||(!library&&(work||direct)?"all":workWeekDateRange(seoToday()).start);
   const [data,setData]=useState<DirectoryData|null>(null);
   const [error,setError]=useState(""), [retry,refresh]=useState(0);
+  const [busy,setBusy]=useState(false), [notice,setNotice]=useState("");
+  const saving=useRef(false);
   const url="/api/seo/work-directory?"+new URLSearchParams({view,planWeek:week});
   useEffect(()=>{
     const controller=new AbortController();
@@ -315,6 +327,28 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
     return ()=>controller.abort();
   },[url,retry]);
   const ready=data?.planWeek===week&&data?.view===view;
+  async function savePrice(change:Record<string,unknown>){
+    if(work||!ready||!data?.ledgerVersion||saving.current||change.action!=="reviewPrice")return;
+    saving.current=true;setBusy(true);setNotice("");
+    const original=location.href;
+    try {
+      const response=await fetch("/api/seo/backlinks?compact=1",{method:"POST",credentials:"same-origin",
+        cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({version:data.ledgerVersion,change})}).catch(()=>null);
+      const readback=await fetch(url,{credentials:"same-origin",cache:"no-store"});
+      if(!readback.ok)throw Error();
+      const latest:DirectoryData=await readback.json();
+      const reviewed=latest.rows.find(row=>row.id===change.id)?.reviewedPrice;
+      if((!response||response.ok)&&latest.planWeek===week&&latest.view===view&&
+        latest.ledgerVersion===data.ledgerVersion+1&&reviewed&&reviewed.choice===change.decision&&
+        reviewed.quote===change.quote&&reviewed.receivedAt===change.receivedAt){
+        setNotice("金额审核已记录。未发送邮件或付款。");
+      }else setNotice(response?.status===409?"台账已更新，请核对最新报价。":"未确认审核结果，请核对最新记录。");
+    }catch{setNotice("审核结果待核实。已重新读取台账，请先核对记录。")}
+    finally{
+      if(original===location.href)navigateDirectory({record:""},true,data);
+      setData(null);refresh(n=>n+1);saving.current=false;setBusy(false);
+    }
+  }
   return <main className={s.shell}>
     <PageHeader active={view} planWeek={week}/>
     <div className={s.canvas}>
@@ -330,7 +364,9 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
           options={[{value:"all",label:"全部周次"},...data.menu.map(value=>({value,label:
             value==="past"?firstWeek+" 以前":(value===data.current?"当前周 · ":"")+value+" ~ "+shiftDay(value,6)}))]}/>}
       </header>
-      {!work&&<div className={s.actions}><Link href={"/competitors?"+competitorQuery({site:"flatkey.ai",
+      {!work&&notice&&<p role="status" className={s.sub}>{notice}</p>}
+      {!work&&<div className={s.actions}><Link href="/backlinks?view=scope">选词与范围 ↗</Link>
+        <Link href="/backlinks?view=all">管理台账 ↗</Link><Link href={"/competitors?"+competitorQuery({site:"flatkey.ai",
         country:search.get("dir0")||"",q:search.get("term")||"",planWeek:week})}>{l.competitors} ↗</Link></div>}
       {error===url?<div className={s.warning} role="alert">读取失败，请重试。<button onClick={()=>{setError("");refresh(x=>x+1)}}>重试</button></div>:
         !ready?<div className={s.loader} role="status">正在读取…</div>:<>
@@ -338,7 +374,7 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
           {!work&&data.opportunities&&<div className={d.limit}><b>{data.opportunities.week} · 当前周</b> {data.opportunities.used} / {data.opportunities.limit} · {copy.limit}</div>}
           {work&&<ChannelPicker items={data.rows} value={search.get("channel")||""} onChange={channel=>navigateDirectory({...reset,channel,stage:"all"})}/>}
           {work&&data.schedule&&!search.get("channel")&&<Schedule plan={data.schedule} current={data.current}/>}
-          <Content data={data} query={search.toString()}/>
+          <Content data={data} query={search.toString()} review={!work&&data.ledgerVersion?{busy,save:savePrice,version:data.ledgerVersion}:undefined}/>
         </>}
     </div>
   </main>;
