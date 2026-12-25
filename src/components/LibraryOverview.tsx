@@ -3,6 +3,7 @@
 import { useOverviewRead } from "./useSeoAnalytics";
 import { useState } from "react";
 import { Weeks } from "./OverviewWeeks";
+import { BehaviorPanel } from "./BehaviorPanel";
 import { ModuleTraffic } from "./ModuleTraffic";
 import { BrowserTraffic, ObservationSwitch } from "./OverviewBrowser";
 import { ClusterSummary } from "./ClusterDashboard";
@@ -259,8 +260,8 @@ function Schedule({data}:{data:OverviewReport}) {
     <div className={s.checks}>
       {checks.map(([name,item])=>item.total>0 && <span key={name}>{name} {item.done}/{item.total}</span>)}
       {q.ctr && <span>点击率优化（{md(q.ctr.day)}）{q.ctr.done}/{q.ctr.total}</span>}
-      {q.checkedAt && <span>博客核验 {new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",month:"2-digit",day:"2-digit",
-        hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(q.checkedAt))} 北京时间</span>}
+      {q.checkedAt && <span>博客核验 {new Intl.DateTimeFormat("zh-CN",{timeZone:"America/Los_Angeles",month:"2-digit",day:"2-digit",
+        hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(q.checkedAt))} 洛杉矶时间</span>}
       {!!q.deferredBlogs?.total && <span>GPU 暂缓 {fmt(q.deferredBlogs.total)} · 已核实上线 {q.deferredBlogs.done==null?"待核":fmt(q.deferredBlogs.done)}</span>}
     </div>
   </section>;
@@ -275,7 +276,10 @@ function Summary({ data }: { data: OverviewReport }) {
     <div className={m.signals}>
       {data.signals&&<OverviewSignals data={data.signals}/>}
     </div>
+    {data.latestClosed&&p.start===p.current&&data.moduleTraffic?.[0]&&data.moduleTraffic[0].end<data.latestClosed&&
+      <p role="status">截至 {data.latestClosed} 的数据尚在核对。下方渠道与入口分析保留上次已核实的时段。</p>}
     <ModuleTraffic windows={data.moduleTraffic}/>
+    <BehaviorPanel report={data.behavior} preliminary={data.browserOverview ?? null}/>
     <ClusterSummary week={p.start} primary={data}/>
     <div className={s.layout}><Traffic data={data} /><OverviewRankings signals={data.signals}/></div>
 

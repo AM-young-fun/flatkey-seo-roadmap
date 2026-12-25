@@ -1,3 +1,5 @@
+import {browserDayLA} from "@/lib/cluster-reporting";
+import {selectObservations} from "@/lib/behavior-display";
 import {trafficDisplay} from "@/lib/traffic-display";
 import { readBatch } from "@/lib/services/seo-batch";
 import { buildSignals } from "@/lib/overview-signals";
@@ -182,15 +184,25 @@ export async function GET(request: Request) {
       ...(evidence.status === "rejected" ? ["博客上线核对"] : []),
     ];
     const cutoff=live?latestClosed:trafficEnd;
-    const moduleTraffic=localPreview||cutoff>latestClosed?null:await Promise.all([2,1].map(async offset=>{
-      const found=await readSignal(shiftDay(cutoff,offset),"module-traffic");
-      return found?.report.channel==="module-traffic"?trafficDisplay(found.report,live?shiftDay(cutoff,-6):trafficStart,cutoff):null;
-    })).then(rows=>rows.find(Boolean)??null).catch(()=>null);
+    const begin=live?shiftDay(cutoff,-6):trafficStart;
+    // An observation can be one or two storage dates ahead of its LA end.
+    // Resolve both channels independently so a missing behavior export never hides revenue.
+    const observations=localPreview||cutoff>latestClosed?[]:await Promise.all((live?[2,1,0]:[2,1]).map(async offset=>{
+      const day=shiftDay(cutoff,offset);
+      const [modules,actions]=await Promise.all([
+        readSignal(day,"module-traffic").catch(()=>null), readSignal(day,"behavior").catch(()=>null),
+      ]);
+      const parent=modules?.report.channel==="module-traffic"?modules.report:null;
+      const record=actions?.report.channel==="behavior"?actions.report:null;
+      return {record,parent};
+    }));
+    const {parent,behavior}=selectObservations(observations,begin,cutoff,live);
+    const moduleTraffic=parent&&trafficDisplay(parent,parent.windows[0].start,parent.cutoff);
     const feed=await signals;
     if(feed)unavailable.push(...feed.missing);
     else if(live&&!localPreview)unavailable.push("近期热门话题与搜索表现");
     return Response.json({
-      ...buildOverview(window, source), moduleTraffic, browserOverview:await latest, research:(await research)?.report ?? null, unavailable, latestClosed, rolling, landingPages, conversions,
+      ...buildOverview(window, source), moduleTraffic, behavior, browserOverview:browserDayLA(await latest,observations.flatMap(r=>r.parent?[r.parent]:[])), research:(await research)?.report ?? null, unavailable, latestClosed, rolling, landingPages, conversions,
       signals:feed?buildSignals(window,archive,evidence.status==="fulfilled"?evidence.value:null,feed):null,
       priorConversions: priorConversions ? {...priorConversions,paths:[]} : null,
       published: workflow.status === "fulfilled" && window.start <= window.today ? workflow.value.published : null,

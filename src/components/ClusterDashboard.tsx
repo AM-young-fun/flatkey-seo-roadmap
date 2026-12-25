@@ -249,7 +249,7 @@ function Detail({site, week, tab, onSelect, editorial}: {
   const issues = siteIssues(site,editorial?.blocked);
   const query = new URLSearchParams({site:site.domain,planWeek:week});
   return <section id="cluster-detail" className={s.detail} aria-label={site.name}>
-    <header><div><h2>{site.name}</h2><small>{site.domain} · GA4 {site.timezone} · GSC America/Los_Angeles</small></div>
+    <header><div><h2>{site.name}</h2><small>{site.domain} · GA4 与 GSC · 洛杉矶时间</small></div>
       <div className={s.actions}>
         <Link href={"/library?collection=global&"+query}>全部搜索原词 <ArrowRight size={14}/></Link>
         {!site.monitor && <>
@@ -317,7 +317,7 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
     {(data||primary)&&<>
       {browser&&<ObservationSwitch label="六站数据时间范围" showCurrent={!archive} onChange={value=>setArchive(!value)}
         current={browser.cutoff.slice(5).replace("-",".")+" 当日快报"} prior="周汇总"/>}
-      {fresh?<p className={s.note}>单日数据仍在更新。GSC 按洛杉矶时间统计，GA4 按各站时区统计。周汇总保留已核实的数据。</p>:
+      {fresh?<p className={s.note}>单日数据仍在更新。GA4 与 GSC 均按洛杉矶时间统计。</p>:
         data&&<p className={s.note}>{data.interval ? <>本期 {data.interval.current.start} 至 {data.interval.current.end} 对比上周同期 {data.interval.previous.start} 至 {data.interval.previous.end}</> : "该周还没有完整统计日。"}</p>}
       <div className={expanded?s.cards:s.table} role="group" aria-label={title}>
         {!expanded && <div className={s.labels}>{["站点",...trafficMetrics.map(id=>metricLabels[id]),tabLabels.plan,fresh?"数据状态":labels.error].map(label=><span key={label}>{label}</span>)}</div>}
@@ -340,7 +340,7 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
           </tr>)}</tbody>
         </table>
       </details>}
-      <p className={s.note}>{fresh?"RackRate 和 ModelFit 的会话按北京时间统计，其余四站按洛杉矶时间统计。":"会话按各站 GA4 时区统计。GSC 按洛杉矶时间统计。"}缺项显示 —。内容进度显示预留名额与当周配额，候补不占名额。</p>
+      <p className={s.note}>按洛杉矶时间统计。RackRate 和 ModelFit 只展示按小时对齐的会话。{!fresh&&data?.provisional&&"含日内数据。"}缺项显示 —。内容进度显示预留名额与当周配额，候补不占名额。</p>
       {expanded && focus && <Detail site={focus} week={week} tab={clusterTab(tab,focus.domain,focus.monitor)}
         onSelect={onSelect} editorial={focus.domain==="flatkey.ai" ? primary?.editorial : undefined}/>}
       {expanded && data && <ClusterColdStart review={data.channelReview}/>}

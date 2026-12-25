@@ -8,7 +8,8 @@ import { readAnalyticsEvidence } from "@/lib/seo-analytics-files";
 import { analyticsStorageKind, analyticsObservationSchema, type AnalyticsObservation } from "@/lib/seo-analytics";
 import { dashboardPeriods } from "@/lib/services/dashboard-periods";
 import { latestColdStart } from "@/lib/cluster-cold-start";
-import { readSignal } from "@/lib/services/seo-signals";
+import { clusterReporting } from "@/lib/cluster-reporting";
+import { readSignal,readTrafficReports } from "@/lib/services/seo-signals";
 import { loadClusterReservations } from "@/lib/services/cluster-reservations";
 import { prisma } from "@/lib/prisma";
 import { browserGscRows, mergeBrowserGscEvidence, readBrowserGscEvidence } from "@/lib/browser-gsc-evidence";
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
     } catch { throw new WorkflowError("invalid_week","请选择有效的周五日期。",400); }
     const interval = clusterWindow(period);
     const fromDatabase=!localPreview && !!process.env.DATABASE_URL && !process.env.SEO_PLATFORM_SNAPSHOT_DIR;
-    const [evidence, plans, acquisitions, review, live, baseline] = await Promise.allSettled([
+    const [evidence, plans, acquisitions, review, live, baseline, aligned] = await Promise.allSettled([
       interval ? observations({start:interval.previous.start,end:interval.current.end},localPreview) : [],
       loadPanel("knowledge",localPreview),
       dashboardPeriods(localPreview,interval?[interval.current,interval.previous]:[]),
@@ -56,6 +57,7 @@ export async function GET(request: Request) {
         ? readSignal(period.today<period.end?period.today:period.end,"cold-start",6) : null,
       fromDatabase ? loadClusterReservations(period.start) : null,
       fromDatabase ? readSignal(period.today,"cluster-baseline",3650) : null,
+      fromDatabase && interval ? readTrafficReports(interval.previous.start,interval.current.end) : [],
     ]);
     const workflow = plans.status === "fulfilled" ?
       plans.value?.workflow as {weeks?:ClusterPlan[]; day?:string; planStatus?:string} | undefined : undefined;
@@ -71,6 +73,6 @@ export async function GET(request: Request) {
       acquisitions.status === "fulfilled" ? acquisitions.value : [],
       dashboard,baseline.status==="fulfilled" ? baseline.value : null);
     if(review.status==="fulfilled")report.channelReview=latestColdStart(report.channelReview,review.value,period);
-    return Response.json(report,{headers:workflowHeaders});
+    return Response.json(clusterReporting(report,aligned.status==="fulfilled"?aligned.value:[]),{headers:workflowHeaders});
   } catch (error) { return workflowErrorResponse(error); }
 }
