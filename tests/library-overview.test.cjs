@@ -138,6 +138,10 @@ test("private GET enforces human access, dates, complete site data and exact dom
     {...ga4, date:"2025-12-29", country:"US"},
   ].map(payload => ({date:payload.date, kind:payload.kind, payload}));
   let reads = 0, actor = "collector", where, GET;
+  const signalReads=[];
+  const browserRow={channel:"overview",cutoff:"2025-12-31",status:"preliminary",
+    observedAt:"2026-01-01T14:10:00Z",gsc:[{site:"jev-llm.com",clicks:12,impressions:423,position:6,source:"private-hash"}],
+    ga4:[],week:null};
   class Failure extends Error {
     constructor(code, message, status) { super(message); this.status = status; }
   }
@@ -149,6 +153,11 @@ test("private GET enforces human access, dates, complete site data and exact dom
         workflowErrorResponse: error => new Response(null, {status:error.status ?? 503}),
       };
       if (name === "@/lib/seo-workflow-state") return { WorkflowError:Failure };
+      if (name === "@/lib/services/seo-signals") return {readSignal:async (date,channel)=>{
+        if(channel!=="overview")return null;
+        signalReads.push(date);
+        return {report:date==="2026-01-01"?browserRow:{...browserRow,cutoff:"2026-01-01"}};
+      }};
       if (name === "@/lib/prisma") return { prisma:{
         seoAnalyticsDay: { findMany:async options => { reads++; where = options.where; return sources; } },
         $queryRaw:async () => { reads++; return []; },
@@ -192,6 +201,11 @@ test("private GET enforces human access, dates, complete site data and exact dom
   assert.equal(report.priorTraffic, null);
   assert.deepEqual(report.landingPages.range,{start:"2025-12-25",end:"2025-12-31"});
   assert.equal(report.rolling,null);
+  assert.deepEqual(signalReads.sort(),["2026-01-01","2026-01-02"]);
+  assert.equal(report.browserOverview?.cutoff,"2025-12-31");
+  assert.equal(report.browserOverview.gsc[0].impressions,423);
+  assert.ok(!JSON.stringify(report.browserOverview).includes("private-hash"));
+  assert.equal((await (await read("2025-12-19")).json()).browserOverview,null);
   const stats=await GET(new Request("https://example.org/api/seo/library-overview?rankEnd=2026-11-19"));
   assert.deepEqual((await stats.json()).metrics.range,{start:"2026-11-13",end:"2026-11-19"});
   for(const q of ["rankEnd=2099-01-01","rankEnd=x","rankEnd=2026-11-19&planWeek=2025-12-26"])

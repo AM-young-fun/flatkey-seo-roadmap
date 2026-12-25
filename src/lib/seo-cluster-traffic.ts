@@ -1,4 +1,4 @@
-import { aligned } from "./cluster-reporting";
+import { aligned, sessionTotals } from "./cluster-reporting";
 import type { TrafficObservation } from "./seo-signals";
 import { analyticsStorageKind, rangeDays, type AnalyticsObservation } from "./seo-analytics";
 import { CLUSTER_SITES } from "./seo-cluster-sites";
@@ -6,14 +6,6 @@ import type { DateRange } from "./seo-date-range";
 
 export const clusterTrafficKind = (site: typeof CLUSTER_SITES[number]["domain"]) =>
   analyticsStorageKind("ga4-site", "all", site);
-
-function periodSessions(days: { sessions: number | null }[]) {
-  const observed = days.flatMap(({ sessions }) => sessions === null ? [] : [sessions]);
-  return {
-    total: observed.length === days.length ? observed.reduce((sum, count) => sum + count, 0) : null,
-    recordedDays: observed.length,
-  };
-}
 
 export function clusterTraffic(range: DateRange, previous: DateRange, observations: AnalyticsObservation[], reports: TrafficObservation[] = []) {
   const currentDates = rangeDays(range), previousDates = rangeDays(previous);
@@ -27,14 +19,9 @@ export function clusterTraffic(range: DateRange, previous: DateRange, observatio
         const row = native==null ? aligned(reports,domain,date,date) : null;
         return { date, sessions: native ?? row?.sessions ?? null, provisional:row?.freshness==="intraday" };
       });
-      const series = periodSessions(matched);
-      // Whole-period values never fill dated points. Compare like with like.
-      const scalar = aligned(reports,domain,window.start,window.end);
-      const usePeriod = !!scalar && scalar.sessions!==null;
+      const {total,recordedDays,basis,provisional}=sessionTotals(matched,aligned(reports,domain,window.start,window.end));
       return {daily:matched.map(({date,sessions})=>({date,sessions})),
-        summary:{...series,total:usePeriod ? scalar.sessions : series.total},
-        basis:usePeriod ? "period" : "daily",
-        provisional:matched.some(r=>r.provisional) || (usePeriod && scalar.freshness==="intraday")};
+        summary:{total,recordedDays},basis,provisional:matched.some(r=>r.provisional)||provisional};
     };
     const now = readDays(currentDates,range), before = readDays(previousDates,previous);
     return {

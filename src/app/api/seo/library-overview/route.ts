@@ -127,8 +127,15 @@ export async function GET(request: Request) {
     const live = window.start === window.current;
     // Independent display-only evidence. Leave the fixed job's period, workflow
     // identities, formal comparisons and search/registration ledgers untouched.
-    const latest = live && !localPreview
-      ? readSignal(window.today,"overview",1).then(r=>overviewForDisplay(r,latestClosed)).catch(()=>null) : null;
+    // The same LA cutoff may be captured under either of two project days.
+    // Check each separately so a shifted report cannot mask the exact match.
+    const latest = !localPreview && trafficStart<=range.end && range.end<=latestClosed
+      ? Promise.all([2,1].map(async offset=>{
+          const day=shiftDay(range.end,offset);
+          if(day>window.today)return null;
+          return readSignal(day,"overview").then(r=>overviewForDisplay(r,range.end)).catch(()=>null);
+        })).then(rows=>rows.find(r=>r!==null)??null)
+      : null;
     const research = live && !localPreview ? readBatch(window.today).catch(()=>null) : null;
     const registration = !localPreview && trafficStart<=range.end ? readSignal(shiftDay(range.end,2),"registration").catch(()=>null) : null;
     const signals = live && !localPreview ? overviewSources(window.today).catch(()=>null) : null;
