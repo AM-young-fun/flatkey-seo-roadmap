@@ -1,5 +1,7 @@
 import "server-only";
 import { auditBacklinks } from "../backlink-audit";
+import {flowInput,flowSnapshot,recordFlow} from "../backlink-events";
+import {backlinkFlow} from "../backlink-flow";
 import { checkDestination } from "../../../scripts/lib/backlink-destination.cjs";
 import { randomUUID } from "node:crypto";
 import { currentReply, countOpportunities, opportunityWeek } from "../backlink-receipts";
@@ -200,14 +202,17 @@ async function savePreview(directory: string, input: z.infer<typeof mutation>) {
 async function saveDatabase(input: z.infer<typeof mutation>, source: "workspace" | "collection" = "workspace") {
   const next = await applyChange(await readSnapshot(null), input, source);
   if (next.version===input.version) return next;
+  return persist(next,input.version);
+}
+async function persist(next:Snapshot,previousVersion:number) {
   const data = { version: next.version, weekStart: workflowWeek(), payload: next.book as Prisma.InputJsonValue };
   // Concurrent first writes must also conflict rather than overwrite each other.
-  const result = input.version === 0
+  const result = previousVersion === 0
     ? await prisma.seoWorkflowRecord.createMany({
       data: { key, kind, recordId: siteDomain, siteDomain, status: "active", ...data },
       skipDuplicates: true,
     })
-    : await prisma.seoWorkflowRecord.updateMany({ where: { key, version: input.version }, data });
+    : await prisma.seoWorkflowRecord.updateMany({ where: { key, version: previousVersion }, data });
   if (result.count !== 1) conflict();
   return next;
 }
@@ -252,6 +257,16 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
     const { version, book } = await readSnapshot(null);
     return auditBacklinks(book, version, new Date());
   }
+  if(view==="flow"){
+    const {version,book}=await readSnapshot(null);
+    if(input===undefined)return flowSnapshot(book,version);
+    const op=flowInput.parse(input);
+    if(op.version!==version)conflict();
+    const scope=op.event.action==="reserve"?attachBook(await loadBacklinkTargets(false,new Date(),book.spanishCore),book):undefined;
+    const next=recordFlow(book,version,op,new Date(),scope);
+    await persist({book:next,version:version+1},version);
+    return {version:version+1,proof:op.event.proof};
+  }
   if(view==="replies" && input===undefined) {
     const {version,book}=await readSnapshot(null),now=new Date();
     // Only expose matching keys for already logged replies. No message text or private notes.
@@ -266,6 +281,8 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
   if (view==="impact" && input===undefined) {
     const today=seoToday();
     const {book}=await readSnapshot(null);
+    // Keep historical placements due for reinspection, including incomplete old proofs.
+    // The verified live filter is deliberately stricter than this recovery queue.
     return {today,live:book.items.flatMap(item=>item.stage==="live" && item.publication &&
       ((item.market==="US" && backlinkPage(item.targetUrl)?.lang==="en") ||
         (item.market==="ES" && backlinkPage(item.targetUrl)?.lang==="es") ||
@@ -285,7 +302,7 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
       const match=classifyBacklink(item,current);
       if(item.market!==match.target?.market) continue;
       for (const t of match.targets) {
-        if (item.stage==="live" && item.publication) linked.add(t);
+        if (backlinkFlow(item,book.landingChecks?.[item.targetUrl]).bucket==="live" && item.publication) linked.add(t);
         else if(match.eligible) pending.add(t);
       }
     }
@@ -320,5 +337,6 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
 
 // Authenticated read-only weekly projection. Never expose contact details or outreach drafts.
 export async function weeklyBacklinks(localPreview:boolean) {
-  return (await readSnapshot(localPreview ? previewDirectory() : null)).book;
+  const {version,book}=await readSnapshot(localPreview ? previewDirectory() : null);
+  return {...book,ledgerVersion:version};
 }

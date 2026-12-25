@@ -1,5 +1,6 @@
 import type {DirectoryData, DirectoryRow} from "./work-directory";
 import {countryLabel} from "./keyword-topics";
+import {flowTabs} from "./backlink-flow";
 
 export const backlinkStages = {
   all:"全部",pending:"待处理",waiting:"待回复",auto:"自动回复",replied:"已回复",submitted:"已投稿",
@@ -91,7 +92,7 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   const work=data.view==="work";
   const query=(params.get("search")||"").trim().toLowerCase();
   const status=params.get("stage");
-  const labels=stageLabels(work);
+  const labels:Record<string,string>=work?stageLabels(true):{...backlinkStages,...flowTabs};
   const active=status&&Object.hasOwn(labels,status)?status:work&&data.schedule&&data.planWeek!=="all"?"pending":"all";
   const term=work?null:params.get("term");
   const target=work?null:params.get("target");
@@ -112,10 +113,12 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     if(work && channel && !matchesChannel(row,channel))continue;
     const destination=work?"":exactTarget(row)||"unknown";
     if(target && destination!==target)continue;
-    const stage=work?stageOf(row):linkStage(row);
-    const included=active==="all"||active===stage;
+    const detail=work?stageOf(row):linkStage(row);
+    const stage=!work&&row.flow?row.flow.bucket||"":detail;
+    const legacy=!work&&!Object.hasOwn(flowTabs,active);
+    const included=active==="all"||active===(legacy?detail:stage);
     const match=!query||[row.name,row.action,row.id,row.url,row.publishedUrl,row.source,row.status,row.replySummary,row.replyDetails?.excerpt,row.replyDetails?.terms,row.articleType,row.statusReason,labels[stage],
-      ...(work?[row.topic,row.intent]:[])].some(v=>v?.toLowerCase().includes(query));
+      ...(work?[row.topic,row.intent]:[row.flow?.step,row.flow?.reason,row.flow?.price,row.flow?.next])].some(v=>v?.toLowerCase().includes(query));
     const seen=new Set<string>();
     let selected=false, counted=false;
     const associations=row.associations?.length?row.associations:[row];
@@ -145,7 +148,9 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
       }
     }
     if(!selected)continue;
-    counts.all++; counts[stage]++;
+    counts.all++;
+    if(stage)counts[stage]++;
+    if(detail!==stage&&!Object.hasOwn(flowTabs,detail))counts[detail]++;
     if(included)rows.push(!work&&matched?{...row,...matched}:row);
   }
   const tree=Array.from({length:depth},(_,i)=>{

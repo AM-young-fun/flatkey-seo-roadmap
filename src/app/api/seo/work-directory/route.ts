@@ -28,7 +28,8 @@ export async function GET(request: Request) {
 
     if (view === "backlinks") {
       const book=await weeklyBacklinks(localPreview);
-      return Response.json({...backlinkDirectory(book.items,planWeek,now),
+      return Response.json({...backlinkDirectory(book.items,planWeek,now,book.landingChecks),
+        ledgerVersion:book.ledgerVersion,
         opportunities:{week:opportunityWeek(now),used:countOpportunities(book,now),limit:2}}, {headers:workflowHeaders});
     }
 

@@ -52,6 +52,8 @@ require.extensions[".ts"] = (m, file) => m._compile(ts.transpileModule(fs.readFi
 }).outputText, file);
 const { GET, POST } = require("../src/app/api/seo/backlinks/route.ts");
 const collection = require("../src/app/api/seo/backlinks/collection/route.ts");
+const {flowSnapshot,recordFlow}=require("../src/lib/backlink-events.ts");
+const {changeBacklinkBook}=require("../src/lib/backlinks.ts");
 Module._load = originalLoad;
 
 const keys = ["NODE_ENV", "SEO_PREVIEW_UPSTREAM_TOKEN", "SEO_BACKLINKS_PREVIEW_DIR", "DATABASE_URL", "VERCEL_ENV", "RANKING_IMPORT_SECRET"];
@@ -90,6 +92,115 @@ test("audit separates historic publication, refusal, current reply evidence, and
   assert.equal(a.rows.find(r=>r.reply==="human").receipt,false);
   assert.equal(a.rows.find(r=>r.reply==="human").price,"unknown");
   assert.equal(a.rows.find(r=>r.stage==="live").due,false);
+});
+
+test("collector records one redacted failure with CAS and cannot approve, spend, reset or send",async t=>{
+  const {headers}=auditLedger(t);
+  const url=site+"/api/seo/backlinks/collection?view=flow";
+  const get=async()=>await(await collection.GET(new Request(url,{headers}))).json();
+  const post=body=>collection.POST(new Request(url,{method:"POST",headers,body:JSON.stringify(body)}));
+  const before=await get();
+  assert.deepEqual(before.counts,{all:3,contact:0,waiting:1,quote:1,returned:0,live:0});
+  assert.doesNotMatch(JSON.stringify(before),/private|publisher.org|872199|987651|email|[€$]73/);
+  const {key,family,binding}=before.rows.find(r=>r.bucket==="quote");
+  const event={key,family,binding,action:"failure",code:"optOut",proof:"e".repeat(64),observedAt:new Date().toISOString()};
+  const request={version:before.version,digest:before.digest,event};
+  for(const action of ["reviewPrice","approve","decide","pay","send","advance","clear","import"])
+    assert.ok((await post({...request,event:{...event,action}})).status>=400);
+  assert.equal((await post({...request,digest:"f".repeat(64)})).status,409);
+  assert.equal((await post({...request,event:{...event,binding:"f".repeat(64)}})).status,409);
+  assert.deepEqual(await get(),before);
+  assert.equal((await post(request)).status,200);
+  const after=await get();
+  assert.equal(after.version,before.version+1);assert.equal(after.counts.returned,1);
+  assert.equal(after.rows.find(r=>r.key===key).failure,"optOut");
+  assert.equal((await post(request)).status,409);
+  assert.equal((await post({...request,version:after.version,digest:after.digest})).status,409);
+  assert.deepEqual(await get(),after);
+  assert.equal(row.payload.items[2].expenses.length,0);
+  assert.equal((await collection.GET(new Request(url+"&view=scope",{headers}))).status,400);
+  assert.equal((await collection.GET(new Request(url,{headers:{...headers,origin:site}}))).status,403);
+});
+
+function flowFixture(t){
+  const now=new Date("2026-12-25T03:05:00Z");
+  t.mock.timers.enable({apis:["Date"],now:+now});
+  const url="https://flatkey.ai/blog/api",sourceUrl="https://news.publisher.org/editorial";
+  const check={...fresh(),inSitemap:true};
+  const scope={targets:[{market:"US",keyword:"API",url,core:true,language:"en",token:true,landing:check}]};
+  let version=42,book={items:[{id:"a",sourceUrl,targetUrl:url,category:"gateway",channel:"editorial",market:"US",keyword:"API",
+    contact:"editor@publisher.org",draft:"private",pitch:"private",stage:"approved",expenses:[],history:[]}],landingChecks:{[url]:check}};
+  const snapshot=()=>flowSnapshot(book,version,now);
+  const get=()=>snapshot().rows[0];
+  const at=now.toISOString();
+  const record=(event,targets=scope)=>{
+    const {key,family,binding}=get();
+    book=recordFlow(book,version,{version,digest:snapshot().digest,event:{key,family,binding,observedAt:at,...event}},now,targets);
+    version++;
+  };
+  const z=n=>n.toString(16).padStart(64,"0");
+  const reserve={action:"reserve",kind:"contact",replyProof:null,conversation:null,proof:z(1),authorization:z(2),material:z(3)};
+  const delivered={action:"delivered",proof:z(4),reservation:z(1),conversation:z(5),message:z(6),sentAt:at,authorization:z(2),material:z(3)};
+  const approve=()=>{book=changeBacklinkBook(book,{id:"a",action:"reviewPrice",decision:"approve",quote:"USD 30",receivedAt:at},now);version++;};
+  const inbound={action:"inbound",conversation:z(5),message:z(7),priceChecked:true,receipt:{
+    receivedAt:at,kind:"human",quote:"USD 30",excerpt:"Price USD 30",proof:z(8)},proof:z(8)};
+  const placement={action:"placement",proof:z(15),url:sourceUrl,target:url,anchor:"API",rel:"editorial",published:"2026-12-25",
+    status:200,indexable:true,visible:true,exactDestination:true,paid:false};
+  return {get,record,approve,z,reserve,delivered,inbound,placement,book:()=>book};
+}
+test("one attempt per original thread, uncertain sends require reconciliation, prices require human review",t=>{
+  const {get,record,approve,z,reserve,delivered,inbound,book}=flowFixture(t);
+  assert.equal(get().candidate,"contact");
+  assert.throws(()=>record(reserve,{targets:[]}));
+  record(reserve);
+  assert.equal(get().candidate,null);assert.equal(get().bucket,"waiting");
+  assert.throws(()=>record({...reserve,proof:z(97)}));
+  assert.throws(()=>record({...delivered,reservation:z(96)}));
+  assert.throws(()=>record({...delivered,material:z(43)}));
+  assert.throws(()=>record({...delivered,authorization:z(44)}));
+  record(delivered);assert.equal(get().stage,"contacted");
+  for(const bad of [{message:delivered.message},{conversation:z(9)},{priceChecked:false},{receipt:{...inbound.receipt,excerpt:"private@private.org USD 30"}}])
+    assert.throws(()=>record({...inbound,...bad}));
+  record(inbound);assert.equal(get().bucket,"quote");assert.equal(get().candidate,null);
+  const reply={...reserve,proof:z(10),kind:"reply",conversation:z(5),replyProof:z(8)};
+  assert.throws(()=>record(reply));approve();
+  assert.equal(get().bucket,"waiting");assert.equal(get().candidate,"reply");
+  for(const e of [{replyProof:z(100)},{conversation:z(11)},{kind:"contact"}])assert.throws(()=>record({...reply,...e}));
+  record(reply);
+  record({...delivered,message:z(12),proof:z(13),reservation:z(10)});
+  assert.equal(book().items[0].expenses.length,0);assert.equal(get().candidate,null);
+  assert.throws(()=>record({...reply,proof:z(14)}));
+});
+test("unstructured pricing, conflicting currencies or price-bearing auto replies cannot generate an inquiry",t=>{
+  const {get,record,reserve,delivered,inbound,approve}=flowFixture(t);
+  record(reserve);record(delivered);
+  const {receivedAt,proof}=inbound.receipt;
+  const receipt={kind:"human",receivedAt,excerpt:"The fee is 30 euros per insert",proof};
+  assert.throws(()=>record({...inbound,receipt:{...receipt,kind:"auto"}}));
+  record({...inbound,receipt});
+  assert.equal(get().bucket,"quote");assert.equal(get().candidate,null);assert.throws(approve);
+});
+test("a placement needs the exact target, proof and publisher and can later be lost",t=>{
+  const {get,record,z,reserve,delivered,placement}=flowFixture(t);
+  assert.throws(()=>record(placement));record(reserve);record(delivered);
+  for(const bad of [{target:"https://flatkey.ai/blog/other"},{status:302},{paid:true},{visible:false},{indexable:false},{url:"https://another.org/article"}])
+    assert.throws(()=>record({...placement,...bad}));
+  record(placement);assert.equal(get().bucket,"live");
+  record({action:"failure",proof:z(100),code:"lost"});
+  assert.equal(get().bucket,"returned");assert.equal(get().failure,"lost");
+  assert.throws(()=>record({...placement,proof:z(101)}));
+});
+test("no contact for shared intake, expired checks or unsubscribed publishers, including another market",t=>{
+  const {get,record,reserve,book,z}=flowFixture(t);
+  const first=book().items[0];
+  book().items.push({...first,market:"BR",id:"b",sourceUrl:"https://another.org/post"});
+  assert.equal(get().candidate,null);assert.throws(()=>record(reserve));
+  book().items.pop();
+  book().landingChecks[first.targetUrl].inSitemap=false;
+  assert.throws(()=>record(reserve));
+  book().landingChecks[first.targetUrl].inSitemap=true;
+  record({action:"failure",code:"optOut",proof:z(25)});
+  assert.equal(get().candidate,null);assert.throws(()=>record(reserve));
 });
 
 

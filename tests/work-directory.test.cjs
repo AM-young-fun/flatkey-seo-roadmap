@@ -149,7 +149,10 @@ test("unplanned links, precise term associations and closed records remain visib
   assert.deepEqual(es.associations, [{business:"API", country:"ES", keyword:"Gemini precio"}]);
   assert.equal(es.archived, true);
   assert.equal(es.done, false);
-  assert.equal(published.done, true);
+  // This legacy record has no anchor or rel, and its private URL cannot serve as a verified placement.
+  assert.equal(published.done, false);
+  assert.equal(published.flow.bucket,"waiting");
+  assert.equal(published.flow.step,"上线验收");
   assert.equal(published.publishedUrl, "https://example.org/story");
   assert.equal(submitted.done, false);
   assert.equal(submitted.status, "已投稿");
@@ -309,7 +312,7 @@ test("all ledger codes have distinct labels and stable groups, including refusal
     ["bounced","exception",note("bounced")],
     ["uncertain","exception",note("uncertain")],
     ["closed","closed",{stage:"closed"}],
-    ["live","live",{stage:"live",publication:{date:"2026-12-18",url:"https://example.org/docs"}}],
+    ["live","live",{stage:"live",publication:{date:"2026-12-18",url:"https://example.org/docs",anchor:"Example",rel:"editorial"}}],
   ];
   assert.deepEqual(scenarios.map(([key])=>key).sort(), [...statusKeys].sort());
   for (const [code,group,values] of scenarios) {

@@ -12,6 +12,8 @@ import type { ReviewSnapshot } from "./flatkey-editorial";
 import { channels, followUpOutcomes, isArticleQuote, legacyOutcome, stages, stoppedContact, visitLabels,
   type Backlink } from "./backlink-types";
 import { currentStatus, statusLabels, type Status } from "./backlink-status";
+import {backlinkFlow, currentPrice, decisionLabels, flowFailures, type FlowDisplay} from "./backlink-flow";
+import type {LandingCheck} from "./backlink-scope";
 import { classify, countryCode } from "./keyword-topics";
 import { editorialTaskType, workTaskTypes } from "./seo-workflow-list";
 import { day, firstWeek, menuWeeks, period, safeHref, searchRows, shift } from "./weekly-board";
@@ -27,6 +29,8 @@ export type DirectoryRow = Association & {
   queryLanguage?: string; archived?: boolean; verification?: boolean; publishedUrl?: string; associations?: Association[];
   taskChannel?:TaskChannel|null; marker?:Marker; editorial?:boolean; articleType?:string; model?:string;
   statusCode?: Status; statusGroup?: BacklinkGroup; statusReason?: string;
+  flow?:FlowDisplay;
+  reviewedPrice?:{choice:"approve"|"clarify"|"decline";quote:string;receivedAt:string};
   replyDetails?: ReplyDisplay; reply?: BacklinkReply; replyDate?: string; replySummary?: string;
   contactDate?: string; followUpDate?: string; nextDate?: string; checkDate?: string;
   checkResult?: string; publishedDate?: string; history?: { date: string; label: string }[];
@@ -35,6 +39,7 @@ export type DirectoryData = {
   view: "work" | "backlinks"; rows: DirectoryRow[]; total: number; menu: string[];
   current: string; planWeek: string; warnings: string[]; today?: string;
   opportunities?:{week:string;used:number;limit:number};
+  ledgerVersion?:number;
   schedule?:Pick<FlatkeyWeek,"start"|"end"|"dates"|"toolCap"|"summary"|"slots">&{
     tools:{id:string;date:string;keyword:string;research?:boolean}[];
     cancelledIds?:string[];
@@ -265,6 +270,7 @@ const contacts = new Set([stages.contacted, "已发出", "已投稿", "已提交
 const cycleStarts = new Set([stages.candidate, stages.pending, stages.approved, "免费候选待审核"]);
 const checkLabels = new Set(Object.values(visitLabels).map(label => "回访 · " + label));
 const historyLabels = new Set([
+  ...Object.values(decisionLabels), "核验恢复", "已核验上线", "复查通过","联系结果待核","回复结果待核","询价已发出","已跟进回复","核实渠道","核实投递","收件箱已核对",
   ...Object.values(stages), ...Object.values(followUpOutcomes), ...contacts, ...cycleStarts, ...checkLabels,
   "新增来源", "导入候选", "更新资料", "报价待审", "人工验收上线", "复查", "跟进",
   "退订", "拒收", "地址无效", "拒绝联系", "投递结果未知", "发送结果未知",
@@ -289,7 +295,10 @@ function linkEvidence(t: Backlink) {
     const outcome = outcomeOf(event);
     const label = outcome && Object.hasOwn(followUpOutcomes, outcome) ? followUpOutcomes[outcome] : event.label;
     const date = day(event.at);
-    if (date && historyLabels.has(label)) history.push({ date, label });
+    if (date && event.failure && Object.hasOwn(flowFailures,event.failure)){
+      const [step,reason]=flowFailures[event.failure];
+      history.push({date,label:step+" · "+reason});
+    }else if (date && historyLabels.has(label)) history.push({ date, label });
     if (history.length === 8) break;
   }
   // Newest first, including ties. A reopened record starts a new cycle. Older
@@ -337,7 +346,7 @@ function linkEvidence(t: Backlink) {
   };
 }
 
-export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new Date()): DirectoryData {
+export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new Date(),checks?:Record<string,LandingCheck>): DirectoryData {
   const window = scope(planWeek, now);
   const dates: string[] = [], rows: DirectoryRow[] = [];
   const seen = new Set<string>();
@@ -346,7 +355,12 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
     // distinct placements just because they cite the same publisher.
     if (seen.has(t.id)) continue;
     seen.add(t.id);
-    const evidence = linkEvidence(t);
+    const flow=backlinkFlow(t,checks?.[t.targetUrl],now);
+    const offer=currentPrice(t,now);
+    const price=flow.bucket==="quote"?offer:undefined;
+    const evidence = {...linkEvidence(t),...(price?{reply:"human" as const,replyDetails:price.display,
+      replySummary:replyTitle(price.display),replyDate:day(price.receivedAt)}:{})};
+    if(flow.bucket==="returned"||flow.bucket==="quote")evidence.nextDate=undefined;
     const events = t.history.map(e => day(e.at));
     const original = [...events, evidence.contactDate, evidence.publishedDate].filter(Boolean).sort()[0] || day(t.nextDate);
     const due=evidence.nextDate;
@@ -354,18 +368,19 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
     const open=!retired&&!stoppedContact(t.history,t.watch)&&["pending","waiting","verify","replied"].includes(evidence.statusGroup);
     const follow=!!due&&open&&due>=planWeek&&due<=window.end;
     const carry=!!original&&open&&original<window.current&&planWeek===window.current&&(!due||due<window.current);
-    const touched=[...events,evidence.publishedDate,evidence.checkDate].some(d=>d&&d>=planWeek&&d<=window.end);
-    dates.push(...events,original,...(due&&open?[due]:[]));
+    const touched=[...events,evidence.publishedDate,evidence.checkDate,evidence.replyDate].some(d=>d&&d>=planWeek&&d<=window.end);
+    dates.push(...events,original,...(evidence.replyDate?[evidence.replyDate]:[]),...(due&&open?[due]:[]));
     if(planWeek==="past"&&(!original||original>window.end))continue;
     if(planWeek!=="all"&&planWeek!=="past"&&!follow&&!carry&&!touched&&(!original||original<planWeek||original>window.end))continue;
     const keywords = [...new Set([t.keyword, ...(t.relatedKeywords || [])].filter(k => k?.trim()))];
     const associations = (keywords.length ? keywords : [""]).map(k => linkAssociation(t, k));
     const primary = associations[0];
     const labels = classify(primary.keyword, undefined, primary.business);
-    const done = evidence.statusCode === "live";
+    const done = flow.bucket === "live";
     rows.push({
       id: t.id, name: t.name, ...primary, keywords, associations, topic: labels.topic,
-      intent: labels.intent, action: channels[t.channel], ...evidence, done,
+      intent: labels.intent, action: channels[t.channel], ...evidence, flow, done,
+      ...(offer?.choice?{reviewedPrice:{choice:offer.choice,quote:offer.quote,receivedAt:offer.receivedAt}}:{}),
       archived: ["closed", "rejected", "bounced"].includes(evidence.statusCode),
       date: (done && evidence.publishedDate) || (follow && due) || (carry && window.current) || original, original, carried: carry||!!(follow&&original&&original<planWeek),
       source: publicUrl(t.sourceUrl), url: publicUrl(t.targetUrl),

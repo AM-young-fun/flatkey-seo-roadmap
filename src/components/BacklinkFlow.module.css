@@ -1,0 +1,42 @@
+.tabs {
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;
+  padding:6px 10px 0;border-bottom:1px solid var(--edge,#e8e7f0);
+  container-type:inline-size;
+}
+.tabs button {
+  display:flex;align-items:center;justify-content:center;gap:6px;
+  background:transparent;border:0;cursor:pointer;min-width:0;min-height:46px;
+  font:inherit;font-size:14px;font-weight:550;line-height:1.5;white-space:nowrap;
+  padding:10px 0;border-bottom:3px solid transparent;color:#5d5b72;
+}
+.tabs button span{
+  font-size:12px;line-height:20px;background:#f2f3f7;border-radius:7px;
+  padding:0 7px;font-variant-numeric:tabular-nums;
+}
+.tabs button:is(:hover,[aria-pressed=true]) {color:var(--violet,#6442d6)}
+.tabs button[aria-pressed=true]{border-bottom-color:currentColor}
+.tabs button[aria-pressed=true] span {background:var(--purpleBg,#f2eeff)}
+.tabs button:focus-visible,.review button:focus-visible{outline:2px solid #7855db;outline-offset:-2px}
+.note {display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;line-height:1.6;margin:12px 0;font-size:13px}
+.note strong{color:#5845b7}
+.note[data-queue=returned] strong{color:#ae361f}
+.note[data-queue=live] strong{color:#007450}
+.note small {width:100%;color:#646278;font-size:13px}
+.review{padding:14px 16px;background:#f8f7fd;border-radius:10px;margin:12px 0;overflow-wrap:anywhere}
+.review h3{font-size:15px;margin:0}
+.review p{font-size:13px;line-height:1.6;color:#575570;margin:8px 0 12px}
+.review div{display:flex;gap:8px;flex-wrap:wrap}
+.review button{padding:8px 12px;min-height:40px;border:1px solid #e3e1f0;color:#494265;background:white;border-radius:8px;font:inherit;font-size:13px;cursor:pointer}
+.review button[data-action=approve]{background:#6541c8;border-color:#6541c8;color:white}
+.review button[data-action=decline]{color:#a63617}
+.review button:disabled{opacity:.52;cursor:default}
+@container (max-width:760px){
+ .tabs button{font-size:13px;flex-direction:column;gap:3px;padding-block:7px}
+}
+@media(max-width:680px){
+ .tabs{grid-template-columns:repeat(3,minmax(0,1fr));padding-inline:6px;gap:0 4px}
+ .tabs button {font-size:13px;flex-direction:row;gap:4px}
+}
+@media(max-width:435px){
+ .tabs button {flex-direction:column;gap:1px;padding-block:6px}
+}

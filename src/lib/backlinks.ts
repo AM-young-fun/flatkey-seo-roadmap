@@ -7,6 +7,7 @@ import { followUpOutcomes, screeningOptions, type FollowUpOutcome } from "./back
 import { allowedOutcomes } from "./backlink-status";
 import { independentSource, sourceFamily, backlinkPage, comparisonKey, type LinkComparison, inCoverage, snapshotKey, spanishGatewayPages, type BacklinkScopeData, type GoogleSnapshot } from "./backlink-scope";
 import { nextSerpPeriodKey, periodDue } from "./serp-periods";
+import {backlinkFlow, currentPrice, decisionLabels} from "./backlink-flow";
 
 export type { BacklinkBook, Backlink, BacklinkSeed } from "./backlink-types";
 
@@ -172,6 +173,8 @@ export const collectionInput = z.strictObject({
 });
 const changes = z.discriminatedUnion("action", [
   compare, retain,
+  z.strictObject({action:z.literal("reviewPrice"),id,quote:z.string().max(32),receivedAt:z.iso.datetime({offset:true}),
+    decision:z.enum(["approve","clarify","decline"])}),
   z.strictObject({ action:z.literal("addSpanishCore"),items:z.array(z.strictObject({
     keyword:required.max(250),url:url.refine(raw=>{
       const target=backlinkPage(raw);
@@ -367,6 +370,16 @@ function applyChange(book:BacklinkBook,input:unknown,now:Date):BacklinkBook {
     item.history.unshift({ at: now.toISOString(), label, note, ...(outcome && {outcome}) });
   const gpu = item.category === "gpu";
   switch (op.action) {
+    case "reviewPrice": {
+      const price=currentPrice(item,now);
+      if (!price || price.choice || item.flow?.pending || price.quote!==op.quote || price.receivedAt!==op.receivedAt ||
+          backlinkFlow(item,book.landingChecks?.[item.targetUrl],now).bucket!=="quote")
+        reject("报价或跟进状态已变更，请刷新后核对。");
+      if (op.decision==="approve"&&price.ambiguous)reject("币种尚未确认，请先要求对方补充。");
+      item.flow={...item.flow,review:{proof:price.proof,choice:op.decision}};
+      log(decisionLabels[op.decision], price.quote+" · "+price.receivedAt);
+      break;
+    }
     case "create":
     case "edit": {
       if (op.values.channel === "sponsor") reject("广告赞助渠道已停用。");

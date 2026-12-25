@@ -63,10 +63,12 @@ export type Quote = {
   editorial?: { email: string; noSelfSubmission: true; placement: "single_in_body" };
 };
 export type Backlink = BacklinkSeed & {
+  flow?:import("./backlink-flow").LedgerFlow;
   stage: Stage; owner?: string; nextDate?: string; expenses: Quote[];
   watch?: BacklinkWatch;
   opportunityWeeks?: string[];
-  history: { at: string; label: string; note: string; outcome?: FollowUpOutcome; receipt?:import('./backlink-receipts').ReplyReceipt }[];
+  history: { at: string; label: string; note: string; outcome?: FollowUpOutcome; receipt?:import('./backlink-receipts').ReplyReceipt;
+    flowProof?:string; flowDigest?:string; messageKey?:string; observedAt?:string; failure?:import("./backlink-flow").FlowFailure }[];
   publication?: { url: string; anchor: string; rel: keyof typeof relLabels; date: string };
   metrics?: { visits: number; signups: number; payers: number; date: string };
 };
