@@ -38,13 +38,16 @@ function apply(previous: Row | undefined, command: SeoLoopCommand): Row {
   if (command.action === "publish") {
     // Check before even the identical-content fast path. A reader may have
     // recorded a decision between preview and confirmation.
-    if (command.expectedVersion !== undefined && (
-      command.expectedVersion !== (previous?.version ?? 0) ||
-      previous?.payload.rankingsHash || previous?.payload.taskLinks
-    )) conflict();
+    const expected = command.expectedVersion ?? command.expectedReportVersion;
+    if (expected !== undefined && expected !== (previous?.version ?? 0)) conflict();
+    if (command.expectedVersion !== undefined &&
+        (previous?.payload.rankingsHash || previous?.payload.taskLinks)) conflict();
+    // A partial daily report must never clear an existing ranking snapshot.
+    if (command.expectedReportVersion !== undefined && previous?.payload.rankingsHash &&
+        !command.report.rankings?.length) conflict();
     // A collector may refresh other suggestions. Moving a reviewed action to
     // another shard or changing its evidence would silently lose the decision.
-    if (command.expectedVersion !== undefined && previous) {
+    if (expected !== undefined && previous) {
       const actions = new Map(command.report.actions.map(item => [item.id, item]));
       for (const old of previous.payload.report.actions) {
         if (!Object.hasOwn(previous.payload.decisions, old.id)) continue;
@@ -333,7 +336,15 @@ export async function listSeoLoop(localPreview: boolean, view: View = "reports",
     reports.push(entry);
   }
   const taskLinks=Object.fromEntries(issues.filter(row=>row.payload.taskLinks).map(row=>[row.recordId,row.payload.taskLinks!]));
-  return { unread, reports, ...(Object.keys(taskLinks).length ? {taskLinks} : {}) };
+  // Only an exact archived read verifies that report's actual ranking
+  // rows. The bulk archive stays compact and never borrows a newer snapshot.
+  const item = view === "archive" && exactId && issues.length === 1 && issues[0].recordId === exactId
+    ? issues[0] : undefined;
+  const rankingsProof = item?.payload.rankingsHash ? {
+    id: item.recordId, version: item.version, sha256: item.payload.rankingsHash,
+    count: (await readRanks(localPreview, item.recordId, item.payload.rankingsHash)).length,
+  } : undefined;
+  return { unread, reports, ...(Object.keys(taskLinks).length ? {taskLinks} : {}), ...(rankingsProof && {rankingsProof}) };
 }
 
 // This authenticated queue contains only pending internal reviews. It is
