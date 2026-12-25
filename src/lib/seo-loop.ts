@@ -37,11 +37,17 @@ function hasNote(value: { decision: string; note: string }) {
   return value.decision === "pending" || Boolean(value.note);
 }
 const missingNote = "请填写跟进或观察说明，完成时请记录可核验的证据";
-// The Thursday collector can bind a reviewed change to the version it read.
-// Zero means create only. Legacy imports keep their existing validation.
-const weeklyPublish = z.strictObject({
+// Each collector can bind a reviewed change to its original version. Keep
+// Thursday planning and normal reports disjoint. Zero means create only.
+const routineId = /^seo-loop-\d{8}(?:-(?:movements(?:-(?:[2-9]|[1-9]\d{1,3}))?|(?:growth|monthly-review|delivery-check|backlink-check|hotspot-(?:10|12|16|20|astra)|keyword-research|research)(?:-part-(?:[2-9]|[1-9]\d{1,3}))?|(?:models|locales)(?:-(?:part-)?(?:[2-9]|[1-9]\d{1,3}))?))?$/;
+const publishCommand = z.strictObject({
   action: z.literal("publish"), report: seoLoopReportSchema, expectedVersion: z.int().nonnegative().optional(),
-}).refine(({report, expectedVersion}) => {
+  expectedReportVersion: z.int().nonnegative().optional(),
+}).refine(({report, expectedVersion, expectedReportVersion}) => {
+  if (expectedReportVersion !== undefined) {
+    return expectedVersion === undefined && routineId.test(report.id) &&
+      (report.rankings === undefined || report.id.length === 17);
+  }
   if (expectedVersion === undefined) return true;
   const day = new Date(report.day + "T00:00:00Z");
   if (day.getUTCDay() !== 4 || report.rankings !== undefined ||
@@ -51,7 +57,7 @@ const weeklyPublish = z.strictObject({
   return dates?.at(-2) === shifted(1) && dates.at(-1) === shifted(7);
 });
 export const seoLoopCommandSchema = z.discriminatedUnion("action", [
-  weeklyPublish,
+  publishCommand,
   z.strictObject({ action: z.literal("read"), id: reportId, version, read: z.boolean() }),
   z.strictObject({ action: z.literal("decision"), id: reportId, version, actionId, ...decisionFields })
     .refine(hasNote, missingNote),

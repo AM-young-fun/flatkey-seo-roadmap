@@ -394,3 +394,65 @@ for (const mode of ["preview", "database"]) {
     assert.equal(archive.unread, 3);
   });
 }
+
+for (const mode of ["preview", "production"]) {
+  test("guarded internal reports retain reviewed actions and reject stale writes in " + mode, async () => {
+    if (mode === "production") { production(); loggedIn = true; }
+    const entry = { ...base, id: id + "-growth" };
+    const post = (expectedReportVersion, changes = {}) =>
+      send({ action: "publish", expectedReportVersion, report: { ...entry, ...changes } }, bearer);
+    assert.equal((await post(0)).status, 200);
+    assert.equal((await post(0)).status, 409);
+    assert.equal((await send({ ...decision, id: entry.id })).status, 200);
+    assert.equal((await post(1, { title: "stale" })).status, 409);
+    assert.equal((await post(2, { actions: [] })).status, 409);
+    assert.equal((await post(2, { actions: [{ ...action, reason: "changed" }] })).status, 409);
+    assert.deepEqual(await (await post(2, { title: "updated" })).json(), {id: entry.id, version: 3, changed: true});
+    const saved = (await (await get(bearer, "?archive=1&reportId=" + entry.id)).json()).reports[0];
+    assert.equal(saved.title, "updated");
+    assert.equal(saved.decisions[action.id].note, decision.note);
+  });
+
+  test("exact archived daily rank proof is verified from stored rows in " + mode, async () => {
+    if (mode === "production") production();
+    const post = (expectedReportVersion, changes = {}) =>
+      send({ action: "publish", expectedReportVersion, report: { ...base, ...changes } }, bearer);
+    const ranks = [ranking, { ...ranking, keyword: "token price", rank: 8 }];
+    assert.equal((await post(0, {rankings:ranks})).status, 200);
+    assert.equal((await post(1)).status, 409);
+    assert.equal((await post(1, {rankings:[]})).status, 409);
+    assert.equal((await post(0, {rankings:ranks})).status, 409);
+    assert.equal((await post(0, {id:id+"-monthly-review"})).status, 200);
+    const archive = await (await get(bearer, "?archive=1&reportId=" + id)).json();
+    assert.equal(archive.reports.length, 1);
+    assert.equal(archive.reports[0].rankings, undefined);
+    assert.equal(archive.rankingsProof.count, 2);
+    assert.equal(archive.rankingsProof.id, id);
+    assert.equal(archive.rankingsProof.version, 1);
+    assert.match(archive.rankingsProof.sha256, /^[a-f0-9]{64}$/);
+    assert.equal((await (await get(bearer, "?archive=1")).json()).rankingsProof, undefined);
+    if (mode === "production") records.get("seo_loop_rankings:" + id).payload.reverse();
+    else await fs.promises.writeFile(path.join(directory, archive.rankingsProof.sha256 + ".json"), "[]");
+    assert.equal((await get(bearer, "?archive=1&reportId=" + id)).status, 409);
+  });
+}
+
+test("report version guards cannot be used on planning reports or other IDs and rankings cannot move to a shard",async()=>{
+  const guarded = {action:"publish",expectedReportVersion:0};
+  for (const label of ["weekly","weekly-review","weekly-part-2","weekly-review-part-3","other","movements-1","growth-part-01"]) {
+    assert.equal((await send({...guarded,report:{...base,id:id+"-"+label}},bearer)).status,400);
+  }
+  for (const label of ["movements-2","monthly-review-part-2","growth","models","delivery-check","hotspot-10","locales-2","backlink-check"]) {
+    const report={...base,id:id+"-"+label,actions:[]};
+    assert.equal((await send({...guarded,report:{...report,rankings:[ranking]}},bearer)).status,400);
+    assert.equal((await send({...guarded,report},bearer)).status,200);
+  }
+  assert.equal((await send({...guarded,report:base,expectedVersion:0},bearer)).status,400);
+  for (const v of [-1,1.5,null,"0"]) assert.equal((await send({...guarded,report:base,expectedReportVersion:v},bearer)).status,400);
+});
+
+test("two guarded non-planning report writers cannot both advance a snapshot", async () => {
+  production();
+  const post = title => send({action:"publish",expectedReportVersion:0,report:{...base,title,actions:[]}},bearer);
+  assert.deepEqual((await Promise.all([post("a"),post("b")])).map(r=>r.status).sort(),[200,409]);
+});
