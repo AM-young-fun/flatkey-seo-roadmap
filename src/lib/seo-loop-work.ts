@@ -2,20 +2,20 @@ import type { SeoLoopAction, SeoLoopStored } from "./seo-loop";
 import { workflowWeek, type LoopWork, type WorkflowTask } from "./seo-workflow";
 import { prepareWorkflowMutation, workflowHash, WorkflowError } from "./seo-workflow-state";
 import { nextSeoWorkdayDate } from "./seo-workday";
-import { isSeoKeywordText } from "./seo-keyword-scope";
+import { isSeoKeywordText, japaneseKeywordText } from "./seo-keyword-scope";
 
 type Group = LoopWork["group"];
 type Signal = LoopWork["signals"][number];
 type Scope = { group: Group; key: string; actions: SeoLoopAction[] };
 const listedModel = "官网验收 · 模型详情";
 const traffic = new Set(["冲击前十","点击率","搜索发现","技术检查","点击下滑","增长加推","展示增长","展示下滑","排名提升","排名下降","流量增长","流量下滑","点击增长","增长跟进","下滑改进"]);
-const targetSuffix=/\s*·\s*(US|ES|BR)$/u;
-const targetLocale={US:"en",ES:"es-ES",BR:"pt-BR"} as const;
+const targetSuffix=/\s*·\s*(US|ES|BR|JP)$/u;
+const targetLocale={US:"en",ES:"es-ES",BR:"pt-BR",JP:"ja"} as const;
 function reviewMarket(title:string, pageUrl:string|null) {
   const market=targetSuffix.exec(title)?.[1];
-  if (market==="US" || market==="ES" || market==="BR") return market;
+  if (market==="US" || market==="ES" || market==="BR" || market==="JP") return market;
   const lang=pageUrl ? new URL(pageUrl).pathname.split("/")[1] : "";
-  return lang==="pt" ? "BR" : lang==="es" ? "ES" : "US";
+  return lang==="pt" ? "BR" : lang==="es" ? "ES" : lang==="ja" ? "JP" : "US";
 }
 const names = { growth:"增长与下跌", delivery:"多语交付", models:"模型验收", hotfix:"热点验收" };
 const checks = {
@@ -38,9 +38,11 @@ function groupOf(reportId:string, item:SeoLoopAction):Group | undefined {
     const path=new URL(item.url).pathname;
     const explicit=targetSuffix.test(item.title);
     const languageMismatch = item.kind==="技术检查" && explicit && item.reason.includes("实际命中其他语言页");
-    if (!languageMismatch && /^\/(?:ja|ru|zh|fr|de|vi|id|ko|it|ar)(?:\/|$)/i.test(path)) return;
+    if (!languageMismatch && /^\/(?:ru|zh|fr|de|vi|id|ko|it|ar)(?:\/|$)/i.test(path)) return;
     const word=item.title.replace(targetSuffix,"");
-    if (explicit && (!word.trim() || !isSeoKeywordText(word))) return;
+    const japanese=/^\/ja\/blog\/[a-z0-9-]+$/.test(path) && targetSuffix.exec(item.title)?.[1]==="JP" && new URL(item.url).origin==="https://flatkey.ai";
+    if (!languageMismatch && /^\/ja(?:\/|$)/.test(path) && !japanese) return;
+    if (explicit && !(japanese?japaneseKeywordText(word):word.trim()&&isSeoKeywordText(word))) return;
     return "growth";
   }
   if (/^-locales(?:-\d+)?$/.test(suffix) && (item.kind.endsWith("多语交付") || item.kind==="博客原版核验") && item.url) return "delivery";

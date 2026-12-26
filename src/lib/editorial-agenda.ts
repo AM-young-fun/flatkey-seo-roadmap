@@ -8,12 +8,13 @@ import { seoToday, shiftDay, workWeekDateRange } from "./seo-date-range";
 import { WorkflowError, workflowHash } from "./seo-workflow-state";
 import type {WorkflowPlan,WorkflowTask,WorkflowPublication} from "./seo-workflow";
 import {editorialLabels as copy} from "./editorial-labels";
+import {hasBlogYear} from "../../scripts/lib/flatkey-blog-url.cjs";
 
 export const agendaKind="flatkey_editorial_v2";
 const id=z.string().regex(/^[a-zA-Z0-9:_-][a-zA-Z0-9:_.-]{1,179}$/);
 const hash=z.string().regex(/^[a-f0-9]{64}$/);
-const market=z.enum(["US","ES","BR"]);
-const locale={US:"en",ES:"es",BR:"pt"};
+const market=z.enum(["US","ES","BR","JP"]);
+const locale={US:"en",ES:"es",BR:"pt",JP:"ja"};
 const raw=z.string().min(1).max(240).refine(s=>s===s.trim()&&!/[\p{Cc}<>@]|https?:|(?:sk|pk)-[\w-]{12,}|(?:\d[\s.-]?){10,}|^[=+-]/iu.test(s));
 const page=z.string().max(450).regex(/^https:\/\/flatkey\.ai\/[a-z0-9/-]+$/);
 const time=z.iso.datetime({offset:true});
@@ -28,7 +29,7 @@ const schema=z.strictObject({
   story:proof.optional(),
   id:id.refine(s=>s.startsWith("ed-")),country:market,date:z.iso.date(),index:z.int().min(0).max(6),
   lane:z.enum(["regular","extra","refresh","tool"]),title:raw,keyword:raw.optional(),pageUrl:page.optional(),
-  sourceHash:hash,taskId:id.optional(),queryLanguage:z.enum(["en","es","pt","en-US","es-ES","pt-BR"]).optional(),
+  sourceHash:hash,taskId:id.optional(),queryLanguage:z.enum(["en","es","pt","ja","en-US","es-ES","pt-BR","ja-JP"]).optional(),
   type:z.enum(["comparison","alternative","best-of","tutorial","troubleshooting","review","pricing","use-case","glossary","template","tool","other"]),
   comparison:z.enum(["model","competitor","upgrade","technical"]).optional(),model:raw.optional(),
   state:z.enum(["research","assigned"])
@@ -36,15 +37,15 @@ const schema=z.strictObject({
 const base={start:z.iso.date(),version:z.int().min(0).max(2147483646),requestId:id};
 export const agendaInput=z.discriminatedUnion("action",[
   z.strictObject({...base,action:z.literal("bind"),planId:id,planVersion:z.int().positive(),
-    id,sourceHash:hash,keyword:raw,pageUrl:page,queryLanguage:z.enum(["en","es","pt","en-US","es-ES","pt-BR"]),
+    id,sourceHash:hash,keyword:raw,pageUrl:page,queryLanguage:z.enum(["en","es","pt","ja","en-US","es-ES","pt-BR","ja-JP"]),
     story:proof.extend({kind:z.enum(["planned_hotspot","planned_model_series"])})}),
   z.strictObject({...base,action:z.literal("rapid"),planId:id,planVersion:z.int().positive(),
     order:schema.omit({index:true,lane:true,taskId:true}).extend({state:z.literal("research"),
       story:proof.extend({kind:z.literal("rapid_hotspot"),eventId:id,eventAt:time})})}),
-  z.strictObject({...base,action:z.literal("replace"),orders:z.array(schema).max(77),
+  z.strictObject({...base,action:z.literal("replace"),orders:z.array(schema).max(7*16+2),
     carry:z.array(z.strictObject({id,from:z.iso.date(),version:z.int().positive(),date:z.iso.date(),index:z.int().min(0).max(4),
-      sourceHash:hash,carryHash:hash,checkedAt:z.iso.datetime({offset:true}),intentStillCurrent:z.literal(true)})).max(75).optional(),planId:id,planVersion:z.int().positive()}),
-  z.strictObject({...base,action:z.literal("claim"),id,runId:id,keyword:raw,queryLanguage:z.enum(["en","es","pt","en-US","es-ES","pt-BR"]),pageUrl:page,
+      sourceHash:hash,carryHash:hash,checkedAt:z.iso.datetime({offset:true}),intentStillCurrent:z.literal(true)})).max(7*16).optional(),planId:id,planVersion:z.int().positive()}),
+  z.strictObject({...base,action:z.literal("claim"),id,runId:id,keyword:raw,queryLanguage:z.enum(["en","es","pt","ja","en-US","es-ES","pt-BR","ja-JP"]),pageUrl:page,
     evidenceHash:hash,checkedAt:z.iso.datetime({offset:true}),sourceHash:hash,localIntentVerified:z.literal(true),
     uniqueIntent:z.literal(true),factsVerified:z.literal(true),targetVerified:z.literal(true)}),
   z.strictObject({...base,action:z.literal("review"),id,runId:id,draftHash:hash,evidenceHash:hash,reviewEvidenceHash:hash.optional()}),
@@ -59,6 +60,8 @@ function reject():never {throw new WorkflowError("invalid_editorial_assignment",
 function validPage(o:Order) {
   if(!o.pageUrl)return !o.taskId&&o.lane!=="refresh";
   if(o.lane==="tool")return true;
+  if(o.country==="JP"&&o.queryLanguage&&o.queryLanguage!=="ja")return false;
+  if(o.lane!=="refresh"&&hasBlogYear(o.pageUrl))return false;
   const prefix="https://flatkey.ai"+(o.country==="US"?"":"/"+locale[o.country])+"/blog/";
   return o.pageUrl.startsWith(prefix)&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(o.pageUrl.slice(prefix.length));
 }
@@ -115,6 +118,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
         from.sourceHash!==c.sourceHash||c.date<today||Date.parse(c.checkedAt)>now.getTime()||
         now.getTime()-Date.parse(c.checkedAt)>86400000||
         !dates.some(s=>s.date===c.date&&s.index===c.index&&s.country===from.country&&s.lane===from.lane))reject();
+      if(!validPage(from))reject();
       carried.push({...from,date:c.date,index:c.index,originalDate:from.originalDate||from.date,
         carriedFrom:c.from,carryHash:c.carryHash});
     }
@@ -147,7 +151,9 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       existing.some(a=>a.start>op.start&&a.orders.some(other=>other.id===o.id))||!isSeoWorkday(now)||now.getTime()<Date.parse(today+"T10:15:00+08:00"))reject();
     // A capacity probe is not an authorization. Historical overflow rows remain readable.
     if(op.action!=="block"&&(o.lane==="rapid"||o.story&&!current(o,now)))reject();
+    if(["review","hold"].includes(op.action)&&!validPage(o))reject();
     if(op.action==="claim"){
+      if(!dates.some(s=>s.date===o.date&&s.country===o.country&&s.index===o.index&&s.lane===o.lane))reject();
       if((o.lane==="extra"||o.lane==="rapid")&&(!validateStory(o,now)||Date.parse(op.checkedAt)<Date.parse(o.story!.observedAt)))reject();
       if(existing.some(a=>a.orders.some(other=>other.reviewRun===op.runId)))reject();
       if(o.state!=="research"||o.sourceHash!==op.sourceHash||o.queryLanguage&&o.queryLanguage!==op.queryLanguage||o.keyword&&o.keyword!==op.keyword||o.pageUrl&&o.pageUrl!==op.pageUrl||

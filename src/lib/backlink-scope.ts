@@ -37,14 +37,14 @@ export type BacklinkTarget = {
   landing?:LandingCheck;
   previousRank?:TrackedRank;
   serp?:SearchReceipt;
-  keyword:string; market:"US"|"ES"|"BR"; language:"en"|"es"|"pt-BR"; url:string;
+  keyword:string; market:"US"|"ES"|"BR"|"JP"; language:"en"|"es"|"pt-BR"|"ja"; url:string;
   core:boolean; token:boolean; position?:number; checkedAt?:string; period?:string; evidenceId?:string;
   basis?:string; sample?:string;
 };
 export type BacklinkScopeData = { targets:BacklinkTarget[]; warning?:string; period?:string; rankingReadFailed?:boolean };
 type Entry = BacklinkSeed & Partial<Pick<Backlink,"expenses"|"stage">>;
-const languages = { en:"英语", es:"西语", "pt-BR":"葡语", other:"语种待核" };
-const byCountry = {US:"en",ES:"es",BR:"pt-BR"} as const;
+const languages = { en:"英语", es:"西语", "pt-BR":"葡语", ja:"日语", other:"语种待核" };
+const byCountry = {US:"en",ES:"es",BR:"pt-BR",JP:"ja"} as const;
 const normalized = (word:string)=>word.normalize("NFKC").toLowerCase().trim().replace(/\s+/g," ");
 
 // Match the whole public page, not a keyword fragment or a neighbouring article.
@@ -54,11 +54,11 @@ function page(raw:string) {
     const url = new URL(raw);
     if (url.protocol!=="https:" || !["flatkey.ai","www.flatkey.ai"].includes(url.host) || url.username || url.password) return;
     const path=url.pathname.replace(/\/+$/,"")||"/";
-    const lang=/^\/es(?:\/|$)/.test(path)?"es":/^\/pt(?:\/|$)/.test(path)?"pt-BR":
+    const lang=/^\/es(?:\/|$)/.test(path)?"es":/^\/pt(?:\/|$)/.test(path)?"pt-BR":/^\/ja(?:\/|$)/.test(path)?"ja":
       /^\/[a-z]{2}(?:-[a-z]{2})?(?:\/|$)/i.test(path)?"other":"en";
     for(const key of [...url.searchParams.keys()]) if(/^utm_|^(gclid|fbclid)$/i.test(key)) url.searchParams.delete(key);
     url.searchParams.sort();
-    return {key:path+url.search,lang,home:/^\/(?:es|pt)?$/.test(path),path} as const;
+    return {key:path+url.search,lang,home:/^\/(?:es|pt|ja)?$/.test(path),path} as const;
   } catch { return; }
 }
 
@@ -90,7 +90,7 @@ export function inFocus(t:BacklinkTarget) {
 }
 
 export function paidPriority(t:BacklinkTarget) {
-  if (t.market==="BR" || !inCoverage(t) || t.previousRank) return null;
+  if ((t.market!=="US" && t.market!=="ES") || !inCoverage(t) || t.previousRank) return null;
   return (t.core && t.token) || isTopTen(t) ? "P0" : "P1";
 }
 
@@ -110,7 +110,7 @@ function trackedKey(t:Pick<BacklinkTarget,"market"|"keyword"|"url">) {
 export function captureRanks(scope:BacklinkScopeData, saved:TrackedRank[] = []) {
   const ranks=new Map(saved.map(t=>[trackedKey(t),t]));
   for (const t of scope.targets) {
-    if (!inCoverage(t) || t.market==="BR" || !isTopTen(t) || !t.position || !t.checkedAt ||
+    if (!inCoverage(t) || (t.market!=="US" && t.market!=="ES") || !isTopTen(t) || !t.position || !t.checkedAt ||
         !t.evidenceId || !t.period || t.period!==scope.period) continue;
     const key=trackedKey(t);
     if ((ranks.get(key)?.checkedAt??"")>=t.checkedAt) continue;
@@ -255,7 +255,7 @@ function screeningIssue(item:Entry, t:BacklinkTarget, check?:Screening) {
     return "账号提交和 PR 需核对登录方式";
   if (!check.industry || ["unknown","other"].includes(check.industry)) return "待确认行业相关性";
   if (check.destination!=="deep") return "未确认可添加指定内页的直接链接";
-  if (check.language!==t.language && (check.language!=="both" || t.language==="pt-BR")) return "渠道语言与目标不符或尚未核实";
+  if (check.language!==t.language && (check.language!=="both" || (t.language!=="en" && t.language!=="es"))) return "渠道语言与目标不符或尚未核实";
   if (!item.draft.trim() || check.draftLanguage!==t.language) return "请核对与目标同语种的稿件";
   if (!item.contact.trim() || !item.pitch.trim()) return "缺少联系入口或推荐理由";
   if (check.indexing==="noindex") return "示例页禁止索引";
@@ -286,7 +286,7 @@ export function classifyBacklink(item:Entry,scope?:BacklinkScopeData) {
   else if (dest.home) reason="首页曝光单列，不计入内页覆盖";
   else if (item.category==="gpu" || (target && targetCategory(target)==="gpu")) reason="GPU 只准备建联资料";
   else if (retiredBinding(item.market,item.keyword,item.targetUrl)) reason="此词的模型页只保留历史记录，博客上线并核验前暂停新增外联";
-  else if (item.market==="GLOBAL") reason="请先绑定美国、西班牙或巴西市场";
+  else if (item.market==="GLOBAL") reason="请先绑定美国、西班牙、巴西或日本市场";
   else if (byCountry[item.market]!==dest.lang) reason="页面语种和目标市场不符";
   else if (!scope) reason="选词依据暂不可用";
   else if (!target) reason=related?.length?"请核对原词的目标页":"未找到同市场的确切原词";

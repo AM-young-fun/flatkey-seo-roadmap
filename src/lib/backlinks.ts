@@ -45,7 +45,7 @@ const fields = z.strictObject({
   competitor:z.strictObject({
     keyword:keywordText,period:z.iso.date(),position:z.int().min(1).max(10),url,checkedAt:z.iso.datetime(),
   }).optional(),
-  name: required.max(120), market: z.enum(["US", "ES", "BR", "GLOBAL"]),
+  name: required.max(120), market: z.enum(["US", "ES", "BR", "JP", "GLOBAL"]),
   category: z.enum(["gateway", "token", "directory", "gpu", "other"]),
   channel: z.enum(["editorial", "free", "sponsor", "research"]),
   sourceUrl: url, targetUrl: url.refine(v => {

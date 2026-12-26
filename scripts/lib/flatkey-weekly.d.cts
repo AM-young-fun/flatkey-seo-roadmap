@@ -2,8 +2,9 @@ export const START:string;
 export const POLICY:"locale-workdays-v1";
 export const EDITORIAL:"flatkey-editorial-v2";
 export const CUTOVER:string;
+export const JP_FROM:string;
 export type Order={
- id:string;date:string;country:"US"|"ES"|"BR";index:number;lane:"regular"|"extra"|"rapid"|"refresh"|"tool";story?:import("./flatkey-signals.cjs").Story;
+ id:string;date:string;country:"US"|"ES"|"BR"|"JP";index:number;lane:"regular"|"extra"|"rapid"|"refresh"|"tool";story?:import("./flatkey-signals.cjs").Story;
  type:string;comparison?:"model"|"competitor"|"upgrade"|"technical";title:string;keyword?:string;
  queryLanguage?:string;pageUrl?:string;model?:string;sourceHash:string;taskId?:string;
  state:"research"|"assigned"|"drafting"|"review"|"held"|"blocked";evidenceHash?:string;reviewEvidenceHash?:string;draftHash?:string;

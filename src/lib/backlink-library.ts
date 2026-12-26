@@ -5,7 +5,7 @@ import { editorialLabels as copy } from "./editorial-labels";
 import { seoToday, workWeekDateRange } from "./seo-date-range";
 
 export function competitorHref(item:Pick<Backlink,"market"|"keyword"|"targetUrl">) {
-  if (!["US","ES","BR"].includes(item.market) || !item.targetUrl.startsWith("https://flatkey.ai/") ||
+  if (!["US","ES","BR","JP"].includes(item.market) || !item.targetUrl.startsWith("https://flatkey.ai/") ||
       !item.keyword.trim() || /[@\p{Cc}]|https?:\/\//iu.test(item.keyword)) return;
   return "/competitors?"+new URLSearchParams({q:item.keyword,country:item.market,site:"flatkey.ai"});
 }

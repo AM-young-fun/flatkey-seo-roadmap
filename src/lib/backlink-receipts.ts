@@ -20,7 +20,7 @@ export type ReplyReceipt=z.infer<typeof receipt>;
 export type ReplyDisplay=z.infer<typeof content>;
 export const replyUpdate=z.strictObject({
   action:z.literal("replyEvidence"),id:z.string().min(1).max(200),loggedAt:z.iso.datetime({offset:true}),
-  market:z.enum(["US","ES","BR","GLOBAL"]), keyword:z.string().refine(value=>text.safeParse(value).success),sourceUrl:z.url().max(2048),targetUrl:z.url().max(2048),
+  market:z.enum(["US","ES","BR","JP","GLOBAL"]), keyword:z.string().refine(value=>text.safeParse(value).success),sourceUrl:z.url().max(2048),targetUrl:z.url().max(2048),
   receipt
 });
 const restart=new Set<string>([stages.candidate,stages.pending,stages.approved,"免费候选待审核",stages.contacted,"已发出","已投稿","已提交","发送成功"]);

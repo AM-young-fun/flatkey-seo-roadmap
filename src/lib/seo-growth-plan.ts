@@ -1,8 +1,9 @@
 import {FROM as toolFrom} from "../../scripts/lib/flatkey-tool-day.cjs";
 import {editorialLabels as copy} from "./editorial-labels";
-import {START, category, qualification} from "../../scripts/lib/flatkey-weekly.cjs";
+import {START, JP_FROM, category, editorialSlots, qualification} from "../../scripts/lib/flatkey-weekly.cjs";
+import {classify, GPU_LIMIT} from "../../scripts/lib/flatkey-editorial-mix.cjs";
 import { isSeoExtraCapacity } from "./seo-extra-capacity";
-import { FLATKEY_LANDING_START, FLATKEY_LANDING_WEEKLY_CAP, GROWTH_EXECUTION_SITES, GROWTH_LANGUAGES } from "./seo-growth-markets";
+import { FLATKEY_LANDING_START, FLATKEY_LANDING_WEEKLY_CAP, GROWTH_EXECUTION_SITES, GROWTH_LANGUAGES, GROWTH_MARKET_LANGUAGES } from "./seo-growth-markets";
 import { workWeekDateRange, shiftDay } from "./seo-date-range";
 import { isSeoWorkday } from "./seo-workday";
 import { workflowWeek, isExecutableWorkflowPlan, type WorkflowPlan, type WorkflowTask } from "./seo-workflow";
@@ -27,17 +28,22 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
   if (range.start !== expected.start || range.end !== expected.end || ![workflowWeek(new Date(range.start + "T12:00:00+08:00")), workflowWeek(new Date(range.end + "T12:00:00+08:00"))].includes(plan.weekStart)) fail("growth_plan_window", "新计划须覆盖完整北京时间周五至周四，Monday存储桶保持原值");
   const dates = Array.from({ length: 7 }, (_, index) => shiftDay(range.start, index)).filter(date => isSeoWorkday(new Date(date + "T00:00:00+08:00")));
   const workingDays = dates.length;
-  // Never rewrite an accepted legacy budget. Its execution projection still
-  // uses the three locale lanes. New weeks must use the new budget on write.
-  const modern=range.start>=START && !(previous && "executionRange" in previous.targets
+  // Preserve older approved budgets. A new Friday week uses the positions
+  // of that week, independently of either Monday storage key.
+  const fourMarkets=range.start>=JP_FROM;
+  const slots=fourMarkets?editorialSlots(range.start):[];
+  const modern=range.start>=START && !(!fourMarkets&&previous && "executionRange" in previous.targets
     && previous.targets.apiBlogs+previous.targets.gpuBlogs===5*workingDays
     && targets.apiBlogs+targets.gpuBlogs===5*workingDays);
-  const expanded=modern && range.start>="2026-12-25" && (!previous ||
+  const expanded=modern && range.start>="2026-12-25" && (fourMarkets || !previous ||
     "contentRefreshPages" in previous.targets&&previous.targets.contentRefreshPages===6*workingDays);
-  const daily=modern?3:5,refreshDaily=expanded?6:modern?3:2;
-  if(modern && GROWTH_LANGUAGES.some(lang=>targets.blogLanguages[lang]!==(
-    ["en","es-ES","pt-BR"].includes(lang)?workingDays:0)))
-    fail("flatkey_locale_targets","美国英语、西班牙西语、巴西葡语每个工作日各排一篇新稿。");
+  const daily=fourMarkets?4:modern?3:5,refreshDaily=expanded?6:modern?3:2;
+  const originals=(lang:typeof GROWTH_LANGUAGES[number])=>fourMarkets
+    ?slots.filter(s=>s.lane==="regular"&&GROWTH_MARKET_LANGUAGES[s.country as keyof typeof GROWTH_MARKET_LANGUAGES]===lang).length
+    :["en","es-ES","pt-BR"].includes(lang)?workingDays:0;
+  if(modern && GROWTH_LANGUAGES.some(lang=>targets.blogLanguages[lang]!==originals(lang)))
+    fail("flatkey_locale_targets","美国英语、西班牙西语、巴西葡语和日本日语每个工作日各排一篇新稿。");
+  if(fourMarkets&&targets.gpuBlogs>GPU_LIMIT)fail("growth_plan_capacity",copy.invalid);
   if(modern&&targets.contentRefreshPages!==refreshDaily*workingDays)
     fail("flatkey_refresh_targets",copy.daily);
   const flatkeyLandingCap = range.start >= FLATKEY_LANDING_START && workingDays ? FLATKEY_LANDING_WEEKLY_CAP : 0;
@@ -75,6 +81,7 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
     const original=new Set(previous&&isExecutableWorkflowPlan(previous.status)?previous.taskIds:previous?.committedTaskIds);
     const existing=new Set(keywordScopePublications(all).filter(p=>p.siteDomain==="flatkey.ai").map(p=>p.pageUrl));
     const reserved=new Map<string,number>();
+    let gpu=0;
     const pages=new Set<string>(),queries=new Set<string>();
     const selected=new Set(plan.taskIds);
     for (const row of all)if(row.kind==="plan"&&row.record.id!==plan.id){
@@ -93,7 +100,11 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
       const issue=qualification(t,existing);
       const added=!original.has(id);
       if(issue&&added)fail("flatkey_task_scope","请核实原词、市场和规范页。新页面只接收独立工具。");
-      if(issue||["verified","observing","published"].includes(t.status)&&new Date(t.updatedAt).toLocaleDateString("en-CA",{timeZone:"Asia/Shanghai"})<range.start)continue;
+      if((issue&&!fourMarkets)||["verified","observing","published"].includes(t.status)&&new Date(t.updatedAt).toLocaleDateString("en-CA",{timeZone:"Asia/Shanghai"})<range.start)continue;
+      if(fourMarkets&&lane!=="tool"&&(t.business==="GPU"||classify({title:t.title,keyword:t.keyword??undefined,pageUrl:t.pageUrl??undefined})==="GPU")){
+        gpu++;
+        if(added&&gpu>GPU_LIMIT)fail("flatkey_gpu_limit",copy.invalid);
+      }
       const extra=expanded&&lane==="new"&&isSeoExtraCapacity(t.capacityClass);
       if(lane==="tool" && day(t)>=toolFrom){
         const key="tools:"+day(t);
@@ -104,7 +115,10 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
       const count=(reserved.get(slot)||0)+1;
       reserved.set(slot,count);
       const query=JSON.stringify([t.country,t.keyword]);
-      if(added&&(count>(lane==="tool"||extra||expanded&&lane==="refresh"?2:1)||pages.has(t.pageUrl!)||queries.has(query)))
+      const capacity=fourMarkets&&lane!=="tool"
+        ?slots.filter(s=>s.date===day(t)&&s.country===t.country&&s.lane===(extra?"extra":lane==="new"?"regular":"refresh")).length
+        :lane==="tool"||extra||expanded&&lane==="refresh"?2:1;
+      if(added&&(count>capacity||pages.has(t.pageUrl!)||queries.has(query)))
         fail("flatkey_locale_capacity",copy.invalid);
       pages.add(t.pageUrl!);queries.add(query);
     }
@@ -169,7 +183,9 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
       ...ownDelivery.filter(satelliteProductionTask).map(task => task.id),
       ...allocation.preservedTaskIds.filter(id => { const task = lookup.get(id); return task && satelliteProductionTask(task); }),
     ]).size;
-    const dailyDeliveryCapacity = (modern?9:maintenance ? 10 : 8) - Number(separateSatellite);
+    // Extra stories have their own six positions and do not expand the
+    // routine budget. Keep the two optimizations and one ModelFit original.
+    const dailyDeliveryCapacity = (fourMarkets?daily+refreshDaily+2+1:modern?9:maintenance ? 10 : 8) - Number(separateSatellite);
     const landingCapacity = separateSatellite ? legacySatellite : Math.max(0, targets.clusterLanding - usedLandings);
     const totalCapacity = remainingDays ? dailyDeliveryCapacity * remainingDays + landingCapacity : 0;
     if (allocation.futureBudget.total !== Math.max(0, totalCapacity - allocation.preservedTaskIds.length)) fail("allocation_future_capacity", "未来工作包须扣除剩余业务窗口的真实原任务预留及已完成交付，不补跑过去时段");

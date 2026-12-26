@@ -1,13 +1,13 @@
 import type { WorkflowSnapshot, WorkflowTask } from "./seo-workflow";
 import { z } from "zod";
 
-export const BLOG_MARKETS = { en: "US", "es-ES": "ES", "pt-BR": "BR" } as const;
+export const BLOG_MARKETS = { en: "US", "es-ES": "ES", "pt-BR": "BR", ja: "JP" } as const;
 const detail = z.string().trim().min(2).max(800);
 const sha = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const points = (n:number) => z.number().int().min(0).max(n);
 export const editorialReview = z.object({
-  taskId: z.string().min(1).max(160), pageUrl: z.url(), language: z.enum(["en","es-ES","pt-BR"]),
-  country: z.enum(["US","ES","BR"]), contentVersion: sha, rawQuery:z.string().min(1).max(300),
+  taskId: z.string().min(1).max(160), pageUrl: z.url(), language: z.enum(["en","es-ES","pt-BR","ja"]),
+  country: z.enum(["US","ES","BR","JP"]), contentVersion: sha, rawQuery:z.string().min(1).max(300),
   queryLanguage: z.string().min(2).max(24), querySource: detail, audience:detail, contribution:detail,
   writer: detail, reviewer:detail, writingRun:detail, reviewRun:detail, reviewedAt:z.iso.datetime({offset:true}),
   sourceEvidence:z.array(z.url().startsWith("https://")).min(1).max(24),
@@ -21,7 +21,7 @@ export const editorialReview = z.object({
     buyerQuestions:z.boolean().optional(), addedValue:z.boolean().optional()}).strict(),
   blockers:z.array(detail).max(30), feedback:detail, verdict:z.enum(["pass","revise"]),
 }).strict().superRefine((v,ctx)=>{
-  if(v.writingRun===v.reviewRun || /^(?:unknown|und|mul|zxx)$/i.test(v.queryLanguage) || v.country!==BLOG_MARKETS[v.language] || v.evidenceHash===v.contentVersion)
+  if(v.language==="ja"&&!["ja","ja-JP"].includes(v.queryLanguage) || v.writingRun===v.reviewRun || /^(?:unknown|und|mul|zxx)$/i.test(v.queryLanguage) || v.country!==BLOG_MARKETS[v.language] || v.evidenceHash===v.contentVersion)
     ctx.addIssue({code:"custom",message:"需要独立审核记录、匹配的市场和独立证据。"});
   if(v.verdict==="pass" && (Object.values(v.scores).reduce((a,b)=>a+b,0)<90 || v.blockers.length || !Object.values(v.checks).every(Boolean)))
     ctx.addIssue({code:"custom",message:"低于 90 分、存在否决项或核验未通过，须退回修改。"});

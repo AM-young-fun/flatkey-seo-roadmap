@@ -1,4 +1,5 @@
 import { FROM as toolFrom, isToolPage, toolDayAllowed } from "../../scripts/lib/flatkey-tool-day.cjs";
+import {hasBlogYear} from "../../scripts/lib/flatkey-blog-url.cjs";
 import { allowedToday, buildWeeks, executionMap, managed, START, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
 import { flatkeyPlanningLanguage, isSeoKeywordLanguage, isSeoKeywordWork, keywordScopePublications, planningKeyword, seoKeywordLanguageMessage } from "./seo-keyword-scope";
 import { weeklyHotspotAdmissionProblem } from "./seo-weekly-hotspot";
@@ -131,6 +132,8 @@ function assertTask(task: WorkflowTask, previous: WorkflowTask | undefined, all:
       || !same(previous.research, task.research) || !same(previous.researchReview, task.researchReview)));
   // A published page can be maintained in every supported locale. Replacing
   // its keyword or language is a new selection even if its task ID is reused.
+  if(task.siteDomain==="flatkey.ai" && task.kind==="blog" && task.pageUrl && hasBlogYear(task.pageUrl) && previous?.pageUrl!==task.pageUrl)
+    reject("blog_url_year","新博客的网址不能含年份，年份可写在标题和正文中。");
   const selecting = isSeoKeywordWork(task, published) || isSeoKeywordWork(previous, published)
     || (changedWord && !["technical", "review"].includes(task.kind) && Boolean(task.keyword || task.keywordId));
   // Retain already researched, scheduled originals when the selection policy
@@ -428,9 +431,10 @@ function singleBlog(task:WorkflowTask, item:{language:string|null;pageUrl:string
   const source=(task.language??"").replace("_","-").toLowerCase();
   const target=(item.language??"").replace("_","-").toLowerCase();
   const lang=source.split("-")[0];
-  const market=({en:"US",es:"ES",pt:"BR"} as Record<string,string>)[lang];
+  const market=({en:"US",es:"ES",pt:"BR",ja:"JP"} as Record<string,string>)[lang];
   const expected=lang==="en"?"/blog/":"/"+lang+"/blog/";
-  if(!market||task.country!==market||![lang,lang+"-"+market.toLowerCase()].includes(source)||
+  if(!market||task.country!==market||task.kind==="blog"&&hasBlogYear(item.pageUrl)||
+      market==="JP"&&!["ja","ja-JP"].includes(task.wordLanguage??"")||![lang,lang+"-"+market.toLowerCase()].includes(source)||
       source!==target||!path.startsWith(expected)||!task.pageUrl||task.pageUrl!==item.pageUrl||
       ["translation","backfill_translation"].includes(item.kind??"")) {
     reject("blog_single_language","每篇博客只允许原单的语言、市场和网址。其他语种须独立选题，不得翻译或补译。");

@@ -220,7 +220,7 @@ function KeywordPerformance({r,data}:{r:Detail;data:Result}){
 
 function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Change}){
   const primary=data.site==="flatkey.ai";
-  const archive=primary && !["US","ES","BR"].includes(r.country);
+  const archive=primary && !["US","ES","BR","JP"].includes(r.country);
   const linked=new Set(r.bindings.map(b=>b.taskId));
   return <div className={s.more+" "+s.termDetail}>
     <h2 dir="auto">{r.text}</h2>

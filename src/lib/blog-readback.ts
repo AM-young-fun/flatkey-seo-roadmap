@@ -8,14 +8,15 @@ const locales = {
   "en-US": {market:"US",prefix:"",language:"en"},
   "es-ES": {market:"ES",prefix:"es/",language:"es"},
   "pt-BR": {market:"BR",prefix:"pt/",language:"pt"},
+  "ja-JP": {market:"JP",prefix:"ja/",language:"ja"},
 } as const;
 const order = z.strictObject({
   orderId:z.string().regex(/^ed-[a-f0-9]{24}$/),
   sourceHash:digest, contentHash:digest,
-  locale:z.enum(["en-US","es-ES","pt-BR"]),
+  locale:z.enum(["en-US","es-ES","pt-BR","ja-JP"]),
   query:z.string().min(1).max(300).refine(q=>q.trim().length>0 &&
     !/https?:\/\/|@|\b(?:sk|pk|fk-ak)-[\w-]{8,}|bearer\s+\w+|\p{Cc}/iu.test(q)),
-  url:z.string().max(512).regex(/^https:\/\/flatkey\.ai\/(?:(?:es|pt)\/)?blog\/[a-z0-9][a-z0-9_-]*$/),
+  url:z.string().max(512).regex(/^https:\/\/flatkey\.ai\/(?:(?:es|pt|ja)\/)?blog\/[a-z0-9][a-z0-9_-]*$/),
   kind:z.enum(["new","refresh"]), planned:z.iso.date(), firstPublished:stamp, version:stamp,
   score:z.number().int().min(90).max(100),
   desktop:z.literal(true),mobile:z.literal(true),http:z.literal(200),selfCanonical:z.literal(true),

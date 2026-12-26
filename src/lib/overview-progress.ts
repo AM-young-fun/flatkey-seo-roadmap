@@ -14,6 +14,7 @@ const blogLocale = {
   "en-US": {market:"US",language:"en"},
   "es-ES": {market:"ES",language:"es"},
   "pt-BR": {market:"BR",language:"pt"},
+  "ja-JP": {market:"JP",language:"ja"},
 } as const;
 
 export type TaskChannel = "regular"|"trending"|"rapid_hotspot"|"refresh"|"models"|"tool";

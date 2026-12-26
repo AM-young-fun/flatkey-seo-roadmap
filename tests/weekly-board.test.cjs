@@ -110,3 +110,10 @@ test('weekly status uses the original ledger outcomes and ignores free text that
  assert.equal(linkRows([check("mail-0102/bounce-8 · 邮箱无效")],next).length,0);
  assert.equal(linkRows([check("cleared","cleared")],next)[0].status,"未到期");
 });
+
+test("a Japanese backlink keeps its country, language label and existing follow-up date",()=>{
+ const jp={...link,market:"JP",targetUrl:"https://flatkey.ai/ja/blog/gemini-api-pricing",keyword:"gemini api モデル 一覧 料金"};
+ const [r]=linkRows([jp],next);
+ assert.equal(r.country,"JP");assert.equal(r.locale,"JA");assert.equal(r.keyword,jp.keyword);
+ assert.equal(r.action,"回访验收");assert.equal(r.date,jp.nextDate);
+});

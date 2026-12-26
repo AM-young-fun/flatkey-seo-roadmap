@@ -47,7 +47,7 @@ function plansForWeek(plans: WorkflowPlan[], evidence: WeeklyGrowthEvidence) {
  * quarter. This runs inside the task CAS transaction; later gates can abort
  * the entire write, including the keyword and its site membership. */
 export async function confirmWeeklyGrowthBlogKeyword(db: Prisma.TransactionClient, task: WorkflowTask, now: Date) {
-  if (!planningKeyword({ language: task.language, keyword: task.keyword ?? undefined })) throw new WorkflowError("keyword_language_scope", seoKeywordLanguageMessage, 422);
+  if (!planningKeyword(task)) throw new WorkflowError("keyword_language_scope", seoKeywordLanguageMessage, 422);
   const word = task.keyword;
   if (!word || !task.topicId) throw new WorkflowError("weekly_growth_blog_identity", "新增加推须有原词和既有话题", 422);
   const state = await readGrowthStrategy(db), direction = state.directions.find(row => row.id === task.directionId);
@@ -60,7 +60,7 @@ export async function confirmWeeklyGrowthBlogKeyword(db: Prisma.TransactionClien
 
 export async function confirmIndependentBlogKeyword(db: Prisma.TransactionClient, task: WorkflowTask, reviewStatus: string, auditReason: string) {
   const { keyword: word, topicId } = task;
-  if (!word || !topicId || !planningKeyword({ language: task.language, keyword: word })) {
+  if (!word || !topicId || !planningKeyword({...task, keyword: word})) {
     throw new WorkflowError("growth_blog_identity", "加推博客须保留原市场关键词和既有话题", 422);
   }
   await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`seo-import:${task.siteDomain}`}))`;

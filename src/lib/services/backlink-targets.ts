@@ -9,7 +9,7 @@ import { GROWTH_MARKET_LANGUAGES } from "@/lib/seo-growth-markets";
 import { nextSerpPeriodKey, periodDue, serpPeriod, type SerpPeriod } from "@/lib/serp-periods";
 import { backlinkSerpEvidence, type BacklinkRankEvidence } from "./growth-workspace";
 
-const language = { US: "en", ES: "es", BR: "pt-BR" } as const;
+const language = { US: "en", ES: "es", BR: "pt-BR", JP: "ja" } as const;
 const wordKey = (market: string, keyword: string) => market + ":" + growthWordKey(keyword);
 const pageKey = (word: string, path: string) => JSON.stringify([word, path]);
 
@@ -43,7 +43,7 @@ function coreTargets(spanishBacklinkCore: BacklinkTarget[]) {
     if (!pages.has(key)) pages.set(key, { ...target });
   };
   const addOverview = (market: string, locale: string, keyword: string, path: string) => {
-    if ((market !== "US" && market !== "ES" && market !== "BR") || locale !== GROWTH_MARKET_LANGUAGES[market]
+    if ((market !== "US" && market !== "ES" && market !== "BR" && market !== "JP") || locale !== GROWTH_MARKET_LANGUAGES[market]
       || !path.startsWith("/") || path.startsWith("//")) return;
     add({ keyword, market, language: language[market], url: "https://flatkey.ai" + path, core: true, token: tokenTopic(keyword, path) });
   };

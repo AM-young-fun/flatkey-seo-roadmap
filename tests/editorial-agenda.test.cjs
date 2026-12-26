@@ -21,7 +21,7 @@ const prepare=(list,input,clock=now)=>prepareAgenda(input,list,graph,clock);
 test("rebuilds working days including holiday and partial weeks without changing originals",()=>{
  assert.equal(editorialSlots(start).length,60);
  assert.equal(editorialSlots("2026-12-25").length,75);
- assert.equal(editorialSlots("2027-01-01").length,60);
+ assert.equal(editorialSlots("2027-01-01").length,64);
  assert.equal(editorialSlots("2027-02-05").length,0);
  const list=editorialSlots(start).map(({date,lane,index,country},i)=>({...order,title:"question "+i,id:"ed-"+i,date,lane,index,country,
   model:"model",...(lane==="refresh"?{keyword:"raw "+i,pageUrl:"https://flatkey.ai"+({US:"",ES:"/es",BR:"/pt"})[country]+"/blog/old-"+i}:{})}));
@@ -82,6 +82,19 @@ test("scheduled original must match its stored country, verbatim query, URL and 
    assert.throws(()=>prepare([],{...req,orders:[{...order,...patch}]}));
  assert.throws(()=>prepare([],{...req,orders:[order,order]}));
  assert.throws(()=>prepare([],{...req,orders,planVersion:54}),{code:"agenda_conflict"});
+});
+test("Japanese claims require a Japanese query and a real slot in the current template",()=>{
+ const start="2027-01-01",date="2027-01-04",clock=new Date(date+"T10:16:00+08:00");
+ const jp={...order,date,country:"JP",keyword:"API 料金",pageUrl:"https://flatkey.ai/ja/blog/api-price"};
+ const current={...graph,plans:[{...plan,weekStart:date,taskIds:[],targets:{cadence:"growth",executionRange:{start,end:"2027-01-07"}}}],tasks:[]};
+ const save=row=>prepareAgenda({...req,start,orders:[row]},[],current,clock);
+ const claim={action:"claim",start,id:jp.id,version:1,requestId:"jp-first",runId:"jp-author",queryLanguage:"ja",keyword:jp.keyword,pageUrl:jp.pageUrl,
+   evidenceHash:"b".repeat(64),sourceHash:jp.sourceHash,checkedAt:clock.toISOString(),localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true};
+ const saved=save(jp);
+ assert.equal(prepareAgenda(claim,[saved],current,clock).orders[0].state,"drafting");
+ assert.throws(()=>save({...jp,queryLanguage:"ja-JP"}),{code:"invalid_editorial_assignment"});
+ assert.throws(()=>prepareAgenda({...claim,queryLanguage:"ja-JP"},[saved],current,clock),{code:"invalid_editorial_assignment"});
+ assert.throws(()=>prepareAgenda(claim,[{...saved,orders:[{...jp,index:2}]}],current,clock),{code:"invalid_editorial_assignment"});
 });
 test("claim fencing, evidence, independent review and permanent publication hold",()=>{
  const saved=prepare([],{...req,orders});

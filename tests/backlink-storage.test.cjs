@@ -359,6 +359,8 @@ test("collection accepts only proposals and due visits, hides internal data, req
   const scope=await (await collection.GET(new Request(scopeUrl,{headers}))).json();
   assert.ok(scope.targets.some(t=>t.keyword===target.keyword && t.market==="ES"));
   assert.ok(scope.targets.some(t=>t.market==="BR" && t.language==="pt-BR" && t.paidPriority===null));
+  assert.ok(scope.targets.some(t=>t.market==="JP" && t.language==="ja" && t.paidPriority===null &&
+    t.url==="https://flatkey.ai/ja/blog/gemini-api-pricing" && t.keyword==="gemini api モデル 一覧 料金"));
   assert.ok(!scope.targets.some(t=>t.keyword==="uncensored llm api"&&t.url.includes("/models/")));
   assert.ok(scope.targets.every(t=>!t.sample && !t.basis && !t.evidenceId));
   assert.doesNotMatch(JSON.stringify(scope),/private|example.org/);
@@ -677,4 +679,15 @@ test("only the collector can fill a missing ten, compare the exact page and send
   assert.equal(Object.values(compact.book.comparisons)[0].sources.length,97);
   const compactPage=compact.scope.targets.find(t=>t.keyword===item.keyword&&t.market==="US").serp.pages[0];
   assert.equal(compactPage.comparison,undefined);
+});
+
+test("a verified Japanese target is available for inspection but cannot reserve a dispatch",t=>{
+  const {get,record,reserve,book}=flowFixture(t);
+  const item=book().items[0],url="https://flatkey.ai/ja/blog/gemini-api-pricing";
+  const landing={...fresh(),inSitemap:true};
+  Object.assign(item,{market:"JP",targetUrl:url,keyword:"gemini api モデル 一覧 料金"});
+  book().landingChecks[url]=landing;
+  assert.equal(get().checked,true);
+  assert.equal(get().candidate,null);
+  assert.throws(()=>record(reserve,{targets:[{market:"JP",language:"ja",url,keyword:item.keyword,core:true,token:true,landing}]}));
 });

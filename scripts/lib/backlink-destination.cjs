@@ -1,13 +1,13 @@
 "use strict";
 // A technical pass is evidence for this exact public page, never permission to send.
-const marketLanguage = new Map([["US","en"],["ES","es"],["BR","pt"]]);
+const marketLanguage = new Map([["US","en"],["ES","es"],["BR","pt"],["JP","ja"]]);
 function publicTarget(url, market) {
   let u;
   try { u = new URL(url); } catch {return false;}
   if (!marketLanguage.has(market) || u.origin!=="https://flatkey.ai" || url!==u.origin+u.pathname ||
       u.pathname.includes("//") || /%(?:2f|5c|2e|00|0[ad])/i.test(u.pathname) ||
       /^\/(?:[a-z]{2}\/)?(?:_next|api|admin|auth|login|dashboard)(?:\/|$)/i.test(u.pathname) ||
-      /^\/(?:(?:es|pt)\/)?(?:blog|models|tools)?\/?$/.test(u.pathname) || /^\/[a-z]{2}\/?$/.test(u.pathname))return false;
+      /^\/(?:(?:es|pt|ja)\/)?(?:blog|models|tools)?\/?$/.test(u.pathname) || /^\/[a-z]{2}\/?$/.test(u.pathname))return false;
   return market!=="US"?u.pathname.startsWith("/"+marketLanguage.get(market)+"/"):!/^\/[a-z]{2}(?:[-_][a-z]{2})?\//i.test(u.pathname);
 }
 function attr(tag,name) {
@@ -27,8 +27,8 @@ function inspectDestination({url,market,status,finalUrl,html,robots="",refresh="
   if(denied(robots)||meta.some(m=>/^(?:robots|googlebot)$/i.test(attr(m,"name"))&&denied(attr(m,"content"))))return "noindex";
   const canonical=(source.match(/<link\b[^>]*>/gi)||[]).filter(t=>attr(t,"rel").toLowerCase().split(/\s+/).includes("canonical"));
   if(canonical.length!==1 || attr(canonical[0],"href")!==url)return "canonical";
-  const lang=attr(source.match(/<html\b[^>]*>/i)?.[0]||"","lang").toLowerCase().split("-")[0];
-  if(lang!==marketLanguage.get(market))return "language";
+  const lang=attr(source.match(/<html\b[^>]*>/i)?.[0]||"","lang").toLowerCase();
+  if(market==="JP"?!["ja","ja-jp"].includes(lang):lang.split("-")[0]!==marketLanguage.get(market))return "language";
   const heading=source.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1].replace(/<[^>]*>/g,"").trim();
   if(!heading || /^(?:404\b|page not found|not found|página no encontrada)/i.test(heading))return "missing_page";
   return "";
@@ -71,7 +71,7 @@ async function preflight(scope,item,request=fetch,now=Date.now()) {
   const targets=scope?.targets?.filter(t=>t.market===market&&t.keyword===keyword&&t.url===targetUrl);
   if(!scope?.period||targets?.length!==1)return reject("unmatched_target");
   const [t]=targets;
-  if(t.retained||t.preparationOnly||t.language!==({US:"en",ES:"es",BR:"pt-BR"})[market])return reject("preparation_only");
+  if(t.retained||t.preparationOnly||t.language!==({US:"en",ES:"es",BR:"pt-BR",JP:"ja"})[market])return reject("preparation_only");
   const age=now-Date.parse(t.auditAt);
   if(t.landingIssue!==""||!Number.isFinite(age)||age<0||age>86400000)return reject("audit_required");
   const live=await checkDestination(targetUrl,market,request);

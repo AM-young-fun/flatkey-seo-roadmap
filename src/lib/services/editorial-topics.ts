@@ -1,4 +1,5 @@
 import "server-only";
+import {hasBlogYear} from "../../../scripts/lib/flatkey-blog-url.cjs";
 import type { Prisma } from "@prisma/client";
 import type { WorkflowPlan, WorkflowTask } from "../seo-workflow";
 import { associationHash, canonicalAssociationState, prepareTopicAssociation, topicAssociationIdentitySchema,
@@ -7,7 +8,7 @@ import { auditReceipt } from "./site-topic-association";
 import { type Agenda, localeFor, category } from "../../../scripts/lib/flatkey-weekly.cjs";
 
 const siteDomain="flatkey.ai";
-const locale={US:"en-US",BR:"pt-BR",ES:"es-ES"};
+const locale={US:"en-US",BR:"pt-BR",ES:"es-ES",JP:"ja-JP"};
 const bj=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"});
 const single=<T>(rows:T[])=>rows.length===1?rows[0]:undefined;
 const idOk=(n:number)=>Number.isSafeInteger(n)&&n>0;
@@ -29,8 +30,8 @@ export function candidates(agendas:Agenda[],plans:WorkflowPlan[],tasks:WorkflowT
         bj.format(new Date(task.dueAt))!==o.date||o.date<a.start||Date.parse(o.date)>Date.parse(a.start)+6*86400000||
         task.keyword!==o.keyword||task.wordLanguage!==o.queryLanguage||task.pageUrl!==o.pageUrl||
         !task.keywordId||!task.topicId||task.capacityClass&&task.capacityClass!=="routine")return [];
-      const prefix="https://flatkey.ai"+({US:"",ES:"/es",BR:"/pt"}[o.country])+"/blog/";
-      if(!o.pageUrl.startsWith(prefix)||!/^[a-z0-9][a-z0-9-]*$/.test(o.pageUrl.slice(prefix.length)))return [];
+      const prefix="https://flatkey.ai"+({US:"",ES:"/es",BR:"/pt",JP:"/ja"}[o.country])+"/blog/";
+      if(hasBlogYear(o.pageUrl)||o.queryLanguage.split("-")[0]!==locale[o.country].slice(0,2)||!o.pageUrl.startsWith(prefix)||!/^[a-z0-9][a-z0-9-]*$/.test(o.pageUrl.slice(prefix.length)))return [];
       const identity=topicAssociationIdentitySchema.safeParse({siteDomain,keyword:o.keyword,keywordId:task.keywordId,topicId:task.topicId});
       if(!identity.success)return [];
       return [{start:a.start,agendaVersion:a.version,planId:p.id,planVersion:p.version,taskId,taskVersion:task.version,

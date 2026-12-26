@@ -20,8 +20,11 @@ const driverKey = (driver: DriverIdentity) => JSON.stringify([
 type ArticleAnchor = Pick<WorkflowTask, "siteDomain" | "topicId" | "pageUrl">;
 export function flatkeyBlogSourceUrl(value: string) {
   const url = growthWebsitePageUrl(value, "flatkey.ai");
-  return url && automaticPageRoute(url, "flatkey.ai") === "blog"
-    ? "https://flatkey.ai/blog/" + new URL(url).pathname.split("/").at(-1) : null;
+  if (!url || automaticPageRoute(url, "flatkey.ai") !== "blog") return null;
+  const path = new URL(url).pathname;
+  const match = path.match(/^\/(en|es|pt|ja)\/blog\/(.+)$/);
+  return match ? "https://flatkey.ai/"+match[1]+"/blog/"+match[2] :
+    "https://flatkey.ai/blog/" + path.split("/").at(-1);
 }
 
 function archivedArticleGrowth(driver: GrowthDriver, task: WorkflowTask, anchors: readonly ArticleAnchor[], report: WeeklyGrowthReport, week: ReturnType<typeof weeklyReportRange>) {
