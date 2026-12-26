@@ -19,3 +19,31 @@ test('a native history audit failure leaves the original partial payload and tim
  const {fixture}=require('./helpers/native-page-history-fixture.cjs'),f=fixture();state={row:{...f.saved},events:[]};const original=structuredClone(state);
  failAudit=true;await assert.rejects(correctAnalytics(f.command),/audit_failed/);failAudit=false;assert.deepEqual(state,original);
 });
+test('native daily-control reconciliation stores original source/time and the complete independent control proof atomically',async()=>{
+ const {fixture}=require('./helpers/native-daily-control-fixture.cjs'),f=fixture();state={row:{...f.saved},events:[]};
+ const result=await correctAnalytics(f.command),audit=result.audit.payload;
+ assert.deepEqual(audit.before.payload,f.before);assert.deepEqual(audit.nativeDailyControl,f.control);
+ assert.deepEqual(audit.after.payload.rows,f.before.rows);assert.equal(audit.after.observedAt,f.before.observedAt);
+ assert.equal(audit.rowObservation.source,f.before.source);assert.equal(audit.rowObservation.observedAt,f.before.observedAt);
+ assert.equal(audit.reconciliation.status,'native-control-reconciled');assert.equal(state.row.complete,true);
+ assert.equal((await correctAnalytics(f.command)).replay,true);assert.equal(state.events.length,1);
+});
+test('daily-control proof cannot survive an audit failure as an unaudited complete projection',async()=>{
+ const {fixture}=require('./helpers/native-daily-control-fixture.cjs'),f=fixture();state={row:{...f.saved},events:[]};const old=structuredClone(state);
+ failAudit=true;await assert.rejects(correctAnalytics(f.command),/audit_failed/);failAudit=false;assert.deepEqual(state,old);
+});
+test('native zero-page creation retains its full date-control proof and never overwrites an existing day',async()=>{
+ const {fixture}=require('./helpers/native-daily-control-fixture.cjs'),f=fixture();f.control.daily[0].impressions=0;f.control.totals.impressions=8;
+ const command={action:'create_native_zero_page_day',requestId:'analytics-correction:transaction-native-zero-day',reason:f.command.reason,evidenceHash:f.command.evidenceHash,
+  kind:f.command.kind,date:f.command.date,control:f.control,expectedMissing:true};state={row:null,events:[]};
+ const result=await correctAnalytics(command);assert.equal(result.audit.payload.before,null);assert.deepEqual(result.audit.payload.nativeDailyControl,f.control);
+ assert.deepEqual(state.row.payload.rows,[]);assert.equal(result.audit.payload.rowObservation.freshness,'native-zero-date-control');
+ assert.equal((await correctAnalytics(command)).replay,true);assert.equal(state.events.length,1);
+ await assert.rejects(correctAnalytics({...command,requestId:command.requestId+'-different'}),/archive_already_exists/);
+});
+test('native zero-page audit failure rolls back the newly inserted day',async()=>{
+ const {fixture}=require('./helpers/native-daily-control-fixture.cjs'),f=fixture();f.control.daily[0].impressions=0;f.control.totals.impressions=8;
+ const command={action:'create_native_zero_page_day',requestId:'analytics-correction:transaction-native-zero-rollback',reason:f.command.reason,evidenceHash:f.command.evidenceHash,
+  kind:f.command.kind,date:f.command.date,control:f.control,expectedMissing:true};state={row:null,events:[]};failAudit=true;
+ await assert.rejects(correctAnalytics(command),/audit_failed/);failAudit=false;assert.equal(state.row,null);assert.equal(state.events.length,0);
+});

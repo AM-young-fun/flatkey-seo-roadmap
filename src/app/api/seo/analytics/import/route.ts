@@ -76,6 +76,7 @@ export async function POST(request: Request) {
           AND EXCLUDED."payload"->>'registrationEvidence' IS DISTINCT FROM 'single_day_scalar')
         AND ("SeoAnalyticsDay"."payload"->>'registrationEvidence' IS NULL
           OR EXCLUDED."payload"->>'registrationEvidence' IS NOT NULL)
+        AND "SeoAnalyticsDay"."payload"->'nativeControlVerification' IS NULL
         AND ((EXCLUDED."payload"->>'hostScope' = 'production-hosts-v1'
           AND "SeoAnalyticsDay"."payload"->>'hostScope' IS DISTINCT FROM 'production-hosts-v1'
           AND EXCLUDED."observedAt" > "SeoAnalyticsDay"."observedAt")
@@ -100,7 +101,7 @@ export async function POST(request: Request) {
     return Response.json({ stored: Boolean(stored), date: row.date, kind: row.kind }, { headers });
   } catch (error) {
     if (error instanceof AnalyticsCorrectionConflict || error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return Response.json({ message: error instanceof AnalyticsCorrectionConflict ? error.message : "correction_conflict" }, { status: 409, headers });
-    const bad = error instanceof SyntaxError || error instanceof Error && (error.name === "ZodError" || (error.message === "日期无效" || error.message === "browser_page_completeness_unverified"));
+    const bad = error instanceof SyntaxError || error instanceof Error && (error.name === "ZodError" || ["日期无效", "browser_page_completeness_unverified", "native_control_requires_correction", "invalid_native_daily_control"].includes(error.message));
     return Response.json({ message: bad ? "报表日期或字段无效" : "归档失败" }, { status: bad ? 400 : 503, headers });
   }
 }
