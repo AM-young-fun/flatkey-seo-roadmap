@@ -2,6 +2,7 @@ import { GA4_HOST_SCOPE, GA4_HOST_UNVERIFIED, isFlatkeyEntryHost } from "./ga4-h
 import { z } from "zod";
 import { shiftDay, validRange, type DateRange } from "./seo-date-range";
 import { GROWTH_COUNTRIES, type GrowthAnalysisCountry } from "./seo-growth-markets";
+import { nativePageProofSchema, nativePageProofMatches } from "./gsc-native-page-proof";
 import { CLUSTER_SITES, clusterDomainForProperty, type ClusterDomain } from "./seo-cluster-sites";
 
 const count = z.number().int().nonnegative().safe();
@@ -39,7 +40,7 @@ export const analyticsObservationSchema = z.discriminatedUnion("kind", [
   z.object({ ...ga4, property: ga4Property, kind: z.literal("ga4-pages"), unassignedSessions: count.optional(), sessionsComplete: z.boolean().optional(), hostnameDimension: z.literal("hostName").optional(),
     registrationMissingReason: z.string().max(300).optional(),
     rows: z.array(z.object({ ...sessions, hostname: hostname.nullable().optional(), path: z.string().startsWith("/").max(2048) }).strict()).max(50000) }).strict(),
-  z.object({ ...base, kind: z.literal("gsc-pages"), pageControl: z.strictObject({ clicks: count, impressions: count, aggregation: z.literal("byPage") }).optional(), property: anyGscProperty, rows: z.array(z.object({ ...gscMetrics, url: gscPage }).strict()).max(50000) }).strict(),
+  z.object({ ...base, kind: z.literal("gsc-pages"), pageControl: z.strictObject({ clicks: count, impressions: count, aggregation: z.literal("byPage") }).optional(), nativePageProof: nativePageProofSchema.optional(), property: anyGscProperty, rows: z.array(z.object({ ...gscMetrics, url: gscPage }).strict()).max(50000) }).strict(),
   z.object({ ...base, kind: z.literal("gsc-page-queries"), property: anyGscProperty,
     // Search Console can return queries longer than a URL. The import endpoint
     // bounds the entire request; preserve the source text without truncating it.
@@ -54,10 +55,12 @@ export const analyticsObservationSchema = z.discriminatedUnion("kind", [
   if (record.kind === "gsc-pages" && record.pageControl) {
     const sums = record.rows.reduce((a,r) => [a[0]+r.clicks,a[1]+r.impressions], [0,0]);
     const {clicks,impressions}=record.pageControl;
-    if (record.source !== "google-api" || sums[0]>clicks || sums[1]>impressions ||
+    if ((record.source !== "google-api" && !nativePageProofMatches(record)) || sums[0]>clicks || sums[1]>impressions ||
         record.complete !== (sums[0]===clicks && sums[1]===impressions))
       ctx.addIssue({code:"custom",message:"invalid_page_control"});
   }
+  if (record.kind === "gsc-pages" && record.nativePageProof && !nativePageProofMatches(record))
+    ctx.addIssue({code:"custom",message:"invalid_native_page_proof"});
   if (record.kind === "ga4-site" && (record.complete !== (record.sessions !== null && record.registrations !== null) || record.sessions === null && record.registrations === null)) {
     ctx.addIssue({ code: "custom", message: "站点日数据的完成标记与指标不一致" });
   }
