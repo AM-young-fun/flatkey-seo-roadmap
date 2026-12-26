@@ -55,7 +55,13 @@ export function prepareAnalyticsCorrection(input: unknown, saved: { payload: unk
   if (!saved || saved.observedAt.toISOString() !== new Date(command.expectedObservedAt).toISOString() || analyticsHash(saved.payload) !== command.expectedPayloadHash)
     throw new AnalyticsCorrectionConflict("archive_changed");
   if (command.action === "reconcile_native_page_control") {
-    const before = analyticsObservationSchema.parse(saved.payload);
+    const raw = saved.payload as Record<string, unknown>;
+    if (raw.nativePageProof || raw.nativeControlVerification) throw new AnalyticsCorrectionConflict("native_control_protected_history");
+    if (raw.pageControl !== undefined) z.strictObject({ clicks: z.number().int().nonnegative().safe(),
+      impressions: z.number().int().nonnegative().safe(), aggregation: z.literal("byPage") }).parse(raw.pageControl);
+    // Validate the historical row content independently from its explicitly
+    // unverified control/quality combination. The full original stays in audit.
+    const before = analyticsObservationSchema.parse({ ...raw, pageControl: undefined });
     if (saved.complete || before.complete || before.kind !== "gsc-pages" || before.date !== command.date
         || analyticsStorageKind(before.kind, before.country, clusterDomainForProperty(before.property)) !== command.kind
         || command.control.manifestHash !== command.evidenceHash

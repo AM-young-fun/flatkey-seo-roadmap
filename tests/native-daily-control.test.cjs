@@ -16,6 +16,13 @@ test('browser-origin historical rows retain their original provenance instead of
  const f=fixture();f.before.source='browser-export';delete f.before.pageControl;f.command.expectedPayloadHash=analyticsHash(f.before);
  const result=prepareAnalyticsCorrection(f.command,f.saved);assert.equal(result.payload.source,'browser-export');assert.equal(result.payload.observedAt,f.before.observedAt);
 });
+test('a legacy partial quality flag can be verified without normalizing or rewriting its original control record',()=>{
+ const f=fixture();f.before.pageControl.impressions=4;f.command.expectedPayloadHash=analyticsHash(f.before);const original=structuredClone(f.before);
+ const result=prepareAnalyticsCorrection(f.command,f.saved);assert.equal(result.complete,true);assert.deepEqual(f.before,original);
+ assert.equal(result.payload.nativeControlVerification.originalPayloadHash,analyticsHash(original));
+ const protectedHistory=fixture();protectedHistory.before.nativePageProof={};protectedHistory.command.expectedPayloadHash=analyticsHash(protectedHistory.before);
+ assert.throws(()=>prepareAnalyticsCorrection(protectedHistory.command,protectedHistory.saved),/native_control_protected_history/);
+});
 test('gaps, reordered days, changed scope, provisional data and unsafe source filters cannot certify coverage',()=>{
  for(const change of [f=>f.control.daily.pop(),f=>f.control.daily.reverse(),f=>f.control.country='BR',f=>f.control.property='sc-domain:flatkey.ai',
   f=>f.control.finalThrough='2026-11-27',f=>f.control.totals.impressions++,f=>f.control.sourceUrl+='&query=hidden',f=>f.control.sourceUrl+='&country=usa',
