@@ -49,9 +49,13 @@ export function parsePlatformPanel(value: unknown, kind: PlatformKind, asOf = Da
           const n=report[key];return typeof n==="number" && Number.isSafeInteger(n) && n>0;
         })) return null;
   }
-  if (kind==="knowledge" && panel.clusterColdStart!==undefined &&
-      (!["complete","partial"].includes(panel.status) ||
-       !verifiedColdStart(panel.clusterColdStart,panel.sourceDay,asOf))) return null;
+  if (kind==="knowledge" && panel.clusterColdStart!==undefined) {
+    const report=panel.clusterColdStart as {day?:unknown};
+    const retained=panel.status==="partial" && typeof report?.day==="string" && typeof panel.sourceDay==="string" &&
+      validRange({start:report.day,end:panel.sourceDay});
+    if (!["complete","partial"].includes(panel.status) ||
+        !verifiedColdStart(report,retained?report.day:panel.sourceDay,asOf)) return null;
+  }
   if (kind === "knowledge" && panel.browserGa4 !== undefined &&
       (!validRegistrations(panel.browserGa4, asOf) || typeof panel.cutoff !== "string" ||
        !validRange({start:panel.browserGa4.end, end:panel.cutoff}))) return null;
@@ -71,7 +75,11 @@ export function parsePlatformPanel(value: unknown, kind: PlatformKind, asOf = Da
   }
   if (kind==="knowledge" && panel.ctr!==undefined) {
     const result=ctrSchema.safeParse(panel.ctr);
-    if (!result.success || result.data.day!==panel.sourceDay || result.data.end!==panel.cutoff ||
+    // Partial panels retain independently dated observations. A newer module
+    // must not require relabeling, deleting or recollecting an older module.
+    const retained=(value:string,bound:unknown)=>typeof bound==="string" &&
+      (value===bound || panel.status==="partial" && validRange({start:value,end:bound}));
+    if (!result.success || !retained(result.data.day,panel.sourceDay) || !retained(result.data.end,panel.cutoff) ||
         typeof panel.final!=="string" || result.data.end>panel.final) return null;
     if(result.data.reviews && (typeof panel.checkedAt!=="string" || !Number.isFinite(Date.parse(panel.checkedAt)) ||
         result.data.reviews.some(r=>Date.parse(r.checkedAt)>Math.min(Date.parse(String(panel.checkedAt)),asOf)+60000))) return null;
@@ -80,7 +88,9 @@ export function parsePlatformPanel(value: unknown, kind: PlatformKind, asOf = Da
   if (kind==="knowledge" && panel.siteSpeed!==undefined && !verifiedSiteSpeed(panel.siteSpeed,panel.sourceDay,asOf))return null;
   if (kind==="knowledge" && panel.performance!==undefined) {
     const result=performanceSchema.safeParse(panel.performance);
-    if (!result.success || result.data.day!==panel.sourceDay || Date.parse(result.data.checkedAt)>asOf+60000) return null;
+    if (!result.success || typeof panel.sourceDay!=="string" ||
+        !(result.data.day===panel.sourceDay || panel.status==="partial" && validRange({start:result.data.day,end:panel.sourceDay})) ||
+        Date.parse(result.data.checkedAt)>asOf+60000) return null;
   }
   const issues = panel.issues;
   if (issues !== undefined && (!Array.isArray(issues) || issues.some(item => typeof item !== "string"))) return null;
