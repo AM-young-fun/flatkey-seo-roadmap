@@ -3,13 +3,21 @@ import { z } from "zod";
 import { analyticsObservationSchema, analyticsStorageKind, type AnalyticsObservation } from "./seo-analytics";
 import { clusterDomainForProperty } from "./seo-cluster-sites";
 import { nativePageProofMatches, nativePageRowsValues } from "./gsc-native-page-proof";
+import { nativeDailyControlSchema, nativeControlDay } from "./gsc-native-daily-control";
 export function analyticsHash(value: unknown): string {
   const canonical = (v: unknown): unknown => Array.isArray(v) ? v.map(canonical) : v && typeof v === "object"
     ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, canonical(x)])) : v;
   return createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex");
 }
 const common = { requestId: z.string().regex(/^analytics-correction:[a-zA-Z0-9:_-]{8,160}$/), reason: z.string().min(10).max(1000), evidenceHash: z.string().regex(/^[a-f0-9]{64}$/) };
+const nativeControlKey = z.string().regex(/^gsc-pages(?::(?:US|JP|ES|BR))?(?::(?:rackrate\.org|modelfit\.cc|mochichatbot\.com|jev-llm\.com|rougecue\.org))?$/);
 export const analyticsCorrectionSchema = z.discriminatedUnion("action", [
+  z.strictObject({ ...common, action: z.literal("create_native_zero_page_day"), kind: nativeControlKey,
+    date: z.iso.date(), control: nativeDailyControlSchema, expectedMissing: z.literal(true) }),
+  z.strictObject({ ...common, action: z.literal("reconcile_native_page_control"),
+    kind: nativeControlKey,
+    date: z.iso.date(), control: nativeDailyControlSchema,
+    expectedObservedAt: z.iso.datetime(), expectedPayloadHash: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.strictObject({ ...common, action: z.literal("reobserve_native_pages"), observation: analyticsObservationSchema,
     expectedObservedAt: z.iso.datetime(), expectedPayloadHash: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.strictObject({ ...common, action: z.literal("complete_observation"), observation: analyticsObservationSchema,
@@ -20,6 +28,8 @@ export const analyticsCorrectionSchema = z.discriminatedUnion("action", [
 export class AnalyticsCorrectionConflict extends Error {}
 export function prepareAnalyticsCorrection(input: unknown, saved: { payload: unknown; observedAt: Date; complete: boolean } | null) {
   const command = analyticsCorrectionSchema.parse(input);
+  if ("observation" in command && command.observation.kind === "gsc-pages" && command.observation.nativeControlVerification)
+    throw new AnalyticsCorrectionConflict("native_control_requires_correction");
   if (command.action === "create_missing_ga4") {
     const row = command.observation;
     if (row.kind !== "ga4-site" || !["558899190", "558978062", "555043733", "561876347"].includes(row.property) || row.source !== "google-api"
@@ -27,8 +37,43 @@ export function prepareAnalyticsCorrection(input: unknown, saved: { payload: unk
     if (saved) throw new AnalyticsCorrectionConflict("archive_already_exists");
     return { kind: analyticsStorageKind(row.kind, row.country, clusterDomainForProperty(row.property)), date: row.date, payload: row, observedAt: new Date(row.observedAt), complete: false };
   }
+  if (command.action === "create_native_zero_page_day") {
+    if (saved) throw new AnalyticsCorrectionConflict("archive_already_exists");
+    const control = nativeControlDay(command.control, { property: command.control.property, country: command.control.country, date: command.date });
+    if (control.clicks || control.impressions || command.evidenceHash !== command.control.manifestHash)
+      throw new AnalyticsCorrectionConflict("native_zero_control_required");
+    const row = analyticsObservationSchema.parse({ kind: "gsc-pages", property: command.control.property,
+      ...(command.control.country ? { country: command.control.country } : {}), date: command.date,
+      source: "browser-export", observedAt: command.control.exportedAt, complete: true, rows: [],
+      pageControl: { clicks: 0, impressions: 0, aggregation: "byPage" },
+      nativeControlVerification: { requestId: command.requestId, proofHash: analyticsHash(command.control),
+        originalPayloadHash: analyticsHash(null), verifiedAt: command.control.verifiedAt } });
+    const kind = analyticsStorageKind(row.kind, row.country, clusterDomainForProperty(row.property));
+    if (kind !== command.kind) throw new AnalyticsCorrectionConflict("native_control_scope_conflict");
+    return { kind, date: command.date, payload: row, observedAt: new Date(row.observedAt), complete: true };
+  }
   if (!saved || saved.observedAt.toISOString() !== new Date(command.expectedObservedAt).toISOString() || analyticsHash(saved.payload) !== command.expectedPayloadHash)
     throw new AnalyticsCorrectionConflict("archive_changed");
+  if (command.action === "reconcile_native_page_control") {
+    const before = analyticsObservationSchema.parse(saved.payload);
+    if (saved.complete || before.complete || before.kind !== "gsc-pages" || before.date !== command.date
+        || analyticsStorageKind(before.kind, before.country, clusterDomainForProperty(before.property)) !== command.kind
+        || command.control.manifestHash !== command.evidenceHash
+        || Date.parse(command.control.verifiedAt) <= Date.parse(before.observedAt))
+      throw new AnalyticsCorrectionConflict("native_control_scope_conflict");
+    if (before.rows.length >= 1000) throw new AnalyticsCorrectionConflict("native_control_row_limit");
+    const control = nativeControlDay(command.control, before);
+    const sums = before.rows.reduce((v, row) => [v[0] + row.clicks, v[1] + row.impressions], [0, 0]);
+    if (sums[0] !== control.clicks || sums[1] !== control.impressions)
+      throw new AnalyticsCorrectionConflict("native_control_rows_incomplete");
+    const after = analyticsObservationSchema.parse({ ...before, complete: true,
+      pageControl: { clicks: control.clicks, impressions: control.impressions, aggregation: "byPage" },
+      nativeControlVerification: { requestId: command.requestId, proofHash: analyticsHash(command.control),
+        originalPayloadHash: command.expectedPayloadHash, verifiedAt: command.control.verifiedAt } });
+    // Source, row values and row observation time remain the original values.
+    // The later native control and its verification time live in the audit.
+    return { kind: command.kind, date: command.date, payload: after, observedAt: saved.observedAt, complete: true };
+  }
   if (command.action === "reobserve_native_pages") {
     const before = analyticsObservationSchema.parse(saved.payload), after = command.observation;
     const conflict = () => new AnalyticsCorrectionConflict("native_reobservation_conflict");
@@ -77,6 +122,7 @@ export function prepareAnalyticsCorrection(input: unknown, saved: { payload: unk
 }
 
 export function assertAnalyticsImportQuality(row: AnalyticsObservation) {
+  if (row.kind === "gsc-pages" && row.nativeControlVerification) throw new Error("native_control_requires_correction");
   if (row.kind === "gsc-pages" && row.source === "browser-export" && row.complete && !nativePageProofMatches(row,
     rows => createHash("sha256").update(nativePageRowsValues(rows)).digest("hex"))) throw new Error("browser_page_completeness_unverified");
 }
