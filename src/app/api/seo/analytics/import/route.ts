@@ -8,6 +8,7 @@ import { propertyToday } from "@/lib/seo-date-range";
 import { CLUSTER_SITES, clusterDomainForProperty, siteReportToday } from "@/lib/seo-cluster-sites";
 import { GROWTH_COUNTRIES } from "@/lib/seo-growth-markets";
 import { readExactAnalytics, readExactAudit } from "@/lib/services/analytics-json-storage";
+import { restoreNativeJsonPrecision } from "@/lib/services/native-json-repair";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
@@ -32,6 +33,8 @@ export async function POST(request: Request) {
       chunks.push(Buffer.from(value));
     }
     const input: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (input && typeof input === "object" && "action" in input && input.action === "restore_native_json_precision")
+      return Response.json(await restoreNativeJsonPrecision(input), { headers });
     if (input && typeof input === "object" && "action" in input) return Response.json(await correctAnalytics(input), { headers });
     if (input && typeof input === "object" && "kind" in input && input.kind === "flatkey-keywords-v1") {
       const {importKeywordDay} = await import("@/lib/services/keyword-day-import");
@@ -115,7 +118,7 @@ export async function GET(request: Request) {
   if (params.get("requestId")) {
     const audit = params.get("projection") === "exact-json" ? await readExactAudit(prisma, params.get("requestId")!)
       : await prisma.seoWorkflowEvent.findUnique({ where: { requestId: params.get("requestId")! } });
-    return Response.json({ audit: audit?.kind === "analytics-correction" ? audit : null }, { headers });
+    return Response.json({ audit: audit && ["analytics-correction", "analytics-json-precision-repair"].includes(audit.kind) ? audit : null }, { headers });
   }
   const start = params.get("start") ?? "";
   const end = params.get("end") ?? "";
