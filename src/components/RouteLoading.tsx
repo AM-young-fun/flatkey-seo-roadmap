@@ -6,6 +6,7 @@ import { WorkspacePending } from "./WorkspaceFrame";
 import styles from "./SeoWorkspace.module.css";
 
 const routes = {
+  retrospectives: ["retrospectives", "复盘报告"],
   deliveries: ["deliveries", "发布记录"], results: ["results", "消息与跟进"], backlinks: ["backlinks", "外链库"],
   library: ["opportunities", "总词库"], work: ["work", "工作任务"], opportunities: ["opportunities", "关键词目标"],
   "optimization-effects": ["optimization-effects", "优化效果"], automations: ["automations", "定时任务"],
