@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { analyticsObservationSchema, analyticsStorageKind } from "./seo-analytics";
+import { analyticsObservationSchema, analyticsStorageKind, type AnalyticsObservation } from "./seo-analytics";
 import { clusterDomainForProperty } from "./seo-cluster-sites";
+import { nativePageProofMatches, nativePageRowsValues } from "./gsc-native-page-proof";
 export function analyticsHash(value: unknown): string {
   const canonical = (v: unknown): unknown => Array.isArray(v) ? v.map(canonical) : v && typeof v === "object"
     ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, canonical(x)])) : v;
@@ -56,6 +57,7 @@ export function prepareAnalyticsCorrection(input: unknown, saved: { payload: unk
   return { kind: command.kind, date: command.date, payload: { ...raw, complete: false }, observedAt: saved.observedAt, complete: false };
 }
 
-export function assertAnalyticsImportQuality(row: { kind: string; source: string; complete: boolean }) {
-  if (row.kind === "gsc-pages" && row.source === "browser-export" && row.complete) throw new Error("browser_page_completeness_unverified");
+export function assertAnalyticsImportQuality(row: AnalyticsObservation) {
+  if (row.kind === "gsc-pages" && row.source === "browser-export" && row.complete && !nativePageProofMatches(row,
+    rows => createHash("sha256").update(nativePageRowsValues(rows)).digest("hex"))) throw new Error("browser_page_completeness_unverified");
 }
