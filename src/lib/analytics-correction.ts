@@ -4,6 +4,7 @@ import { analyticsObservationSchema, analyticsStorageKind, type AnalyticsObserva
 import { clusterDomainForProperty } from "./seo-cluster-sites";
 import { nativePageProofMatches, nativePageRowsValues } from "./gsc-native-page-proof";
 import { nativeDailyControlSchema, nativeControlDay } from "./gsc-native-daily-control";
+import { nativeLandingProofMatches } from "./ga4-native-landing-proof";
 export function analyticsHash(value: unknown): string {
   const canonical = (v: unknown): unknown => Array.isArray(v) ? v.map(canonical) : v && typeof v === "object"
     ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, canonical(x)])) : v;
@@ -128,6 +129,8 @@ export function prepareAnalyticsCorrection(input: unknown, saved: { payload: unk
 }
 
 export function assertAnalyticsImportQuality(row: AnalyticsObservation) {
+  if (row.kind === "ga4-pages" && row.nativeLandingProof && !nativeLandingProofMatches(row,
+    value => createHash("sha256").update(value).digest("hex"))) throw new Error("invalid_native_landing_proof");
   if (row.kind === "gsc-pages" && row.nativeControlVerification) throw new Error("native_control_requires_correction");
   if (row.kind === "gsc-pages" && row.source === "browser-export" && row.complete && !nativePageProofMatches(row,
     rows => createHash("sha256").update(nativePageRowsValues(rows)).digest("hex"))) throw new Error("browser_page_completeness_unverified");

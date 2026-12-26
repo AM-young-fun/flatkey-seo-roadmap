@@ -4,6 +4,7 @@ import { shiftDay, validRange, type DateRange } from "./seo-date-range";
 import { GROWTH_COUNTRIES, type GrowthAnalysisCountry } from "./seo-growth-markets";
 import { nativePageProofSchema, nativePageProofMatches } from "./gsc-native-page-proof";
 import { nativeControlVerificationSchema } from "./gsc-native-daily-control";
+import { nativeLandingProofSchema, nativeLandingProofMatches } from "./ga4-native-landing-proof";
 import { CLUSTER_SITES, clusterDomainForProperty, type ClusterDomain } from "./seo-cluster-sites";
 
 const count = z.number().int().nonnegative().safe();
@@ -39,6 +40,7 @@ export const analyticsObservationSchema = z.discriminatedUnion("kind", [
   z.object({ ...ga4, ...sessions, registrationMetric: z.enum(["sign_up_success", "sign_up_or_legacy_distinct_users"]).optional(), registrationEvidence: z.enum(["reported_daily_row", "missing_daily_row", "single_day_scalar"]).optional(), registrationProof: z.string().regex(/^[a-f0-9]{64}$/).optional(), property: z.union([ga4.property, clusterGa4Property]), kind: z.literal("ga4-site") }).strict(),
   z.object({ ...base, ...gscMetrics, kind: z.literal("gsc-site"), property: anyGscProperty }).strict(),
   z.object({ ...ga4, property: ga4Property, kind: z.literal("ga4-pages"), unassignedSessions: count.optional(), sessionsComplete: z.boolean().optional(), hostnameDimension: z.literal("hostName").optional(),
+    nativeLandingProof: nativeLandingProofSchema.optional(),
     registrationMissingReason: z.string().max(300).optional(),
     rows: z.array(z.object({ ...sessions, hostname: hostname.nullable().optional(), path: z.string().startsWith("/").max(2048) }).strict()).max(50000) }).strict(),
   z.object({ ...base, kind: z.literal("gsc-pages"), pageControl: z.strictObject({ clicks: count, impressions: count, aggregation: z.literal("byPage") }).optional(), nativePageProof: nativePageProofSchema.optional(), nativeControlVerification: nativeControlVerificationSchema.optional(), property: anyGscProperty, rows: z.array(z.object({ ...gscMetrics, url: gscPage }).strict()).max(50000) }).strict(),
@@ -81,9 +83,11 @@ export const analyticsObservationSchema = z.discriminatedUnion("kind", [
     })) ctx.addIssue({ code: "custom", message: "页面主机与采集属性不一致" });
   }
   if (record.kind === "ga4-pages" && record.unassignedSessions !== undefined &&
-      (record.complete || record.sessionsComplete || !record.unassignedSessions || record.source!=="google-api")) {
+      (record.complete || record.sessionsComplete || !record.unassignedSessions || record.source!=="google-api" && !nativeLandingProofMatches(record))) {
     ctx.addIssue({code:"custom",message:"unassigned_landing"});
   }
+  if (record.kind === "ga4-pages" && record.nativeLandingProof && !nativeLandingProofMatches(record))
+    ctx.addIssue({ code: "custom", message: "invalid_native_landing_proof" });
   if (record.kind === "ga4-pages" && record.sessionsComplete && record.rows.some(row => row.sessions === null)) {
     ctx.addIssue({ code: "custom", message: "已核对的着陆页会话报表含缺失值" });
   }
