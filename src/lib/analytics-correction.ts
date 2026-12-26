@@ -10,6 +10,8 @@ export function analyticsHash(value: unknown): string {
 }
 const common = { requestId: z.string().regex(/^analytics-correction:[a-zA-Z0-9:_-]{8,160}$/), reason: z.string().min(10).max(1000), evidenceHash: z.string().regex(/^[a-f0-9]{64}$/) };
 export const analyticsCorrectionSchema = z.discriminatedUnion("action", [
+  z.strictObject({ ...common, action: z.literal("reobserve_native_pages"), observation: analyticsObservationSchema,
+    expectedObservedAt: z.iso.datetime(), expectedPayloadHash: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.strictObject({ ...common, action: z.literal("complete_observation"), observation: analyticsObservationSchema,
     expectedObservedAt: z.iso.datetime(), expectedPayloadHash: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.object({ ...common, action: z.literal("create_missing_ga4"), observation: analyticsObservationSchema }).strict(),
@@ -27,6 +29,23 @@ export function prepareAnalyticsCorrection(input: unknown, saved: { payload: unk
   }
   if (!saved || saved.observedAt.toISOString() !== new Date(command.expectedObservedAt).toISOString() || analyticsHash(saved.payload) !== command.expectedPayloadHash)
     throw new AnalyticsCorrectionConflict("archive_changed");
+  if (command.action === "reobserve_native_pages") {
+    const before = analyticsObservationSchema.parse(saved.payload), after = command.observation;
+    const conflict = () => new AnalyticsCorrectionConflict("native_reobservation_conflict");
+    if (saved.complete || before.complete || before.kind !== "gsc-pages" || after.kind !== "gsc-pages"
+        || !["google-api", "browser-export"].includes(before.source) || after.source !== "browser-export" || !after.complete
+        || before.date !== after.date || before.property !== after.property || before.country !== after.country
+        || Date.parse(after.observedAt) <= saved.observedAt.getTime()
+        || after.nativePageProof?.manifestHash !== command.evidenceHash) throw conflict();
+    assertAnalyticsImportQuality(after);
+    // A new native control may differ from an earlier incomplete control. The
+    // transaction retains both complete payloads. Individual old row values
+    // must survive exactly; changed measurements never pass this transition.
+    const fresh = new Set(after.rows.map(analyticsHash));
+    if (!before.rows.every(row => fresh.has(analyticsHash(row)))) throw conflict();
+    return { kind: analyticsStorageKind(after.kind, after.country, clusterDomainForProperty(after.property)),
+      date: after.date, payload: after, observedAt: new Date(after.observedAt), complete: true };
+  }
   if (command.action === "complete_observation") {
     const before = analyticsObservationSchema.parse(saved.payload), after = command.observation;
     const conflict = () => new AnalyticsCorrectionConflict("source_conflict");
