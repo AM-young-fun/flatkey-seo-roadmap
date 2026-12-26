@@ -19,6 +19,10 @@ export async function correctAnalytics(input: unknown) {
     await tx.$queryRaw`SELECT "kind" FROM "SeoAnalyticsDay" WHERE "kind"=${kind} AND "date"=${date} FOR UPDATE`;
     const before = await tx.seoAnalyticsDay.findUnique({ where: { kind_date: { kind, date } } });
     const after = prepareAnalyticsCorrection(command, before);
+    const beforeState = before ? { complete: before.complete, observedAt: before.observedAt.toISOString(), payloadHash: analyticsHash(before.payload),
+      ...(command.action === "reobserve_native_pages" ? { payload: structuredClone(before.payload) } : {}) } : null;
+    const priorControl = command.action === "reobserve_native_pages"
+      ? structuredClone((before?.payload as { pageControl?: unknown })?.pageControl ?? null) : null;
     if (command.action === "create_missing_ga4") {
       const result = await tx.seoAnalyticsDay.createMany({ data: [{ ...after, payload: after.payload as Prisma.InputJsonValue }], skipDuplicates: true });
       if (result.count !== 1) throw new AnalyticsCorrectionConflict("archive_already_exists");
@@ -28,8 +32,16 @@ export async function correctAnalytics(input: unknown) {
     const recordKey = `analytics-correction:${kind}:${date}`;
     const previous = await tx.seoWorkflowEvent.findFirst({ where: { recordKey }, orderBy: { version: "desc" } });
     const audit = await tx.seoWorkflowEvent.create({ data: { requestId: command.requestId, requestHash, recordKey, kind: "analytics-correction", version: (previous?.version ?? 0) + 1,
-      payload: { action: command.action, reason: command.reason, evidenceHash: command.evidenceHash, actor: "authenticated-import-token", before: before ? { complete: before.complete, observedAt: before.observedAt.toISOString(), payloadHash: analyticsHash(before.payload) } : null,
-        after: { complete: after.complete, observedAt: after.observedAt.toISOString(), payloadHash: analyticsHash(after.payload) }, correctedAt: new Date().toISOString() } } });
+      payload: { action: command.action, reason: command.reason, evidenceHash: command.evidenceHash, actor: "authenticated-import-token", before: beforeState,
+        after: { complete: after.complete, observedAt: after.observedAt.toISOString(), payloadHash: analyticsHash(after.payload),
+          ...(command.action === "reobserve_native_pages" ? { payload: after.payload } : {}) },
+        ...(command.action === "reobserve_native_pages" ? { reconciliation: {
+          priorControl,
+          nativeControl: (after.payload as { pageControl?: unknown }).pageControl ?? null,
+          originalRowsUnchanged: true, originalPayloadRetained: true,
+          status: analyticsHash(priorControl) === analyticsHash((after.payload as { pageControl?: unknown }).pageControl ?? null)
+            ? "matching-control" : "native-control-reobserved",
+        } } : {}), correctedAt: new Date().toISOString() } as Prisma.InputJsonValue } });
     return { stored: true, replay: false, audit };
   });
 }
