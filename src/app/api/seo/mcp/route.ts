@@ -5,6 +5,8 @@ import { readBatch,saveBatch } from "@/lib/services/seo-batch";
 import { readArgs,saveArgs } from "@/lib/seo-batch";
 import { readSignalArgs,saveSignalArgs } from "@/lib/seo-signals";
 import { readSignal,saveSignal,ctrTasks } from "@/lib/services/seo-signals";
+import { retrospectiveRead, retrospectiveWrite } from "@/lib/seo-retrospective";
+import { readRetrospective, saveRetrospective } from "@/lib/services/seo-retrospective";
 
 export const dynamic="force-dynamic";
 export const runtime="nodejs";
@@ -17,7 +19,11 @@ const tools=[
   {name:"seo_signals_read",description:"Read a dated observation including browser totals, registration, Ahrefs, topics, cold-start counts, archived baselines or CTR.",
    inputSchema:z.toJSONSchema(readSignalArgs),annotations:{readOnlyHint:true}},
   {name:"seo_signals_record",description:"Append a verified observation, cold-start summary or separately dated historical baseline. CTR scans create or resume landing page reviews. No publication or delivery credit.",
-   inputSchema:z.toJSONSchema(saveSignalArgs),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}}
+   inputSchema:z.toJSONSchema(saveSignalArgs),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
+  {name:"seo_retrospective_read",description:"Read an exact weekly or monthly retrospective and its digest. Omit revision for the latest.",
+   inputSchema:z.toJSONSchema(retrospectiveRead),annotations:{readOnlyHint:true}},
+  {name:"seo_retrospective_record",description:"Preview a sanitized retrospective. Confirm only the exact preview with commit=true and confirmDigest. Append a report revision without creating tasks or changing approvals.",
+   inputSchema:z.toJSONSchema(retrospectiveWrite),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}}
 ];
 const respond=(v:unknown,status=200)=>Response.json(v,{status,headers:workflowHeaders});
 const schema=z.object({jsonrpc:z.literal("2.0"),id:z.union([z.string().max(150),z.int()]).optional(),method:z.string(),params:z.record(z.string(),z.unknown()).optional()});
@@ -45,13 +51,15 @@ export async function POST(req:Request){
     try {
       let value;
       if(params?.name==="seo_batch_read")value={record:await readBatch(readArgs.parse(params.arguments).day)};
+      else if(params?.name==="seo_retrospective_read")value={record:await readRetrospective(params.arguments)};
       else if(params?.name==="seo_signals_read"){
         const args=readSignalArgs.parse(params.arguments);
         const record=await readSignal(args.day,args.channel);
         value={record,...(record?.report.channel==="ctr"?{tasks:await ctrTasks(record.report)}:{})};
       }else {
         if(process.env.VERCEL_ENV!=="production"||!process.env.DATABASE_URL||process.env.SEO_PLATFORM_SNAPSHOT_DIR)throw Error("production_only");
-        value=params?.name==="seo_signals_record"?await saveSignal(params.arguments):await saveBatch(params?.arguments);
+        if(params?.name==="seo_retrospective_record")value=await saveRetrospective(params.arguments);
+        else value=params?.name==="seo_signals_record"?await saveSignal(params.arguments):await saveBatch(params?.arguments);
       }
       return reply({structuredContent:value,content:[{type:"text",text:JSON.stringify(value)}]});
     } catch(e){

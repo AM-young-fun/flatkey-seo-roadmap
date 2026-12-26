@@ -60,7 +60,7 @@ const { PageHeader } = require("../src/components/PageHeader.tsx");
 const { PreviewModeProvider } = require("../src/components/PreviewMode.tsx");
 
 test("each primary destination highlights one item in the shared navigation",()=>{
-  const entries=[["overview","/","总览"],["opportunities","/library","总词库"],["backlinks","/backlinks","外链库"],["cold-library","/cold-library","冷启动库"],["clusters","/clusters","集群站点"],["retirements","/retirements","废弃页面"],["knowledge","/knowledge","SEO 研究与运营"]];
+  const entries=[["overview","/","总览"],["opportunities","/library","总词库"],["backlinks","/backlinks","外链库"],["cold-library","/cold-library","冷启动库"],["clusters","/clusters","集群站点"],["retirements","/retirements","废弃页面"],["knowledge","/knowledge","SEO 研究与运营"],["retrospectives","/retrospectives","复盘报告"]];
   for (const [active,path] of entries) {
     const html=render(React.createElement(PageHeader,{active}));
     const nav=html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
@@ -80,10 +80,10 @@ test("legacy competitor and daily routes highlight the unified research destinat
   }
 });
 
-test("result notifications are separate from the seven main links",()=>{
+test("result notifications are separate from the eight main links",()=>{
   const html = render(React.createElement(PageHeader, { active: "results" }));
   const nav = html.match(/<nav[^>]+aria-label="主导航"[^>]*>[\s\S]*?<\/nav>/)[0];
-  assert.equal(nav.match(/<a /g)?.length, 7);
+  assert.equal(nav.match(/<a /g)?.length, 8);
   assert.doesNotMatch(nav, /href="\/results"|aria-current/);
   assert.match(html, /href="\/results"[^>]*aria-current="page"[^>]*aria-label="消息中心"/);
   assert.match(html, /src="\/flatkey-mark.svg"/);

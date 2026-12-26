@@ -87,17 +87,17 @@
 .preview { gap: 5px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .logout { margin: 0; }
 .menuButton { display: none; }
-@media (max-width: 1279px) {
+@media (max-width: 1359px) {
   .nav > .navLink svg { display: none; }
   .brand { margin-inline-end: 10px; }
   .nav { gap: 19px; }
 }
-@media (max-width: 1080px) {
+@media (max-width: 1130px) {
   .preview { display: none; }
   .frame, .utilities { gap: 5px; }
   .nav { gap: 13px; }
 }
-@media (min-width: 901px) and (max-width: 960px) {
+@media (min-width: 901px) and (max-width: 1010px) {
   .product { display: none; }
 }
 @media (max-width: 900px) {
