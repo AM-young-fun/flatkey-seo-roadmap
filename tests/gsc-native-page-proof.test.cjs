@@ -23,3 +23,11 @@ test('same country, property, dates and unfiltered parent scope are mandatory',(
  for(const change of changes){const p=fixture();change(p);assert.throws(()=>accepted(p));}
  const p=fixture();p.country='US';p.nativePageProof.control.sourceUrl+='&country=usa';assert.doesNotThrow(()=>accepted(p));
 });
+test('partition membership preserves original reported dot segments instead of normalizing URLs',()=>{
+ const p=fixture();p.rows[2].url='https://flatkey.ai/../es/models';p.nativePageProof.partitions[2].rowsHash=rowsHash([p.rows[2]]);
+ assert.equal(accepted(p).rows[2].url,'https://flatkey.ai/../es/models');
+});
+test('bare locale roots remain in the complement of slash-delimited locale prefixes',()=>{
+ const p=fixture();p.rows[2].url='https://flatkey.ai/es';p.nativePageProof.partitions[2].rowsHash=rowsHash([p.rows[2]]);
+ assert.equal(accepted(p).rows[2].url,'https://flatkey.ai/es');
+});

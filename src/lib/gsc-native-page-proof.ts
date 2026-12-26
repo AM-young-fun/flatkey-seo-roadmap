@@ -57,7 +57,9 @@ export function nativePageProofMatches(record: Record, hashRows?: (rows: Row[]) 
     if (ids.has(part.id) || Date.parse(part.observedAt) > cutoff || new Set(part.languages).size !== part.languages.length) return false;
     ids.add(part.id);
     const languages = new Set(part.languages), rows = record.rows.filter(row => {
-      const segment = new URL(row.url).pathname.split("/")[1];
+      // Preserve both the reported URL bytes and the source regex's trailing
+      // slash: a bare /es belongs to the complement of the /es/ prefix.
+      const segment = row.url.match(/^[^:]+:\/\/[^/]+\/([^/?#]+)\//)?.[1] ?? "";
       return languages.has(segment) !== part.complement;
     });
     if (rows.length !== part.rows || hashRows && hashRows(rows) !== part.rowsHash) return false;
