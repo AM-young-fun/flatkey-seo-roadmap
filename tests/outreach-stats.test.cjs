@@ -204,3 +204,10 @@ test("only evidenced payments are summed once, including extras, with no private
   assert.doesNotMatch(JSON.stringify(result), /private|@|https:|[a-f0-9]{64}/i);
   assert.deepEqual(item, original);
 });
+
+test("the JP path prefix is removed only after exact market and language checks", () => {
+  const jp=delivered("jp",{market:"JP",targetUrl:"https://flatkey.ai/ja/blog/gemini-api-pricing"});
+  assert.equal(report(jp).byTarget.blogArticle.publishers,1);
+  assert.equal(report({...jp,market:"US"}).byTarget.unbound.publishers,1);
+  assert.equal(report({...jp,targetUrl:"https://flatkey.ai/ja/blog"}).byTarget.unbound.publishers,1);
+});

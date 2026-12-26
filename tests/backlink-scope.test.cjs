@@ -275,3 +275,24 @@ test("an old model-page placement stays historical for the planned blog keyword 
   assert.equal(classifyBacklink({...item,market,targetUrl:url,keyword},{targets:[target]}).eligible,false);
   assert.equal(inFocus({...target,url:"https://flatkey.ai/blog/uncensored-llm-api"}),true);
 });
+
+test("Japanese target research binds the exact article and does not inherit quote or bilingual scope",()=>{
+  const {backlinkPage,paidPriority,captureRanks}=require("../src/lib/backlink-scope.ts");
+  const {canQuoteArticle}=require("../src/lib/backlink-types.ts");
+  const {competitorHref}=require("../src/lib/backlink-library.ts");
+  const jp={...targets[0],market:"JP",language:"ja",keyword:"gemini api モデル 一覧 料金",
+    url:"https://flatkey.ai/ja/blog/gemini-api-pricing",period:"2026-12-15",position:4,checkedAt:"2026-12-20",evidenceId:"test"};
+  const row={...item,market:"JP",keyword:jp.keyword,targetUrl:jp.url,draft:jp.url};
+  const scope={period:jp.period,targets:[jp]};
+  assert.equal(backlinkPage(jp.url).lang,"ja");assert.equal(inFocus(jp),true);
+  assert.equal(paidPriority(jp),null);assert.deepEqual(captureRanks(scope),[]);
+  assert.equal(canQuoteArticle({...row,channel:"editorial",stage:"replied",sourceUrl:"https://publisher.example/story"}),false);
+  assert.equal(new URL(competitorHref(row),"https://app.example").searchParams.get("country"),"JP");
+  const check=(language,draftLanguage)=>classifyBacklink({...row,profile:{...row.profile,
+    screening:{...screening,language,draftLanguage}}},scope);
+  assert.equal(check("ja","ja").eligible,true);
+  assert.equal(check("both","ja").eligible,false);
+  assert.equal(check("ja","en").eligible,false);
+  for(const patch of [{market:"BR"},{language:"pt-BR"},{url:"https://flatkey.ai/ja/"},{url:"https://flatkey.ai/pt/blog/x"}])
+    assert.equal(inFocus({...jp,...patch}),false);
+});

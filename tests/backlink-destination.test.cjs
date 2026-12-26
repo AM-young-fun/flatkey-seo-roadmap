@@ -57,3 +57,14 @@ test("collector requires an exact binding, current audit and live HTML, never au
   assert.equal(inspectDestination({url:pt,market:"BR",status:200,finalUrl:pt,type:"text/html",
     html:html.replace(url,pt).replace("en-US","pt-BR")}),"");
 });
+
+test("JP accepts direct Japanese blog articles but not locale roots, listings or a different language",()=>{
+  const {publicTarget}=require("../scripts/lib/backlink-destination.cjs");
+  const jp="https://flatkey.ai/ja/blog/gemini-api-pricing";
+  const inspect=language=>testPage({market:"JP",url:jp,finalUrl:jp,html:html.replace(url,jp).replace("en-US",language)});
+  assert.equal(inspect("ja"),"");assert.equal(inspect("ja-JP"),"");
+  for(const language of ["ja-US","pt-BR","en-US",""])assert.equal(inspect(language),"language");
+  for(const path of ["/ja","/ja/","/ja/blog/","/ja/models","/ja/api/private","/blog/x","/pt/blog/x","/ja-JP/blog/x"])
+    assert.equal(publicTarget("https://flatkey.ai"+path,"JP"),false);
+  assert.equal(publicTarget(jp,"BR"),false);
+});

@@ -110,7 +110,7 @@ export function linkRows(items:Backlink[],p:Period,unscheduled=false){
     if(last)detail.push(entry("最近核对",day(last.date)+" · "+visitLabels[last.result],last.url));
     detail.push(...asOf.slice(-8).reverse().map(e=>entry(day(e.at),e.label)));
     rows.push({id:t.id,kind:"link",name:t.name,action:unscheduled&&!blocked?"核对排期":action,status:blocked?state:follow?due?"待复查":"未到期":state,level,
-      carried:slot.carried||follow&&original<p.start,date:slot.date,original,country:t.market,locale:({US:"EN",ES:"ES",BR:"PT",GLOBAL:"待核"})[t.market],
+      carried:slot.carried||follow&&original<p.start,date:slot.date,original,country:t.market,locale:({US:"EN",ES:"ES",BR:"PT",JP:"JA",GLOBAL:"待核"})[t.market],
       keyword:t.keyword,url:safeHref(t.targetUrl),source:safeHref(t.sourceUrl),detail,href:"/backlinks?view=all&taskId="+encodeURIComponent(t.id)+"&planWeek="+p.start});
   }
   return rows.sort(sortRows);
@@ -208,7 +208,7 @@ export function searchRows(snapshot:WorkflowSnapshot,p:Period){
   for(const t of snapshot.tasks){
     if(t.siteDomain!=="flatkey.ai"||t.deletedAt||t.channel==="product"||t.channel==="github"||t.kind==="promotion")continue;
     const blog=blogPage(t)&&!["technical","review"].includes(t.kind);
-    const old=Boolean(blog&&t.language&&!["en","es","pt"].includes(t.language.split(/[-_]/)[0]));
+    const old=Boolean(blog&&t.language&&((t.language.split(/[-_]/)[0]==="ja" && day(t.dueAt)<"2027-01-01") || !["en","es","pt","ja"].includes(t.language.split(/[-_]/)[0])));
     const missing=blog&&!old&&!validBlogMarket(t);
     const cancelled=userCancelled(t);
     const item=effective.get(t.id);

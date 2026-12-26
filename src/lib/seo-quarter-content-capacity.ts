@@ -1,3 +1,5 @@
+import { JP_FROM, editorialSlots } from "../../scripts/lib/flatkey-weekly.cjs";
+import { GPU_LIMIT } from "../../scripts/lib/flatkey-editorial-mix.cjs";
 import { isSeoKeywordWork, keywordScopePublications, planningKeyword, seoKeywordLanguageMessage } from "./seo-keyword-scope";
 import { seoToday, shiftDay } from "./seo-date-range";
 import { isRoutineKeywordTask, routineLanguageProblems } from "./seo-routine-languages";
@@ -31,6 +33,8 @@ export function quarterContentDailyMix(quarterStart: string, dates: readonly str
   let number = 0;
   for (let day = quarterStart; first && day < first; day = shiftDay(day, 1)) if (workday(day)) number++;
   return new Map(dates.map(day => {
+    // Hardware is a weekly ceiling, never a quota that has to be filled.
+    if (modern && day >= JP_FROM) return [day, {api:4, gpu:0}];
     const api = (modern?1:2)+number++%2;
     return [day, { api, gpu: (modern?3:5) - api }];
   }));
@@ -54,10 +58,16 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
     || !previous?.strategyAllocation && plan.strategyAllocation) {
     fail("quarter_content_legacy_allocation", "旧投入回执沿原计划保存，新的源文及重写使用独立配额");
   }
-  const daily=modern?3:5,refreshDaily=expanded?6:daily;
+  const fourMarkets=modern&&targets.executionRange.start>=JP_FROM;
+  const daily=fourMarkets?4:modern?3:5,refreshDaily=fourMarkets||expanded?6:daily;
   const mix = quarterContentDailyMix(policy.quarterStart, dates,modern);
   const api = [...mix.values()].reduce((total, row) => total + row.api, 0);
-  if (targets.apiBlogs !== api || targets.gpuBlogs !== dates.length * daily - api || targets.optimizedPages !== 0
+  const positions=fourMarkets?editorialSlots(targets.executionRange.start):[];
+  const validMix=fourMarkets
+    ? targets.gpuBlogs<=GPU_LIMIT&&targets.apiBlogs+targets.gpuBlogs===positions.filter(s=>s.lane==="regular").length&&
+      dates.length===mix.size&&positions.every(s=>mix.has(s.date))&&positions.length===dates.length*(daily+6+refreshDaily)
+    : targets.apiBlogs===api&&targets.gpuBlogs===dates.length*daily-api;
+  if (!validMix || targets.optimizedPages !== 0
     || targets.contentRefreshPages !== dates.length * refreshDaily) fail("quarter_content_targets", "请按工作日核对 API 和 GPU 新稿分配、旧文重写名额和优化额度。");
   if (!isExecutableWorkflowPlan(plan.status)) return;
   if (plan.gaps.some(gap => ["apiBlogs", "gpuBlogs", "modelFitBlogs", "contentRefreshPages"].includes(gap.category)
@@ -71,7 +81,7 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
   const store = new Map(all.filter(row => row.kind === "task").map(row => [row.record.id, row.record as WorkflowTask]));
   const existingIds = new Set(plans.flatMap(committed));
   const own = plan.taskIds.flatMap(id => store.get(id) ?? []);
-  const routine = own.filter(task => !isSeoExtraCapacity(task.capacityClass) || modern && !expanded && flatkeyBlog(task));
+  const routine = own.filter(task => !isSeoExtraCapacity(task.capacityClass) || modern && !expanded && !fourMarkets && flatkeyBlog(task));
   const additions = routine.filter(task => !existingIds.has(task.id));
   const publications = keywordScopePublications(all);
   const catchUps = new Map((plan.catchUpDeliveries ?? []).map(row => [row.taskId, row]));
@@ -90,6 +100,7 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
     const category = task && catchUpCategory(task);
     const authorizationAt = Date.parse(row.authorization.observedAt ?? "");
     if (!previous || !isExecutableWorkflowPlan(previous.status) || !task || !category || !mix.has(row.originalDate)
+      || fourMarkets && task.siteDomain === "flatkey.ai"
       || row.originalDate >= today || dueDay(task) !== today || !workday(today)
       || !Number.isFinite(authorizationAt) || authorizationAt > now.getTime() || !(row.authorization.artifact || row.authorization.url)) {
       fail("quarter_catch_up_scope", "补做须使用原周已过去的真实缺口、当天新任务和可追溯的授权");
@@ -140,19 +151,22 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
       fail("quarter_content_duplicate_refresh", "同一规范URL在本季度只占一篇旧文重写");
     }
   }
+  let plannedGpu=0;
   for (const [date, allowed] of mix) {
     const today = content.filter(task => capacityDay(task) === date);
     const blogs = today.filter(flatkeyBlog), apiBlogs = blogs.filter(task => task.business === "API").length;
     const gpuBlogs = blogs.filter(task => task.business === "GPU").length;
     const originalApi = blogs.filter(task => existingIds.has(task.id) && task.business === "API").length;
     const originalGpu = blogs.filter(task => existingIds.has(task.id) && task.business === "GPU").length;
-    if (blogs.length > Math.max(daily, originalApi + originalGpu) || apiBlogs > Math.max(allowed.api, originalApi) || gpuBlogs > Math.max(allowed.gpu, originalGpu)) {
+    if (blogs.length > Math.max(daily, originalApi + originalGpu) ||
+      (!fourMarkets && (apiBlogs > Math.max(allowed.api, originalApi) || gpuBlogs > Math.max(allowed.gpu, originalGpu)))) {
       fail("quarter_content_daily_blog_mix", `${date} Flatkey博客超出日额度或API/GPU分配，原承诺照原排期`);
     }
     const gaps = (category: WorkflowPlan["gaps"][number]["category"], site: string) => plan.gaps
       .filter(gap => gap.category === category && gap.date === date && gap.siteDomain === site).reduce((n, gap) => n + gap.count, 0);
     const open = Math.max(0, daily - blogs.length);
-    const apiGap = Math.min(open, Math.max(0, allowed.api - apiBlogs));
+    const apiGap = fourMarkets?open-gaps("gpuBlogs","flatkey.ai"):Math.min(open, Math.max(0, allowed.api - apiBlogs));
+    plannedGpu+=gpuBlogs+gaps("gpuBlogs","flatkey.ai");
     const modelFitExpected = Math.max(5, today.filter(task => existingIds.has(task.id) && modelFitBlog(task)).length);
     const refreshExpected = Math.max(refreshDaily, today.filter(task => existingIds.has(task.id) && flatkeyRefresh(task)).length);
     if (gaps("apiBlogs", "flatkey.ai") !== apiGap || gaps("gpuBlogs", "flatkey.ai") !== open - apiGap
@@ -161,6 +175,7 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
       fail("quarter_content_daily_gaps", `${date}正式任务与逐日真实缺口未对平`);
     }
   }
+  if(fourMarkets&&plannedGpu!==targets.gpuBlogs)fail("quarter_content_daily_gaps","请按工作日核对 API 和 GPU 新稿分配、旧文重写名额和优化额度。");
   for (const [category, count, quota] of [
     ["landing", content.filter(flatkeyLanding).length, targets.landing],
     ["clusterLanding", content.filter(satelliteLanding).length, targets.clusterLanding],

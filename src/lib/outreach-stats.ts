@@ -11,7 +11,7 @@ type Entry = Backlink["history"][number];
 type Target = "modelDetail" | "blogArticle" | "other" | "unbound";
 const sha = (s?: string) => !!s && /^[a-f0-9]{64}$/.test(s);
 const time = (s?: string) => s && /(?:Z|[+-]\d\d:\d\d)$/.test(s) ? Date.parse(s) : NaN;
-const languages = { US: "en", ES: "es", BR: "pt-BR", GLOBAL: null };
+const languages = { US: "en", ES: "es", BR: "pt-BR", JP: "ja", GLOBAL: null };
 
 // This classifies the exact recorded destination. No redirects, related words,
 // sample URLs, publisher names or drafts can supply a missing binding.
@@ -25,7 +25,7 @@ function target(item: Backlink, scope?: BacklinkScopeData): Target {
     const exact = scope.targets.filter(t => t.market === market && t.keyword === keyword && t.url === targetUrl);
     if (scope.rankingReadFailed || exact.length !== 1 || exact[0].language !== page.lang) return "unbound";
   }
-  const path = page.path.replace(/^\/(es|pt)\//, "/");
+  const path = page.path.replace(/^\/(es|pt|ja)\//, "/");
   if (/^\/models\/(?!prompts$)[^/]+$/.test(path)) return "modelDetail";
   if (/^\/blog\/(?!category$|tag$|topic$)[^/]+$/.test(path)) return "blogArticle";
   if (/^\/(?:blog|models|tools|admin|auth|login|api|_next|dashboard)(?:\/|$)/.test(path) &&

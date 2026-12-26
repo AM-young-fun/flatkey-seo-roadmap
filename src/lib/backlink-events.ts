@@ -51,7 +51,7 @@ function publicTarget(i:Backlink,book:BacklinkBook,now:Date) {
   const check=book.landingChecks?.[i.targetUrl], page=backlinkPage(i.targetUrl);
   const age=check?now.getTime()-Date.parse(check.checkedAt):NaN;
   return !!page&&!page.home&&i.targetUrl==="https://flatkey.ai"+page.path&&
-    page.lang===({US:"en",ES:"es",BR:"pt-BR",GLOBAL:""})[i.market]&&check?.status===200&&
+    page.lang===({US:"en",ES:"es",BR:"pt-BR",JP:"ja",GLOBAL:""})[i.market]&&check?.status===200&&
     check.canonical===true&&check.indexable===true&&check.language===true&&check.inSitemap===true&&age>=0&&age<=86400000;
 }
 function currentOffer(i:Backlink,now:Date) {
@@ -66,7 +66,8 @@ function currentOffer(i:Backlink,now:Date) {
 }
 function nextAction(i:Backlink,book:BacklinkBook,now:Date,bucket:ReturnType<typeof backlinkFlow>["bucket"],
   shared:boolean):OutreachKind|null {
-  if(shared||!independentSource(i.sourceUrl)||i.flow?.pending||i.watch||i.publication||!intakeKey(i)||
+  // JP page evidence supports research only. It does not expand dispatch authority.
+  if(i.market==="JP"||shared||!independentSource(i.sourceUrl)||i.flow?.pending||i.watch||i.publication||!intakeKey(i)||
      i.channel==="sponsor"||i.category==="gpu"||stoppedContact(i.history,i.watch)||!publicTarget(i,book,now)||
      !isSeoWorkday(now)||now.getTime()<Date.parse(seoToday(now)+"T10:15:00+08:00"))return null;
   if(bucket==="contact"&&i.stage==="approved"&&i.draft?.trim()&&i.pitch?.trim()&&!i.flow?.lastContact&&

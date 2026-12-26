@@ -12,7 +12,7 @@ const fixed=index=>({id:"ed-fixed-"+index,date,country:"US",index,lane:"extra",m
 const agenda=(orders=[])=>prepareAgenda({...base,version:0,action:"replace",orders},[],graph,clock());
 const rapid=(country="US",dt=date,stamp=dt)=>({
   id:"ed-rapid-"+country+stamp,date:dt,country,keyword:"model "+stamp,queryLanguage:({US:"en",ES:"es",BR:"pt"})[country],
-  pageUrl:"https://flatkey.ai"+({US:"",ES:"/es",BR:"/pt"})[country]+"/blog/launch-"+stamp,title:"Launch "+stamp,type:"comparison",
+  pageUrl:"https://flatkey.ai"+({US:"",ES:"/es",BR:"/pt"})[country]+"/blog/launch-"+stamp.replace(/^\d{4}-/,""),title:"Launch "+stamp,type:"comparison",
   comparison:"upgrade",state:"research",sourceHash:"b".repeat(64),
   story:{kind:"rapid_hotspot",origin:"vendor",sourceUrl:"https://openai.com/index/release-"+stamp,
     observedAt:clock(dt,"20:10").toISOString(),eventAt:clock(dt,"19:00").toISOString(),
@@ -61,7 +61,7 @@ test("cannot extend an event from discovery, reuse a prior day or originate a la
    {sourceUrl:"https://example.com/release?token=private"},{sourceUrl:"javascript:alert(0)"},{origin:"catalog"},
    {origin:"history"},{origin:"competitor"},{localIntentVerified:false},{targetVerified:false},{marketHash:undefined}])
    assert.throws(()=>admit(a,{...o,story:{...o.story,...patch}}));
- for(const patch of [{keyword:undefined},{queryLanguage:"pt"},{pageUrl:"https://flatkey.ai/es/blog/test"},{index:1},{taskId:"legacy"},{lane:"rapid"}])
+ for(const patch of [{keyword:undefined},{queryLanguage:"pt"},{pageUrl:"https://flatkey.ai/es/blog/test"},{pageUrl:"https://flatkey.ai/blog/launch-2026-12-21"},{index:1},{taskId:"legacy"},{lane:"rapid"}])
    assert.throws(()=>admit(a,{...o,...patch}));
  assert.throws(()=>admit(a,o,clock("2026-12-22")));
  assert.throws(()=>admit(a,o,clock(),{...graph,publications:[{siteDomain:"flatkey.ai",status:"published",pageUrl:o.pageUrl}]}));

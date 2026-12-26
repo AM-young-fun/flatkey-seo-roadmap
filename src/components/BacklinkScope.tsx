@@ -24,7 +24,7 @@ type ScopeProps = {
   onCreate: (defaults:SourceDefaults)=>void;
 };
 type MatchedSource = { item:Backlink; eligible:boolean; reason:string; related:boolean };
-const marketNames = { US:"英语 · 美国", ES:"西语 · 西班牙", BR:"葡语 · 巴西" };
+const marketNames = { US:"英语 · 美国", ES:"西语 · 西班牙", BR:"葡语 · 巴西", JP:"日语 · 日本" };
 const groupNames = { all:"全部目标", core:"核心词", token:"Token 核心词", other:"其他核心词", top:"本站前十词", priority:"P0 正文询价优先", normal:"P1 其他核心" };
 type Group = keyof typeof groupNames;
 const coverageOptions = [
@@ -303,7 +303,7 @@ function SpanishCoreImport({save,saving,reset}:Pick<ScopeProps,"save"|"saving">&
     void save({action:"addSpanishCore",items});
   }
   if (!open) return <div className={styles.addRow}>
-    <p className={styles.note}>目标市场为美国、西班牙和巴西。免费渠道先核实原词和目标页。无自助投稿入口时，仅向编辑询问单条正文链接费用，优先 Token 核心词与本站前十词。排除广告。GPU 只备料。排名换期保留原记录，历史名次不参与本期优先级。</p>
+    <p className={styles.note}>目标市场为美国、西班牙、巴西和日本。免费渠道先核实原词和目标页。无自助投稿入口时，仅向编辑询问单条正文链接费用，优先 Token 核心词与本站前十词。排除广告。GPU 只备料。排名换期保留原记录，历史名次不参与本期优先级。</p>
     <Button className="ui-button" disabled={saving} onClick={()=>{reset();setOpen(true);}}><Plus size={15}/>添加西语核心词</Button>
   </div>;
   return <form className={styles.importer} onSubmit={submit}>

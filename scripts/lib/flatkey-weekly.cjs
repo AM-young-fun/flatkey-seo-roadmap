@@ -1,12 +1,12 @@
 "use strict";
 const { isSeoWorkday }=require("./seo-workday.cjs");
 const { FROM:toolFrom, toolUnit, toolNeedsResearch }=require("./flatkey-tool-day.cjs");
-const {burstSlots,current}=require("./flatkey-signals.cjs");
+const {burstSlots,current,JP_FROM,locale:locales,fixedSlots}=require("./flatkey-signals.cjs");
+const {hasBlogYear}=require("./flatkey-blog-url.cjs");
 const {weeklyMix, classify}=require("./flatkey-editorial-mix.cjs");
 const START="2026-12-18";
 const POLICY="locale-workdays-v1";
 const EDITORIAL="flatkey-editorial-v2",CUTOVER="2026-12-21";
-const locales={US:"en-US",ES:"es-ES",BR:"pt-BR"};
 const stamp=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"});
 const day=t=>Number.isFinite(Date.parse(t))?stamp.format(new Date(t)):"";
 const shift=(d,i)=>new Date(Date.parse(d)+86400000*i).toISOString().slice(0,10);
@@ -34,11 +34,20 @@ function canonical(raw) {
   return "";
 }
 function localeFor(t) {
-  const locale=locales[t.country], prefix=locale?.slice(0,2);
+  if(!Object.hasOwn(locales,t.country))return "";
+  if(t.country==="JP"&&(day(t.dueAt)<JP_FROM||t.wordLanguage!=="ja"||
+    t.queryLanguage!==undefined&&t.queryLanguage!=="ja"))return "";
+  const locale=locales[t.country], prefix=locale.slice(0,2);
   const match=x=>typeof x==="string" && [prefix,locale?.toLowerCase()].includes(x.replace("_","-").toLowerCase());
   return locale&&match(t.language)&&(!t.wordLanguage||match(t.wordLanguage))?locale:"";
 }
 function qualification(t,existing=new Set()) {
+  const issue=scopeIssue(t,existing);
+  return issue||(category(t)==="new"&&hasBlogYear(t.pageUrl)?"unconfirmed":"");
+}
+// An existing publication consumes its original capacity even when its URL
+// can no longer be proposed for a new article.
+function scopeIssue(t,existing=new Set()) {
   const kind=category(t),path=canonical(t.pageUrl);
   if(!kind || !path || !t.keyword?.trim() || !t.id || !day(t.dueAt) || !isSeoWorkday(new Date(t.dueAt)))return "unconfirmed";
   if(kind==="tool"){
@@ -57,10 +66,13 @@ function qualification(t,existing=new Set()) {
   if(kind==="new"&&existing.has(t.pageUrl))return "existing";
   return "";
 }
+function workdays(start) {
+  return Array.from({length:7},(_,i)=>shift(start,i)).filter(d=>isSeoWorkday(new Date(d+"T12:00:00+08:00")));
+}
 function weekTemplate(start) {
-  const dates=Array.from({length:7},(_,i)=>shift(start,i)).filter(d=>isSeoWorkday(new Date(d+"T12:00:00+08:00")));
-  const slots=dates.flatMap(date=>Object.entries(locales).flatMap(([country,language])=>
-    ["new","refresh"].map(kind=>({date,kind,country,language,taskId:null}))));
+  const dates=workdays(start);
+  const slots=start>=JP_FROM?dates.flatMap(fixedSlots):dates.flatMap(date=>Object.entries(locales).flatMap(([country,language])=>
+    country==="JP"?[]:["new","refresh"].map(kind=>({date,kind,country,language,taskId:null}))));
   return {start,end:shift(start,6),dates,slots,toolCap:dates.length?2:0};
 }
 function priority(t) {
@@ -91,10 +103,10 @@ function latestPlans(plans) {
   return scheduled;
 }
 function editorialSlots(start) {
-  const dates=weekTemplate(start).dates.filter(d=>d>=CUTOVER);
-  return dates.flatMap(date=>Object.entries(locales).flatMap(([country,language])=>
-    ["regular","extra","extra","refresh","refresh"].map((lane,index)=>({
-      date,kind:lane==="refresh"?"refresh":"new",country,language,lane,index,taskId:null}))));
+  return workdays(start).filter(d=>d>=CUTOVER).flatMap(fixedSlots);
+}
+function matchesTask(slot,task) {
+  return !slot.lane||slot.kind==="refresh"||slot.lane===(task.capacityClass?.startsWith("authorized_")?"extra":"regular");
 }
 function editorialProjection(week,agenda,entries,existing,now) {
   const slots=editorialSlots(week.start);
@@ -121,6 +133,7 @@ function editorialProjection(week,agenda,entries,existing,now) {
     } else {
       if(!order||!t)continue;
       if(t.keyword!==order.keyword||t.pageUrl!==order.pageUrl||item.country!==order.country||
+        item.country==="JP"&&item.kind!=="tool"&&order.queryLanguage!=="ja"||
         order.date<item.original||!week.dates.includes(order.date)||order.date<CUTOVER||
         t.status!=="ready"||qualification(t,existing)){item.reason="not_ready";continue;}
       item.date=order.date;item.reason="";
@@ -140,7 +153,8 @@ function editorialProjection(week,agenda,entries,existing,now) {
       toolDays.add(item.date);
     }else{
       const slot=slots.find(s=>s.date===item.date&&s.country===item.country&&s.kind===item.kind&&!s.taskId&&
-        (!order||order.index===s.index));
+        (s.date<JP_FROM||matchesTask(s,t))&&(!order||order.index===s.index&&
+          (s.date<JP_FROM||s.lane===order.lane&&s.date===order.date&&s.country===order.country)));
       if(!slot){fail();continue;}
       slot.taskId=t.id;
       if(order)slot.order=order;
@@ -182,7 +196,7 @@ function editorialProjection(week,agenda,entries,existing,now) {
     if(item&&!item.started&&item.reason!=="complete"){item.date=null;item.reason="gpu_limit";}
   }
   const active=slots.filter(s=>!s.gpuDeferred);
-  const rapid=records.filter(o=>o.story?.kind==="rapid_hotspot");
+  const rapid=slots.flatMap(s=>s.order?.story?.kind==="rapid_hotspot"?[s.order]:[]);
   const count=kind=>active.filter(s=>s.kind===kind&&(s.order||s.taskId)).length;
   const ready=kind=>active.filter(s=>s.kind===kind&&(!s.order?.story||current(s.order,now))&&(s.taskId||["drafting","review","held"].includes(s.order?.state))).length;
   week.items=items;
@@ -191,7 +205,7 @@ function editorialProjection(week,agenda,entries,existing,now) {
   week.slots=slots;
   week.dates=week.dates.filter(d=>d>=CUTOVER);
   week.summary={...week.summary,new:count("new"),refresh:count("refresh"),tool:items.filter(i=>i.kind==="tool"&&ids.has(i.taskId)).length,
-    perKind:0,topics,gpuDeferred:mix.deferred.size,newTarget:week.dates.length*9,refreshTarget:week.dates.length*6,
+    perKind:0,topics,gpuDeferred:mix.deferred.size,newTarget:slots.filter(s=>s.kind==="new"&&s.lane!=="rapid").length,refreshTarget:slots.filter(s=>s.kind==="refresh").length,
     rapidEvents:new Set(rapid.map(o=>o.story.eventId)).size,rapid:rapid.length,
     burst:rapid.filter(o=>o.lane==="rapid").length,fixedNew:count("new")-rapid.filter(o=>o.lane==="rapid"&&!mix.deferred.has(o.id)).length,
     regular:active.filter(s=>s.lane==="regular"&&(s.taskId||s.order)).length,
@@ -238,8 +252,8 @@ function buildWeeks({plans=[],tasks=[],publications=[],now=new Date(),agendas}={
         entry.reason="complete";
         // Only an exact, in-window delivery occupies a slot. In particular,
         // verified updates from Dec 11 never consume a future refresh.
-        if(publication && completed>=start&&week.dates.includes(completed)&&!qualification(t)){
-          const slot=week.slots.find(s=>s.date===completed&&s.country===entry.country&&s.kind===kind&&!s.taskId);
+        if(publication && completed>=start&&week.dates.includes(completed)&&!scopeIssue(t)){
+          const slot=week.slots.find(s=>s.date===completed&&s.country===entry.country&&s.kind===kind&&!s.taskId&&matchesTask(s,t));
           if(slot||kind==="tool"){
             entry.date=completed;
             if(slot)slot.taskId=t.id;
@@ -256,7 +270,8 @@ function buildWeeks({plans=[],tasks=[],publications=[],now=new Date(),agendas}={
     // second task. Never consume a future slot twice for the same original.
     const carriedOver=backlog.filter(({entry})=>entry.week!==start);
     backlog.splice(0,backlog.length,...backlog.filter(({entry})=>entry.week===start));
-    jobs.push(...carriedOver);
+    // The four-market week must not be populated from an older research queue.
+    jobs.push(...carriedOver.filter(({entry})=>start<JP_FROM||entry.started||entry.kind==="tool"));
     jobs.sort((a,b)=>compare(a.t,b.t));
     const urls=new Set(),queries=new Set();
     const used=week.items.filter(row=>row.date);
@@ -273,7 +288,7 @@ function buildWeeks({plans=[],tasks=[],publications=[],now=new Date(),agendas}={
       if(urls.has(t.pageUrl)||queries.has(query(t))) {if(!carried)entry.reason="duplicate";continue;}
       const earliest=entry.started?day(t.draftStartedAt)||entry.original:entry.original;
       const available=date=>date>=entry.original && (entry.started?date===earliest:date>=today);
-      const slot=week.slots.find(s=>s.country===entry.country&&s.kind===entry.kind&&!s.taskId&&available(s.date));
+      const slot=week.slots.find(s=>s.country===entry.country&&s.kind===entry.kind&&!s.taskId&&matchesTask(s,t)&&available(s.date));
       const date=entry.kind==="tool"&&tools<week.toolCap?
         week.dates.find(d=>available(d)&&(d<toolFrom||entry.started||!toolDays.has(d))):slot?.date;
       if(!date) {
@@ -289,7 +304,8 @@ function buildWeeks({plans=[],tasks=[],publications=[],now=new Date(),agendas}={
       urls.add(t.pageUrl);queries.add(query(t));
     }
     const count=kind=>week.items.filter(i=>i.kind===kind&&i.date).length;
-    week.summary={new:count("new"),refresh:count("refresh"),tool:count("tool"),perKind:week.dates.length*3,
+    week.summary={new:count("new"),refresh:count("refresh"),tool:count("tool"),perKind:start<JP_FROM?week.dates.length*3:0,
+      ...(start<JP_FROM?{}:{newTarget:week.slots.filter(s=>s.kind==="new").length,refreshTarget:week.slots.filter(s=>s.kind==="refresh").length}),
       reserve:week.items.filter(i=>i.reason==="reserve").length,started:week.items.filter(i=>i.started).length,
       earlier:week.items.filter(i=>i.reason==="complete"&&i.completed&&i.completed<start).length};
   }
@@ -312,6 +328,7 @@ function allowedToday(t,weeks,now=new Date()) {
   if(slot?.gpuDeferred)return false;
   const order=slot?.order;
   if(order?.story&&!current(order,now))return false;
+  if(t.country==="JP"&&category(t)!=="tool"&&(!slot||order&&order.queryLanguage!=="ja"))return false;
   const row=executionMap(source).get(t.id);
   if(row?.kind==="tool" && stamp.format(now)>=toolFrom &&
      (!toolUnit(t)||toolNeedsResearch(t,row,stamp.format(now))||
@@ -321,4 +338,4 @@ function allowedToday(t,weeks,now=new Date()) {
     row.language===(row.kind==="tool"?t.language:localeFor(t))&&isSeoWorkday(now)&&
     now.getTime()>=Date.parse(row.date+"T10:15:00+08:00");
 }
-module.exports={START,POLICY,EDITORIAL,CUTOVER,editorialSlots,category,managed,localeFor,qualification,weekTemplate,buildWeeks,executionMap,allowedToday};
+module.exports={START,POLICY,EDITORIAL,CUTOVER,JP_FROM,editorialSlots,category,managed,localeFor,qualification,weekTemplate,buildWeeks,executionMap,allowedToday};

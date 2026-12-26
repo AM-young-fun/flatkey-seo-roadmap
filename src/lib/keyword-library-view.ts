@@ -13,7 +13,7 @@ function progress(t:Term): "research" | "blocked" | "review" | "working" | "plan
   return "planned";
 }
 
-const markets = ["US","ES","BR"];
+const markets = ["US","ES","BR","JP"];
 const size = 25;
 const fixed = (s:string | null, options:string[]) => s && options.includes(s) ? s : options[0];
 function flags(t:Term) {

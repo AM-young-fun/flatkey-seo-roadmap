@@ -1,7 +1,24 @@
 "use strict";
 // One allocation policy for editorial writes, scan hand-offs, and the read models.
 const {isSeoWorkday}=require("./seo-workday.cjs");
-const locale={US:"en-US",ES:"es-ES",BR:"pt-BR"};
+const {hasBlogYear}=require("./flatkey-blog-url.cjs");
+const JP_FROM="2027-01-01";
+const locale=Object.freeze({US:"en-US",ES:"es-ES",BR:"pt-BR",JP:"ja-JP"});
+// Preserve the (date, country, index) identity. Rotate by civil day, not
+// elapsed workdays, so the same date always owns the same six shared pairs.
+function fixedSlots(date){
+  const start=Date.parse(date+"T00:00:00+08:00");
+  if(!Number.isFinite(start)||day(new Date(start))!==date||!isSeoWorkday(new Date(start)))return [];
+  const offset=(Date.parse(date)-Date.parse(JP_FROM))/86400000%4;
+  return Object.entries(locale).flatMap(([country,language],market)=>{
+    if(date<JP_FROM&&country==="JP")return [];
+    const extraPair=(market-offset+4)%4<2;
+    return ["regular","extra","extra","refresh","refresh"].flatMap((lane,index)=>{
+      if(date>=JP_FROM&&index===(extraPair?4:2))return [];
+      return [{date,kind:lane==="refresh"?"refresh":"new",country,language,lane,index,taskId:null}];
+    });
+  });
+}
 const stamp=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"});
 const day=d=>stamp.format(d);
 const hours=3600000;
@@ -39,8 +56,11 @@ function validateStory(o,now){
   const s=o.story;
   if(!s||!["extra","rapid"].includes(o.lane)||!current(o,now)||o.lane==="rapid"&&s.kind!=="rapid_hotspot")return false;
   if(!Object.hasOwn(locale,o.country)||!o.keyword?.trim()||!o.pageUrl||![locale[o.country],locale[o.country].slice(0,2)].includes(o.queryLanguage))return false;
-  const prefix="https://flatkey.ai"+({US:"",ES:"/es",BR:"/pt"})[o.country]+"/blog/";
-  if(!o.pageUrl.startsWith(prefix)||!/^[a-z0-9-]+$/.test(o.pageUrl.slice(prefix.length)))return false;
+  if(o.country==="JP"&&(!(o.date>=JP_FROM)||o.queryLanguage!=="ja"))return false;
+  if(o.date>=JP_FROM&&(o.lane!=="extra"||!fixedSlots(o.date).some(s=>s.country===o.country&&s.lane==="extra"&&
+      (o.index===undefined||s.index===o.index))))return false;
+  const prefix="https://flatkey.ai"+(o.country==="US"?"":"/"+locale[o.country].slice(0,2))+"/blog/";
+  if(!o.pageUrl.startsWith(prefix)||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(o.pageUrl.slice(prefix.length))||hasBlogYear(o.pageUrl))return false;
   if([s.localIntentVerified,s.uniqueIntent,s.factsVerified,s.targetVerified].some(f=>f!==true)||
     ![s.marketHash,s.researchHash].every(v=>/^[a-f0-9]{64}$/.test(v))||
     s.marketHash===s.researchHash||!sourceUrl(s.sourceUrl))return false;
@@ -79,13 +99,15 @@ function rapidSlot(o,orders,otherWeeks,now,occupied=[]){
   if(all.some(r=>r.date===date&&!sameEvent(r)))return {reason:"day_limit"};
   if(!event.length&&new Set(all.map(r=>r.story.eventId)).size>=rapidPolicy.eventsPerWeek)return {reason:"week_limit"};
   const used=index=>[...orders,...occupied].some(r=>r.country===country&&r.date===date&&r.index===index);
-  const index=[1,2].find(i=>!used(i))??rapidPolicy.burstIndex;
+  const free=fixedSlots(date).find(s=>s.country===country&&s.lane==="extra"&&!used(s.index));
+  if(!free&&date>=JP_FROM)return {reason:"slot_taken"};
+  const index=free?.index??rapidPolicy.burstIndex;
   if(used(index))return {reason:"slot_taken"};
   return {index,lane:index===rapidPolicy.burstIndex?"rapid":"extra"};
 }
 function burstSlots(orders,dates){
   return orders.filter(o=>o.lane==="rapid"&&o.index===rapidPolicy.burstIndex&&o.story?.kind==="rapid_hotspot"&&
-    locale[o.country]&&dates.includes(o.date)).map(o=>({date:o.date,kind:"new",country:o.country,
+    o.date<JP_FROM&&o.country!=="JP"&&locale[o.country]&&dates.includes(o.date)).map(o=>({date:o.date,kind:"new",country:o.country,
       language:locale[o.country],lane:"rapid",index:o.index,taskId:null}));
 }
 function displayOrder(o,now){
@@ -93,4 +115,4 @@ function displayOrder(o,now){
     proofMissing:!o.story&&["extra","rapid"].includes(o.lane),
     expired:!!o.story&&!current(o,now),burst:o.lane==="rapid"};
 }
-module.exports={rapidPolicy,sourceUrl,current,validateStory,rapidSlot,burstSlots,channel,displayOrder};
+module.exports={JP_FROM,locale,fixedSlots,rapidPolicy,sourceUrl,current,validateStory,rapidSlot,burstSlots,channel,displayOrder};

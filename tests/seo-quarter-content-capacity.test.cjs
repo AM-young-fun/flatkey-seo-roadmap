@@ -71,6 +71,52 @@ test("49 weekdays excluding holidays and makeup weekends yield 122 API and 123 G
   }
 });
 
+test("January growth plans require four local originals, six refreshes and an optional shared GPU ceiling", () => {
+  const { assertGrowthPlan } = require("../src/lib/seo-growth-plan.ts");
+  const { plan, days } = sample("2027-01-01");
+  const languages = { US: "en", ES: "es-ES", BR: "pt-BR", JP: "ja" };
+  const originals = Object.entries(languages).map(([country, language]) => {
+    const id = "original-" + country.toLowerCase();
+    const prefix = country === "US" ? "" : "/" + language.slice(0, 2);
+    return task(id, days[0], { country, language, wordLanguage: language.slice(0, 2),
+      keyword: country === "JP" ? "API 料金" : id, pageUrl: "https://flatkey.ai" + prefix + "/blog/" + id });
+  });
+  const targets = plan.targets;
+  Object.assign(targets, { apiBlogs: 4 * days.length, gpuBlogs: 0, contentRefreshPages: 6 * days.length,
+    blogLanguages: Object.fromEntries(GROWTH_LANGUAGES.map(lang => [lang, Object.values(languages).includes(lang) ? days.length : 0])) });
+  plan.gaps = plan.gaps.filter(gap => gap.category !== "gpuBlogs");
+  for (const gap of plan.gaps) {
+    if (gap.category === "apiBlogs") gap.count = 4;
+    if (gap.category === "contentRefreshPages") gap.count = 6;
+  }
+  fill(plan, days[0], "apiBlogs", originals);
+  const check = (rows = originals) => assertGrowthPlan({ ...plan, taskIds: rows.map(row => row.record.id) }, undefined, rows, now);
+  assert.ok(workflowPlanSchema.safeParse(plan).success);
+  assert.doesNotThrow(() => check());
+  targets.blogLanguages.ja--;
+  targets.blogLanguages.en++;
+  assert.throws(() => check(), { code: "flatkey_locale_targets" });
+  targets.blogLanguages.ja++;
+  targets.blogLanguages.en--;
+  targets.contentRefreshPages--;
+  assert.throws(() => check(), { code: "flatkey_refresh_targets" });
+  targets.contentRefreshPages++;
+  const jpExtra = id => task(id, days[0], { country: "JP", language: "ja", wordLanguage: "ja",
+    keyword: "料金 " + id, pageUrl: "https://flatkey.ai/ja/blog/" + id, capacityClass: "authorized_hotspot_extra" });
+  const extras = [jpExtra("first"), jpExtra("second")];
+  assert.doesNotThrow(() => check([...originals, ...extras]));
+  assert.throws(() => check([...originals, ...extras, jpExtra("third")]), { code: "flatkey_locale_capacity" });
+  for (const row of originals.slice(0, 3)) row.record.business = "GPU";
+  targets.apiBlogs -= 3;
+  targets.gpuBlogs = 3;
+  assert.doesNotThrow(() => check());
+  extras[0].record.keyword = "クラウドGPU料金";
+  assert.throws(() => check([...originals, extras[0]]), { code: "flatkey_gpu_limit" });
+  targets.apiBlogs--;
+  targets.gpuBlogs++;
+  assert.throws(() => check(), { code: "growth_plan_capacity" });
+});
+
 test("five US ModelFit blogs and five historical Flatkey rewrites use separate capacity from new API blogs and extras", () => {
   const { plan, days } = sample();
   const date = days[0];

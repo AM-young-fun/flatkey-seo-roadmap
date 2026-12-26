@@ -297,7 +297,8 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
     return {today,live:book.items.flatMap(item=>item.stage==="live" && item.publication &&
       ((item.market==="US" && backlinkPage(item.targetUrl)?.lang==="en") ||
         (item.market==="ES" && backlinkPage(item.targetUrl)?.lang==="es") ||
-        (item.market==="BR" && backlinkPage(item.targetUrl)?.lang==="pt-BR"))
+        (item.market==="BR" && backlinkPage(item.targetUrl)?.lang==="pt-BR") ||
+        (item.market==="JP" && backlinkPage(item.targetUrl)?.lang==="ja"))
       && item.nextDate && item.nextDate<=today ? [{
         id:item.id,market:item.market,sourceUrl:item.publication.url.split(/[?#]/)[0],
         targetUrl:item.targetUrl.split(/[?#]/)[0],published:item.publication.date,due:item.nextDate,

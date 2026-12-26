@@ -26,7 +26,7 @@ test("one new and one refresh for each market, weekends excluded even across a y
  const w=weekTemplate(friday);
  assert.deepEqual(w.dates,[friday,"2026-12-21","2026-12-22","2026-12-23","2026-12-24"]);
  assert.equal(w.slots.length,30);assert.equal(w.toolCap,2);
- assert.equal(weekTemplate("2027-01-01").slots.length,24);
+ assert.equal(weekTemplate("2027-01-01").slots.length,64);
  assert.equal(weekTemplate("2027-02-05").toolCap,0);
  const tasks=w.dates.flatMap((date,i)=>["US","BR","ES"].flatMap(country=>[
   delivery("new-"+country.toLowerCase()+i,date,country),delivery("fix-"+country.toLowerCase()+i,date,country,{kind:"optimization",workClass:"content_refresh"})]));

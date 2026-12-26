@@ -43,14 +43,16 @@ const publicResult=z.url({protocol:/^https$/}).max(500).refine(value=>{
 });
 const result = z.strictObject({rank:z.int().min(1).max(10),url:publicResult,bodyVerified:z.boolean(),angle:text});
 const pair = z.strictObject({
-  path:z.string().max(320).regex(/^\/(?:(?:es|pt)\/)?(?:blog|models|tools)\/[a-zA-Z0-9_~-]+(?:\/[a-zA-Z0-9_~-]+)*$/),
+  path:z.string().max(320).regex(/^\/(?:(?:es|pt)\/)?(?:blog|models|tools)\/[a-zA-Z0-9_~-]+(?:\/[a-zA-Z0-9_~-]+)*$|^\/ja\/blog\/[a-z0-9][a-z0-9_-]*$/),
   query:text.refine(s=>!/(?:https?:\/\/|(?:\d[\s-]*){9,}|\b(?:sk|pk)-[a-z0-9_-]{10,})/i.test(s)),country:z.string().regex(/^[A-Z]{2}$/),
   queryLanguage:text,impressions:count.min(100),clicks:count,position:z.number().min(1).max(10),visits:count.nullable(),
   pairVerified:z.boolean(),finalityConfirmed:z.boolean(),validThrough:z.iso.datetime().nullable(),comparison,
   hypotheses:z.array(text).max(10),gaps:z.array(text).max(12),results:z.array(result).max(10)
 }).refine(r=>(r.clicks/r.impressions<(r.position<=3 ? .03 : r.position<=5 ? .02 : .01) ||
   r.impressions>=1000 && r.clicks/r.impressions<.015) &&
-  r.results.every((v,i)=>v.rank===i+1)&&new Set(r.results.map(v=>v.url)).size===r.results.length);
+  r.results.every((v,i)=>v.rank===i+1)&&new Set(r.results.map(v=>v.url)).size===r.results.length &&
+  (r.country==="JP" ? r.path.startsWith("/ja/") && ["ja","ja-JP"].includes(r.queryLanguage) :
+    !r.path.startsWith("/ja/") && !["ja","ja-JP"].includes(r.queryLanguage)));
 const ctr = z.strictObject({...base,channel:z.literal("ctr"),start:date,end:date,items:z.array(pair).min(1).max(60)})
   .refine(r=>r.start===offset(r.end,-27)&&r.end<r.day&&r.end>=offset(r.day,-7)&&
     new Set(r.items.map(t=>JSON.stringify([t.path,t.query,t.country]))).size===r.items.length);

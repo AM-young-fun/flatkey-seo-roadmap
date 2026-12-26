@@ -4,8 +4,8 @@
 // and its source hash stay untouched even when the execution slot is deferred.
 const GPU_LIMIT = 3;
 const hardware = new RegExp(require("./flatkey-hardware.json").pattern, "iu");
-const tokens = /\b(?:tokens?|tokeni[sz]\w*|kv cache|prompt caching|cache hit|cached input|prefix caching|input pricing|output pricing|metering|prefijos|prefixos|context window|context truncation|truncado de contexto)\b|输入输出价格|词元|按量计费/iu;
-const api = /\b(?:apis?|sdk|gateways?|routers?|openrouter|litellm|webhooks?|http|endpoints?|payloads?|pasarelas?|curl|401|429)\b|接口|网关|接入/iu;
+const tokens = /\b(?:tokens?|tokeni[sz]\w*|kv cache|prompt caching|cache hit|cached input|prefix caching|input pricing|output pricing|metering|prefijos|prefixos|context window|context truncation|truncado de contexto)\b|输入输出价格|词元|按量计费|トークン|プロンプトキャッシュ/iu;
+const api = /\b(?:apis?|sdk|gateways?|routers?|openrouter|litellm|webhooks?|http|endpoints?|payloads?|pasarelas?|curl|401|429)\b|接口|网关|接入|ゲートウェイ|エンドポイント/iu;
 function classify(order = {}) {
   if (!order) return "Other";
   const text = [order.title, order.keyword, order.pageUrl, order.model, order.category, order.topic]
@@ -21,7 +21,7 @@ const blog = o => o?.id && o.lane !== "tool" && o.type !== "tool" && o.kind !== 
 const started = o => Boolean(o.draftHash || o.draftStartedAt || ["drafting","review","held"].includes(o.state) ||
   ["drafting","review_pending","approved","published","verified","observing"].includes(o.status) ||
   (o.state === "blocked" && o.evidenceHash));
-const markets = {US:0, ES:1, BR:2};
+const markets = {US:0, ES:1, BR:2, JP:3};
 const gpuOrders = rows => rows.filter(o => blog(o) && classify(o) === "GPU");
 function weeklyMix(orders) {
   const gpu = new Map();
