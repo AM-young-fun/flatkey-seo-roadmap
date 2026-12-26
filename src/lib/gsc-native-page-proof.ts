@@ -12,9 +12,9 @@ export const nativePageProofSchema = z.strictObject({
   control: z.strictObject({ sourceUrl: z.url(), observedAt: z.iso.datetime(), clicks: count, impressions: count, aggregation: z.literal("byPage") }),
   partitions: z.array(z.strictObject({
     id: z.string().min(1).max(50), languages: z.array(z.string().regex(/^[a-z]{2}(?:-[a-z]{2})?$/)).max(100),
-    complement: z.boolean(), rows: count.positive().max(999), clicks: count, impressions: count,
+    complement: z.boolean(), rows: count.max(999), clicks: count, impressions: count,
     workbookHash: hash, rowsHash: hash, sourceUrl: source, observedAt: z.iso.datetime(),
-  })).min(2).max(100),
+  })).min(1).max(100),
 });
 export type NativePageProof = z.infer<typeof nativePageProofSchema>;
 type Row = { url: string; clicks: number; impressions: number; position: number | null };
@@ -30,7 +30,7 @@ export function nativePageRowsValues(rows: Row[]) {
 export function nativePageProofMatches(record: Record, hashRows?: (rows: Row[]) => string): boolean {
   const parsed = nativePageProofSchema.safeParse(record.nativePageProof);
   if (!parsed.success || record.kind !== "gsc-pages" || record.source !== "browser-export" || !record.complete
-    || !record.rows?.length || !record.observedAt) return false;
+    || !record.rows || !record.observedAt) return false;
   const p = parsed.data, cutoff = Date.parse(record.observedAt);
   const url = new URL(p.control.sourceUrl), q = url.searchParams;
   const countries: { [key: string]: string } = { US: "usa", ES: "esp", BR: "bra", JP: "jpn" };
@@ -46,7 +46,7 @@ export function nativePageProofMatches(record: Record, hashRows?: (rows: Row[]) 
     || record.pageControl.clicks !== p.control.clicks || record.pageControl.impressions !== p.control.impressions) return false;
   const ids = new Set<string>(), union = new Set<string>();
   const positive = p.partitions.filter(r => !r.complement), negative = p.partitions.filter(r => r.complement);
-  if (negative.length !== 1 || positive.length < 1) return false;
+  if (negative.length !== 1) return false;
   for (const part of positive) {
     if (!part.languages.length) return false;
     for (const language of part.languages) { if (union.has(language)) return false; union.add(language); }

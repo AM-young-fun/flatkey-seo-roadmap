@@ -31,3 +31,13 @@ test('bare locale roots remain in the complement of slash-delimited locale prefi
  const p=fixture();p.rows[2].url='https://flatkey.ai/es';p.nativePageProof.partitions[2].rowsHash=rowsHash([p.rows[2]]);
  assert.equal(accepted(p).rows[2].url,'https://flatkey.ai/es');
 });
+test('one native sub-limit full table can prove coverage without invented partitions',()=>{
+ const p=fixture(),part={...p.nativePageProof.partitions[2],id:'all',languages:[],complement:true,rows:p.rows.length,clicks:6,impressions:44,rowsHash:rowsHash(p.rows)};
+ p.nativePageProof.partitions=[part];assert.equal(accepted(p).rows.length,3);
+});
+test('an empty page table needs the explicit same-scope zero-impression native parent and empty-row hash',()=>{
+ const p=fixture();p.rows=[];p.pageControl.clicks=0;p.pageControl.impressions=0;p.nativePageProof.control.clicks=0;p.nativePageProof.control.impressions=0;
+ p.nativePageProof.partitions=[{...p.nativePageProof.partitions[2],id:'all',languages:[],rows:0,clicks:0,impressions:0,rowsHash:rowsHash([])}];
+ assert.equal(accepted(p).rows.length,0);const q=structuredClone(p);q.nativePageProof.control.impressions=1;assert.throws(()=>accepted(q));
+ const missing=structuredClone(p);delete missing.nativePageProof;assert.throws(()=>accepted(missing));
+});
