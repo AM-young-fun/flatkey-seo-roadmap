@@ -48,6 +48,14 @@ test("rejects publisher data, unsafe flags, count drift, wrong days, incomplete 
  assert.equal(verifiedColdStart(sample(),"2024-12-31"),null);
  assert.equal(verifiedColdStart(sample(),day,Date.parse(checkedAt)-1),null);
 });
+test("a partial multi-module snapshot retains an older daily cold-start receipt without relabeling it",()=>{
+ const data=sample(),old=structuredClone(data);
+ assert.ok(parsePlatformPanel({...panel(data),sourceDay:'2025-01-02'},'knowledge'));
+ assert.deepEqual(data,old);
+ assert.equal(parsePlatformPanel({...panel(data),sourceDay:'2025-01-02',status:'complete'},'knowledge'),null);
+ assert.equal(parsePlatformPanel({...panel(data),sourceDay:'2024-12-31'},'knowledge'),null);
+ assert.equal(parsePlatformPanel({...panel(data),sourceDay:'2025-01-02'},'knowledge',Date.parse(checkedAt)-1),null);
+});
 test("the signed snapshot decoder permits exact safe daily cold start and coverage projections",()=>{
  const panels={},manifest={version:"platform-v3",day,generatedAt:checkedAt,panels:{},failures:[],releaseAllowed:false};
  for(const [kind,extra] of Object.entries({knowledge:{markets:[],clusterColdStart:sample()},competitors:{sources:[],opportunities:[]},
