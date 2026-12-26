@@ -33,6 +33,7 @@ test('navigation includes backlink management and legacy analysis deep links rem
   ['clusters','/clusters','集群站点','Network'],
   ['retirements','/retirements','废弃页面','Archive'],
   ['knowledge','/knowledge','SEO 研究与运营','BookOpen'],
+  ['retrospectives','/retrospectives','复盘报告','BookOpenCheck'],
  ]);
  assert.doesNotMatch(nav,/日周效果|href="\/reports/);
  for(const label of ['关键词建设','外链建设','优化效果','定时任务','页面优化','页面审批','问题处理'])assert.ok(!nav.includes(label));
