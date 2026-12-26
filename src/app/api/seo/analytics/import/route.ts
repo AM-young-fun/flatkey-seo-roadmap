@@ -7,6 +7,7 @@ import { analyticsObservationSchema, analyticsStorageKind, type AnalyticsObserva
 import { propertyToday } from "@/lib/seo-date-range";
 import { CLUSTER_SITES, clusterDomainForProperty, siteReportToday } from "@/lib/seo-cluster-sites";
 import { GROWTH_COUNTRIES } from "@/lib/seo-growth-markets";
+import { readExactAnalytics, readExactAudit } from "@/lib/services/analytics-json-storage";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
@@ -112,7 +113,8 @@ export async function GET(request: Request) {
   }
   const params = new URL(request.url).searchParams;
   if (params.get("requestId")) {
-    const audit = await prisma.seoWorkflowEvent.findUnique({ where: { requestId: params.get("requestId")! } });
+    const audit = params.get("projection") === "exact-json" ? await readExactAudit(prisma, params.get("requestId")!)
+      : await prisma.seoWorkflowEvent.findUnique({ where: { requestId: params.get("requestId")! } });
     return Response.json({ audit: audit?.kind === "analytics-correction" ? audit : null }, { headers });
   }
   const start = params.get("start") ?? "";
@@ -122,6 +124,12 @@ export async function GET(request: Request) {
     return Response.json({ message: "日期范围无效" }, { status: 400, headers });
   }
   const kind = params.get("kind");
+  if (params.get("projection") === "exact-json") {
+    if (!kind || !/^gsc-pages(?::(?:US|JP|ES|BR))?(?::(?:rackrate\.org|modelfit\.cc|mochichatbot\.com|jev-llm\.com|rougecue\.org))?$/.test(kind) || start !== end)
+      return Response.json({ error: "invalid_scope" }, { status: 400, headers });
+    const row = await readExactAnalytics(prisma, kind, start);
+    return Response.json({ rows: row ? [row] : [] }, { headers });
+  }
   if (params.get("projection")==="evidence-hashes") {
     if (!kind || !/^(ga4-site|ga4-pages|gsc-site|gsc-pages|gsc-page-queries)(:[A-Z]{2})?(:[a-z0-9.-]+)?$/.test(kind) || days>27)
       return Response.json({error:"invalid_scope"},{status:400,headers});
