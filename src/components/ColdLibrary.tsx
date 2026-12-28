@@ -178,7 +178,6 @@ function SiteView({ report, site, requestedSite, planWeek, valuation }: { report
   return <>
     <nav className={s.sites} aria-label="选择站点">
       {Object.keys(coldSiteInfo).map(domain => {
-        const config = coldSiteInfo[domain as keyof typeof coldSiteInfo];
         const entry = report.sites.find(candidate => candidate.site === domain);
         const params = new URLSearchParams({ site: domain });
         if (planWeek && /^(?:past|\d{4}-\d{2}-\d{2})$/.test(planWeek)) params.set("planWeek", planWeek);
