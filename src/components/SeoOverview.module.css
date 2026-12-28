@@ -44,6 +44,27 @@
 .native h2 { font-size: 16px; margin: 0; }
 .native span, .native time { color: var(--muted); }
 .native strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+.native .nativeSites {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.nativeSites button {
+  border: 1px solid var(--overview-border);
+  border-radius: 8px;
+  min-height: 36px;
+  padding: 6px 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.nativeSites button[aria-pressed="true"] {
+  color: var(--ui-primary);
+  border-color: currentColor;
+  font-weight: 600;
+}
 .native .search {
   grid-column: 1 / -1;
   grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr));
@@ -53,6 +74,7 @@
 }
 @container (width < 660px) {
   .native .search { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .native .nativeSites { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .native { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .native header { grid-column: 1 / -1; }
 }

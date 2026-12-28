@@ -8,6 +8,7 @@ import { loadMonthlyPageArchive } from "@/lib/services/monthly-page-archive";
 import { overviewRecentEffects, overviewTaskProgress, weeklyDelivery, type OverviewProgress } from "@/lib/seo-overview-progress";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
 
+import { nativePreviewForDisplay } from "@/lib/native-preview";
 import { readSignal } from "@/lib/services/seo-signals";
 
 export const dynamic = "force-dynamic";
@@ -51,11 +52,8 @@ export async function GET(request: Request) {
     const now = new Date();
     const params = new URL(request.url).searchParams;
     if (params.get("view") === "native-preview" && params.size === 1) {
-      const record = localPreview ? null : await readSignal(seoToday(now), "native-preview", 1);
-      const report = record?.report;
-      const date = shiftDay(new Intl.DateTimeFormat("en-CA", {timeZone:"America/Los_Angeles"}).format(now), -1);
-      const preview = report?.channel === "native-preview" && report.date === date && Date.parse(report.observedAt) <= +now
-        ? { site: report.site, date, rows: report.rows, search: report.search, timezone: report.timezone } : null;
+      const record = localPreview ? null : await readSignal(seoToday(now), "native-preview", 3650);
+      const preview = nativePreviewForDisplay(record?.report, now);
       return Response.json({ preview }, { headers: workflowHeaders });
     }
     const { workflow, plans } = await readWork(localPreview);
