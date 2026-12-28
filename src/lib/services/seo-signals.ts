@@ -4,7 +4,7 @@ import { ctrActionId, ctrReport, ctrReportId, type Ctr } from "../ctr-work";
 import { seoLoopStoredSchema } from "../seo-loop";
 import type { WorkflowTask } from "../seo-workflow";
 import { shiftDay } from "../seo-date-range";
-import { matchesBehaviorTraffic, advanceSignal, saveSignalArgs, signalDigest, signalSchema, type Signal, type SignalRecord } from "../seo-signals";
+import { matchesModelSearch, matchesBehaviorTraffic, advanceSignal, saveSignalArgs, signalDigest, signalSchema, type Signal, type SignalRecord } from "../seo-signals";
 
 const siteDomain="flatkey.ai";
 type Channel=Signal["channel"];
@@ -53,6 +53,17 @@ export async function modelEvidenceReports(db:Prisma.TransactionClient=prisma){
   });
 }
 
+export async function modelSearchReports(db: Prisma.TransactionClient = prisma) {
+  const rows = await db.seoReportVersion.findMany({
+    where: { siteDomain, kind: kind("model-gsc") }, orderBy: { id: "desc" }, select: { id: true, payload: true },
+  });
+  return rows.map(row => {
+    const report = signalSchema.parse(row.payload);
+    if (report.channel !== "model-gsc" || row.id !== key(report, 1)) throw Error("invalid_model_search");
+    return report;
+  });
+}
+
 export async function ctrTasks(report:Ctr,db:Prisma.TransactionClient=prisma){
   const recordId=ctrReportId(report.day);
   const loop=await db.seoWorkflowRecord.findUnique({where:{key:"seo_loop:"+recordId,siteDomain,kind:"seo_loop"},select:{payload:true}});
@@ -92,6 +103,12 @@ async function persist(args:ReturnType<typeof saveSignalArgs.parse>,db:Prisma.Tr
   const {day,channel}=report;
   const previous=await readSignal(day,channel,0,db);
   const next=advanceSignal(previous,args);
+  if (report.channel === "model-gsc" && next !== previous) {
+    const anchor = await readSignal(report.evidenceDay, "model-evidence", 0, db);
+    if (anchor?.report.channel !== "model-evidence" || !matchesModelSearch(report, anchor.report)) {
+      throw Error("source_conflict");
+    }
+  }
   if(report.channel==="model-evidence"&&next!==previous){
     const evidence=[...report.releases,...report.reviews];
     const tasks=await db.seoWorkflowRecord.findMany({

@@ -152,3 +152,40 @@ test("archived workbench proof preserves the original observation cohort and par
   assert.match(html, /缺少生产环境回读/);
   assert.match(html, /发布重叠/);
 });
+
+test("native windows preserve daily gaps, reject conflicting totals and never borrow sibling rows", () => {
+  const { signalSchema, signalDigest, matchesModelSearch } = require("../src/lib/seo-signals.ts");
+  const base = { day: "2026-12-16", observedAt: now.toISOString(), site: "flatkey.ai", releaseAllowed: false };
+  const anchor = signalSchema.parse({ ...base, channel: "model-evidence", source: "a".repeat(64), reviews: [],
+    releases: [{ path: "/models/MiniMax-M4", taskId: "seo-improve-models-" + "b".repeat(28),
+      actionId: "c".repeat(22), reportId: "seo-loop-20261102-models", checkedAt: verifiedAt,
+      locales: ["en","zh","ja","de","fr","ru","pt","es","id","vi"], proof: "d".repeat(64),
+      cohort: "retained-13", release: { version: "d".repeat(40), run: 100, publishedAt },
+      baseline: { version: "e".repeat(40), run: 99, publishedAt: "2026-11-01T06:00:00Z" } }] });
+  const pages = modelPages(panel, [], null, now, [anchor]);
+  const period = (start, clicks, id) => ({ start, end: shiftDay(start, 6), source: id.repeat(64),
+    clicks, impressions: 10, rows: [{ path, clicks, impressions: 10 }] });
+  const sample = signalSchema.parse({ ...base, channel: "model-gsc", source: "1".repeat(64),
+    evidenceDay: anchor.day, evidenceDigest: signalDigest(anchor), property: "sc-domain:flatkey.ai",
+    search: "web", market: "all", windows: [
+      { cohort: "retained-13", launch: "2026-10-31", days: 7,
+        before: period("2026-10-24", 0, "2"), after: period("2026-11-01", 1, "3") },
+      { cohort: "all", launch: day, days: 7,
+        before: period("2026-10-25", 0, "4"), after: period("2026-11-02", 2, "5") },
+    ] });
+  const compare = (observations = []) => modelEffects(pages, observations, now, [sample], [anchor]);
+  const results = compare();
+  const de = results.find(r => r.path === path);
+  assert.equal(de.effects[0].before.totals.clicks, 0);
+  assert.equal(de.effects[0].before.gaps.missing.length, 7);
+  assert.equal(de.effects[0].after.totals.clicks, 1);
+  assert.equal(de.latestEffects[0].after.totals.clicks, 2);
+  assert.deepEqual(de.latestEffects[0].overlap, ["2026-10-31"]);
+  assert.equal(de.effects[1].before.totals, null);
+  assert.equal(results.find(r => r.language === "en").effects[0].after.totals, null);
+  assert.equal(compare([report("2026-10-27")]).find(r => r.path === path).effects[0].before.conflict, true);
+  assert.equal(matchesModelSearch({ ...sample, evidenceDigest: "6".repeat(64) }, anchor), false);
+  assert.equal(signalSchema.safeParse({ ...sample, market: "US" }).success, false);
+  sample.windows[0].before.rows[0].impressions++;
+  assert.equal(signalSchema.safeParse(sample).success, false);
+});

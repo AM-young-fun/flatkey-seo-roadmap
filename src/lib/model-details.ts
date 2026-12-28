@@ -1,7 +1,7 @@
 import { rangeDays, type AnalyticsObservation } from "./seo-analytics";
 import { shiftDay, type DateRange } from "./seo-date-range";
 import { completeGscReports, gscDate, gscPeriodEnd, gscPoint } from "./seo-page-effects";
-import type { ModelEvidence } from "./seo-signals";
+import { matchesModelSearch, type ModelEvidence, type ModelSearch } from "./seo-signals";
 import type { PlatformPanel } from "./platform-snapshot";
 import { publicPath } from "./retirement-view";
 import type { WorkflowPublication, WorkflowSnapshot, WorkflowTask } from "./seo-workflow";
@@ -159,15 +159,26 @@ export function modelSearchDates(pages: ModelPage[], now: Date) {
   return [...dates].sort();
 }
 
-export function modelEffects(pages: ModelPage[], observations: AnalyticsObservation[], now: Date) {
+type NativeWindow = ModelSearch["windows"][number];
+
+export function modelEffects(pages: ModelPage[], observations: AnalyticsObservation[], now: Date,
+  nativeReports: ModelSearch[] = [], evidence: ModelEvidence[] = []) {
+  const sources = nativeReports.flatMap(report => {
+    const anchor = evidence.find(item => item.day === report.evidenceDay);
+    if (!anchor || Date.parse(report.observedAt) > now.getTime() || !matchesModelSearch(report, anchor)) return [];
+    return [{ releases: new Set(anchor.releases.map(item => item.proof + item.taskId)), windows: report.windows }];
+  });
   const end = gscPeriodEnd(now);
   const reports = completeGscReports(observations, "flatkey.ai", "all", { start: "2000-01-01", end }, now)
     .filter(r => r.property === "sc-domain:flatkey.ai");
   const byDay = new Map(reports.map(r => [r.date, { ...r, rows: r.rows.filter(p => p.url.startsWith(site + "/") && route.test(p.url.slice(site.length))) }]));
   return pages.map(page => {
-    if (!page.verified || !page.change) return { ...page, effects: [] };
+    if (!page.verified || !page.change) return { ...page, effects: [], latestEffects: [] };
+    const { workbench, change } = page;
+    const windows = workbench ? sources.flatMap(source =>
+      source.releases.has(workbench.proof + workbench.taskId) ? source.windows : []) : [];
     const day = page.workbench ? gscDate(new Date(page.workbench.baseline.publishedAt)) : page.change.day;
-    function compare(range: DateRange) {
+    function compare(range: DateRange, native?: NativeWindow["before"]) {
       const gaps = { missing: [] as string[], incomplete: [] as string[], pending: [] as string[] };
       let clicks = 0, impressions = 0;
       for (const date of rangeDays(range)) {
@@ -179,16 +190,29 @@ export function modelEffects(pages: ModelPage[], observations: AnalyticsObservat
         clicks += point.clicks;
         impressions += point.impressions;
       }
-      const totals = Object.values(gaps).some(list => list.length) ? null : { clicks, impressions };
-      return { ...range, totals, gaps };
+      const complete = Object.values(gaps).every(list => !list.length);
+      const row = native?.rows.find(item => item.path === page.path);
+      const conflict = !!row && (row.clicks < clicks || row.impressions < impressions ||
+        row.impressions - row.clicks < impressions - clicks ||
+        (complete && (row.clicks !== clicks || row.impressions !== impressions)));
+      const daily = complete ? { clicks, impressions } : null;
+      const totals = conflict ? null : row ? { clicks: row.clicks, impressions: row.impressions } : daily;
+      return { ...range, totals, gaps, conflict, native: !!row, absent: !!native && !row };
     }
-    const effects = periods.map(days => {
-      const before = compare({ start: shiftDay(day, -days), end: shiftDay(day, -1) });
-      const after = compare({ start: shiftDay(day, 1), end: shiftDay(day, days) });
-      const overlap = page.otherDays.filter(d => d >= before.start && d <= after.end);
+    function measure(launch: string, days: number, others: string[], window?: NativeWindow) {
+      const before = compare({ start: shiftDay(launch, -days), end: shiftDay(launch, -1) }, window?.before);
+      const after = compare({ start: shiftDay(launch, 1), end: shiftDay(launch, days) }, window?.after);
+      const overlap = others.filter(d => d >= before.start && d <= after.end);
       return { days, before, after, overlap };
+    }
+    const effects = periods.map(days => measure(day, days, page.otherDays,
+      windows.find(w => w.days === days && w.launch === day && w.cohort === workbench?.cohort)));
+    const latestEffects = day === change.day ? [] : periods.flatMap(days => {
+      const window = windows.find(w => w.days === days && w.launch === change.day && w.cohort === "all");
+      const others = [day, ...page.otherDays.filter(d => d !== change.day)];
+      return window ? [measure(change.day, days, others, window)] : [];
     });
-    return { ...page, effects };
+    return { ...page, effects, latestEffects };
   });
 }
 

@@ -460,9 +460,53 @@ const modelEvidence = z.strictObject({...base,channel:z.literal("model-evidence"
       (i.cohort==="workbench-12") === (i.release.version===i.baseline.version));
 });
 export type ModelEvidence=z.infer<typeof modelEvidence>;
-export const signalSchema=z.discriminatedUnion("channel",[modelEvidence,ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior])
+const modelPeriod = z.strictObject({
+  start: date, end: date, source: hash, clicks: count, impressions: count,
+  rows: z.array(z.strictObject({
+    path: z.string().regex(/^\/(?:(?:de|es|fr|id|ja|pt|ru|vi|zh)\/)?models\/[A-Za-z0-9_-][A-Za-z0-9_.~-]*$/).max(190),
+    clicks: count, impressions: count.positive(),
+  })).min(1).max(999),
+}).refine(p => new Set(p.rows.map(r => r.path)).size === p.rows.length &&
+  p.rows.every(r => r.clicks <= r.impressions) &&
+  p.rows.reduce((n, r) => n + r.clicks, 0) === p.clicks &&
+  p.rows.reduce((n, r) => n + r.impressions, 0) === p.impressions);
+
+const modelSearch = z.strictObject({
+  ...base, channel: z.literal("model-gsc"), evidenceDay: date, evidenceDigest: hash,
+  property: z.literal("sc-domain:flatkey.ai"), search: z.literal("web"), market: z.literal("all"),
+  windows: z.array(z.strictObject({
+    cohort: z.enum(["retained-13", "varied-11", "workbench-12", "all"]),
+    launch: date, days: z.union([z.literal(7), z.literal(14), z.literal(28)]),
+    before: modelPeriod, after: modelPeriod,
+  })).min(1).max(12),
+}).refine(report => {
+  const la = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" });
+  const observed = la.format(new Date(report.observedAt));
+  const { windows } = report;
+  return report.evidenceDay <= report.day &&
+    new Set(windows.map(w => w.cohort + ":" + w.days)).size === windows.length &&
+    new Set(windows.flatMap(w => [w.before.source, w.after.source])).size === windows.length * 2 &&
+    windows.every(({ launch, days, before, after }) =>
+      before.start === offset(launch, -days) && before.end === offset(launch, -1) &&
+      after.start === offset(launch, 1) && after.end === offset(launch, days) && after.end < observed);
+});
+export type ModelSearch = z.infer<typeof modelSearch>;
+
+export function matchesModelSearch(report: ModelSearch, evidence: ModelEvidence) {
+  if (evidence.day !== report.evidenceDay || signalDigest(evidence) !== report.evidenceDigest) return false;
+  const la = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" });
+  return report.windows.every(window => {
+    const all = window.cohort === "all";
+    const items = evidence.releases.filter(item => all || item.cohort === window.cohort);
+    const paths = new Set(items.flatMap(item => item.locales.map(locale =>
+      (locale === "en" ? "" : "/" + locale) + item.path)));
+    return items.every(item => la.format(new Date((all ? item.release : item.baseline).publishedAt)) === window.launch) &&
+      [window.before, window.after].every(period => period.rows.every(row => paths.has(row.path)));
+  });
+}
+export const signalSchema=z.discriminatedUnion("channel",[modelSearch,modelEvidence,ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior])
   .refine(r=>today(new Date(r.observedAt))===r.day);
-export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["model-evidence","ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior"])});
+export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["model-gsc","model-evidence","ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior"])});
 export const saveSignalArgs=z.strictObject({expectedRevision:count,report:signalSchema});
 export type Signal=z.infer<typeof signalSchema>;
 export type SignalRecord={revision:number;digest:string;report:Signal};
@@ -483,7 +527,7 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
     if(old.channel==="overview"&&report.channel==="overview")retainOverview(old,report);
     if(old.channel==="cold-start"&&report.channel==="cold-start"&&
        (old.collection===report.collection||Date.parse(old.observedAt)>=Date.parse(report.observedAt)))throw Error("source_conflict");
-    if(old.channel==="model-evidence"||old.channel==="registration"||old.channel==="cluster-baseline")throw Error("source_conflict");
+    if(old.channel==="model-gsc"||old.channel==="model-evidence"||old.channel==="registration"||old.channel==="cluster-baseline")throw Error("source_conflict");
     if(old.channel==="ahrefs"&&report.channel==="ahrefs"&&old.rankings&&!report.rankings)throw Error("source_conflict");
     if(old.channel==="topics"&&report.channel==="topics"&&old.items.some(t=>
       !report.items.some(i=>i.title===t.title&&t.date===i.date&&t.sourceUrl===i.sourceUrl)))throw Error("source_conflict");

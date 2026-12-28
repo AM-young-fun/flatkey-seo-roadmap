@@ -11,6 +11,12 @@ import s from "./PlatformKnowledgePage.module.css";
 import styles from "./ModelDetailsPage.module.css";
 
 const copy = {
+  native: "GSC 整段周期导出的页面合计",
+  daily: "下方明细列出单独每日数据中缺失的日期",
+  absent: "整段周期导出中未列出该网址",
+  conflict: "整段周期导出与完整每日合计不一致，对比已暂停",
+  latest: "最近一次工作台上线前后的补充对比",
+  caveat: "GSC 整段周期数据仅为观测到的变化，多次发布时间重叠，无法归因于单一改动",
   "note": "按已核实发布日前后等长的 7、14、28 天窗口，对比该页面的 GSC 点击与展示，不含发布当天，日期以洛杉矶时间为准。",
   "noChange": "无匹配的发布记录",
   "noDate": "无已核实发布日期，无法对比",
@@ -49,7 +55,8 @@ type Effect = ModelDetail["effects"][number];
 
 function WindowDetails({ effect }: { effect: Effect }) {
   const { before, after, overlap } = effect;
-  const missing = [before, after].some(period => period.gaps.missing.length || period.gaps.incomplete.length);
+  const missing = [before, after].some(period => !period.totals &&
+    (period.gaps.missing.length || period.gaps.incomplete.length || period.conflict));
   return <details className={styles.period}>
     <summary>
       <b>{effect.days} 天</b>
@@ -60,7 +67,11 @@ function WindowDetails({ effect }: { effect: Effect }) {
     {([["上线前", before], ["上线后", after]] as const).map(([label, period]) =>
       <div key={label} className={styles.range}>
         <strong>{label} {period.start} 至 {period.end}</strong>
+        {period.conflict && <span className={styles.gap}>{copy.conflict}</span>}
+        {period.absent && <span className={styles.gap}>{copy.absent}</span>}
+        {period.native && period.totals && <span>{copy.native}</span>}
         {period.totals && <span>点击 {period.totals.clicks} · 展示 {period.totals.impressions}</span>}
+        {period.native && !!(period.gaps.missing.length || period.gaps.incomplete.length) && <span>{copy.daily}</span>}
         {(["missing", "incomplete", "pending"] as const).map(key => period.gaps[key].length > 0 &&
           <span key={key} className={styles.gap}>{copy[key]} · {period.gaps[key].join("、")}</span>)}
       </div>)}
@@ -90,7 +101,11 @@ function DetailRow({ item }: { item: ModelDetail }) {
         <SeoAnchor href={"https://github.com/solvea-plg/flatkey/actions/runs/" + workbench.release.run}
           target="_blank" rel="noopener noreferrer">{copy.evidence} {change.id}</SeoAnchor></> : <small>发布记录 {change.id}</small>}
     </> : <span className={styles.gap}>{copy.noChange}</span>}</td>
-    <td>{workbench && workbench.baseline.version !== workbench.release.version &&
+    <td>{!!item.latestEffects.length && <>
+        <small>{copy.latest}</small>
+        {item.latestEffects.map(effect => <WindowDetails key={effect.days} effect={effect}/>)}
+      </>}
+      {workbench && workbench.baseline.version !== workbench.release.version &&
       <small>基准为原始素材发布版本 {workbench.baseline.version}</small>}
       {item.effects.length ? item.effects.map(effect => <WindowDetails key={effect.days} effect={effect}/>) :
       <span className={styles.gap}>{copy.noDate}</span>}</td>
@@ -167,7 +182,8 @@ export function ModelDetailsPage() {
     <PageHeader active="model-details"/>
     <div className={s.canvas}>
       <header className={s.header}>
-        <div><h1>模型详情</h1><p>{copy.note}</p></div>
+        <div><h1>模型详情</h1><p>{copy.note}</p>
+          {data?.pages.some(page => page.latestEffects.length > 0) && <p>{copy.caveat}</p>}</div>
         <div className={s.tabs}>
           {data?.snapshot && <span className={s.badge}>快照归档日 {data.snapshot}</span>}
           <Link href="/work?channel=models&stage=all">查看模型任务</Link>
