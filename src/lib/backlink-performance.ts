@@ -52,12 +52,62 @@ export const backlinkSiteReviews = z.array(siteEvidence);
 type Review = z.infer<typeof siteEvidence>;
 type Session = z.infer<typeof session>;
 type Placement = { id: string; publisher: string; placement: string; target: string; published: string; rel: keyof typeof relLabels };
-type Evidence = { kind: string; date: string; complete: boolean; payload: unknown };
-type Totals = { sessions: number; registrations: number | null; purchases: number | null; revenueMicros: number | null };
-const blank = (): Totals => ({ sessions: 0, registrations: 0, purchases: 0, revenueMicros: 0 });
+export type Evidence = { kind: string; date: string; complete: boolean; payload: unknown };
+export const coldInventoryKind = "SEO_COLD_LIBRARY_V1";
+export function placementKey(url: string, target: string) {
+  return JSON.stringify([url, target]);
+}
+export function coldListingUrls(evidence: Evidence[]) {
+  const values = new Set<string>();
+  for (const row of evidence) {
+    if (row.kind !== coldInventoryKind || !row.complete) continue;
+    const payload = row.payload as { rows?: { listingUrl: string | null; targets?: string[] }[] };
+    for (const entry of payload.rows ?? []) {
+      if (!entry.listingUrl || !URL.canParse(entry.listingUrl)) continue;
+      if (!entry.targets?.length) values.add(entry.listingUrl);
+      for (const path of entry.targets ?? []) values.add(placementKey(entry.listingUrl, "https://flatkey.ai" + path));
+    }
+  }
+  return values;
+}
+
+// The two sides of a comparison must not reuse even one anonymous session.
+export function conflictingSessionDays(evidence: Evidence[]) {
+  const first = new Map<string, string>();
+  const conflicts = new Set<string>();
+  for (const row of evidence) {
+    if (row.kind !== backlinkSessionKind || !row.complete) continue;
+    const parsed = backlinkSessionDay.safeParse(row.payload);
+    if (!parsed.success || parsed.data.date !== row.date) continue;
+    for (const key of [parsed.data.sourceSha256, ...parsed.data.rows.map(s => s.proof)]) {
+      const prior = first.get(key);
+      if (prior) {
+        conflicts.add(prior);
+        conflicts.add(row.date);
+      }
+      first.set(key, row.date);
+    }
+  }
+  return conflicts;
+}
+type Totals = { sessions: number; registrations: number | null; purchases: number | null; revenueMicros: number | null;
+  registeredSessions: number | null; purchaseSessions: number | null };
+const blank = (): Totals => ({ sessions: 0, registrations: 0, purchases: 0, revenueMicros: 0,
+  registeredSessions: 0, purchaseSessions: 0 });
+
+function rates(totals: Totals | null) {
+  return {
+    registrationRate: totals?.sessions && totals.registeredSessions !== null ? totals.registeredSessions / totals.sessions : null,
+    purchaseRate: totals?.sessions && totals.purchaseSessions !== null ? totals.purchaseSessions / totals.sessions : null,
+  };
+}
 
 function add(totals: Totals, row: Session) {
   totals.sessions++;
+  if (totals.registeredSessions !== null) totals.registeredSessions = row.registrations === null
+    ? null : totals.registeredSessions + Number(row.registrations > 0);
+  if (totals.purchaseSessions !== null) totals.purchaseSessions = row.purchases === null
+    ? null : totals.purchaseSessions + Number(row.purchases > 0);
   for (const key of ["registrations", "purchases", "revenueMicros"] as const) {
     const value = (totals[key] ?? 0) + (row[key] ?? 0);
     totals[key] = totals[key] === null || row[key] === null || !Number.isSafeInteger(value) ? null : value;
@@ -72,7 +122,8 @@ export function backlinkRanges(now: Date) {
   });
 }
 
-function summarize(range: DateRange, evidence: Evidence[], placements: Placement[], now: Date, subperiod = false) {
+function summarize(range: DateRange, evidence: Evidence[], placements: Placement[], now: Date,
+  conflicts: Set<string>, cold: Set<string>, subperiod = false) {
   const days: string[] = [];
   for (let d = range.start; d <= range.end; d = shiftDay(d, 1)) days.push(d);
   const valid = (at: string) => Date.parse(at) <= +now && la.format(new Date(at)) > range.end;
@@ -85,7 +136,7 @@ function summarize(range: DateRange, evidence: Evidence[], placements: Placement
   };
   let denominatorConflict = false;
   let native: number | null = null;
-  let inconsistent = false;
+  let inconsistent = days.some(d => conflicts.has(d));
   for (const e of evidence) {
     if (!days.includes(e.date)) continue;
     const period = trafficSummaryPeriodSchema.safeParse(e.payload);
@@ -128,7 +179,7 @@ function summarize(range: DateRange, evidence: Evidence[], placements: Placement
     channel: string | null; landing: string | null; attributed: boolean } & Totals>();
   const observed = blank();
   const byPlacement = new Map<string, Totals>();
-  let unassigned = 0, unknown = 0, total = 0;
+  let unassigned = 0, unknown = 0, total = 0, overlap = 0;
   const seen = new Set<string>();
   inconsistent ||= conflict;
   denominatorConflict ||= conflict;
@@ -145,7 +196,9 @@ function summarize(range: DateRange, evidence: Evidence[], placements: Placement
         ![row.channel, row.source, row.medium].some(s => /^(unknown|unassigned|\(not set\))$/i.test(s!));
       const source = row.source?.toLowerCase().replace(/^www\./, "");
       const host = match && new URL(match.placement).hostname.replace(/^www\./, "");
-      const attributed = !!match && assigned && source === host &&
+      const shared = !!match && (cold.has(match.placement) || cold.has(placementKey(match.placement, match.target)));
+      if (shared) overlap++;
+      const attributed = !shared && !!match && assigned && source === host &&
         row.medium?.toLowerCase() === "referral" && row.channel?.toLowerCase() === "referral";
       if (attributed) {
         add(observed, row);
@@ -167,19 +220,27 @@ function summarize(range: DateRange, evidence: Evidence[], placements: Placement
   if (allSessions !== null && (total > allSessions || (!missing.length && total !== allSessions))) denominatorConflict = true;
   inconsistent ||= denominatorConflict;
   const complete = !inconsistent && !missing.length && (allSessions !== null || subperiod);
-  const measured = complete && placements.some(p => p.published < range.end);
+  const measured = complete && placements.some(p => p.published < range.end) &&
+    (observed.sessions > 0 || (!unknown && !unassigned));
+  const partial = !measured || unknown > 0 || unassigned > 0 || overlap > 0 ||
+    [observed.registrations, observed.purchases, observed.revenueMicros].includes(null);
   const placementTotals = placements.map(p => {
-    const totals = measured && p.published < range.start ? byPlacement.get(p.id) ?? blank() : null;
-    return { id: p.id, totals, share: totals && allSessions ? totals.sessions / allSessions : null };
+    const totals = measured && p.published < range.start && !cold.has(p.placement) && !cold.has(placementKey(p.placement, p.target))
+      ? byPlacement.get(p.id) ?? (unknown || unassigned ? null : blank()) : null;
+    return { id: p.id, totals, ...rates(totals), share: totals && allSessions ? totals.sessions / allSessions : null };
   });
-  return { ...range, status: inconsistent ? "conflict" as const : complete ? "verified" as const : "partial" as const,
+  return { ...range, status: inconsistent ? "conflict" as const : !partial ? "verified" as const : "partial" as const,
+    overlap: complete ? overlap : null,
     denominatorConflict, allSessions: inconsistent ? null : allSessions, placementTotals, missing, missingTotals: native !== null ? [] : days.filter(d => !daily.has(d)),
     sessions: measured ? observed.sessions : null,
+    ...rates(measured ? observed : null),
     share: measured && allSessions ? observed.sessions / allSessions : null,
     registrations: measured ? observed.registrations : null, purchases: measured ? observed.purchases : null,
     revenueMicros: measured ? observed.revenueMicros : null,
     unassigned: complete ? unassigned : null, unknown: complete ? unknown : null,
-    rows: !complete ? [] : [...groups.values()].map(row => row.attributed ? row : { ...row, registrations:null, purchases:null, revenueMicros:null }), sources: [...sources] };
+    rows: !complete ? [] : [...groups.values()].map(row => row.attributed ? row : {
+      ...row, registrations:null, purchases:null, revenueMicros:null, registeredSessions:null, purchaseSessions:null
+    }), sources: [...sources] };
 }
 
 function difference(a: number | null, b: number | null) {
@@ -302,17 +363,22 @@ function evaluate(item: Backlink, now: Date, reviews: Review[], current: ReturnT
 
 export function backlinkPerformance(book: BacklinkBook, now: Date, evidence: Evidence[] = [], scope?: BacklinkScopeData) {
   const placements: Placement[] = [];
+  const conflicts = conflictingSessionDays(evidence);
+  const cold = coldListingUrls(evidence);
   const targets = new Map<string, string>();
-  outreachStats(book, now, scope, (item, group, verified) => {
+  const historical = new Map<string, Placement>();
+  outreachStats(book, now, scope, (item, group, verified, live) => {
     targets.set(item.id, group);
-    if (verified && item.publication) {
+    if (live && item.publication) {
       const { url, date, rel } = item.publication;
-      placements.push({ id: item.id, publisher: sourceFamily(item.sourceUrl), placement: url, target: item.targetUrl, published: date, rel });
+      const placement = { id: item.id, publisher: sourceFamily(item.sourceUrl), placement: url, target: item.targetUrl, published: date, rel };
+      historical.set(item.id, placement);
+      if (verified) placements.push(placement);
     }
   });
   const comparisons = backlinkRanges(now).map(({ days, current, prior }) => {
-    const a = summarize(current, evidence, placements, now);
-    const b = summarize(prior, evidence, placements, now);
+    const a = summarize(current, evidence, placements, now, conflicts, cold);
+    const b = summarize(prior, evidence, placements, now, conflicts, cold);
     return { days, current: a, prior: b, delta: {
       sessions: difference(a.sessions, b.sessions), share: difference(a.share, b.share),
       registrations: difference(a.registrations, b.registrations), purchases: difference(a.purchases, b.purchases),
@@ -322,7 +388,7 @@ export function backlinkPerformance(book: BacklinkBook, now: Date, evidence: Evi
   const last = comparisons[2].current;
   const weeks = Array.from({ length: 4 }, (_, i) => {
     const start = shiftDay(last.start, i * 7);
-    return summarize({ start, end: shiftDay(start, 6) }, evidence, placements, now, true);
+    return summarize({ start, end: shiftDay(start, 6) }, evidence, placements, now, conflicts, cold, true);
   });
   const forecasts = new Map(placements.map(p => [p.id, p.published < last.start ? estimateRange(p.id, weeks, last) : null]));
   const reviews = evidence.filter(e => e.complete && e.kind === backlinkSiteKind)
@@ -340,13 +406,12 @@ export function backlinkPerformance(book: BacklinkBook, now: Date, evidence: Evi
     evaluate(item, now, reviews, comparisons[2].current, book, targets.get(item.id) ?? "unbound",
       forecasts.get(item.id) ?? null, sharedProofs) : []);
   const quoteIndex = new Map(quotes.map(q => [q.id, q]));
-  const verified = new Map(placements.map(p => [p.id, p]));
   const publishers = book.items.filter(i => targets.has(i.id)).map(i => {
     const q = quoteIndex.get(i.id);
     const flow = backlinkFlow(i, book.landingChecks?.[i.targetUrl], now);
     const profile = i.profile?.screening;
     const reply = visibleReply(i);
-    const publication = verified.get(i.id);
+    const publication = historical.get(i.id);
     const observation = comparisons.map(c => ({
       days: c.days, ...c.current.placementTotals.find(p => p.id === i.id)
     }));

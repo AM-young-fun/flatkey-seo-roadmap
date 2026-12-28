@@ -10,6 +10,7 @@ import { backlinkSessionDay, backlinkSessionKind, backlinkSiteKind, backlinkSite
 import { sourceFamily, independentSource } from "../backlink-scope";
 import { trafficSummaryDaySchema, TRAFFIC_SUMMARY_KIND } from "../seo-traffic-summary";
 import { seoToday } from "../seo-date-range";
+import { readColdValuation } from "./cold-valuation";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const la = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" });
@@ -101,11 +102,15 @@ async function validate(db: Db, report: Report, now: Date) {
     if (!native || native.sourceSha256 === data.sourceSha256 || native.value !== data.totalSessions ||
         Date.parse(native.observedAt) > +now || la.format(new Date(native.observedAt)) <= report.date ||
         summary.date !== report.date) throw Error("source_conflict");
+    const cold = (await readColdValuation())?.placements ?? [];
     for (const session of data.rows) {
       if (!session.placement && !session.target) continue;
       const matches = book.items.filter(i => i.stage === "live" && i.publication?.url === session.placement &&
         i.targetUrl === session.target && i.publication.date < data.date && independentSource(i.sourceUrl));
-      if (matches.length !== 1 || session.landing !== new URL(matches[0].targetUrl).pathname)
+      const coldMatches = cold.filter(p => p.listingUrl === session.placement && p.published && p.published < data.date &&
+        session.landing && p.targets.includes(session.landing) && session.target === "https://flatkey.ai" + session.landing);
+      if ((!matches.length && !coldMatches.length) || matches.length > 1 || coldMatches.length > 1 ||
+          (matches.length && session.landing !== new URL(matches[0].targetUrl).pathname))
         throw Error("source_conflict");
     }
     return new Date(data.observedAt);

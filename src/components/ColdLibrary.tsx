@@ -13,11 +13,13 @@ import { PageHeader } from "./PageHeader";
 import { PageLoading } from "./PageLoading";
 import { SeoAnchor } from "./SeoAnchor";
 import { AttributionState } from "./AttributionState";
+import { ColdValuationPanel } from "./ColdValuation";
+import type { ColdValuationCard } from "@/lib/cold-valuation";
 import { SeoTablePagination } from "./SeoTablePagination";
 import { useSeoRead } from "./useSeoAnalytics";
 import s from "./ColdLibrary.module.css";
 
-type Response = { record: { revision: number; digest: string; report: ColdLibraryReport } | null };
+type Response = { record: { revision: number; digest: string; report: ColdLibraryReport } | null; valuation?: ColdValuationCard | null };
 type Site = ColdLibraryReport["sites"][number];
 type Row = Site["rows"][number];
 const count = (value: number | null) => value == null ? "待核" : value.toLocaleString("zh-CN");
@@ -148,7 +150,7 @@ function Directory({ site }: { site: Site }) {
   </section>;
 }
 
-function SiteView({ report, site, planWeek }: { report: ColdLibraryReport; site?: Site; planWeek?: string }) {
+function SiteView({ report, site, planWeek, valuation }: { report: ColdLibraryReport; site?: Site; planWeek?: string; valuation?: ColdValuationCard | null }) {
   return <>
     <nav className={s.sites} aria-label="选择站点">
       {report.sites.map(entry => {
@@ -176,6 +178,7 @@ function SiteView({ report, site, planWeek }: { report: ColdLibraryReport; site?
           </p>
         </>}
       <Vendor report={report} />
+      {site.site === "flatkey.ai" && <ColdValuationPanel value={valuation}/>}
       {site.counts.directories !== null && <Directory key={site.site} site={site} />}
     </>}
   </>;
@@ -194,11 +197,14 @@ export function ColdLibrary({ site = "flatkey.ai", planWeek }: { site?: string; 
         {observationStamp(record.report.asOf)}</time></span>}
     </header>
     {loading ? <PageLoading label="正在读取冷启动目录…" /> :
-      !error && record === null ? <div className={s.empty} role="status">尚无已核实的目录记录。</div> :
+      !error && record === null ? <>
+        <div className={s.empty} role="status">尚无已核实的目录记录。</div>
+        {site === "flatkey.ai" && <ColdValuationPanel value={data?.valuation}/>}
+      </> :
       error || !report || !valid ?
         <div className={s.empty} role="alert">无法读取目录，请检查登录状态后重试。
           <FeedbackButton onClick={retry}>重试</FeedbackButton>
         </div> :
-        <SiteView report={report} site={report.sites.find(item => item.site === site)} planWeek={planWeek} />}
+        <SiteView report={report} site={report.sites.find(item => item.site === site)} planWeek={planWeek} valuation={data?.valuation} />}
   </main>;
 }

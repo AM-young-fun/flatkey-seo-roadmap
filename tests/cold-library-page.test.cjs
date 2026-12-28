@@ -78,6 +78,16 @@ test("the read-only page separates submitted, existing, historical and independe
   assert.doesNotMatch(html, /<form|type="submit"|交付率 0|[a-f0-9]{64}|\/api\/seo\//);
 });
 
+test("the authenticated response displays the valuation exclusively on Flatkey, even without inventory",async()=>{
+  const valuation={cutoff:"2026-12-24",observedAt:"2026-12-28T03:00:00Z",periods:[],placements:[],sourceSha256:"b".repeat(64)};
+  const result={data:{record:null,valuation}};
+  assert.match(await view({site:"flatkey.ai",result}),/Flatkey 冷启动价值评估.*2026-12-24/);
+  assert.doesNotMatch(await view({site:"rackrate.org",result}),/Flatkey 冷启动价值评估/);
+  result.data.record={report:sample(),revision:4,digest:"c".repeat(64)};
+  assert.match(await view({site:"flatkey.ai",result}),/Flatkey 冷启动价值评估.*2026-12-24/);
+  assert.doesNotMatch(await view({site:"rackrate.org",result}),/Flatkey 冷启动价值评估/);
+});
+
 test("site links retain week and the same read supports nullable inventory, partial submissions and measured zeros", async () => {
   const report = sample();
   for (const entry of report.sites) {

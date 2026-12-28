@@ -85,7 +85,9 @@ test("missing data, duplicate sessions or an unmatched landing cannot yield an e
   assert.equal(backlinkPerformance(book, now, [...periods, ...duplicate]).comparisons[0].current.status, "conflict");
   for (const changes of [{ landing: "/blog/other" }, { placement: null }, { channel: "Unassigned" }]) {
     const report = backlinkPerformance(book, now, [...periods, ...records(28, changes), review]);
-    assert.equal(report.comparisons[0].current.sessions, 0);
+    assert.equal(report.comparisons[0].current.sessions, null);
+    assert.equal(report.comparisons[0].current.revenueMicros, null);
+    assert.equal(report.comparisons[0].current.status, "partial");
     assert.equal(report.quotes[0].potential, null);
     assert.equal(report.quotes[0].decision, "hold");
     assert.equal(report.comparisons[0].current[changes.channel ? "unassigned" : "unknown"], 7);
@@ -119,6 +121,62 @@ test("quoted currency remains visible when localized terms prevent a price compa
     assert.equal(q.ratio, null);
     assert.equal(q.decision, "hold");
   }
+});
+test("a proof shared across adjacent windows suppresses both sides", () => {
+  const days=records(56);
+  days[7].payload.rows[0].proof=days[0].payload.rows[0].proof;
+  const result=backlinkPerformance(book,now,[...periods,...days,review]);
+  const {current,prior,delta}=result.comparisons[0];
+  assert.equal(current.status,"conflict");
+  assert.equal(prior.status,"conflict");
+  assert.equal(current.sessions,null);
+  assert.equal(prior.sessions,null);
+  assert.equal(delta.revenueMicros,null);
+  assert.equal(result.quotes[0].potential,null);
+});
+test("unbound scope retains historical publication without credit and overlap checks the exact target",()=>{
+  const data=[...periods,...records(56)];
+  const unbound=backlinkPerformance(book,now,data,{targets:[]});
+  assert.equal(unbound.publishers[0].publication.placement,sourceUrl);
+  assert.equal(unbound.publishers[0].targetType,"unbound");
+  assert.equal(unbound.comparisons[0].current.sessions,null);
+  const listing={listingUrl:sourceUrl,targets:["/other"]};
+  data.push({kind:"SEO_COLD_LIBRARY_V1",date:end,complete:true,payload:{rows:[listing]}});
+  assert.equal(backlinkPerformance(book,now,data).comparisons[0].current.sessions,7);
+  listing.targets.push("/blog/prices");
+  assert.equal(backlinkPerformance(book,now,data).comparisons[0].current.sessions,null);
+});
+test("conversion rates count distinct matched sessions, even with multiple events in one session",()=>{
+  const data=records(7);
+  Object.assign(data[0].payload.rows[0],{registrations:4,purchases:0});
+  const current=backlinkPerformance(book,now,[...periods,...data]).comparisons[0].current;
+  assert.equal(current.registrations,10);
+  assert.equal(current.registrationRate,1);
+  assert.equal(current.purchaseRate,6/7);
+  data[0].payload.rows[0].purchases=null;
+  assert.equal(backlinkPerformance(book,now,[...periods,...data]).comparisons[0].current.purchaseRate,null);
+});
+test("a shared listing needs independent evidence and a shared domain alone does not transfer credit", () => {
+  const cold = {kind:"SEO_COLD_LIBRARY_V1",date:end,complete:true,
+    payload:{rows:[{host:"example.org",listingUrl:sourceUrl}]}};
+  const data=[...periods,...records(56),review];
+  const overlap=backlinkPerformance(book,now,[...data,cold]);
+  assert.equal(overlap.comparisons[0].current.overlap,7);
+  assert.equal(overlap.comparisons[0].current.revenueMicros,null);
+  assert.equal(overlap.publishers[0].forecast,null);
+  assert.deepEqual(overlap.ranked,[]);
+  cold.payload.rows[0].listingUrl="https://example.org/different";
+  assert.equal(backlinkPerformance(book,now,[...data,cold]).comparisons[0].current.sessions,7);
+});
+test("mixed anonymous evidence reports matched sessions with partial coverage only", () => {
+  const days=records(7);
+  days[0].payload.rows[0].source="unrelated.example";
+  const report=backlinkPerformance(book,now,[...periods,...days]);
+  const w=report.comparisons[0].current;
+  assert.equal(w.status,"partial");
+  assert.equal(w.sessions,6);
+  assert.equal(w.unknown,1);
+  assert.equal(w.revenueMicros,24000000);
 });
 test("page renders evidence gaps, period labels and offer details", () => {
   require.extensions[".css"] = m => { m.exports = {}; };

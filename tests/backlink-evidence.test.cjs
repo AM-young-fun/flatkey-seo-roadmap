@@ -22,6 +22,7 @@ const db = {
     create:async({data})=>{const key=data.kind+data.date;assert(!rows.has(key));rows.set(key,structuredClone(data));},
   },
   seoReportVersion:{
+    findFirst:async()=>null,
     findMany:async({where})=>where.id.in.map(id=>journals.get(id)).filter(Boolean),
     findUnique:async({where:{id}})=>journals.get(id),
     create:async({data})=>{assert(!journals.has(data.id));journals.set(data.id,structuredClone(data));},

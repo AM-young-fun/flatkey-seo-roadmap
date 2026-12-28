@@ -44,7 +44,9 @@ Module._load = function (name, ...args) {
   if (name === "next/headers") return { cookies: async () => ({ get: () => undefined }) };
   if (name === "./auth") return { isAuthEnabled: () => true, isValidAuthToken: async () => loggedIn };
   if (name === "@/lib/prisma") return { prisma: { seoWorkflowRecord: table,
-    seoAnalyticsDay: { async findMany() { return []; } }, async $queryRaw() { return []; } } };
+    seoAnalyticsDay: { async findMany() { return []; } }, seoReportVersion:{async findFirst(){return null;}},
+    async $queryRaw() { return []; } } };
+  if (name === "../prisma") return { prisma: { seoReportVersion:{async findFirst(){return null;}} } };
   if (name.startsWith("@/")) return originalLoad.call(this, path.resolve(__dirname, "../src", name.slice(2)) + ".ts", ...args);
   return originalLoad.call(this, name, ...args);
 };

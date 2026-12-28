@@ -25,12 +25,16 @@ function Traffic({ window: w, label }: { window: Window; label: string }) {
   return <div className={styles.period}>
     <h4>{label} · {w.start} 至 {w.end} · {status[w.status]}</h4>
     {w.denominatorConflict && <p>全站会话总数与明细不一致，归因及占比待核。</p>}
+    {w.overlap !== null && w.overlap > 0 && <p>同一发布页同时出现在外链和冷启动记录中，{w.overlap} 次会话待核。</p>}
+    {w.status === "partial" && w.sessions !== null && <p>仅展示已匹配的会话，未解析来源单列。</p>}
     <dl className={styles.metrics}>
       <div><dt>全站会话</dt><dd>{number(w.allSessions)}</dd></div>
       <div><dt>外链会话</dt><dd>{number(w.sessions)}</dd></div>
       <div><dt>占全站会话</dt><dd>{percent(w.share)}</dd></div>
       <div><dt>注册事件</dt><dd>{number(w.registrations)}</dd></div>
       <div><dt>购买次数</dt><dd>{number(w.purchases)}</dd></div>
+      <div><dt>注册会话占比</dt><dd>{percent(w.registrationRate)}</dd></div>
+      <div><dt>购买会话占比</dt><dd>{percent(w.purchaseRate)}</dd></div>
       <div><dt>收入（美元）</dt><dd>{usd(w.revenueMicros)}</dd></div>
       <div><dt>Unassigned 会话</dt><dd>{number(w.unassigned)}</dd></div>
       <div><dt>来源待核</dt><dd>{number(w.unknown)}</dd></div>
@@ -40,7 +44,8 @@ function Traffic({ window: w, label }: { window: Window; label: string }) {
     {w.rows.length > 0 && <details>
       <summary>查看发布方与落地页明细</summary>
       {w.rows.map(row => <div key={JSON.stringify(row)} className={styles.period}>
-        <strong>{row.publisher ?? "发布方待核"} · {row.attributed ? "已归因" : "待核"} · <AttributionState state={row.attributed ? "observed" : "partial"}/></strong>
+        <strong>{row.publisher ?? "发布方待核"} · {row.attributed ? "已归因" : "待核"} · <AttributionState state={row.attributed &&
+          row.registrations !== null && row.purchases !== null && row.revenueMicros !== null ? "observed" : "partial"}/></strong>
         <p>{row.placement ? link(row.placement) : "发布页待核"} · {row.rel ?? "链接属性待核"} · {row.published ?? "发布日期待核"}</p>
         <p>{row.channel ?? "渠道待核"} · {[row.source, row.medium, row.campaign].map(v => v ?? "待核").join(" / ")}</p>
         <p>{row.landing ?? "落地页待核"} · {row.target ? link(row.target) : "目标待核"}</p>
@@ -137,6 +142,7 @@ function Publishers({ performance }: { performance: BacklinkPerformance }) {
       <p>质量 {p.quality ?? "待核"} · 受众 {p.fit ?? "待核"} · 可见度 {p.forecast ? "有实测会话" : "待核"}</p>
       {p.evidenceUrl && <p>依据 {link(p.evidenceUrl)}</p>}
       {p.publication ? <p>{link(p.publication.placement)} · {p.publication.rel} · {p.publication.published}</p> : <p>上线待核</p>}
+      {p.targetType === "unbound" && <p>目标页绑定待核，归因待核。</p>}
       {p.observation.map(w => <p key={w.days}>近 {w.days} 天实测 · 会话 {number(w.totals?.sessions ?? null)} · 占全站 {percent(w.share ?? null)} · 注册 {number(w.totals?.registrations ?? null)} · 购买 {number(w.totals?.purchases ?? null)} · 收入 {usd(w.totals?.revenueMicros ?? null)}</p>)}
       {p.forecast && <p>未来 28 天 · <AttributionState state="estimated"/> · 会话 {range(p.forecast.sessions)} · 注册 {range(p.forecast.registrations)} · 购买 {range(p.forecast.purchases)} · 收入 {range(p.forecast.revenueMicros, usd)}</p>}
     </details>)}

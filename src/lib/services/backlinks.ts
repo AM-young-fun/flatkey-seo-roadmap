@@ -3,6 +3,9 @@ import { auditBacklinks } from "../backlink-audit";
 import { outreachStats } from "../outreach-stats";
 import { backlinkPerformance, backlinkRanges, backlinkSessionKind, backlinkSiteKind } from "../backlink-performance";
 import { verifiedBacklinkRows } from "./backlink-evidence";
+import { readColdLibrary } from "./cold-library";
+import { readColdValuation } from "./cold-valuation";
+import { coldInventoryKind, type Evidence } from "../backlink-performance";
 import { TRAFFIC_SUMMARY_KIND, trafficSummaryPeriodKind } from "../seo-traffic-summary";
 import {flowInput,flowSnapshot,recordFlow} from "../backlink-events";
 import {backlinkFlow} from "../backlink-flow";
@@ -244,19 +247,25 @@ function outreachSummary(book: BacklinkBook, now: Date) {
   catch { return null; }
 }
 
-async function performanceEvidence(now: Date, preview: boolean) {
+async function performanceEvidence(now: Date, preview: boolean): Promise<Evidence[]> {
   const ranges = backlinkRanges(now);
   const kinds = ranges.map(r => trafficSummaryPeriodKind(r.current));
   if (preview) return [];
-  const rows = await prisma.seoAnalyticsDay.findMany({
+  const [rows, inventory, valuation] = await Promise.all([prisma.seoAnalyticsDay.findMany({
     where: { OR: [
       { kind: { in: [TRAFFIC_SUMMARY_KIND, backlinkSessionKind, ...kinds] },
         date: { gte: ranges[2].prior.start, lte: ranges[0].current.end } },
       { kind: backlinkSiteKind, complete: true },
     ] },
     select: { kind: true, date: true, complete: true, payload: true },
-  });
-  return verifiedBacklinkRows(rows);
+  }), readColdLibrary(), readColdValuation()]);
+  const evidence: Evidence[] = await verifiedBacklinkRows(rows);
+  const known = new Set(valuation?.placements.map(p => p.listingUrl));
+  const listings = inventory?.report.sites.find(s => s.site === "flatkey.ai")?.rows.filter(r =>
+    !r.listingUrl || !known.has(r.listingUrl)) ?? [];
+  if (listings.length || valuation) evidence.push({ kind: coldInventoryKind, complete: true,
+    date: valuation?.cutoff ?? ranges[0].current.end, payload: { rows: [...listings, ...valuation?.placements ?? []] } });
+  return evidence;
 }
 
 export async function backlinkWorkspace(localPreview: boolean, input?: unknown, compact=false):

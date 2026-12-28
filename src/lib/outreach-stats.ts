@@ -104,7 +104,7 @@ function paid(c: Counts, q: Quote) {
  * a commitment, or an estimate of missing payments. No private fields leave.
  */
 export function outreachStats(book: BacklinkBook, now: Date, scope?: BacklinkScopeData,
-  onPlacement?: (item: Backlink, group: Target, verified: boolean) => void) {
+  onPlacement?: (item: Backlink, group: Target, verified: boolean, live: boolean) => void) {
   const asOf = now.toISOString();
   const overall = empty();
   const groups = { modelDetail: empty(), blogArticle: empty(), other: empty(), unbound: empty() };
@@ -176,7 +176,7 @@ export function outreachStats(book: BacklinkBook, now: Date, scope?: BacklinkSco
       const verified = !ambiguous && live && group !== "unbound";
       const pairedLive = delivered && verified &&
         item.publication!.date >= seoToday(new Date(sent));
-      onPlacement?.(item, group, verified);
+      onPlacement?.(item, group, verified, !ambiguous && live);
       const attempted = !!item.watch || !!item.flow?.lastContact || !!flow.failure && flow.failure !== "source" ||
         ["contacted", "replied", "live"].includes(item.stage) || human || auto ||
         item.history.some(e => e.label === stages.contacted);
