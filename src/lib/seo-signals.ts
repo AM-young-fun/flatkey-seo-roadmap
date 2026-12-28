@@ -504,9 +504,32 @@ export function matchesModelSearch(report: ModelSearch, evidence: ModelEvidence)
       [window.before, window.after].every(period => period.rows.every(row => paths.has(row.path)));
   });
 }
-export const signalSchema=z.discriminatedUnion("channel",[modelSearch,modelEvidence,ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior])
+// Preliminary browser totals have a separate ledger and never enter finalized traffic.
+const previewSession=z.strictObject({
+  metric:z.enum(["totalSessions","organicSessions"]),observedAt:z.iso.datetime(),
+  sessions:count.positive(),quality:z.literal("intraday"),coverage:z.literal(100),sampled:z.literal(false)
+});
+const nativePreview=z.strictObject({...base,channel:z.literal("native-preview"),
+  property:z.literal("541304395"),timezone:z.literal("America/Los_Angeles"),date,
+  rows:z.array(previewSession).min(1).max(2),
+  search:z.strictObject({
+    property:z.literal("sc-domain:flatkey.ai"),type:z.literal("web"),status:z.literal("partial"),
+    observedAt:z.iso.datetime(), clicks:count, impressions:count.positive(), position:z.number().positive().max(1000)
+  }).refine(x=>x.clicks<=x.impressions).optional()
+}).refine(r=>{
+  const la=new Intl.DateTimeFormat("en-CA",{timeZone:r.timezone});
+  const total=r.rows.find(x=>x.metric==="totalSessions");
+  const organic=r.rows.find(x=>x.metric==="organicSessions");
+  const observations=r.search?[...r.rows,r.search]:r.rows;
+  return !!total&&(!organic||organic.sessions<=total.sessions)&&
+    new Set(r.rows.map(x=>x.metric)).size===r.rows.length&&
+    r.observedAt===observations.map(x=>x.observedAt).sort().at(-1)&&
+    observations.every(x=>today(new Date(x.observedAt))===r.day&&r.date===offset(la.format(new Date(x.observedAt)),-1));
+});
+export type NativePreview=z.infer<typeof nativePreview>;
+export const signalSchema=z.discriminatedUnion("channel",[modelSearch,modelEvidence,ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior,nativePreview])
   .refine(r=>today(new Date(r.observedAt))===r.day);
-export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["model-gsc","model-evidence","ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior"])});
+export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["model-gsc","model-evidence","ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior","native-preview"])});
 export const saveSignalArgs=z.strictObject({expectedRevision:count,report:signalSchema});
 export type Signal=z.infer<typeof signalSchema>;
 export type SignalRecord={revision:number;digest:string;report:Signal};
@@ -527,7 +550,7 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
     if(old.channel==="overview"&&report.channel==="overview")retainOverview(old,report);
     if(old.channel==="cold-start"&&report.channel==="cold-start"&&
        (old.collection===report.collection||Date.parse(old.observedAt)>=Date.parse(report.observedAt)))throw Error("source_conflict");
-    if(old.channel==="model-gsc"||old.channel==="model-evidence"||old.channel==="registration"||old.channel==="cluster-baseline")throw Error("source_conflict");
+    if(old.channel==="native-preview"||old.channel==="model-gsc"||old.channel==="model-evidence"||old.channel==="registration"||old.channel==="cluster-baseline")throw Error("source_conflict");
     if(old.channel==="ahrefs"&&report.channel==="ahrefs"&&old.rankings&&!report.rankings)throw Error("source_conflict");
     if(old.channel==="topics"&&report.channel==="topics"&&old.items.some(t=>
       !report.items.some(i=>i.title===t.title&&t.date===i.date&&t.sourceUrl===i.sourceUrl)))throw Error("source_conflict");

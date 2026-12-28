@@ -4,6 +4,7 @@ import { SeoAnchor } from "./SeoAnchor";
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { ArrowDown } from "lucide-react";
+import type { NativePreview } from "@/lib/seo-signals";
 import type { OverviewKeywordSummary, OverviewTrafficGoal } from "@/lib/overview-summary";
 import { PageHeader } from "./PageHeader";
 import { useSeoRange } from "./SeoDateControl";
@@ -38,6 +39,44 @@ function OverviewTopicNetwork() {
   </div>;
 }
 
+type Preview = Pick<NativePreview, "site" | "date" | "rows" | "timezone" | "search">;
+
+function NativeSessions() {
+  const { data, error } = useOverviewRead<{ preview: Preview | null }>("/api/seo/overview-progress?view=native-preview");
+  if (error) return <p role="status">无法加载初步数据</p>;
+  const preview = data?.preview;
+  if (!preview) return null;
+  const time = new Intl.DateTimeFormat("zh-CN", { timeZone: preview.timezone, hour:"2-digit", minute:"2-digit", hourCycle:"h23" });
+  const { search } = preview;
+  const total = preview.rows.find(row => row.metric === "totalSessions");
+  const organic = preview.rows.find(row => row.metric === "organicSessions");
+  return <section className={styles.native} aria-labelledby="native-sessions">
+    <header>
+      <h2 id="native-sessions">GA4 初步数据</h2>
+      <span>{preview.site} · {preview.date} · Los Angeles</span>
+      <span>当日数据，未采样，报告覆盖率 100%</span>
+    </header>
+    {([{label:"全站会话数", row:total}, {label:"自然搜索会话数", row:organic}]).map(({label, row}) =>
+      <div key={label}>
+        <span>{label}</span>
+        {row ? <>
+          <strong>{row.sessions.toLocaleString("zh-CN")}</strong>
+          <time dateTime={row.observedAt}>{time.format(new Date(row.observedAt))} LA</time>
+        </> : <strong>未知</strong>}
+      </div>)}
+    {search && <div className={styles.search}>
+      <header>
+        <h2>Search Console 网页搜索部分数据</h2>
+        <time dateTime={search.observedAt}>{time.format(new Date(search.observedAt))} LA</time>
+      </header>
+      <div><span>点击次数</span><strong>{search.clicks.toLocaleString("zh-CN")}</strong></div>
+      <div><span>展示次数</span><strong>{search.impressions.toLocaleString("zh-CN")}</strong></div>
+      <div><span>点击率</span><strong>{(search.clicks / search.impressions).toLocaleString("zh-CN",{style:"percent",maximumFractionDigits:2})}</strong></div>
+      <div><span>平均排名</span><strong>{search.position}</strong></div>
+    </div>}
+  </section>;
+}
+
 export function SeoOverview() {
   const context = useSeoRange("America/Los_Angeles");
   const goal = useOverviewRead<OverviewTrafficGoal>("/api/seo/growth/strategy?view=overview-goal");
@@ -58,6 +97,7 @@ export function SeoOverview() {
         <OverviewGoalSection traffic={goal} />
         <OverviewWeeklyDelivery />
       </div>
+      <NativeSessions />
       <TrafficRegistrationSummary dates={context} read={traffic} />
       <OverviewKeywordProgress growth={growth} />
       <OverviewTopicNetwork />

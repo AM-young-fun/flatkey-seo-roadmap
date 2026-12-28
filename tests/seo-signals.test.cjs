@@ -126,3 +126,24 @@ test("archived weeks have their own topics and distinct comparable Ahrefs dates,
    {...before,overviewObservedAt:"2026-12-17T15:00:00Z"}])
    assert.equal(project(a,bad).previousMetrics,null);
 });
+
+test("a preliminary site report stays separate and rejects mixed dates, conflicting measurements and missing quality",()=>{
+ const row={metric:"totalSessions",observedAt:"2026-12-28T09:31:00Z",sessions:20,quality:"intraday",sampled:false,coverage:100};
+ const report={...base,day:"2026-12-28",observedAt:row.observedAt,channel:"native-preview",
+  property:"541304395",timezone:"America/Los_Angeles",date:"2026-12-27",rows:[row]};
+ const search={property:"sc-domain:flatkey.ai",type:"web",status:"partial",observedAt:row.observedAt,clicks:1,impressions:10,position:4};
+ assert.equal(signalSchema.safeParse({...report,search}).success,true);
+ for(const patch of [{status:"observed"},{clicks:12},{property:"sc-domain:other.ai"},{observedAt:"2026-12-27T10:00:00Z"}])
+  assert.equal(signalSchema.safeParse({...report,search:{...search,...patch}}).success,false);
+ const now=new Date("2026-12-28T10:00:00Z");
+ const stored=advanceSignal(null,{report,expectedRevision:0},now);
+ assert.equal(stored.revision,1);
+ assert.equal(advanceSignal(stored,{report,expectedRevision:1},now),stored);
+ assert.throws(()=>advanceSignal(stored,{report:{...report,source:"c".repeat(64)},expectedRevision:1},now),/source_conflict/);
+ for(const patch of [{date:report.day},{site:"other.ai"},{rows:[]},{rows:[row,row]},
+  {rows:[{...row,coverage:99}]},{rows:[{...row,sampled:true}]},{rows:[{...row,sessions:0}]},
+  {rows:[{...row,quality:"observed"}]},{rows:[row,{...row,metric:"organicSessions",sessions:21}]},
+  {rows:[row,{...row,metric:"organicSessions",observedAt:"2026-12-27T10:00:00Z"}]}])
+  assert.equal(signalSchema.safeParse({...report,...patch}).success,false);
+ assert.equal(signalSchema.safeParse({...report,rows:[row,{...row,metric:"organicSessions",sessions:5}]}).success,true);
+});
