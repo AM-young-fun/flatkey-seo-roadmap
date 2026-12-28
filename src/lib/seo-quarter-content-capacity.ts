@@ -1,5 +1,4 @@
 import { JP_FROM, editorialSlots } from "../../scripts/lib/flatkey-weekly.cjs";
-import { GPU_LIMIT } from "../../scripts/lib/flatkey-editorial-mix.cjs";
 import { isSeoKeywordWork, keywordScopePublications, planningKeyword, seoKeywordLanguageMessage } from "./seo-keyword-scope";
 import { seoToday, shiftDay } from "./seo-date-range";
 import { isRoutineKeywordTask, routineLanguageProblems } from "./seo-routine-languages";
@@ -64,7 +63,7 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
   const api = [...mix.values()].reduce((total, row) => total + row.api, 0);
   const positions=fourMarkets?editorialSlots(targets.executionRange.start):[];
   const validMix=fourMarkets
-    ? targets.gpuBlogs<=GPU_LIMIT&&targets.apiBlogs+targets.gpuBlogs===positions.filter(s=>s.lane==="regular").length&&
+    ? targets.apiBlogs+targets.gpuBlogs===positions.filter(s=>s.lane==="regular").length&&
       dates.length===mix.size&&positions.every(s=>mix.has(s.date))&&positions.length===dates.length*(daily+6+refreshDaily)
     : targets.apiBlogs===api&&targets.gpuBlogs===dates.length*daily-api;
   if (!validMix || targets.optimizedPages !== 0

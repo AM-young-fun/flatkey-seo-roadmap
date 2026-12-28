@@ -1,9 +1,9 @@
 "use strict";
 const { isSeoWorkday }=require("./seo-workday.cjs");
 const { FROM:toolFrom, toolUnit, toolNeedsResearch }=require("./flatkey-tool-day.cjs");
-const {burstSlots,current,JP_FROM,locale:locales,fixedSlots}=require("./flatkey-signals.cjs");
+const {burstSlots,current,validateStory,JP_FROM,locale:locales,fixedSlots}=require("./flatkey-signals.cjs");
 const {hasBlogYear}=require("./flatkey-blog-url.cjs");
-const {weeklyMix, classify}=require("./flatkey-editorial-mix.cjs");
+const {classify}=require("./flatkey-editorial-mix.cjs");
 const START="2026-12-18";
 const POLICY="locale-workdays-v1";
 const EDITORIAL="flatkey-editorial-v2",CUTOVER="2026-12-21";
@@ -108,6 +108,51 @@ function editorialSlots(start) {
 function matchesTask(slot,task) {
   return !slot.lane||slot.kind==="refresh"||slot.lane===(task.capacityClass?.startsWith("authorized_")?"extra":"regular");
 }
+// The source query has to be on the order before a claim. A title or claim-time guess cannot bind it.
+function hasEditorialEvidence(order, now) {
+  const evidence = order.intake;
+  const locale = locales[order.country];
+  if (!locale || !evidence || !order.keyword?.trim() || order.keyword !== order.keyword.trim() ||
+      order.keyword === order.title || order.country === "JP" && order.date < JP_FROM ||
+      ![locale,locale.slice(0,2)].includes(order.queryLanguage) ||
+      evidence.country !== order.country || evidence.raw !== order.keyword ||
+      evidence.language !== order.queryLanguage || evidence.target !== order.pageUrl ||
+      !evidence.intent?.trim() || !evidence.source?.trim() || !evidence.observed ||
+      ![order.sourceHash,evidence.sourceReceipt,evidence.duplicateCheckHash].every(v=>/^[a-f0-9]{64}$/.test(v)) ||
+      evidence.duplicateCheckHash === evidence.sourceReceipt || evidence.duplicateCheckHash === order.sourceHash ||
+      evidence.pending !== 0 || evidence.redirected !== false) return false;
+  const observed = Date.parse(evidence.observed);
+  if (!Number.isFinite(observed) || observed > +now || +now-observed > 28*86400000) return false;
+  const path = canonical(order.pageUrl);
+  const prefix = (order.country === "US" ? "" : "/" + locale.slice(0,2)) + "/blog/";
+  if (!path || !path.startsWith(prefix) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(path.slice(prefix.length))) return false;
+  if (order.lane === "refresh") return evidence.cmsMatches === 1 && evidence.inSitemap === true &&
+    !!evidence.originalCmsId?.trim() && /^[a-f0-9]{64}$/.test(evidence.currentVersion);
+  return !hasBlogYear(order.pageUrl) && evidence.cmsMatches === 0 && evidence.inSitemap === false &&
+    !evidence.originalCmsId && !evidence.currentVersion &&
+    (!order.story || order.story.marketHash === evidence.sourceReceipt);
+}
+
+// An agenda slot retains its identity even when it has no executable assignment.
+function editorialReady(slot, task, now) {
+  const o = slot.order;
+  if (!o || slot.gpuDeferred || o.researchOnly || slot.researchOnly || !hasEditorialEvidence(o, now) ||
+      slot.date !== o.date || slot.country !== o.country || slot.language !== locales[o.country] ||
+      slot.lane !== o.lane || slot.index !== o.index || (slot.taskId ?? null) !== (o.taskId ?? null) ||
+      slot.kind !== (o.lane === "refresh" ? "refresh" : "new")) return false;
+  if (["extra","rapid"].includes(o.lane) && !validateStory(o,now)) return false;
+  if (o.taskId) {
+    return o.state === "assigned" && task?.id === o.taskId && !task.deletedAt && !task.researchOnly &&
+      ["ready","drafting","review_pending","approved"].includes(task.status) &&
+      category(task) === slot.kind && task.country === o.country && localeFor(task) === slot.language &&
+      day(task.dueAt) <= o.date && !qualification(task) &&
+      task.keyword === o.keyword && task.wordLanguage === o.queryLanguage && task.pageUrl === o.pageUrl &&
+      (o.lane !== "regular" || Boolean(task.keywordId && task.topicId));
+  }
+  return ["drafting","review","held"].includes(o.state) && Boolean(o.runId) &&
+    /^[a-f0-9]{64}$/.test(o.evidenceHash) && o.evidenceHash !== o.sourceHash;
+}
+
 function editorialProjection(week,agenda,entries,existing,now) {
   const slots=editorialSlots(week.start);
   const records=agenda?.orders||[];
@@ -133,6 +178,8 @@ function editorialProjection(week,agenda,entries,existing,now) {
     } else {
       if(!order||!t)continue;
       if(t.keyword!==order.keyword||t.pageUrl!==order.pageUrl||item.country!==order.country||
+        item.kind!=="tool" && (order.state!=="assigned" || !hasEditorialEvidence(order,now) ||
+          t.wordLanguage!==order.queryLanguage || order.lane==="regular" && (!t.keywordId || !t.topicId))||
         item.country==="JP"&&item.kind!=="tool"&&order.queryLanguage!=="ja"||
         order.date<item.original||!week.dates.includes(order.date)||order.date<CUTOVER||
         t.status!=="ready"||qualification(t,existing)){item.reason="not_ready";continue;}
@@ -168,10 +215,14 @@ function editorialProjection(week,agenda,entries,existing,now) {
     ids.add(item.taskId);pages.add(t.pageUrl);terms.add(query);
   }
   for(const order of records){
-    if(order.taskId||order.lane==="tool")continue;
+    if(order.lane==="tool"||order.taskId&&slots.some(s=>s.taskId===order.taskId))continue;
     const slot=slots.find(s=>s.date===order.date&&s.country===order.country&&s.index===order.index&&s.lane===order.lane);
     if(!slot||slot.taskId||slot.order)continue;
     slot.order=order;
+    if(order.taskId){
+      slot.taskId=order.taskId;
+      slot.researchOnly=true;
+    }
   }
   // Only create a burst row after a successfully admitted event. Regular
   // projections and the fixed daily target never gain a phantom vacancy.
@@ -186,32 +237,24 @@ function editorialProjection(week,agenda,entries,existing,now) {
     if(!t)return o?[o]:[];
     return [{...t,...o,date:s.date,index:s.index,title:[o?.title,t.title].filter(Boolean).join(" ")}];
   });
-  const mix=weeklyMix(occupied);
   const topics={Token:0,API:0,GPU:0,Other:0};
-  for(const row of occupied)if(!mix.deferred.has(row.id))topics[classify(row)]++;
-  for(const s of slots){
-    if(!mix.deferred.has(s.order?.id||s.taskId))continue;
-    s.gpuDeferred=true;
-    const item=s.taskId && items.find(i=>i.taskId===s.taskId);
-    if(item&&!item.started&&item.reason!=="complete"){item.date=null;item.reason="gpu_limit";}
-  }
-  const active=slots.filter(s=>!s.gpuDeferred);
+  for(const row of occupied)topics[classify(row)]++;
   const rapid=slots.flatMap(s=>s.order?.story?.kind==="rapid_hotspot"?[s.order]:[]);
-  const count=kind=>active.filter(s=>s.kind===kind&&(s.order||s.taskId)).length;
-  const ready=kind=>active.filter(s=>s.kind===kind&&(!s.order?.story||current(s.order,now))&&(s.taskId||["drafting","review","held"].includes(s.order?.state))).length;
+  const count=kind=>slots.filter(s=>s.kind===kind&&(s.order||s.taskId)).length;
+  const ready=kind=>slots.filter(s=>s.kind===kind && editorialReady(s,entries.get(s.taskId),now)).length;
   week.items=items;
   week.policy=EDITORIAL;
   week.agendaVersion=agenda?.version||0;
   week.slots=slots;
   week.dates=week.dates.filter(d=>d>=CUTOVER);
   week.summary={...week.summary,new:count("new"),refresh:count("refresh"),tool:items.filter(i=>i.kind==="tool"&&ids.has(i.taskId)).length,
-    perKind:0,topics,gpuDeferred:mix.deferred.size,newTarget:slots.filter(s=>s.kind==="new"&&s.lane!=="rapid").length,refreshTarget:slots.filter(s=>s.kind==="refresh").length,
+    perKind:0,topics,gpuDeferred:0,newTarget:slots.filter(s=>s.kind==="new"&&s.lane!=="rapid").length,refreshTarget:slots.filter(s=>s.kind==="refresh").length,
     rapidEvents:new Set(rapid.map(o=>o.story.eventId)).size,rapid:rapid.length,
-    burst:rapid.filter(o=>o.lane==="rapid").length,fixedNew:count("new")-rapid.filter(o=>o.lane==="rapid"&&!mix.deferred.has(o.id)).length,
-    regular:active.filter(s=>s.lane==="regular"&&(s.taskId||s.order)).length,
-    extra:active.filter(s=>s.lane==="extra"&&(s.taskId||s.order)).length,
+    burst:rapid.filter(o=>o.lane==="rapid").length,fixedNew:count("new")-rapid.filter(o=>o.lane==="rapid").length,
+    regular:slots.filter(s=>s.lane==="regular"&&(s.taskId||s.order)).length,
+    extra:slots.filter(s=>s.lane==="extra"&&(s.taskId||s.order)).length,
     readyNew:ready("new"),readyRefresh:ready("refresh"),
-    research:active.filter(s=>s.order?.state==="research"&&!s.taskId&&(!s.order.story||current(s.order,now))).length,
+    research:slots.filter(s=>s.order?.state==="research"&&(!s.order.story||current(s.order,now))).length,
     superseded:items.filter(i=>i.reason==="superseded").length,reserve:0};
 }
 function buildWeeks({plans=[],tasks=[],publications=[],now=new Date(),agendas}={}) {
@@ -328,6 +371,7 @@ function allowedToday(t,weeks,now=new Date()) {
   if(slot?.gpuDeferred)return false;
   const order=slot?.order;
   if(order?.story&&!current(order,now))return false;
+  if(source[0].policy===EDITORIAL && category(t)!=="tool" && (!slot || !editorialReady(slot,t,now)))return false;
   if(t.country==="JP"&&category(t)!=="tool"&&(!slot||order&&order.queryLanguage!=="ja"))return false;
   const row=executionMap(source).get(t.id);
   if(row?.kind==="tool" && stamp.format(now)>=toolFrom &&
@@ -338,4 +382,4 @@ function allowedToday(t,weeks,now=new Date()) {
     row.language===(row.kind==="tool"?t.language:localeFor(t))&&isSeoWorkday(now)&&
     now.getTime()>=Date.parse(row.date+"T10:15:00+08:00");
 }
-module.exports={START,POLICY,EDITORIAL,CUTOVER,JP_FROM,editorialSlots,category,managed,localeFor,qualification,weekTemplate,buildWeeks,executionMap,allowedToday};
+module.exports={hasEditorialEvidence,editorialReady,START,POLICY,EDITORIAL,CUTOVER,JP_FROM,editorialSlots,category,managed,localeFor,qualification,weekTemplate,buildWeeks,executionMap,allowedToday};

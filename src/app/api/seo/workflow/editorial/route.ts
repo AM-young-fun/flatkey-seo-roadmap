@@ -1,4 +1,4 @@
-import { editorialTopics } from "@/lib/services/editorial-topics";
+import { editorialTopics, editorialTopicLookup } from "@/lib/services/editorial-topics";
 import { weeklyProgressReport } from "@/lib/overview-progress";
 import { seoToday, shiftDay, validRange } from "@/lib/seo-date-range";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
@@ -25,6 +25,14 @@ export async function GET(request:Request){
   try{
     await auth(request);
     const params=new URL(request.url).searchParams;
+    if(params.has("topicQuery")){
+      const queries=params.getAll("topicQuery");
+      if(params.size!==queries.length||queries.length>3||new Set(queries).size!==queries.length||
+        queries.some(q=>!q.trim()||q.trim()!==q||q.length>500||Array.from(q).some(c=>c.charCodeAt(0)<32)))
+        throw new WorkflowError("invalid_topic_query","请提供一至三个原始查询词。",400);
+      return respond(await prisma.$transaction(tx=>editorialTopicLookup(tx,queries),
+        {isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,timeout:20000}));
+    }
     if(params.has("progressWeek")){
       const start=params.get("progressWeek")!;
       if(params.size!==1 || !validRange({start,end:start}) || new Date(start).getUTCDay()!==5)
@@ -51,30 +59,36 @@ export async function POST(request:Request){
   try {
     await auth(request);
     const input=agendaInput.parse(await readWorkflowBody(request,128*1024));
+    const params=new URL(request.url).searchParams;
+    const preview=params.size===1&&params.get("preview")==="1"&&input.action==="bind";
+    if(params.size&&!preview)conflict();
     const requestHash=workflowHash(input),requestId=agendaKind+":"+input.requestId;
     const receipt=await prisma.$transaction(async tx=>{
       const previous=await tx.seoWorkflowEvent.findUnique({where:{requestId}});
       if(previous){
-        if(previous.requestHash!==requestHash||previous.kind!==agendaKind)conflict();
+        if(preview||previous.requestHash!==requestHash||previous.kind!==agendaKind)conflict();
         return agendaReceipt((previous.payload as unknown as {saved:Agenda}).saved);
       }
       const rows=await tx.seoWorkflowRecord.findMany({where:{OR:[{kind:"plan"},{kind:{in:[agendaKind,"task","publication"]},siteDomain}]},
         select:{kind:true,payload:true}});
       const get=<T,>(kind:string)=>rows.filter(row=>row.kind===kind).map(r=>r.payload as unknown as T);
       const agendas=get<Agenda>(agendaKind);
-      if(input.action==="claim"){
-        const current=agendas.find(a=>a.start===input.start);
-        const order=current?.orders.find(o=>o.id===input.id);
-        if(current&&order?.lane==="regular"){
-          const matches=(await editorialTopics(tx,[current])).filter(row=>row.ownedTopic.originalOrderId===order.id);
-          if(matches.length!==1 || matches[0].ownedTopic.sourceHash!==input.sourceHash ||
-             matches[0].ownedTopic.targetUrl!==input.pageUrl || matches[0].ownedTopic.query!==input.keyword ||
-             matches[0].ownedTopic.queryLanguage!==input.queryLanguage)conflict();
-        }
-      }
       const saved=prepareAgenda(input,agendas,{
         tasks:get<WorkflowTask>("task"),plans:get<WorkflowPlan>("plan"),publications:get<WorkflowPublication>("publication")
       });
+      const bindings = saved.orders.filter(o => o.lane === "regular" &&
+        ((input.action === "claim" || input.action === "bind") && o.id === input.id ||
+         input.action === "replace" && input.orders.some(n => n.id === o.id && n.state === "assigned")));
+      if (bindings.length) {
+        const topics = await editorialTopics(tx, [saved,...agendas.filter(a=>a.start!==saved.start)]);
+        for (const order of bindings) {
+          const matches = topics.filter(row => row.start===saved.start && row.ownedTopic.originalOrderId === order.id);
+          const topic = matches[0]?.ownedTopic;
+          if (matches.length !== 1 || topic.sourceHash !== order.sourceHash || topic.targetUrl !== order.pageUrl ||
+              topic.query !== order.keyword || topic.queryLanguage !== order.queryLanguage) conflict();
+        }
+      }
+      if(preview)return {...agendaReceipt(saved),requestId:input.requestId,preview:true,write:false};
       const key=agendaKind+":"+saved.start,version=saved.version;
       const data={version,payload:saved as unknown as Prisma.InputJsonValue};
       if(input.version===0)await tx.seoWorkflowRecord.create({data:{key,kind:agendaKind,recordId:saved.start,weekStart:saved.start,

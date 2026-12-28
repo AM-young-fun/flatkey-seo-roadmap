@@ -1,7 +1,6 @@
 import {FROM as toolFrom} from "../../scripts/lib/flatkey-tool-day.cjs";
 import {editorialLabels as copy} from "./editorial-labels";
 import {START, JP_FROM, category, editorialSlots, qualification} from "../../scripts/lib/flatkey-weekly.cjs";
-import {classify, GPU_LIMIT} from "../../scripts/lib/flatkey-editorial-mix.cjs";
 import { isSeoExtraCapacity } from "./seo-extra-capacity";
 import { FLATKEY_LANDING_START, FLATKEY_LANDING_WEEKLY_CAP, GROWTH_EXECUTION_SITES, GROWTH_LANGUAGES, GROWTH_MARKET_LANGUAGES } from "./seo-growth-markets";
 import { workWeekDateRange, shiftDay } from "./seo-date-range";
@@ -43,7 +42,6 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
     :["en","es-ES","pt-BR"].includes(lang)?workingDays:0;
   if(modern && GROWTH_LANGUAGES.some(lang=>targets.blogLanguages[lang]!==originals(lang)))
     fail("flatkey_locale_targets","美国英语、西班牙西语、巴西葡语和日本日语每个工作日各排一篇新稿。");
-  if(fourMarkets&&targets.gpuBlogs>GPU_LIMIT)fail("growth_plan_capacity",copy.invalid);
   if(modern&&targets.contentRefreshPages!==refreshDaily*workingDays)
     fail("flatkey_refresh_targets",copy.daily);
   const flatkeyLandingCap = range.start >= FLATKEY_LANDING_START && workingDays ? FLATKEY_LANDING_WEEKLY_CAP : 0;
@@ -81,7 +79,6 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
     const original=new Set(previous&&isExecutableWorkflowPlan(previous.status)?previous.taskIds:previous?.committedTaskIds);
     const existing=new Set(keywordScopePublications(all).filter(p=>p.siteDomain==="flatkey.ai").map(p=>p.pageUrl));
     const reserved=new Map<string,number>();
-    let gpu=0;
     const pages=new Set<string>(),queries=new Set<string>();
     const selected=new Set(plan.taskIds);
     for (const row of all)if(row.kind==="plan"&&row.record.id!==plan.id){
@@ -101,10 +98,6 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
       const added=!original.has(id);
       if(issue&&added)fail("flatkey_task_scope","请核实原词、市场和规范页。新页面只接收独立工具。");
       if((issue&&!fourMarkets)||["verified","observing","published"].includes(t.status)&&new Date(t.updatedAt).toLocaleDateString("en-CA",{timeZone:"Asia/Shanghai"})<range.start)continue;
-      if(fourMarkets&&lane!=="tool"&&(t.business==="GPU"||classify({title:t.title,keyword:t.keyword??undefined,pageUrl:t.pageUrl??undefined})==="GPU")){
-        gpu++;
-        if(added&&gpu>GPU_LIMIT)fail("flatkey_gpu_limit",copy.invalid);
-      }
       const extra=expanded&&lane==="new"&&isSeoExtraCapacity(t.capacityClass);
       if(lane==="tool" && day(t)>=toolFrom){
         const key="tools:"+day(t);

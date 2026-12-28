@@ -7,7 +7,7 @@ import {editorialLabels as copy} from "./editorial-labels";
 import {pendingNewPage,userCancelled} from "./flatkey-target";
 import {retiredBinding} from "../../scripts/lib/backlink-destination.cjs";
 import {rank as topicRank} from "../../scripts/lib/flatkey-editorial-mix.cjs";
-import {executionMap,managed,type FlatkeyWeek} from "../../scripts/lib/flatkey-weekly.cjs";
+import {editorialReady,executionMap,managed,type FlatkeyWeek} from "../../scripts/lib/flatkey-weekly.cjs";
 import type { ReviewSnapshot } from "./flatkey-editorial";
 import { channels, followUpOutcomes, isArticleQuote, legacyOutcome, stages, stoppedContact, visitLabels,
   type Backlink } from "./backlink-types";
@@ -102,6 +102,8 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
   const selection=/^\d{4}-\d{2}-\d{2}$/.test(planWeek)
     ? weeklyAssignments({start:planWeek,end:shift(planWeek,6)},snapshot,knowledge,now) : null;
   const weekly=selection?.assignments;
+  const scheduledTasks=new Set((snapshot.flatkeyWeeks??[]).flatMap(w=>w.slots.flatMap(slot=>
+    slot.taskId && editorialReady(slot,tasks.get(slot.taskId),now) ? [slot.taskId] : [])));
   // Match the library's country + verbatim query identity. Conflicting labels
   // stay unresolved instead of depending on whichever task was read last.
   const terms = new Map<string, { topics: Map<string, string>; businesses: Set<string> }>();
@@ -163,14 +165,15 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
       ? taskLabels.get(editorialTaskType(task)) || r.action : r.action;
     if (r.kind === "effect") dates.push(r.original);
     const toolResearch=assigned?.kind==="tool"&&r.level==="blocked"&&r.toolResearch;
+    const canSchedule=!managedRow || !selected?.agendaVersion || assigned?.kind==="tool" || scheduledTasks.has(task.id);
     if(toolResearch)researchTools.add(r.id);
     rows.push({
       id: r.id, name: task?.title || r.name, keyword, keywords: keyword.trim() ? [keyword] : [],
       country, business: labels.category, topic: labels.topic, intent: labels.intent, action,
       ...(toolResearch||r.kind==="effect"||task?.kind==="review"||task?.loopWork?.group==="delivery"?{verification:true}:{}),
-      ...(assigned?.date&&!assigned.reason&&!toolResearch ? {executionWeek:assigned.week} : {}),
+      ...(canSchedule&&assigned?.date&&!assigned.reason&&!toolResearch ? {executionWeek:assigned.week} : {}),
       ...(task && r.kind==="keyword" && cancelled.has(task.id) && r.level==="archived" ? {cancelledTarget:true} : {}),
-      ...(task && r.kind==="keyword" && !cancelled.has(task.id) && pendingNewPage(task) && !assigned?.completed &&
+      ...(canSchedule && task && r.kind==="keyword" && !cancelled.has(task.id) && pendingNewPage(task) && !assigned?.completed &&
         assigned?.reason!=="existing" && r.level!=="done" ? {plannedTarget:true} : {}),
       status: r.status, done: r.level === "done", archived: r.level === "archived",
       date: r.date, original: r.original, carried: r.carried, queryLanguage: r.queryLanguage,
@@ -192,20 +195,27 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
       const action=o.lane==="refresh"?copy.rewrite:loopCopy[marker.channel];
       const taskId=o.taskId||slot.taskId;
       const ordinary=taskId&&rows.find(r=>r.id===taskId);
+      const scheduled=editorialReady(slot,taskId?tasks.get(taskId):undefined,now);
       priority.set(o.taskId||o.id,slot.gpuDeferred?4:topicRank(o));
       if(ordinary){
         ordinary.articleType=articleType;ordinary.action=action;ordinary.marker=marker;
-        if(slot.gpuDeferred){ordinary.status="GPU · 暂缓";ordinary.plannedTarget=false;delete ordinary.executionWeek;}
+        if(!scheduled){
+          ordinary.plannedTarget=false;
+          delete ordinary.executionWeek;
+          if(!ordinary.done)ordinary.status=slot.gpuDeferred?"GPU · 暂缓":o.state==="research"?copy.research:copy.recheck;
+        }
         continue;
       }
-      if(o.taskId&&!slot.gpuDeferred&&!weekly?.has(o.id))continue;
       const keyword=o.keyword||"";
       const labels=classify(keyword||o.title,undefined,undefined);
-      const status=slot.gpuDeferred?"GPU · 暂缓":marker.expired&&o.state!=="held"?loopCopy.expired:{research:copy.research,assigned:"已排期",drafting:"制稿中",review:"待独立审核",held:"AI 已通过 · 待确认",blocked:copy.recheck}[o.state];
+      const status=slot.gpuDeferred?"GPU · 暂缓":marker.expired&&o.state!=="held"?loopCopy.expired:
+        !scheduled&&o.state==="assigned"?copy.recheck:
+        {research:copy.research,assigned:"已排期",drafting:"制稿中",review:"待独立审核",held:"AI 已通过 · 待确认",blocked:copy.recheck}[o.state];
       rows.push({id:o.taskId||o.id,name:o.title,country:o.country,keyword,keywords:keyword?[keyword]:[],
         topic:o.model||labels.topic,business:labels.category,intent:articleType,articleType,model:o.model,action,
         status,done:false,date:o.date,original:o.originalDate||o.date,carried:!!o.carriedFrom,href:"",url:o.pageUrl,
-        marker,archived:marker.expired,editorial:true,plannedTarget:!slot.gpuDeferred&&o.lane!=="refresh",executionWeek:slot.gpuDeferred?undefined:w.start,locale:slot.language,queryLanguage:o.queryLanguage});
+        marker,archived:marker.expired,editorial:true,plannedTarget:scheduled&&o.lane!=="refresh",
+        executionWeek:scheduled?w.start:undefined,locale:slot.language,queryLanguage:o.queryLanguage});
       dates.push(o.date);
     }
   }

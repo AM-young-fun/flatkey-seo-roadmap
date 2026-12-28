@@ -25,6 +25,29 @@ function fixture(){
  return {audit,state:structuredClone(p.after),task,plan,agenda};
 }
 const match=f=>candidates([f.agenda],[f.plan],[f.task]);
+test("an original research slot can use its own audited edge without a synthetic plan task",()=>{
+ const f=fixture(),o=f.agenda.orders[0];
+ delete o.taskId;
+ o.topicBinding={keywordId:"kw",topicId:"real",planId:f.plan.id,planVersion:3,version:2};
+ f.agenda.version=3;
+ const find=()=>candidates([f.agenda],[f.plan],[]);
+ const result=bindTopic(find()[0],f.state,[f.audit]);
+ assert.equal(result.ownedTopic.originalOrderId,o.id);
+ assert.equal(result.bindingVersion,2);
+ assert.equal(result.taskId,undefined);
+ assert.equal(result.taskVersion,undefined);
+ assert.equal(bindTopic(find()[0],f.state,[]),null);
+ for(const change of [{version:4},{version:0},{planId:"different"},{planVersion:2}]){
+   const original=o.topicBinding;
+   o.topicBinding={...original,...change};
+   assert.deepEqual(find(),[]);
+   o.topicBinding=original;
+ }
+ f.task.id=o.id;
+ assert.deepEqual(match(f),[]);
+ f.plan.taskIds.push(o.id);
+ assert.deepEqual(find(),[]);
+});
 test("one human association, active site and task, original IDs and exact source are required",()=>{
  const f=fixture(), c=match(f)[0];
  const result=bindTopic(c,f.state,[f.audit]);

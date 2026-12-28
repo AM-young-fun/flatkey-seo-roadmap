@@ -1,16 +1,18 @@
 "use strict";
+const intake = require("./editorial-evidence.cjs");
 const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const {JP_FROM,editorialSlots,weekTemplate,buildWeeks,qualification,allowedToday}=require("../scripts/lib/flatkey-weekly.cjs");
 const {rapidSlot,validateStory,burstSlots}=require("../scripts/lib/flatkey-signals.cjs");
-const {classify,weeklyMix}=require("../scripts/lib/flatkey-editorial-mix.cjs");
+const {classify}=require("../scripts/lib/flatkey-editorial-mix.cjs");
 const markets={US:"en-US",ES:"es-ES",BR:"pt-BR",JP:"ja-JP"};
 const start="2027-01-01",date="2027-01-04",now=new Date(date+"T10:16:00+08:00");
 const plan={id:"january",status:"scheduled",version:1,weekStart:date,targets:{cadence:"growth",executionRange:{start,end:"2027-01-07"}},taskIds:[]};
-const task={siteDomain:"flatkey.ai",id:"jp-original",kind:"blog",pageType:"blog",country:"JP",language:"ja",
+const task={siteDomain:"flatkey.ai",id:"jp-original",keywordId:"kw",topicId:"topic",kind:"blog",pageType:"blog",country:"JP",language:"ja",
   keyword:"API 料金",wordLanguage:"ja",pageUrl:"https://flatkey.ai/ja/blog/api-cost",status:"ready",dueAt:date+"T10:15:00+08:00"};
 const order={id:"ed-jp",taskId:task.id,date,index:0,country:"JP",lane:"regular",state:"assigned",
   keyword:task.keyword,queryLanguage:"ja",pageUrl:task.pageUrl,sourceHash:"b".repeat(64)};
+order.intake=intake(order);
 const project=(t,o)=>buildWeeks({plans:[{...plan,taskIds:[t.id]}],tasks:[t],agendas:[{start,version:1,orders:[o]}],now});
 test("unchanged December positions, four independent local originals and exactly six of each shared lane from January",()=>{
   assert.equal(JP_FROM,start);
@@ -89,11 +91,9 @@ test("rapid evidence can occupy only a real rotated extra vacancy, never a new o
   }
   assert.deepEqual(burstSlots([{...jp,lane:"rapid",index:7}],[date]),[]);
 });
-test("all four markets share one weekly hardware limit, including Japanese queries",()=>{
+test("hardware queries are classified in all four markets",()=>{
   for(const keyword of ["グラフィックボードの選び方","専用H100の性能","クラウドGPU料金"])assert.equal(classify({keyword}),"GPU");
   assert.equal(classify({keyword:"H1000"}),"Other");
   const set=Object.keys(markets).map(country=>({id:country,country,date,index:0,lane:"regular",keyword:"GPU料金"}));
-  const mix=weeklyMix(set);
-  assert.deepEqual([...mix.selected],["US","ES","BR"]);
-  assert.deepEqual([...mix.deferred],["JP"]);
+  assert.deepEqual(set.map(classify),["GPU","GPU","GPU","GPU"]);
 });
