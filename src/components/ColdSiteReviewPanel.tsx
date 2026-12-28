@@ -37,6 +37,12 @@ function SessionControls({ review, controls }: { review: SiteDashboard; controls
             {p.quality === "intraday" ? " 日内数据" : p.quality === "unknown" ? " 待核" : " 已观测"}</summary>
           <dl className={s.metrics}>
             <div><dt>独立全站会话</dt><dd>{count(p.total)}</dd></div>
+            {p.sourceObservation && <>
+              <div><dt>冷启动来源首页会话</dt><dd>{count(p.sourceObservation.matchedSessions)}</dd></div>
+              <div><dt>来源占比</dt><dd>{p.sourceObservation.observedSourceShare === null
+                ? "待核" : (100 * p.sourceObservation.observedSourceShare).toFixed(4) + "%"}</dd></div>
+              <div><dt>上线日期覆盖不足</dt><dd>{p.sourceObservation.incompleteDates} 个域名</dd></div>
+            </>}
             <div><dt>渠道行合计</dt><dd>{count(p.rowSum)}</dd></div>
             <div><dt>差额</dt><dd>{p.difference !== null && p.difference > 0 ? "+" : ""}{count(p.difference)}</dd></div>
             {source?.sourceTotal != null && <div><dt>来源报表总数</dt><dd>{count(source.sourceTotal)}</dd></div>}

@@ -395,3 +395,33 @@ test("controls require all four original assessment identities and immutable con
   const other = {...body,sourceSha256:hash("e")};
   await assert.rejects(saveSiteControls({...input,record:{...other,digest:workflowHash(other)}},now),/revision_conflict/);
 });
+
+test("source-only traffic uses native totals even when channel sums disagree and never credits placements", () => {
+  const { projectDashboardControls } = require("../src/lib/services/cold-site-controls.ts");
+  const { body, workflowHash } = controlFixture();
+  const group = body.sites[1];
+  group.periods.forEach(p=>Object.assign(p,{total:10000,rowSum:9991,quality:"intraday",status:"partial"}));
+  const record = {...body,digest:workflowHash(body)};
+  const source = { schema:"flatkey-cold-start-native-source-share-v1",site:group.site,cutoff:group.cutoff,
+    sourceSha256:hash("e"),controlDigest:record.digest,assessmentDigest:group.assessmentDigest,cohortSize:2,
+    windows:group.periods.map((p,i)=>({start:p.start,end:p.end,controlSha256:p.sourceSha256,nativeSessions:p.total,
+      matchedSessions:i===0?null:1,incompleteDates:1})) };
+  const project = sourceObservation => {
+    const value = {record,sourceObservation};
+    return projectDashboardControls({...value,digest:workflowHash(value)},[{site:group.site,digest:group.assessmentDigest}]);
+  };
+  const [previous,current] = project(source);
+  assert.ok(previous.periods.every(p=>!p.sourceObservation));
+  assert.equal(current.periods[0].sourceObservation.observedSourceShare,null);
+  assert.equal(current.periods[1].sourceObservation.observedSourceShare,1/10000);
+  assert.ok(current.periods.every(p=>p.difference===9 && p.sessions===null && p.share===null));
+  assert.doesNotMatch(JSON.stringify(current),/Sha256|Digest/);
+  for (const change of [{nativeSessions:9991},{matchedSessions:0},{matchedSessions:10001},{incompleteDates:3},
+    {controlSha256:source.windows[2].controlSha256},{start:"2026-01-01"}]) {
+    const altered = structuredClone(source);
+    Object.assign(altered.windows[0],change);
+    assert.throws(()=>project(altered));
+  }
+  assert.throws(()=>project({...source,site:"rackrate.org"}));
+  assert.throws(()=>project({...source,controlDigest:hash("f")}));
+});
