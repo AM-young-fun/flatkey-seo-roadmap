@@ -1,8 +1,8 @@
 .shell {
-  --edge: #e2e4ee;
-  --ink: #20203b;
-  --soft: #66677f;
-  --violet: #6336de;
+  --edge: #e5e3ec;
+  --ink: #211c30;
+  --soft: #625f71;
+  --violet: var(--fk-interactive, #6022d7);
   --tint: #f1edff;
   overflow-wrap: anywhere;
 }
@@ -22,9 +22,11 @@
 .sites {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 8px;
-  border-bottom: 1px solid var(--edge);
-  padding-bottom: 16px;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: #f1eff6;
 }
 .sites a {
   display: flex;
@@ -33,16 +35,16 @@
   gap: 4px;
   min-height: 44px;
   padding: 8px 12px;
-  background: white;
-  border: 1px solid var(--edge);
+  border: 1px solid transparent;
   border-radius: 8px;
   color: var(--ink);
   font-weight: 600;
   text-decoration: none;
 }
 .sites a span { font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 500; }
-.sites a:hover, .sites a[aria-current] { color: var(--violet); background: var(--tint); border-color: #c7b4f5; }
-.sites a[aria-current] { box-shadow: inset 0 -2px currentColor; }
+.sites a:hover { color: var(--violet); background: #ffffffa8; }
+.sites a[aria-current] { color: var(--violet); background: white; box-shadow: 0 1px 4px #23124b14; }
+.sites a:focus-visible, .sessionPeriod summary:focus-visible { outline: 2px solid var(--violet); outline-offset: -3px; }
 .policy { margin: 18px 0 12px; }
 .policy h2 small { color: var(--soft); font-size: 13px; font-weight: 400; }
 .targets { margin: 16px 0; border: 1px solid var(--edge); border-radius: 14px; background: white; }
@@ -51,10 +53,67 @@
 .targetHeading span { color: var(--soft); font-size: 12px; }
 .targetGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; padding: 12px 20px 18px; }
 .targetCard { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--edge); border-radius: 10px; min-width: 0; }
+.targetCard:has([data-unknown=false]) { background: #f4f0ff; border-color: #ddd2f9; }
+.targetCard strong { font-size: 15px; }
 .targetCard code { color: var(--violet); font-size: 12px; overflow-wrap: anywhere; }
-.targetCard small { color: var(--soft); line-height: 1.45; min-height: 34px; }
+.targetCard small { color: var(--soft); line-height: 1.45; min-height: 34px; align-self: start; }
 .targetCard span { font-size: 12px; font-weight: 600; color: #007450; }
 .targetCard span[data-unknown=true] { color: var(--soft); }
+.panel > .reviewMetrics {
+  background: #faf9fd;
+  border-radius: 0;
+  border-inline: 0;
+  font-variant-numeric: tabular-nums;
+}
+.sessionGroup { padding: 0 20px 16px; }
+.sessionGroup > .toolbar { padding: 18px 0 12px; }
+.sessionGroup h2 { font-size: 16px; margin: 0; }
+.sessionPeriod {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.sessionPeriod + .sessionPeriod { margin-top: 6px; }
+.sessionPeriod summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(110px, .32fr) 18px;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 16px;
+  cursor: pointer;
+  border-radius: inherit;
+  list-style: none;
+}
+.sessionPeriod summary::-webkit-details-marker { display: none; }
+.sessionPeriod summary[data-source=true] {
+  grid-template-columns: minmax(215px, 1.5fr) repeat(3, minmax(0, 1fr)) 18px;
+}
+.sessionPeriod summary:hover, .sessionPeriod[open] summary { background: #f9f7ff; }
+.sessionPeriod[open] summary { border-radius: 9px 9px 0 0; }
+.sessionPeriod summary svg { color: var(--soft); }
+.sessionPeriod[open] summary svg { transform: rotate(180deg); }
+.periodDates { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
+.periodDates strong { font-size: 15px; font-weight: 600; }
+.periodDates span { color: var(--soft); font-size: 12px; }
+.periodDates span:first-of-type { order: 1; flex-basis: 100%; }
+.periodDates [data-quality=intraday] { color: #8a4d07; }
+.sessionValue { display: grid; gap: 4px; justify-self: center; }
+.sessionValue span, .sessionDetails dt { color: var(--soft); font-size: 12px; line-height: 1.45; text-wrap: balance; }
+.sessionValue strong { font-size: 21px; font-weight: 600; line-height: 1.25; }
+.sessionPeriod summary[data-source=true] .sessionValue:nth-last-child(2) strong[data-pending=false] { color: var(--violet); }
+.sessionValue strong[data-pending=true] { color: var(--soft); font-size: 15px; line-height: 26px; }
+.sessionDetails {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 16px;
+  border-top: 1px solid var(--edge);
+}
+.sessionDetails dd { font-size: 16px; margin: 4px 0 0; font-weight: 600; }
+.sessionNote { margin: 0; padding: 0 16px 14px; color: #79501b; font-size: 12px; }
+.directoryToolbar { border-top: 1px solid var(--edge); }
+.table tbody tr:hover { background: #faf9fd; }
 .reviewPeriod { padding: 12px 18px; border-top: 1px solid var(--edge); }
 .reviewPeriod summary { cursor: pointer; line-height: 1.6; }
 .reviewPeriod .metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); margin-top: 10px; }
@@ -120,6 +179,11 @@
   .metrics { row-gap: 16px; }
   .metrics div:nth-child(4) { border-left: 0; }
   .targetGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sessionPeriod summary[data-source=true] { grid-template-columns: repeat(3, minmax(0, 1fr)) 18px; }
+  .sessionPeriod summary[data-source=true] .periodDates { grid-column: 1 / 4; }
+  .sessionPeriod summary[data-source=true] svg { grid-column: 4; grid-row: 1; }
+  .sessionValue { justify-self: start; }
+  .sessionDetails { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
   .heading { margin: 18px 0 12px; gap: 5px; }
@@ -149,7 +213,26 @@
 }
 @media (max-width: 520px) {
   .sites, .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .targetGrid { grid-template-columns: 1fr; }
+  .panel > .reviewMetrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .panel > .reviewMetrics div:nth-child(n) { border-left: 1px solid var(--edge); }
+  .panel > .reviewMetrics div:nth-child(3n+1) { border-left: 0; }
+  .panel > .reviewMetrics dd { font-size: 19px; }
+  .sessionGroup { padding-inline: 10px; }
+  .sessionPeriod summary { padding: 12px; gap: 10px; }
+  .sessionPeriod summary[data-source=true] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr) minmax(0, 1fr); }
+  .sessionPeriod summary[data-source=true] .periodDates { grid-column: 1 / -1; grid-row: 1; padding-right: 22px; }
+  .sessionPeriod summary[data-source=true] svg { grid-column: 3; justify-self: end; align-self: start; }
+  .sessionPeriod summary[data-source=true] .sessionValue { align-self: end; }
+  .sessionValue strong { font-size: clamp(15px, 4.5vw, 19px); }
+  .sessionValue strong[data-pending=true] { line-height: 1.4; }
+  .sessionValue span { font-size: 11px; }
+  .sessionDetails { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; }
+  .sessionNote { padding-inline: 12px; }
+  .targetGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .targetCard { padding: 10px; }
+  .targetCard small { min-height: 0; }
+  .targetCard:only-child { grid-column: 1 / -1; }
+  .targetCard:has([data-unknown=false]) { grid-column: 1 / -1; }
   .metrics div:nth-child(odd) { border-left: 0; }
   .metrics div:nth-child(even) { border-left: 1px solid var(--edge); }
   .metrics dd { font-size: 21px; }
