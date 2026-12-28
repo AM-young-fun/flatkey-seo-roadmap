@@ -200,3 +200,137 @@ test("rejection details preserve disclosure and exact landing failures separatel
     assert.equal(q.decisionReasons.includes("sponsored-disclosure"), entry === blocked);
   }
 });
+
+function beforePurchase(overrides = {}) {
+  const pending = { ...item, stage: "replied", history: [item.history[1]], publication: undefined,
+    flow: undefined, ...overrides };
+  return { items: [pending] };
+}
+
+function placementEvidence() {
+  const sample = { market: "US", slot: "API pricing paragraph", start: "2026-11-29", end,
+    placement: sourceUrl, evidenceUrl: sourceUrl, complete: true };
+  const comparable = { ...sample, placement: "https://example.org/pricing", target };
+  return { quoteProof: receipt.proof, durationDays: 365,
+    reach: { ...sample, metric: "visible-slot-impressions", impressions: 10000, sourceSha256: hash("reach") },
+    clicks: { ...comparable, metric: "link-clicks", impressions: 8000, clicks: 160, sourceSha256: hash("clicks") },
+    signups: { ...comparable, property: "541304395", event: "sign_up_success", sameSession: true,
+      channel: "Referral", sessions: 120, registeredSessions: 12, sourceSha256: hash("signups") } };
+}
+
+function preReview(prePurchase = placementEvidence()) {
+  return { ...review, payload: [{ ...review.payload[0], targetMarket: "US", prePurchase,
+    fitReason: "API pricing readership in the US", captureHash: hash("captured page") }] };
+}
+
+test("pre-purchase scenarios use the exact slot and comparable samples without a live link", () => {
+  const report = backlinkPerformance(beforePurchase(), now, [preReview()]);
+  const q = report.quotes[0];
+  const p = q.prePurchase;
+  assert.equal(p.state, "estimated");
+  assert.equal(p.horizonDays, 28);
+  assert.deepEqual(p.missing, []);
+  assert.ok(p.sessions[0] < 150 && p.sessions[1] > 150);
+  assert.ok(p.registrations[0] < 15 && p.registrations[1] > 15);
+  assert.equal(p.costPerRegistration.currency, "USD");
+  assert.ok(p.costPerRegistration.lowCents <= 8000 / 15 && p.costPerRegistration.highCents >= 8000 / 15);
+  assert.equal(q.decision, "hold");
+  assert.equal(q.potential, null);
+  assert.equal(q.ratio, null);
+  assert.equal(q.upperRatio, null);
+  assert.equal(q.placement, null);
+  assert.equal(report.comparisons[0].current.sessions, null);
+  assert.deepEqual(report.ranked, []);
+  assert.equal(report.publishers[0].paid, false);
+  assert.equal(report.publishers[0].forecast, null);
+  assert.equal(p.samples.clicks.placement, "https://example.org/pricing");
+  assert.equal(p.samples.signups.sourceSha256, hash("signups"));
+  const { outreachStats } = require("../src/lib/outreach-stats.ts");
+  const stats = outreachStats(beforePurchase(), now).overall;
+  assert.equal(stats.rateState, "missing-delivery");
+  assert.equal(stats.verifiedSuccessRate, null);
+  assert.equal(stats.verifiedLive, 0);
+  assert.equal(stats.paidCents, null);
+  const { BacklinkPerformancePanel } = require("../src/components/BacklinkPerformance.tsx");
+  const html = renderToStaticMarkup(createElement(BacklinkPerformancePanel, { performance: report }));
+  assert.match(html, /购买前评估/);
+  assert.match(html, /每次注册成本 USD/);
+  assert.match(html, /160 次点击/);
+  assert.match(html, /12 \/ 120 次会话/);
+  assert.match(html, /2026-11-29 至 2026-12-26/);
+  assert.ok(html.includes(p.samples.signups.sourceSha256));
+});
+
+test("a documented minimum term in the original Spanish quote is retained without inventing tax terms", () => {
+  const offer = { ...item.history[1], receipt: { ...receipt, quote: "€450",
+    excerpt: "El precio es de 450 euros. Garantizada durante al menos 24 meses." } };
+  const q = backlinkPerformance(beforePurchase({ history: [offer] }), now).quotes[0];
+  assert.equal(q.prePurchase.state, "unknown");
+  assert.ok(q.prePurchase.missing.includes("all-in-fee"));
+  assert.ok(!q.prePurchase.missing.includes("contract-duration"));
+  assert.ok(!q.prePurchase.missing.includes("currency"));
+  assert.equal(q.prePurchase.costPerRegistration, null);
+});
+
+test("missing samples and incomplete cost records expose exactly the required inputs", () => {
+  const evidence = placementEvidence();
+  const missing = backlinkPerformance(beforePurchase(), now, [preReview({ quoteProof: receipt.proof })]).quotes[0];
+  assert.deepEqual(missing.prePurchase.missing, ["slot-impressions", "comparable-clicks", "same-session-signups"]);
+  assert.equal(missing.prePurchase.sessions, null);
+  const noClicks = backlinkPerformance(beforePurchase(), now, [preReview({ ...evidence, clicks: undefined })]).quotes[0];
+  assert.deepEqual(noClicks.prePurchase.missing, ["comparable-clicks"]);
+  assert.equal(noClicks.prePurchase.registrations, null);
+  const partial = preReview();
+  partial.payload[0].agreement = null;
+  const noTerms = backlinkPerformance(beforePurchase(), now, [partial]).quotes[0];
+  assert.deepEqual(noTerms.prePurchase.missing, ["all-in-fee", "contract-duration"]);
+  assert.equal(noTerms.prePurchase.costPerRegistration, null);
+  const zero = placementEvidence();
+  zero.signups.registeredSessions = 0;
+  const zeroObserved = backlinkPerformance(beforePurchase(), now, [preReview(zero)]).quotes[0].prePurchase;
+  assert.equal(zeroObserved.registrations[0], 0);
+  assert.equal(zeroObserved.costPerRegistration.highCents, null);
+});
+
+test("an implausible, misaligned, cross-market or reused sample cannot enter a forecast", () => {
+  for (const mutate of [
+    e => e.clicks.clicks = 8001, e => e.signups.sessions = 161, e => e.signups.registeredSessions = 121,
+    e => e.reach.market = "ES", e => e.clicks.slot = "sidebar", e => e.signups.placement = "https://example.org/other",
+    e => e.reach.placement = "https://other.org/guide", e => e.clicks.target = "https://flatkey.ai/blog/other",
+    e => e.signups.sourceSha256 = e.clicks.sourceSha256, e => e.durationDays = 7,
+    e => e.signups.end = "2026-12-27", e => e.reach.start = "2026-12-11",
+    e => e.quoteProof = hash("older-quote"),
+  ]) {
+    const evidence = placementEvidence();
+    mutate(evidence);
+    const q = backlinkPerformance(beforePurchase(), now, [preReview(evidence)]).quotes[0];
+    assert.equal(q.prePurchase.state, "conflict");
+    assert.equal(q.prePurchase.sessions, null);
+    assert.equal(q.prePurchase.registrations, null);
+    assert.equal(q.prePurchase.costPerRegistration, null);
+    assert.equal(q.decision, "hold");
+  }
+  const domain = placementEvidence();
+  domain.reach.metric = "domain-traffic";
+  const rejected = backlinkPerformance(beforePurchase(), now, [preReview(domain)]).quotes[0];
+  assert.equal(rejected.prePurchase.sessions, null);
+  const wrongGrain = placementEvidence();
+  wrongGrain.signups.sameSession = false;
+  assert.equal(backlinkPerformance(beforePurchase(), now, [preReview(wrongGrain)]).quotes[0].prePurchase.registrations, null);
+});
+
+test("replacing a quote invalidates its old assessment while rejected offers remain blocked", () => {
+  const next = { ...item.history[1], at: "2026-12-17T00:00:00Z", receipt: { ...receipt,
+    proof: hash("new"), receivedAt: "2026-12-17T00:00:00Z", quote: "USD 90", excerpt: "USD 90" } };
+  const q = backlinkPerformance(beforePurchase({ history: [next, item.history[1]] }), now, [preReview()]).quotes[0];
+  assert.equal(q.quoteProof, next.receipt.proof);
+  assert.equal(q.prePurchase.state, "unknown");
+  assert.equal(q.prePurchase.costPerRegistration, null);
+  assert.equal(q.prePurchase.samples.reach, null);
+  const blocked = backlinkPerformance({ ...beforePurchase(), landingChecks: {
+    [target]: { checkedAt: observedAt, status: 301 },
+  } }, now, [preReview()]).quotes[0];
+  assert.equal(blocked.prePurchase.state, "blocked");
+  assert.equal(blocked.targetIssue, "原网址返回 HTTP 301");
+  assert.equal(blocked.prePurchase.sessions, null);
+});

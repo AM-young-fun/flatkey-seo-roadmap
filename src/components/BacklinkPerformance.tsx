@@ -51,6 +51,45 @@ function Traffic({ window: w, label }: { window: Window; label: string }) {
   </div>;
 }
 
+const requested: Record<string, string> = {
+  "quote-binding": "本次报价的原始凭证",
+  "target-binding": "原始市场、关键词和目标页",
+  "audience-market-quality": "读者、市场和站点质量核验",
+  "slot-impressions": "拟投放版位的可见曝光次数",
+  "comparable-clicks": "同市场、同版位的可比链接曝光与点击次数",
+  "same-session-signups": "上述点击对应的会话数和同会话注册数",
+  currency: "报价币种",
+  "all-in-fee": "包含税费和附加费的总价",
+  "contract-duration": "合同有效期",
+  "contract-duration-conflict": "核对合同期限与样本周期",
+  "closed-window": "已结束且与评估周期等长的洛杉矶日期",
+  "placement-market-match": "核对发布页、版位、市场和目标网址",
+  "matched-session-cohort": "核对可比链接与注册样本的来源和日期",
+  "independent-sources": "各项独立的原始凭证",
+  "inconsistent-counts": "核对曝光、点击、会话和注册人数",
+};
+
+function PrePurchase({ quote }: { quote: Quote }) {
+  const p = quote.prePurchase;
+  if (quote.placement || p.state === "blocked") return null;
+  const cost = p.costPerRegistration;
+  const fee = (cents: number) => (cents / 100).toFixed(2);
+  return <div className={styles.period}>
+    <strong>购买前评估 · <AttributionState state={p.state === "estimated" ? "estimated" : "partial"}/></strong>
+    {p.state === "estimated" && <p>预计 {p.horizonDays} 天 · 会话 {range(p.sessions)} · 注册 {range(p.registrations)}
+      {cost && <> · 每次注册成本 {cost.currency} {fee(cost.lowCents)}
+        {cost.highCents === null ? " 起，上限待核" : "–" + fee(cost.highCents)}</>}</p>}
+    {p.missing.length > 0 && <p>待补证 · {p.missing.map(k => requested[k]).join("、")}</p>}
+    {p.samples?.reach && <p>拟投放版位 · {p.samples.reach.slot} · {number(p.samples.reach.impressions)} 次曝光</p>}
+    {p.samples?.clicks && <p>可比链接 · {link(p.samples.clicks.placement)} · {number(p.samples.clicks.clicks)} 次点击 / {number(p.samples.clicks.impressions)} 次曝光</p>}
+    {p.samples?.signups && <p>同会话注册 · {number(p.samples.signups.registeredSessions)} / {number(p.samples.signups.sessions)} 次会话</p>}
+    {p.samples && Object.entries(p.samples).map(([key, s]) => s && <p key={key}>
+      {s.market} · {s.start} 至 {s.end} · {link(s.evidenceUrl)} · {s.sourceSha256}
+    </p>)}
+    {p.state === "estimated" && <p>按样本中点击、到站和注册率各自的 95% Wilson 区间估算。成本使用整笔含税报价。</p>}
+  </div>;
+}
+
 function QuoteReview({ quote: q }: { quote: Quote }) {
   const terms = q.agreement;
   const estimate = q.potential;
@@ -70,6 +109,7 @@ function QuoteReview({ quote: q }: { quote: Quote }) {
     <p>站点权威度 {q.authorityMetric} {number(q.checks.authority)} · 质量 {review[q.checks.quality]} · 读者 {review[q.checks.audience]} · 市场 {review[q.checks.market]}</p>
     {q.siteProfile && <p>渠道记录 {q.siteProfile.checkedAt} · {link(q.siteProfile.evidenceUrl)} · {q.siteProfile.language} · {q.siteProfile.fit}</p>}
     {q.fitReason && <p>{q.fitReason} · {q.captureHash}</p>}
+    <PrePurchase quote={q}/>
     {q.breakEven && <p>覆盖报价所需收入 {q.breakEven.currency} {(q.breakEven.amountCents / 100).toFixed(2)}
       {q.breakEven.taxIncluded ? " · 已核实含税总价" : " · 按报价计算，税费和附加成本待核"}</p>}
     {estimate ? <p>未来 28 天预估 · 会话 {range(estimate.sessions)} · 注册 {range(estimate.registrations)} · 购买 {range(estimate.purchases)} · 收入 {range(estimate.revenueMicros, usd)}</p>

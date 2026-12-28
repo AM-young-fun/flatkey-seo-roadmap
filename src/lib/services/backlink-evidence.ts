@@ -5,6 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { readBacklinkBook } from "../backlinks";
 import { currentPrice } from "../backlink-flow";
+import { assessPrePurchase } from "../backlink-prepurchase";
 import { backlinkSessionDay, backlinkSessionKind, backlinkSiteKind, backlinkSiteReviews } from "../backlink-performance";
 import { sourceFamily, independentSource } from "../backlink-scope";
 import { trafficSummaryDaySchema, TRAFFIC_SUMMARY_KIND } from "../seo-traffic-summary";
@@ -126,6 +127,22 @@ async function validate(db: Db, report: Report, now: Date) {
         (review.targetMarket !== undefined && matches[0].market !== review.targetMarket) ||
         book.items.some(i => i !== matches[0] && i.history.some(e => e.receipt?.proof === review.quoteProof)) ||
         +at < Date.parse(currentPrice(matches[0], now)!.receivedAt)) throw Error("source_conflict");
+    if (review.prePurchase) {
+      const item = matches[0];
+      const scenario = assessPrePurchase({
+        quoteProof: review.quoteProof, sourceUrl: item.sourceUrl, target: item.targetUrl, publisher: review.publisher,
+        market: item.market, fit: true, blocked: false, conflict: false, observedAt: review.observedAt,
+        audienceVerified: review.quality === "pass" && review.audience === "match" && review.market === "match",
+        currency: review.agreement?.currency ?? null, totalCents: review.agreement?.totalCents ?? null,
+        duration: review.agreement?.duration,
+      }, review.prePurchase);
+      if (scenario.state === "conflict") throw Error("source_conflict");
+      for (const sample of [review.prePurchase.reach, review.prePurchase.clicks, review.prePurchase.signups]) {
+        if (!sample) continue;
+        if (seen.has(sample.sourceSha256)) throw Error("source_conflict");
+        seen.add(sample.sourceSha256);
+      }
+    }
   }
   return new Date(Math.max(...report.payload.map(r => Date.parse(r.observedAt))));
 }

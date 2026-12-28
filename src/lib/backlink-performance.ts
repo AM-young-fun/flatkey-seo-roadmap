@@ -6,6 +6,7 @@ import { backlinkFlow, currentPrice, failedTarget } from "./backlink-flow";
 import { independentSource, sourceFamily, type BacklinkScopeData } from "./backlink-scope";
 import { relLabels, type Backlink, type BacklinkBook } from "./backlink-types";
 import { outreachStats } from "./outreach-stats";
+import { assessPrePurchase, prePurchaseEvidence } from "./backlink-prepurchase";
 
 const zone = "America/Los_Angeles";
 const la = new Intl.DateTimeFormat("en-CA", { timeZone: zone });
@@ -39,6 +40,7 @@ const siteEvidence = z.strictObject({
   audience: z.enum(["match", "mismatch", "unknown"]), market: z.enum(["match", "mismatch", "unknown"]),
   fitReason: z.string().trim().min(12).max(500).regex(/^[^<>@\p{Cc}\p{Cf}]+$/u).optional(),
   captureHash: digest.optional(),
+  prePurchase: prePurchaseEvidence.optional(),
   agreement: z.strictObject({
     currency: z.enum(["USD", "EUR", "GBP", "BRL", "CNY"]), totalCents: count.positive(),
     taxIncluded: z.literal(true), duration: z.string().trim().min(1), renewal: z.string().trim().min(1),
@@ -242,6 +244,14 @@ function evaluate(item: Backlink, now: Date, reviews: Review[], current: ReturnT
     review?.audience === "mismatch" || review?.market === "mismatch" ||
     agreement?.singleArticle === false;
   const fit = target === "modelDetail" || target === "blogArticle";
+  const prePurchase = assessPrePurchase({
+    quoteProof: quote.proof, sourceUrl: item.sourceUrl, target: item.targetUrl, publisher, market: item.market,
+    fit, blocked, conflict, observedAt: review?.observedAt,
+    duration: agreement?.duration ?? quote.display.excerpt.match(/\bal menos (\d+\s+meses)\b/i)?.[1],
+    audienceVerified: review?.quality === "pass" && review.audience === "match" && review.market === "match" &&
+      !!review.fitReason && !!review.captureHash,
+    currency, totalCents: confirmed ? agreement.totalCents : null,
+  }, review?.prePurchase);
   const comparable = !blocked && fit && confirmed && currency === "USD" && revenue &&
     review?.quality === "pass" && review.audience === "match" && review.market === "match";
   const ratio = comparable ? revenue[0] / (agreement.totalCents * 10000) : null;
@@ -284,7 +294,7 @@ function evaluate(item: Backlink, now: Date, reviews: Review[], current: ReturnT
     authorityMetric: review?.authorityMetric ?? null, noDisclosure,
     siteProfile: item.profile ? { evidenceUrl: item.profile.evidenceUrl, checkedAt: item.profile.checkedAt,
       fit: item.profile.screening?.fit ?? null, language: item.profile.screening?.language ?? null } : null,
-    checks, score, decision, ratio, upperRatio, potential, breakEven, evidence: review?.sourceSha256 ?? null,
+    checks, score, decision, ratio, upperRatio, potential, prePurchase, breakEven, evidence: review?.sourceSha256 ?? null,
     fitReason: review?.fitReason ?? null, captureHash: review?.captureHash ?? null,
     evidenceUrl: review?.evidenceUrl ?? null, observedAt: review?.observedAt ?? null,
     trafficSources: potential ? current.sources : [], reason: flow.failure ?? null }];
