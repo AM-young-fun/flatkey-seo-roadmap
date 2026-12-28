@@ -509,23 +509,56 @@ const previewSession=z.strictObject({
   metric:z.enum(["totalSessions","organicSessions"]),observedAt:z.iso.datetime(),
   sessions:count.positive(),quality:z.literal("intraday"),coverage:z.literal(100),sampled:z.literal(false)
 });
+// Keep the original single-site wire contract byte-identical for historical receipts.
+const nativeSites={
+  "flatkey.ai":{property:"541304395",zone:"America/Los_Angeles",search:"sc-domain:flatkey.ai"},
+  "rackrate.org":{property:"558899190",zone:"Asia/Shanghai",search:"https://rackrate.org/"},
+  "modelfit.cc":{property:"558978062",zone:"Asia/Shanghai",search:"https://modelfit.cc/"},
+  "rougecue.org":{property:"565596386",zone:"America/Los_Angeles",search:"sc-domain:rougecue.org"}
+} as const;
+const sitePreview=z.strictObject({
+  site:z.enum(["flatkey.ai","rackrate.org","modelfit.cc","rougecue.org"]),
+  property:z.string(),ga4Timezone:z.enum(["America/Los_Angeles","Asia/Shanghai"]),
+  rows:z.array(previewSession.extend({
+    source:hash,quality:z.enum(["intraday","observed"])
+  })).max(2),
+  search:z.strictObject({
+    property:z.string(),type:z.literal("web"),status:z.enum(["partial","observed"]),source:hash,
+    observedAt:z.iso.datetime(), clicks:count, impressions:count, position:z.number().positive().nullable()
+  }).refine(x=>x.clicks<=x.impressions&&(x.impressions>0||x.position===null)).optional()
+}).refine(s=>{
+  const expected=nativeSites[s.site];
+  const total=s.rows.find(x=>x.metric==="totalSessions");
+  const organic=s.rows.find(x=>x.metric==="organicSessions");
+  return s.property===expected.property&&s.ga4Timezone===expected.zone&&
+    (!s.search||s.search.property===expected.search)&&
+    new Set(s.rows.map(x=>x.metric)).size===s.rows.length&&
+    (!total||!organic||organic.sessions<=total.sessions);
+});
 const nativePreview=z.strictObject({...base,channel:z.literal("native-preview"),
-  property:z.literal("541304395"),timezone:z.literal("America/Los_Angeles"),date,
-  rows:z.array(previewSession).min(1).max(2),
+  property:z.literal("541304395").optional(),timezone:z.literal("America/Los_Angeles"),date,
+  rows:z.array(previewSession).min(1).max(2).optional(),
   search:z.strictObject({
     property:z.literal("sc-domain:flatkey.ai"),type:z.literal("web"),status:z.literal("partial"),
     observedAt:z.iso.datetime(), clicks:count, impressions:count.positive(), position:z.number().positive().max(1000)
-  }).refine(x=>x.clicks<=x.impressions).optional()
+  }).refine(x=>x.clicks<=x.impressions).optional(),
+  sites:z.array(sitePreview).length(4).optional()
 }).refine(r=>{
   const la=new Intl.DateTimeFormat("en-CA",{timeZone:r.timezone});
-  const total=r.rows.find(x=>x.metric==="totalSessions");
-  const organic=r.rows.find(x=>x.metric==="organicSessions");
-  const observations=r.search?[...r.rows,r.search]:r.rows;
-  return !!total&&(!organic||organic.sessions<=total.sessions)&&
-    new Set(r.rows.map(x=>x.metric)).size===r.rows.length&&
-    r.observedAt===observations.map(x=>x.observedAt).sort().at(-1)&&
+  const observations=r.sites?r.sites.flatMap(s=>s.search?[...s.rows,s.search]:s.rows):
+    r.search?[...r.rows??[],r.search]:r.rows??[];
+  if(r.sites){
+    if(r.property||r.rows||r.search||new Set(r.sites.map(s=>s.site)).size!==4)return false;
+  }else{
+    const total=r.rows?.find(x=>x.metric==="totalSessions");
+    const organic=r.rows?.find(x=>x.metric==="organicSessions");
+    if(!r.property||!r.rows||!total||organic&&organic.sessions>total.sessions||
+       new Set(r.rows.map(x=>x.metric)).size!==r.rows.length)return false;
+  }
+  return r.observedAt===observations.map(x=>x.observedAt).sort().at(-1)&&
     observations.every(x=>today(new Date(x.observedAt))===r.day&&r.date===offset(la.format(new Date(x.observedAt)),-1));
 });
+export type NativeSitePreview=z.infer<typeof sitePreview>;
 export type NativePreview=z.infer<typeof nativePreview>;
 export const signalSchema=z.discriminatedUnion("channel",[modelSearch,modelEvidence,ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior,nativePreview])
   .refine(r=>today(new Date(r.observedAt))===r.day);
@@ -550,7 +583,26 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
     if(old.channel==="overview"&&report.channel==="overview")retainOverview(old,report);
     if(old.channel==="cold-start"&&report.channel==="cold-start"&&
        (old.collection===report.collection||Date.parse(old.observedAt)>=Date.parse(report.observedAt)))throw Error("source_conflict");
-    if(old.channel==="native-preview"||old.channel==="model-gsc"||old.channel==="model-evidence"||old.channel==="registration"||old.channel==="cluster-baseline")throw Error("source_conflict");
+    if(old.channel==="native-preview"&&report.channel==="native-preview"){
+      // The original manual Flatkey record can be extended by the same-day
+      // four-site packet only if its verified observations survive verbatim.
+      const flat=report.sites?.find(s=>s.site==="flatkey.ai");
+      const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+      const oldRows=old.rows??[];
+      const retained=oldRows.every(row=>{
+        const next=flat?.rows.find(x=>x.metric===row.metric);
+        if(!next)return false;
+        const {source,...value}=next;
+        return source===old.source&&same(row,value);
+      });
+      const search=flat?.search;
+      if(old.sites||!flat||old.date!==report.date||!retained||
+        (old.search&&(!search||search.source!==old.source||!same(old.search,{
+          property:search.property,type:search.type,status:search.status,observedAt:search.observedAt,
+          clicks:search.clicks,impressions:search.impressions,position:search.position
+        }))))throw Error("source_conflict");
+    }
+    if(old.channel==="model-gsc"||old.channel==="model-evidence"||old.channel==="registration"||old.channel==="cluster-baseline")throw Error("source_conflict");
     if(old.channel==="ahrefs"&&report.channel==="ahrefs"&&old.rankings&&!report.rankings)throw Error("source_conflict");
     if(old.channel==="topics"&&report.channel==="topics"&&old.items.some(t=>
       !report.items.some(i=>i.title===t.title&&t.date===i.date&&t.sourceUrl===i.sourceUrl)))throw Error("source_conflict");

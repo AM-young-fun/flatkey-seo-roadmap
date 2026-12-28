@@ -147,3 +147,47 @@ test("a preliminary site report stays separate and rejects mixed dates, conflict
   assert.equal(signalSchema.safeParse({...report,...patch}).success,false);
  assert.equal(signalSchema.safeParse({...report,rows:[row,{...row,metric:"organicSessions",sessions:5}]}).success,true);
 });
+
+test("four-site observations extend a historical single-site report without replacing original evidence",()=>{
+ const observedAt="2026-12-28T09:31:00Z";
+ const original={...base,day:"2026-12-28",observedAt,channel:"native-preview",property:"541304395",
+   date:"2026-12-27",timezone:"America/Los_Angeles",rows:[{observedAt,metric:"totalSessions",
+     sessions:20,quality:"intraday",coverage:100,sampled:false}]};
+ const now=new Date("2026-12-28T10:30:00Z");
+ const previous=advanceSignal(null,{report:original,expectedRevision:0},now);
+ const site=(site,property,ga4Timezone)=>({site,property,ga4Timezone,rows:[]});
+ const flat=site("flatkey.ai","541304395","America/Los_Angeles");
+ flat.rows=[{...original.rows[0],source:original.source}];
+ const rack=site("rackrate.org","558899190","Asia/Shanghai");
+ rack.search={observedAt,property:"https://rackrate.org/",type:"web",clicks:0,impressions:6,position:72.2,status:"partial",source:"c".repeat(64)};
+ const model=site("modelfit.cc","558978062","Asia/Shanghai"),rouge=site("rougecue.org","565596386","America/Los_Angeles");
+ const {property:_property,rows:_rows,...scope}=original;
+ const report={...scope,source:"f".repeat(64),sites:[flat,rack,model,rouge]};
+ const append=changes=>advanceSignal(previous,{report:{...report,...changes},expectedRevision:1},now);
+ const extended=append({});
+ assert.equal(extended.revision,2);
+ const {nativePreviewForDisplay}=require("../src/lib/native-preview.ts");
+ const {dashboardRange}=require("../src/lib/seo-date-range.ts");
+ const atSlot=new Date("2026-12-29T03:00:00Z");
+ assert.equal(dashboardRange(1,atSlot).end,report.date);
+ assert.equal(nativePreviewForDisplay(extended.report,atSlot).pendingDate,undefined);
+ const next=nativePreviewForDisplay(extended.report,new Date("2026-12-29T08:00:00Z"));
+ assert.equal(next.date,report.date);
+ assert.equal(next.pendingDate,"2026-12-28");
+ assert.equal(next.sites[1].search.clicks,0);
+ assert.equal(next.sites[1].rows.length,0);
+ assert.equal(JSON.stringify(next).includes(report.source),false);
+ assert.equal(nativePreviewForDisplay(extended.report,new Date("2026-12-28T07:59:59Z")),null);
+ assert.equal(nativePreviewForDisplay(previous.report,new Date("2026-12-29T08:00:00Z")).date,original.date);
+ assert.equal(previous.report.rows[0].sessions,20);
+ assert.equal(append({}).report.sites[1].search.clicks,0);
+ assert.throws(()=>append({sites:[{...flat,rows:[{...flat.rows[0],sessions:10}]},rack,model,rouge]}),/source_conflict/);
+ assert.throws(()=>append({sites:[{...flat,rows:[{...flat.rows[0],source:"c".repeat(64)}]},rack,model,rouge]}),/source_conflict/);
+ for(const sites of [[flat,rack,model],[flat,rack,rack,rouge],[flat,{...rack,property:model.property},model,rouge],
+   [flat,{...rack,ga4Timezone:flat.ga4Timezone},model,rouge],
+   [flat,{...rack,search:{...rack.search,property:"sc-domain:flatkey.ai"}},model,rouge],
+   [flat,{...rack,rows:[{...flat.rows[0],sessions:0}]},model,rouge]])
+  assert.equal(signalSchema.safeParse({...report,sites}).success,false);
+ assert.equal(signalSchema.safeParse({...report,sites:[{...flat,rows:[]},rack,model,rouge]}).success,true);
+ assert.equal(signalSchema.safeParse({...report,sites:[{...flat,rows:[]},{...rack,search:undefined},model,rouge]}).success,false);
+});
