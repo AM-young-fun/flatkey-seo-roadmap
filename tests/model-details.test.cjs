@@ -1,0 +1,111 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+require("./register-ui-modules.cjs");
+require.extensions[".css"] = m => { m.exports = {}; };
+const { modelPages, modelEffects, modelSearchDates } = require("../src/lib/model-details.ts");
+const { ModelDirectory } = require("../src/components/ModelDetailsPage.tsx");
+const { createElement } = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+const { shiftDay } = require("../src/lib/seo-date-range.ts");
+
+const now = new Date("2026-12-15T20:00:00Z");
+const site = "https://flatkey.ai";
+const path = "/de/models/MiniMax-M4";
+const url = site + path;
+const day = "2026-11-01";
+const publishedAt = "2026-11-02T07:30:00Z";
+const verifiedAt = "2026-11-02T08:00:00Z";
+const evidence = [{ label: "production" }];
+const release = {
+  id: "de-v2", siteDomain: "flatkey.ai", pageUrl: url, language: "de", taskId: "task-de",
+  kind: "optimization", status: "verified", contentVersion: "v2", publishedAt, verifiedAt, verificationRecordedAt: verifiedAt,
+  evidence, liveCheck: { checkedAt: verifiedAt, httpStatus: 200, canonicalUrl: url, language: "de",
+    contentVersion: "v2", contentMatched: true, linksChecked: true, sourceReceipt: "readback", evidence },
+};
+const workflow = {
+  tasks: [], approvals: [], publications: [release],
+  optimizations: [{ ...release, changes: [{ publicationId: release.id, contentVersion: "v2", description: "补充调用示例", evidence }] }],
+};
+const panel = { kind: "retirements", rows: [
+  { kind: "model", path, language: "de", phase: "monitor", views: 1, clicks: null },
+  { kind: "model", path: "/models/MiniMax-M4", language: "en", phase: "monitor", views: 10 },
+  { kind: "blog", path: "/blog/news", language: "en" },
+]};
+function pages(source = workflow) {
+  return modelPages(panel, [], source, now);
+}
+function report(date, clicks = 1) {
+  return { kind: "gsc-pages", complete: true, date, property: "sc-domain:flatkey.ai",
+    observedAt: "2026-12-10T18:00:00Z", rows: [{ url, clicks, impressions: clicks * 3, position: 1 }] };
+}
+
+test("traffic, review jobs and sibling languages cannot establish a release", () => {
+  const rows = modelPages(panel, [url, site + "/models/prompts", site + "/models", site + "/es/models/MiniMax-M4"], {
+    ...workflow, tasks: [{ id: "review", siteDomain: "flatkey.ai", pageUrl: site + "/models/MiniMax-M4",
+      loopWork: { group: "models" }, status: "verified" }],
+  }, now);
+  assert.equal(rows.length, 3);
+  assert.equal(rows.find(r => r.language === "de").change.summary, "补充调用示例");
+  for (const row of rows.filter(r => r.language !== "de")) {
+    assert.equal(row.progress, "unknown");
+    assert.equal(row.change, null);
+  }
+  for (const patch of [
+    { language: "en" }, { pageUrl: url.toLowerCase() }, { verificationRecordedAt: null },
+    { liveCheck: { ...release.liveCheck, canonicalUrl: site + "/models/MiniMax-M4" } },
+    { liveCheck: { ...release.liveCheck, contentVersion: "v1" } },
+    { status: "published" }, { status: "failed" },
+  ]) {
+    const rows = pages({ ...workflow, publications: [{ ...release, ...patch }] });
+    assert.equal(rows[0].verified, false);
+    assert.deepEqual(modelSearchDates(rows, now), []);
+  }
+});
+
+test("latest version, exact LA windows, launch-day exclusion and real zero totals", () => {
+  const rows = pages({ ...workflow, publications: [release, { ...release, id: "older",
+    contentVersion: "v1", publishedAt: "2026-10-20T14:00:00Z" }] });
+  const dates = modelSearchDates(rows, now);
+  assert.equal(dates.length, 56);
+  assert.ok(!dates.includes(day));
+  assert.equal(rows[0].change.day, day);
+  const input = dates.map(date => report(date, date < day ? 0 : 2));
+  const result = modelEffects(rows, [...input, report(day, 900)], now);
+  for (const effect of result[0].effects) {
+    assert.equal(effect.before.start, shiftDay(day, -effect.days));
+    assert.equal(effect.after.end, shiftDay(day, effect.days));
+    assert.deepEqual(effect.before.totals, { clicks: 0, impressions: 0 });
+    assert.deepEqual(effect.after.totals, { clicks: effect.days * 2, impressions: effect.days * 6 });
+  }
+  assert.deepEqual(result[0].effects[0].overlap, []);
+  assert.deepEqual(result[0].effects[1].overlap, ["2026-10-20"]);
+  assert.equal(result[1].effects.length, 0);
+  const html = renderToStaticMarkup(createElement(ModelDirectory, {
+    data: { pages: result, unavailable: [], window: null, snapshot: null },
+  }));
+  assert.match(html, /上线已核验/);
+  assert.match(html, /点击 \+14 · 展示 \+42/);
+  assert.match(html, /发布重叠/);
+  assert.match(html, /无已核实发布日期/);
+});
+
+test("missing report, missing URL, partial and foreign market rows never contribute zeros", () => {
+  const rows = pages();
+  const dates = modelSearchDates(rows, now);
+  const input = dates.map(date => report(date));
+  const after = dates.indexOf("2026-11-02");
+  input[after].rows = [{ ...input[after].rows[0], url: site + "/models/MiniMax-M4" }];
+  input[after + 1].country = "DE";
+  input[after + 2].complete = false;
+  input[after + 3].property = "https://www.flatkey.ai/";
+  const result = modelEffects(rows, input, now)[0];
+  for (const effect of result.effects) {
+    assert.equal(effect.after.totals, null);
+    assert.deepEqual(effect.after.gaps.incomplete, ["2026-11-02"]);
+    assert.deepEqual(effect.after.gaps.missing, ["2026-11-03", "2026-11-04", "2026-11-05"]);
+  }
+  const early = modelEffects(rows, [], new Date("2026-11-04T01:00:00Z"))[0].effects[0];
+  assert.equal(early.after.gaps.pending[0], "2026-11-03");
+  assert.equal(early.after.totals, null);
+});

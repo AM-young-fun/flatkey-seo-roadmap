@@ -16,6 +16,7 @@ const routes = {
   monitor: ["opportunities", "关键词目标"], okr: ["opportunities", "关键词目标"],
   issues: ["work", "工作任务"], runs: ["automations", "定时任务"],
   records: ["overview", "总览"], traffic: ["overview", "总览"], reports: ["overview", "总览"],
+  "model-details": ["model-details", "模型详情"],
   clusters: ["clusters", "集群站点"], knowledge: ["knowledge", "SEO 研究与运营"], competitors: ["knowledge", "竞品分析"], retirements: ["retirements", "废弃页面"], optimizations: ["pages", "页面优化"],
   manage: ["manage", "数据管理"], keywords: ["keywords", "关键词库"], rankings: ["rankings", "排名记录"],
 } as const;

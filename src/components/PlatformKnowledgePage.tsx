@@ -659,11 +659,11 @@ export function Knowledge({ data, initial, update }: {data: PlatformPanel; initi
   </div>;
 }
 
-const actionTabs = [["301", "301合并"], ["410", "410废弃"], ["model", "模型优化"]] as const;
+const actionTabs = [["301", "301合并"], ["410", "410废弃"]] as const;
 type ActionTab = typeof actionTabs[number][0];
 const languages: Record<string,string> = {en:"英语",es:"西班牙语",pt:"葡萄牙语",zh:"中文",ja:"日语",de:"德语",fr:"法语",ru:"俄语",id:"印尼语",vi:"越南语"};
 const states: Record<string,string> = {
-  monitor:"持续观察", visibility:"改善可见性", verify_coverage:"核对覆盖", registered:"已登记 301",
+  registered:"已登记 301",
   effective:"已处理", pending:"待核查", hold:"暂缓", protect:"保留", eligible:"待验收", review:"待复核",
   observing:"未满 60 天", readonly:"只读监测", cleanup:"待清内链",
 };
@@ -672,7 +672,6 @@ const stateName = (item: unknown) => states[value(item)] || statusLabel(item);
 const actionName = (item: Row) => {
   switch (item.action) {
     case "301": return "301合并";
-    case "optimize": return "优化模型详情";
     default: return value(item.title,"核查废弃条件");
   }
 };
@@ -781,7 +780,7 @@ export function Retirements({data, initialTab}: {data: PlatformPanel; initialTab
         <button key={id} role="tab" id={"tab-"+id} aria-selected={tab===id} tabIndex={tab===id?0:-1}
           aria-controls={"panel-"+id} className={tab===id?s.tabActive:s.tab} onClick={()=>activate(id)}
           onKeyDown={e=>{
-            const next = ({ArrowLeft:(index+2)%3, ArrowRight:(index+1)%3, Home:0, End:2} as Record<string,number>)[e.key];
+            const next = ({ArrowLeft:1-index, ArrowRight:1-index, Home:0, End:1} as Record<string,number>)[e.key];
             if(next===undefined) return;
             e.preventDefault();
             const dest=actionTabs[next][0];
@@ -792,9 +791,8 @@ export function Retirements({data, initialTab}: {data: PlatformPanel; initialTab
     {actionTabs.map(([id,label])=><div key={id} hidden={tab!==id} role="tabpanel" id={"panel-"+id} aria-labelledby={"tab-"+id}>
       {tab===id && <div className={s.stack}>
         {id==="410" ? <Metrics data={{total:items.length,pending:items.length-processed,done:processed}} items={[["总量","total"],["待处理","pending"],["已处理","done"]]}/> :
-          id==="301" ? <Card title="301 合并观察 · 7 / 14 / 28 天"><Metrics data={row(row(data.mergeObservations).counts)}
-            items={[["未到期","notDue"],["已读回","read"],["待补","pending"],["待核流量","checkTraffic"]]}/></Card> :
-          <Card title="模型页优化阶段"><Metrics data={row(data.modelPhases)} items={[["持续观察","monitor"],["改善可见性","visibility"],["核对覆盖","verify_coverage"]]}/></Card>}
+          <Card title="301 合并观察 · 7 / 14 / 28 天"><Metrics data={row(row(data.mergeObservations).counts)}
+            items={[["未到期","notDue"],["已读回","read"],["待补","pending"],["待核流量","checkTraffic"]]}/></Card>}
         {id==="410" && <p className={s.note}>按网址去重，仅生产核验返回 HTTP 410 才计入已处理。核验日期使用洛杉矶时间。
           {!!data.externalCoverage && " 外链根据 Ahrefs 和 GSC 报表核对，未检出仍需确认。"}
         </p>}
