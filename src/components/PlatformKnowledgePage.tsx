@@ -705,6 +705,9 @@ function DetailList({ title, list, period, retirement, comparisons = [] }: { tit
   const term = query.trim().toLowerCase();
   const filtered = list.filter(item => (!language || item.language === language) && (!state || item.state === state) &&
     (!term || [item.path,item.target,languageName(item.language),stateName(item.state),actionName(item),item.next].some(part=>value(part,"").toLowerCase().includes(term))));
+  const showLatest = !retirement || filtered.some(item => item.state !== "effective");
+  const columns = ["链接", "语言", "处理方案", "处理状态"];
+  if (showLatest) columns.push("最新数据");
   const pages = Math.ceil(filtered.length / 20);
   const current = Math.max(0,Math.min(pages-1,page));
   return <Card title={title}>
@@ -723,7 +726,7 @@ function DetailList({ title, list, period, retirement, comparisons = [] }: { tit
       <button onClick={()=>{setQuery("");setLanguage("");setState("");change(0);}}>重置</button>
     </div>
     <div className={s.row}>
-      <span className={s.note}>{period.start && period.end ? value(period.start) + " 至 " + value(period.end) + (retirement?"（洛杉矶）":"") + " · " : ""}— 表示缺少数据，0 表示已核实为零。</span>
+      {showLatest && <span className={s.note}>{period.start && period.end ? value(period.start) + " 至 " + value(period.end) + (retirement?"（洛杉矶）":"") + " · " : ""}— 表示缺少数据，0 表示已核实为零。</span>}
       <div className={s.tabs}>
         <span className={s.note} aria-live="polite">共 {number(filtered.length)} 条{pages > 0 && " · 第 " + (current + 1) + " / " + pages + " 页"}</span>
         {pages>1 && <><UiSelect aria-label="跳至页码" value={String(current)} onChange={p=>change(Number(p))}
@@ -732,8 +735,8 @@ function DetailList({ title, list, period, retirement, comparisons = [] }: { tit
       </div>
     </div>
     {!filtered.length ? <p className={s.empty}>当前条件下没有可核对的记录。</p> :
-    <table className={s.linkTable} aria-label={title}>
-      <thead><tr>{["链接","语言","处理方案","处理状态","最新数据"].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
+    <table className={showLatest ? s.linkTable : `${s.linkTable} ${s.processed}`} aria-label={title}>
+      <thead><tr>{columns.map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
       <tbody>{filtered.slice(current*20,current*20+20).map(item=>{
         const path = value(item.path);
         const windows = comparisons.filter(v => v.old === path && v.target === item.target && v.language === item.language);
@@ -746,12 +749,13 @@ function DetailList({ title, list, period, retirement, comparisons = [] }: { tit
             {!!item.target && <div className={s.target}>→ <External url={"https://flatkey.ai"+value(item.target)}>{value(item.target)}</External></div>}
           </div></td>
           <td data-label="处理状态"><span className={item.state==="effective" ? s.done : s.badge}>{stateName(item.state)}</span></td>
-          <td data-label="最新数据"><div><LatestData item={item}/>
+          {showLatest && <td data-label="最新数据"><div>
+            {(!retirement || item.state !== "effective") && <LatestData item={item}/>}
             {!!windows.length && <button type="button" className={s.button} aria-expanded={open}
               onClick={()=>expand(open?"":path)}>{open?"收起":"查看"}合并前后对比</button>}
-          </div></td>
+          </div></td>}
         </tr>
-        {open && !!windows.length && <tr className={s.windowRow}><td colSpan={5}>
+        {open && !!windows.length && <tr className={s.windowRow}><td colSpan={columns.length}>
           {windows.map(w=><MergeComparison key={w.receipt} item={w}/>)}
         </td></tr>}
         </Fragment>;
