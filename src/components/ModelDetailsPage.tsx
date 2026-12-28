@@ -98,13 +98,16 @@ function DetailRow({ item }: { item: ModelDetail }) {
 }
 
 export function ModelDirectory({ data }: { data: ModelDetails }) {
+  const [historical, setHistorical] = useState(false);
   const [query, setQuery] = useState("");
   const [language, setLanguage] = useState("");
   const [state, setState] = useState("");
   const [phase, setPhase] = useState("");
   const [page, setPage] = useState(0);
   const term = query.trim().toLowerCase();
-  const matched = data.pages.filter(item => (!language || item.language === language) &&
+  const archivedCount = data.pages.filter(item => item.historical).length;
+  const scope = data.pages.filter(item => !!item.historical === historical);
+  const matched = scope.filter(item => (!language || item.language === language) &&
     (!phase || item.traffic === phase) && [item.path, item.change?.summary, item.change?.version]
       .some(part => part?.toLowerCase().includes(term)));
   const filtered = matched.filter(item => !state || item.progress === state);
@@ -112,6 +115,13 @@ export function ModelDirectory({ data }: { data: ModelDetails }) {
   const current = Math.max(0, Math.min(total - 1, page));
   const reset = () => { setQuery(""); setLanguage(""); setState(""); setPhase(""); setPage(0); };
   return <section className={s.card}>
+    {archivedCount > 0 && <div className={s.filters} role="group" aria-label="模型清单">
+      <button className={historical ? s.tab : s.tabActive} aria-pressed={!historical}
+        onClick={() => { setHistorical(false); reset(); }}>当前清单 <small>{data.pages.length - archivedCount}</small></button>
+      <button className={historical ? s.tabActive : s.tab} aria-pressed={historical}
+        onClick={() => { setHistorical(true); reset(); }}>历史核验记录 <small>{archivedCount}</small></button>
+    </div>}
+    {historical && <p className={s.note}>这些网址在存档中有精确匹配的核验记录，当前清单中没有对应网址。</p>}
     <div className={s.filters} role="group" aria-label="优化进度">
       {["", ...Object.keys(progress)].map(id => <button key={id} aria-pressed={id === state}
         className={id === state ? s.tabActive : s.tab} onClick={() => { setState(id); setPage(0); }}>
@@ -123,15 +133,15 @@ export function ModelDirectory({ data }: { data: ModelDetails }) {
         onChange={e => { setQuery(e.target.value); setPage(0); }}/>
       <UiSelect aria-label="语言" value={language} onChange={value => { setLanguage(value); setPage(0); }}
         options={[{ value: "", label: "全部语言" }, ...Object.entries(languages).map(([value, label]) => ({ value, label }))]}/>
-      <UiSelect aria-label="流量分类" value={phase} onChange={value => { setPhase(value); setPage(0); }}
+      {!historical && <UiSelect aria-label="流量分类" value={phase} onChange={value => { setPhase(value); setPage(0); }}
         options={[{ value: "", label: "全部流量" }, ...Object.entries(traffic).map(([value, label]) => ({
-          value, label: label + " " + data.pages.filter(item => item.traffic === value).length,
-        }))]}/>
+          value, label: label + " " + scope.filter(item => item.traffic === value).length,
+        }))]}/>}
       <button onClick={reset}>重置</button>
     </div>
     <div className={s.row}>
-      <span className={s.note}>{data.window ? data.window.start + " 至 " + data.window.end + " · " : ""}
-        流量快照 · — 表示缺少数据，0 表示已核实为零。</span>
+      <span className={s.note}>{!historical && data.window ? data.window.start + " 至 " + data.window.end + " · 流量快照 · " : ""}
+        — 表示缺少数据，0 表示已核实为零。</span>
       <div className={s.tabs}>
         <span aria-live="polite" className={s.note}>共 {filtered.length} 条{total > 0 && " · 第 " + (current + 1) + " / " + total + " 页"}</span>
         {total > 1 && <>

@@ -133,6 +133,10 @@ test("archived workbench proof preserves the original observation cohort and par
   const rows = modelPages(panel, [site + review.path, site + "/es" + review.path], null, now, [saved.report]);
   const result = modelEffects(rows, [], now);
   const de = result.find(r => r.path === path);
+  assert.equal(result.filter(r => r.historical).length, 8);
+  assert.equal(result.filter(r => !r.historical).length, 4);
+  assert.equal(result.find(r => r.path === "/es/models/MiniMax-M4").change.version, change.release.version);
+  assert.equal(result.find(r => r.path === "/es/models/MiniMax-M4").historical, true);
   assert.equal(de.progress, "verified");
   assert.equal(de.change.day, day);
   assert.equal(de.effects[0].before.end, "2026-10-30");
@@ -142,6 +146,8 @@ test("archived workbench proof preserves the original observation cohort and par
   const html = renderToStaticMarkup(createElement(ModelDirectory, {
     data: { pages: result, unavailable: [], window: null, snapshot: null },
   }));
+  assert.match(html, /历史核验记录/);
+  assert.doesNotMatch(html, /\/es\/models\/MiniMax-M4/);
   assert.match(html, /Playground/);
   assert.match(html, /缺少生产环境回读/);
   assert.match(html, /发布重叠/);

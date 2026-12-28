@@ -15,6 +15,7 @@ type Progress = "review" | "unknown" | "pending" | "active" | "blocked" | "publi
 type Change = { id: string; version: string; publishedAt: string; day: string; summary: string | null };
 type ModelPage = {
   path: string;
+  historical?: boolean;
   language: string;
   progress: Progress;
   taskId: string | null;
@@ -111,8 +112,16 @@ export function modelPages(panel: PlatformPanel | null, inventory: string[], wor
   for (const report of evidence) {
     for (const item of [...report.releases, ...report.reviews]) {
       for (const locale of item.locales) {
-        const page = pages.get((locale === "en" ? "" : "/" + locale) + item.path);
-        if (!page || page.language !== locale || Date.parse(item.checkedAt) > now.getTime()) continue;
+        if (Date.parse(item.checkedAt) > now.getTime()) continue;
+        const path = (locale === "en" ? "" : "/" + locale) + item.path;
+        // Do not lose exact archived checks when a URL is missing from the current lists.
+        if (!pages.has(path)) {
+          add(path);
+          const archived = pages.get(path);
+          if (archived) archived.historical = true;
+        }
+        const page = pages.get(path);
+        if (!page || page.language !== locale) continue;
         if ("gaps" in item) {
           if (page.review && page.review.checkedAt >= item.checkedAt) continue;
           if (page.change && page.change.publishedAt >= item.checkedAt) continue;
