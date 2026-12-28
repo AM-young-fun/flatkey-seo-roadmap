@@ -76,7 +76,7 @@ function SessionAttribution({ session }: { session: SessionCard }) {
         <div><dt>收入（USD）</dt><dd>{count(session.revenueUSD)}</dd></div>
       </>}
     </dl>
-    {session.rows.map((row,i) => <details key={i} className={s.reviewPeriod}>
+    {session.rows.map((row,i) => <details key={i} className={s.reviewPeriod} style={{overflowWrap:"anywhere"}}>
       <summary>{row.publisher} · {row.attribution === "placement" ? "发布位会话" : "仅识别来源"} {row.sessions}</summary>
       <dl className={s.metrics}>
         <div><dt>来源 / 媒介</dt><dd>{row.source ?? "待核"} / {row.medium ?? "待核"}</dd></div>
@@ -121,7 +121,8 @@ export function ColdSiteReviewPanel({ review, controls, session }: {
       <div><dt>渠道待核</dt><dd>{summary.unknownLane}</dd></div>
       <div><dt>价格待核</dt><dd>{count(summary.missingPrice)}</dd></div>
     </dl>
-    {session?.site === review.site && <SessionAttribution session={session}/>}
+    {session?.site === review.site ? <SessionAttribution session={session}/> :
+      <div className={s.reviewPeriod} role="status">同会话归因 · 待核</div>}
     {controls?.length ? <SessionControls review={review} controls={controls}/> :
       review.periods.map(p => <details className={s.reviewPeriod} key={p.period + p.days}
       open={p.days === 7 && p.period === "current"}>

@@ -244,6 +244,35 @@ test("daily BigQuery receipts bind to a verified review and show only the same-s
   assert.equal(await latestSessionCard("rackrate.org",db,now),null);
 });
 
+test("the four-site panel distinguishes pending evidence from a measured zero and isolates Flatkey outcomes",t=>{
+  const Module=require("node:module");
+  const load=Module._load;
+  t.mock.method(Module,"_load",function(id,...args){
+    if(id.endsWith(".module.css")) return {};
+    return load.call(this,id,...args);
+  });
+  const {createElement}=require("react");
+  const {renderToStaticMarkup}=require("react-dom/server");
+  const {ColdSiteReviewPanel}=require("../src/components/ColdSiteReviewPanel.tsx");
+  for(const site of Object.keys(coldTargets)){
+    const review=coldSiteCard(report(site,[]));
+    const render=session=>renderToStaticMarkup(createElement(ColdSiteReviewPanel,{review,session}));
+    assert.match(render(),/同会话归因 · 待核/);
+    const session={site,cutoff:"2026-12-28",quality:"partial",total:123,sessions:null,share:null,
+      sourceOnly:1,unknown:0,unknownStarts:0,registrations:null,purchases:null,revenueUSD:null,rows:[
+        {publisher:"example.org",source:"example.org",medium:"referral",campaign:null,landingPath:"/models/a",
+          attribution:"source-only",sessions:1,registrations:null,purchases:null,revenueUSD:null}
+      ]};
+    const markup=render(session);
+    assert.match(markup,/首次落地页/);
+    assert.match(markup,/仅识别来源/);
+    assert.match(markup,/overflow-wrap:anywhere/);
+    assert.equal(markup.includes("收入（USD）"),site==="flatkey.ai");
+    assert.match(render({...session,site:"elsewhere.org"}),/同会话归因 · 待核/);
+    assert.match(render({...session,quality:"complete",sessions:0,share:0}),/0\.0000%/);
+  }
+});
+
 test("the read-only adapter isolates invalid snapshots and exposes only verified display fields", async t => {
   const Module = require("node:module");
   const load = Module._load;
