@@ -27,12 +27,17 @@ const db = {
     findUnique:async({where:{id}})=>journals.get(id),
     create:async({data})=>{assert(!journals.has(data.id));journals.set(data.id,structuredClone(data));},
   },
-  $transaction:async fn=>fn(db),
+  $transaction:async fn=>{
+    const tx={...db,seoReportVersion:{...db.seoReportVersion,findFirst:async()=>null}};
+    return fn(tx);
+  },
 };
 const original=Module._load;
 Module._load=function(name,...args){
   if(name==="server-only")return {};
-  if(name==="../prisma"||name==="@/lib/prisma")return {prisma:db};
+  if(name==="../prisma"||name==="@/lib/prisma")return {prisma:{
+    ...db,seoReportVersion:{...db.seoReportVersion,findFirst:async()=>assert.fail("Use the transaction for the cold valuation read")},
+  }};
   if(name==="@/lib/services/import-tokens")return {authenticateImportToken:async r=>r.headers.get("authorization")==="Bearer fixture"};
   if(name==="@/lib/seo-workflow-http")return {readWorkflowBody:r=>r.json(),workflowHeaders:{},workflowErrorResponse:e=>{throw e}};
   return original.call(this,name,...args);

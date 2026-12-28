@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { coldValuationSchema, coldValuationCard, type ColdValuation } from "../cold-valuation";
@@ -21,8 +22,8 @@ const receipt = (report: ColdValuation) => ({
   cutoff: report.cutoff, revision: 1, digest: digest(report), sourceSha256: report.sourceSha256, releaseAllowed: false,
 });
 
-export async function readColdValuation(cutoff?: string) {
-  const row = await prisma.seoReportVersion.findFirst({
+export async function readColdValuation(cutoff?: string, db: Pick<Prisma.TransactionClient, "seoReportVersion"> = prisma) {
+  const row = await db.seoReportVersion.findFirst({
     where: { ...scope, ...(cutoff ? { id: key(cutoff) } : {}) },
     orderBy: { periodEnd: "desc" }, select: { id: true, payload: true },
   });

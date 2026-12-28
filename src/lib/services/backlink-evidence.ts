@@ -102,7 +102,8 @@ async function validate(db: Db, report: Report, now: Date) {
     if (!native || native.sourceSha256 === data.sourceSha256 || native.value !== data.totalSessions ||
         Date.parse(native.observedAt) > +now || la.format(new Date(native.observedAt)) <= report.date ||
         summary.date !== report.date) throw Error("source_conflict");
-    const cold = (await readColdValuation())?.placements ?? [];
+    // The serverless pool has one connection, already held by this transaction.
+    const cold = (await readColdValuation(undefined, db))?.placements ?? [];
     for (const session of data.rows) {
       if (!session.placement && !session.target) continue;
       const matches = book.items.filter(i => i.stage === "live" && i.publication?.url === session.placement &&
