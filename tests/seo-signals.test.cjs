@@ -179,6 +179,23 @@ test("four-site observations extend a historical single-site report without repl
  assert.equal(JSON.stringify(next).includes(report.source),false);
  assert.equal(nativePreviewForDisplay(extended.report,new Date("2026-12-28T07:59:59Z")),null);
  assert.equal(nativePreviewForDisplay(previous.report,new Date("2026-12-29T08:00:00Z")).date,original.date);
+ const empty={...flat.rows[0],metric:"organicSessions",sessions:null,quality:"empty",source:"d".repeat(64)};
+ const supplement={...report,source:"e".repeat(64),sites:[flat,{...rack,rows:[empty]},model,rouge]};
+ const advance=sites=>advanceSignal(extended,{report:{...supplement,sites},expectedRevision:2},now);
+ const added=advance(supplement.sites);
+ assert.equal(added.revision,3);
+ assert.equal(nativePreviewForDisplay(added.report,now).sites[1].rows[0].sessions,null);
+ assert.equal(extended.report.sites[1].rows.length,0);
+ assert.equal(advanceSignal(added,{report:supplement,expectedRevision:2},now),added);
+ for(const value of [{...empty,sessions:0},{...empty,quality:"observed"},{...empty,source:""}]){
+   assert.equal(signalSchema.safeParse({...report,sites:[flat,{...rack,rows:[value]},model,rouge]}).success,false);
+ }
+ const zero={...empty,sessions:0,quality:"observed"};
+ assert.equal(signalSchema.parse({...report,sites:[flat,{...rack,rows:[zero]},model,rouge]}).sites[1].rows[0].sessions,0);
+ assert.throws(()=>advance([flat,{...rack,rows:[zero]},model,rouge]),/source_conflict/);
+ assert.throws(()=>advance([flat,{...rack,rows:[empty],search:undefined},model,rouge]),/source_conflict/);
+ assert.throws(()=>advance([{...flat,rows:[{...flat.rows[0],sessions:1}]},...supplement.sites.slice(1)]),/source_conflict/);
+ assert.throws(()=>advance(report.sites),/source_conflict/);
  assert.equal(previous.report.rows[0].sessions,20);
  assert.equal(append({}).report.sites[1].search.clicks,0);
  assert.throws(()=>append({sites:[{...flat,rows:[{...flat.rows[0],sessions:10}]},rack,model,rouge]}),/source_conflict/);
@@ -186,7 +203,7 @@ test("four-site observations extend a historical single-site report without repl
  for(const sites of [[flat,rack,model],[flat,rack,rack,rouge],[flat,{...rack,property:model.property},model,rouge],
    [flat,{...rack,ga4Timezone:flat.ga4Timezone},model,rouge],
    [flat,{...rack,search:{...rack.search,property:"sc-domain:flatkey.ai"}},model,rouge],
-   [flat,{...rack,rows:[{...flat.rows[0],sessions:0}]},model,rouge]])
+   [flat,{...rack,rows:[{...flat.rows[0],sessions:null}]},model,rouge]])
   assert.equal(signalSchema.safeParse({...report,sites}).success,false);
  assert.equal(signalSchema.safeParse({...report,sites:[{...flat,rows:[]},rack,model,rouge]}).success,true);
  assert.equal(signalSchema.safeParse({...report,sites:[{...flat,rows:[]},{...rack,search:undefined},model,rouge]}).success,false);

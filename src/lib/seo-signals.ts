@@ -520,8 +520,8 @@ const sitePreview=z.strictObject({
   site:z.enum(["flatkey.ai","rackrate.org","modelfit.cc","rougecue.org"]),
   property:z.string(),ga4Timezone:z.enum(["America/Los_Angeles","Asia/Shanghai"]),
   rows:z.array(previewSession.extend({
-    source:hash,quality:z.enum(["intraday","observed"])
-  })).max(2),
+    source:hash,quality:z.enum(["intraday","observed","empty"]),sessions:count.nullable()
+  }).refine(row=>(row.quality==="empty")===(row.sessions===null))).max(2),
   search:z.strictObject({
     property:z.string(),type:z.literal("web"),status:z.enum(["partial","observed"]),source:hash,
     observedAt:z.iso.datetime(), clicks:count, impressions:count, position:z.number().positive().nullable()
@@ -533,7 +533,7 @@ const sitePreview=z.strictObject({
   return s.property===expected.property&&s.ga4Timezone===expected.zone&&
     (!s.search||s.search.property===expected.search)&&
     new Set(s.rows.map(x=>x.metric)).size===s.rows.length&&
-    (!total||!organic||organic.sessions<=total.sessions);
+    (total?.sessions==null||organic?.sessions==null||organic.sessions<=total.sessions);
 });
 const nativePreview=z.strictObject({...base,channel:z.literal("native-preview"),
   property:z.literal("541304395").optional(),timezone:z.literal("America/Los_Angeles"),date,
@@ -559,6 +559,21 @@ const nativePreview=z.strictObject({...base,channel:z.literal("native-preview"),
     observations.every(x=>today(new Date(x.observedAt))===r.day&&r.date===offset(la.format(new Date(x.observedAt)),-1));
 });
 export type NativeSitePreview=z.infer<typeof sitePreview>;
+
+// A supplement can fill a missing metric with a confirmed empty report.
+// The existing observations, including their original hashes, never change.
+function retainNativeSites(previous: NativeSitePreview[], next: NativeSitePreview[]) {
+  let added = 0;
+  for (const site of previous) {
+    const current = next.find(s=>s.site===site.site);
+    if (!current || JSON.stringify(current.search)!==JSON.stringify(site.search)) return false;
+    if (!site.rows.every(row=>current.rows.some(r=>JSON.stringify(r)===JSON.stringify(row)))) return false;
+    const extra = current.rows.filter(r=>!site.rows.some(row=>row.metric===r.metric));
+    if (extra.some(row=>row.quality!=="empty")) return false;
+    added += extra.length;
+  }
+  return added>0;
+}
 export type NativePreview=z.infer<typeof nativePreview>;
 export const signalSchema=z.discriminatedUnion("channel",[modelSearch,modelEvidence,ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior,nativePreview])
   .refine(r=>today(new Date(r.observedAt))===r.day);
@@ -596,7 +611,10 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
         return source===old.source&&same(row,value);
       });
       const search=flat?.search;
-      if(old.sites||!flat||old.date!==report.date||!retained||
+      if(old.date!==report.date||!flat)throw Error("source_conflict");
+      if(old.sites){
+        if(!report.sites||!retainNativeSites(old.sites,report.sites))throw Error("source_conflict");
+      }else if(!retained||
         (old.search&&(!search||search.source!==old.source||!same(old.search,{
           property:search.property,type:search.type,status:search.status,observedAt:search.observedAt,
           clicks:search.clicks,impressions:search.impressions,position:search.position
