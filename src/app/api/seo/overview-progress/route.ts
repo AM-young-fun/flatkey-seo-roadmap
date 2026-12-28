@@ -2,11 +2,13 @@ import { prisma } from "@/lib/prisma";
 import { analyticsObservationSchema, scopedAnalytics } from "@/lib/seo-analytics";
 import { authorizeWorkflow, workflowErrorResponse, workflowHeaders } from "@/lib/seo-workflow-http";
 import { type WorkflowApproval, type WorkflowPlan, type WorkflowPublication, type WorkflowTask } from "@/lib/seo-workflow";
-import { latestClosedLa7DayRange, shiftDay } from "@/lib/seo-date-range";
+import { latestClosedLa7DayRange, seoToday, shiftDay } from "@/lib/seo-date-range";
 import { monthlyOptimizationChanges, recentPublishedPages } from "@/lib/seo-digest-recent-pages";
 import { loadMonthlyPageArchive } from "@/lib/services/monthly-page-archive";
 import { overviewRecentEffects, overviewTaskProgress, weeklyDelivery, type OverviewProgress } from "@/lib/seo-overview-progress";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
+
+import { readSignal } from "@/lib/services/seo-signals";
 
 export const dynamic = "force-dynamic";
 
@@ -47,8 +49,17 @@ export async function GET(request: Request) {
   try {
     const { localPreview } = await authorizeWorkflow(request);
     const now = new Date();
+    const params = new URL(request.url).searchParams;
+    if (params.get("view") === "native-preview" && params.size === 1) {
+      const record = localPreview ? null : await readSignal(seoToday(now), "native-preview", 1);
+      const report = record?.report;
+      const date = shiftDay(new Intl.DateTimeFormat("en-CA", {timeZone:"America/Los_Angeles"}).format(now), -1);
+      const preview = report?.channel === "native-preview" && report.date === date && Date.parse(report.observedAt) <= +now
+        ? { site: report.site, date, rows: report.rows, search: report.search, timezone: report.timezone } : null;
+      return Response.json({ preview }, { headers: workflowHeaders });
+    }
     const { workflow, plans } = await readWork(localPreview);
-    if (new URL(request.url).searchParams.get("view") === "weekly-delivery") {
+    if (params.get("view") === "weekly-delivery") {
       return Response.json({ weeks: weeklyDelivery(workflow, now) }, { headers: workflowHeaders });
     }
     const work: OverviewProgress["work"] = overviewTaskProgress(workflow, plans, now);

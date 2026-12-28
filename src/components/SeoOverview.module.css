@@ -30,6 +30,33 @@
 .shortcuts a:hover { color: var(--ui-primary); }
 .shortcuts svg { color: var(--ui-primary); stroke-width: 1.75; }
 
+.native {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  padding: var(--overview-inset);
+  border: 1px solid var(--overview-border);
+  border-radius: var(--fk-panel-radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.native header, .native > div, .search > div { display: grid; gap: 6px; align-content: center; }
+.native h2 { font-size: 16px; margin: 0; }
+.native span, .native time { color: var(--muted); }
+.native strong { font-size: 22px; font-variant-numeric: tabular-nums; }
+.native .search {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--overview-border);
+  padding-top: 16px;
+  gap: 16px;
+}
+@container (width < 660px) {
+  .native .search { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .native { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .native header { grid-column: 1 / -1; }
+}
+
 .summary {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
