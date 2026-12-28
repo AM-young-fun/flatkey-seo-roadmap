@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import type { SiteDashboard } from "@/lib/services/cold-site-dashboard";
 import type { DashboardControls } from "@/lib/services/cold-site-controls";
 import type { SessionCard } from "@/lib/services/cold-site-attribution";
@@ -25,25 +26,42 @@ function PublisherLink({ href, children }: { href: string | null; children: stri
   </SeoAnchor>;
 }
 
+function SessionValue({ label, value }: { label: string; value: string }) {
+  return <span className={s.sessionValue}>
+    <span>{label}</span>
+    <strong data-pending={value === "待核"}>{value}</strong>
+  </span>;
+}
+
 function SessionControls({ review, controls }: { review: SiteDashboard; controls: DashboardControls }) {
   return <section aria-label={review.site + " 全站会话"}>
-    {controls.map(group => <section key={group.cutoff} aria-label={group.cutoff + " 全站会话"}>
+    {[...controls].sort((a, b) => b.cutoff.localeCompare(a.cutoff)).map(group =>
+      <section key={group.cutoff} className={s.sessionGroup} aria-label={group.cutoff + " 全站会话"}>
       <div className={s.toolbar}><h2>洛杉矶时间 · 截至 {group.cutoff}</h2></div>
       {group.periods.map(p => {
         const source = group.cutoff === review.cutoff
           ? review.periods.find(w => w.period === p.period && w.days === p.days && w.start === p.start && w.end === p.end)
           : undefined;
-        return <details className={s.reviewPeriod} key={p.period + p.days} open={p.days === 7 && p.period === "current"}>
-          <summary>{p.period === "current" ? "本期" : "上期"} {p.days} 天 · {p.start} 至 {p.end} ·
-            {p.quality === "intraday" ? " 日内数据" : p.quality === "unknown" ? " 待核" : " 已观测"}</summary>
-          <dl className={s.metrics}>
-            <div><dt>独立全站会话</dt><dd>{count(p.total)}</dd></div>
-            {p.sourceObservation && <>
-              <div><dt>冷启动来源首页会话</dt><dd>{count(p.sourceObservation.matchedSessions)}</dd></div>
-              <div><dt>来源占比</dt><dd>{p.sourceObservation.observedSourceShare === null
-                ? "待核" : (100 * p.sourceObservation.observedSourceShare).toFixed(4) + "%"}</dd></div>
-              <div><dt>上线日期覆盖不足</dt><dd>{p.sourceObservation.incompleteDates} 个域名</dd></div>
+        const observed = p.sourceObservation;
+        const ratio = observed?.observedSourceShare;
+        return <details className={s.sessionPeriod} key={p.period + p.days}>
+          <summary data-source={!!observed}>
+            <span className={s.periodDates}>
+              <strong>{p.period === "current" ? "本期" : "上期"} {p.days} 天</strong>
+              <span>{p.start} 至 {p.end}</span>
+              <span data-quality={p.quality}>
+                {p.quality === "intraday" ? "日内数据" : p.quality === "unknown" ? "待核" : "已观测"}
+              </span>
+            </span>
+            <SessionValue label="独立全站会话" value={count(p.total)} />
+            {observed && <>
+              <SessionValue label="冷启动来源首页会话" value={count(observed.matchedSessions)} />
+              <SessionValue label="来源占比" value={ratio == null ? "待核" : (100 * ratio).toFixed(4) + "%"} />
             </>}
+            <ChevronDown size={18} aria-hidden />
+          </summary>
+          <dl className={s.sessionDetails}>
+            {observed && <div><dt>上线日期覆盖不足</dt><dd>{observed.incompleteDates} 个域名</dd></div>}
             <div><dt>渠道行合计</dt><dd>{count(p.rowSum)}</dd></div>
             <div><dt>差额</dt><dd>{p.difference !== null && p.difference > 0 ? "+" : ""}{count(p.difference)}</dd></div>
             {source?.sourceTotal != null && <div><dt>来源报表总数</dt><dd>{count(source.sourceTotal)}</dd></div>}
@@ -52,7 +70,7 @@ function SessionControls({ review, controls }: { review: SiteDashboard; controls
             <div><dt>发布位会话</dt><dd>{count(p.sessions)}</dd></div>
             <div><dt>占全站会话</dt><dd>{share(p.share)}</dd></div>
           </dl>
-          {p.difference !== null && p.difference !== 0 && <p>总数校验冲突 · 同会话归因待核</p>}
+          {p.difference !== null && p.difference !== 0 && <p className={s.sessionNote}>总数校验冲突 · 同会话归因待核</p>}
         </details>;
       })}
     </section>)}
@@ -112,7 +130,7 @@ export function ColdSiteReviewPanel({ review, controls, session }: {
       <h2>冷启动价值评估 · <AttributionState state={review.state}/></h2>
       <span>洛杉矶时间 · 截至 {review.cutoff}</span>
     </div>
-    <dl className={s.metrics}>
+    <dl className={s.metrics + " " + s.reviewMetrics}>
       <div><dt>目录总数</dt><dd>{count(summary.discovered)}</dd></div>
       <div><dt>已提交</dt><dd>{count(summary.submitted)}</dd></div>
       <div><dt>已上线</dt><dd>{count(summary.live)}</dd></div>
@@ -138,7 +156,7 @@ export function ColdSiteReviewPanel({ review, controls, session }: {
       {p.sourceTotal != null && (p.sourceTotal !== p.rowSum || (p.total !== null && p.total !== p.sourceTotal)) &&
         <p>总数校验冲突 · 同会话归因待核</p>}
     </details>)}
-    <div className={s.toolbar}>
+    <div className={s.toolbar + " " + s.directoryToolbar}>
       <h2>目录明细 <span role="status">匹配 {filtered.length} 条</span></h2>
       <div className={s.controls}>
         <DirectorySelect label="目标页" value={target} options={[{value: "", label: "全部目标页"},
