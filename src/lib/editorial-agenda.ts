@@ -41,18 +41,24 @@ const schema=z.strictObject({
   comparison:z.enum(["model","competitor","upgrade","technical"]).optional(),model:raw.optional(),
   state:z.enum(["research","assigned"])
 });
+const pricingReview=z.strictObject({
+  taskId:id,sourceHash:hash,checkedAt:time,verdict:z.literal("pass"),independent:z.literal(true),
+  score:z.int().min(90).max(100),draftHash:hash,evidenceHash:hash,formatHash:hash,reviewHash:hash,
+  localIntentVerified:z.literal(true),uniqueIntent:z.literal(true),factsVerified:z.literal(true),targetVerified:z.literal(true)
+});
 const base={start:z.iso.date(),version:z.int().min(0).max(2147483646),requestId:id};
 export const agendaInput=z.discriminatedUnion("action",[
   z.strictObject({...base,action:z.literal("bind"),planId:id,planVersion:z.int().positive(),
     id,sourceHash:hash,keyword:raw,pageUrl:page,queryLanguage:z.enum(["en","es","pt","ja","en-US","es-ES","pt-BR","ja-JP"]),
     topicBinding:z.strictObject({keywordId:id,topicId:id}).optional(),intake:intake.optional(),
+    pricingReview:pricingReview.optional(),
     story:proof.extend({kind:z.enum(["planned_hotspot","planned_model_series"])}).optional()}),
   z.strictObject({...base,action:z.literal("rapid"),planId:id,planVersion:z.int().positive(),
     order:schema.omit({index:true,lane:true,taskId:true}).extend({state:z.literal("research"),
       story:proof.extend({kind:z.literal("rapid_hotspot"),eventId:id,eventAt:time})})}),
   z.strictObject({...base,action:z.literal("replace"),orders:z.array(schema).max(7*16+2),
     carry:z.array(z.strictObject({id,from:z.iso.date(),version:z.int().positive(),date:z.iso.date(),index:z.int().min(0).max(4),
-      sourceHash:hash,carryHash:hash,checkedAt:z.iso.datetime({offset:true}),intentStillCurrent:z.literal(true)})).max(7*16).optional(),planId:id,planVersion:z.int().positive()}),
+      sourceHash:hash,carryHash:hash,checkedAt:z.iso.datetime({offset:true}),intentStillCurrent:z.literal(true),pricingReview:pricingReview.optional()})).max(7*16).optional(),planId:id,planVersion:z.int().positive()}),
   z.strictObject({...base,action:z.literal("claim"),intake:intake.optional(),id,runId:id,keyword:raw,queryLanguage:z.enum(["en","es","pt","ja","en-US","es-ES","pt-BR","ja-JP"]),pageUrl:page,
     evidenceHash:hash,checkedAt:z.iso.datetime({offset:true}),sourceHash:hash,localIntentVerified:z.literal(true),
     uniqueIntent:z.literal(true),factsVerified:z.literal(true),targetVerified:z.literal(true)}),
@@ -64,6 +70,9 @@ export const agendaInput=z.discriminatedUnion("action",[
 ]);
 type Graph={plans:WorkflowPlan[];tasks:WorkflowTask[];publications:WorkflowPublication[]};
 export function conflict():never {throw new WorkflowError("agenda_conflict",copy.conflict,409);}
+function noVacancy():never {
+  throw new WorkflowError("no_eligible_position",copy.invalid,422);
+}
 function reject():never {throw new WorkflowError("invalid_editorial_assignment",copy.invalid,422);}
 function validPage(o:Order) {
   if(!o.pageUrl)return !o.taskId&&o.lane!=="refresh";
@@ -94,6 +103,12 @@ function checkEligibility(order: Order, graph: Graph, now: Date) {
       latest.automaticWrite.contentVersion !== order.intake?.currentVersion)) reject();
 }
 
+function checkPricingReview(review:z.infer<typeof pricingReview>,order:Order,now:Date) {
+  const checked=Date.parse(review.checkedAt);
+  if(review.taskId!==order.id||review.sourceHash!==order.sourceHash||checked>+now||+now-checked>86400000||
+    new Set([review.sourceHash,review.draftHash,review.evidenceHash,review.formatHash,review.reviewHash]).size!==5) reject();
+}
+
 export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=new Date()):Agenda {
   const op=agendaInput.parse(input), today=seoToday(now), old=existing.find(a=>a.start===op.start);
   if((old?.version??0)!==op.version)conflict();
@@ -121,6 +136,11 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
            (t.pageUrl===op.pageUrl||t.country===row.country&&t.keyword&&key(t.country,t.keyword)===key(row.country,op.keyword))))reject();
       Object.assign(row,{keyword:op.keyword,pageUrl:op.pageUrl,queryLanguage:op.queryLanguage});
       if(!validPage(row)||op.keyword===row.title)reject();
+      if(row.lane==="extra"&&row.carriedFrom){
+        if(!op.pricingReview||!op.story||row.date!==today||seoToday(new Date(op.story.observedAt))!==today||
+          seoToday(new Date(op.pricingReview.checkedAt))!==today||Date.parse(op.pricingReview.checkedAt)<Date.parse(op.story.observedAt))reject();
+        checkPricingReview(op.pricingReview,row,now);
+      }else if(op.pricingReview)reject();
       if(row.lane==="regular"){
         if(!op.topicBinding||op.story||!op.intake||tasks.has(row.id)||plan.taskIds.includes(row.id))reject();
         row.intake=op.intake;
@@ -147,22 +167,55 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
     // Replacements may only change the unclaimed tail. Save a full immutable snapshot at each version.
     const locked=previous.filter(o=>o.story||o.topicBinding||o.date<today||o.carriedFrom||o.state!=="research"&&o.state!=="assigned"||
       o.taskId&&tasks.get(o.taskId)?.status!=="ready");
-    if(previous.some(o=>o.taskId&&!locked.includes(o)&&!op.orders.some(n=>n.taskId===o.taskId&&n.id===o.id&&n.sourceHash===o.sourceHash)))reject();
+    // A carry-only request adds to the existing week. A replacement must cover
+    // every mutable original and cannot use a new date to bypass carry checks.
+    const carryOnly=!!op.carry?.length&&op.orders.length===0;
+    const replacement=new Map(op.orders.map(o=>[o.id,o]));
+    if(!carryOnly&&previous.some(o=>{
+      if(locked.includes(o))return false;
+      const next=replacement.get(o.id);
+      return !next||next.sourceHash!==o.sourceHash||next.taskId!==o.taskId||
+        next.country!==o.country||next.lane!==o.lane||next.type!==o.type||
+        (o.lane==="extra"&&(next.date!==o.date||next.index!==o.index));
+    }))reject();
     const carried:Order[]=[];
+    const carryIds=new Set<string>();
+    const carrySlots=new Set<string>();
+    const destination=op.carry?.some(c=>c.pricingReview)
+      ?buildWeeks({...graph,agendas:existing,now}).find(w=>w.start===op.start):undefined;
     for(const c of op.carry||[]){
       const source=existing.find(a=>a.start===c.from&&a.version===c.version);
       const from=source?.orders.find(o=>o.id===c.id);
       // Only unclaimed research can consume a new slot. Never copy attempts, original tasks,
       // stale trends, rejected material, or approvals into a fresh queue.
-      if(c.from!==shiftDay(op.start,-7)||!from||from.date>=today||from.state!=="research"||from.taskId||!["regular","refresh"].includes(from.lane)||from.story||from.topicBinding||
+      if(c.from!==shiftDay(op.start,-7)||!from||from.date>=today||from.state!=="research"||from.taskId||from.story||from.topicBinding||
         from.sourceHash!==c.sourceHash||c.date<today||Date.parse(c.checkedAt)>now.getTime()||
         now.getTime()-Date.parse(c.checkedAt)>86400000||
         !dates.some(s=>s.date===c.date&&s.index===c.index&&s.country===from.country&&s.lane===from.lane))reject();
+      if(from.lane==="extra"){
+        const review=c.pricingReview;
+        if(!carryOnly||!review||from.type!=="pricing"||!from.model||from.runId||from.evidenceHash||from.draftHash||
+          from.reviewHash||from.reviewRun||from.reviewEvidenceHash||from.reviewScore!==undefined||from.reason||from.intake||from.carriedFrom||from.carryHash||from.originalDate||
+          from.keyword||from.pageUrl||from.queryLanguage||c.date<=today||seoToday(new Date(c.checkedAt))!==today||
+          Date.parse(review.checkedAt)>Date.parse(c.checkedAt)||seoToday(new Date(review.checkedAt))<from.date||
+          graph.tasks.some(t=>t.id===from.id)||graph.publications.some(p=>p.taskId===from.id))reject();
+        checkPricingReview(review,from,now);
+        const {carryHash,...transfer}=c;
+        if(carryHash!==workflowHash({transfer,start:op.start,version:op.version,planId:op.planId,planVersion:op.planVersion}))reject();
+        const slot=destination?.slots.find(s=>s.date===c.date&&s.country===from.country&&s.lane===from.lane&&s.index===c.index);
+        if(!slot||slot.taskId||slot.order||slot.gpuDeferred||slot.researchOnly||
+          previous.some(o=>o.date===c.date&&o.country===from.country&&o.index===c.index))noVacancy();
+      }else if(c.pricingReview||!["regular","refresh"].includes(from.lane))reject();
+      const position=[c.date,from.country,c.index].join(":");
+      if(carryIds.has(c.id))reject();
+      if(carrySlots.has(position))noVacancy();
+      carryIds.add(c.id);
+      carrySlots.add(position);
       if(!validPage(from))reject();
       carried.push({...from,date:c.date,index:c.index,originalDate:from.originalDate||from.date,
         carriedFrom:c.from,carryHash:c.carryHash});
     }
-    result.orders=[...locked,...carried,...op.orders];
+    result.orders=carryOnly?[...result.orders,...carried]:[...locked,...carried,...op.orders];
     for (const o of op.orders) {
       if(o.story&&(o.story.kind==="rapid_hotspot"||!validateStory(o,now)||!o.taskId&&live.has(o.pageUrl!)))reject();
       if(o.date<today||o.date<CUTOVER||!dates.some(d=>d.date===o.date))reject();
@@ -197,6 +250,8 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       if(!dates.some(s=>s.date===o.date&&s.country===o.country&&s.index===o.index&&s.lane===o.lane))reject();
       if((o.lane==="extra"||o.lane==="rapid")&&(!validateStory(o,now)||Date.parse(op.checkedAt)<Date.parse(o.story!.observedAt)))reject();
       if(existing.some(a=>a.orders.some(other=>other.reviewRun===op.runId)))reject();
+      if(o.carriedFrom&&o.lane==="extra"&&(!op.intake||seoToday(new Date(op.intake.observed))!==today||
+        seoToday(new Date(op.checkedAt))!==today))reject();
       if (o.state !== "research" || o.sourceHash !== op.sourceHash || o.queryLanguage !== op.queryLanguage ||
           o.keyword !== op.keyword || o.pageUrl !== op.pageUrl || !op.intake || op.evidenceHash === o.sourceHash ||
           Date.parse(op.intake.observed) > Date.parse(op.checkedAt) ||

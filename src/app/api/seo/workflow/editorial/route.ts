@@ -60,7 +60,8 @@ export async function POST(request:Request){
     await auth(request);
     const input=agendaInput.parse(await readWorkflowBody(request,128*1024));
     const params=new URL(request.url).searchParams;
-    const preview=params.size===1&&params.get("preview")==="1"&&input.action==="bind";
+    const preview=params.size===1&&params.get("preview")==="1"&&
+      (input.action==="bind"||input.action==="replace"&&input.orders.length===0&&!!input.carry?.length);
     if(params.size&&!preview)conflict();
     const requestHash=workflowHash(input),requestId=agendaKind+":"+input.requestId;
     const receipt=await prisma.$transaction(async tx=>{
