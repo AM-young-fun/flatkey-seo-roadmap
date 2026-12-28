@@ -33,6 +33,11 @@
 .block summary { cursor:pointer; color:var(--violet,#6242c8); padding:12px 0 }
 .block summary:focus-visible { outline:2px solid #7654d7; outline-offset:2px }
 .block p { line-height:1.7; margin:0 0 12px }
+.period { padding:8px 0 12px; border-top:1px solid #eeeef5 }
+.period h4 { margin:0; font-size:13px; font-weight:600 }
+.period .metrics dd { font-size:16px }
+.period details { margin-top:8px }
+.block a { color:var(--violet,#6242c8); text-decoration:underline }
 .group { display:grid; grid-template-columns:minmax(92px,1fr) minmax(0,6fr); align-items:center; border-top:1px solid #eeeef5 }
 .group h3 { font-size:13px }
 .group .metrics { margin:10px 0 }

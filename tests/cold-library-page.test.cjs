@@ -69,8 +69,23 @@ test("the read-only page separates submitted, existing, historical and independe
   assert.match(html, /50\.00%.*提交且上线 1 \/ 2/);
   assert.match(html, /Flatkey · SubmitDirs Pro.*已付 USD 200.*承诺提交 60 个目录.*付费 10，免费 50.*待核对逐项报告并去重.*交付量待核/);
   assert.match(html, /独立核实/);
+  assert.match(html, /data-audit-state="observed"/);
+  assert.match(html, /data-audit-state="partial"/);
+  assert.match(html, /data-audit-state="unknown"/);
+  assert.match(html, /同会话归因待核/);
+  assert.doesNotMatch(html, /data-audit-state="estimated"/);
   assert.match(html, /<a [^>]*href="https:\/\/www.entry-0.example\/item"[^>]*rel="[^"]*nofollow[^"]*"/);
   assert.doesNotMatch(html, /<form|type="submit"|交付率 0|[a-f0-9]{64}|\/api\/seo\//);
+});
+
+test("the authenticated response displays the valuation exclusively on Flatkey, even without inventory",async()=>{
+  const valuation={cutoff:"2026-12-24",observedAt:"2026-12-28T03:00:00Z",periods:[],placements:[],sourceSha256:"b".repeat(64)};
+  const result={data:{record:null,valuation}};
+  assert.match(await view({site:"flatkey.ai",result}),/Flatkey 冷启动价值评估.*2026-12-24/);
+  assert.doesNotMatch(await view({site:"rackrate.org",result}),/Flatkey 冷启动价值评估/);
+  result.data.record={report:sample(),revision:4,digest:"c".repeat(64)};
+  assert.match(await view({site:"flatkey.ai",result}),/Flatkey 冷启动价值评估.*2026-12-24/);
+  assert.doesNotMatch(await view({site:"rackrate.org",result}),/Flatkey 冷启动价值评估/);
 });
 
 test("site links retain week and the same read supports nullable inventory, partial submissions and measured zeros", async () => {
@@ -79,7 +94,8 @@ test("site links retain week and the same read supports nullable inventory, part
     const html = await view({ report, site: entry.site });
     assert.equal(html.match(/href="\/cold-library\?site=/g).length, 6);
     assert.ok(html.includes('href="/cold-library?site=' + entry.site + '&amp;planWeek=2025-01-31" aria-current="page"'));
-    assert.match(html, /Flatkey · SubmitDirs Pro/);
+    if (entry.site === "flatkey.ai") assert.match(html, /Flatkey · SubmitDirs Pro/);
+    else assert.doesNotMatch(html, /Flatkey · SubmitDirs Pro/);
     if (entry.counts.directories === null) {
       assert.match(html, /本站暂无目录清单/);
       assert.doesNotMatch(html, /<table|匹配 0 条|0\.00%|<dd/);
@@ -151,4 +167,49 @@ test("unknown sites keep the picker but cannot silently show another site's rows
   const report = sample();
   report.sites.pop();
   assert.match(await view({ report }), /无法读取目录/);
+});
+
+test("cold-start tabs and target pages come from the shared site registry", async () => {
+  const { coldSiteInfo } = require("../src/lib/keyword-library-sites.ts");
+  assert.deepEqual(Object.keys(coldSiteInfo), ["flatkey.ai", "rackrate.org", "modelfit.cc", "rougecue.org", "jev-llm.com", "mochichatbot.com"]);
+  for (const [domain, config] of Object.entries(coldSiteInfo)) {
+    assert.ok(config.label, domain);
+    assert.ok(config.targetPages.length > 0, domain);
+    assert.equal(config.targetPages[0].path, "/", domain);
+    assert.equal(new Set(config.targetPages.map(page => page.path)).size, config.targetPages.length, domain);
+  }
+  assert.deepEqual(coldSiteInfo["rackrate.org"].targetPages.map(page => page.path), ["/"]);
+  assert.deepEqual(coldSiteInfo["modelfit.cc"].targetPages.map(page => page.path), ["/"]);
+  assert.deepEqual(coldSiteInfo["rougecue.org"].targetPages.map(page => page.path), ["/"]);
+  assert.deepEqual(coldSiteInfo["flatkey.ai"].targetPages.map(page => page.path), ["/", "/models", "/tools", "/prompts", "/gpus"]);
+  assert.equal(coldSiteInfo["flatkey.ai"].registrationScope, "flatkey-only");
+  assert.equal(coldSiteInfo["rackrate.org"].registrationScope, "none");
+  const rack = await view({ site: "rackrate.org" });
+  assert.match(rack, /目标页冷启动进度.*首页.*GPU 价格比较与选型入口/);
+  assert.doesNotMatch(rack, /SubmitDirs|Flatkey 冷启动价值评估/);
+});
+
+test("a verified peer review works without the legacy inventory and keeps absent shares unknown", async () => {
+  const domain = "rackrate.org";
+  const period = {days: 7, period: "current", start: "2026-12-20", end: "2026-12-26",
+    total: null, sessions: null, share: null, unassigned: null, state: "unknown"};
+  const review = {
+    site: domain, cutoff: period.end, state: "partial", periods: [period],
+    summary: {discovered:1, submitted:1, live:1, free:null, paid:null, knownFree:0, knownPaid:0, unknownLane:1, missingPrice:null},
+    rows: [{key:"a", publisher:"devhunt.org", target:"https://rackrate.org/", status:"live", bound:true,
+      listing:"https://devhunt.org/tool/rackrate", lane:"paid", price:"USD 19.99", quoteSource:"https://devhunt.org/pricing",
+      priceDecision:"unknown", state:"observed", submissionStatus:"OK", historicalQuote:true, nextCheck:null, sessions:null, share:null}],
+  };
+  const result = {data:{record:null, reviews:[review]}};
+  const html = await view({site:domain, result});
+  assert.match(html, /目标页冷启动进度.*已核实绑定 1 条/);
+  assert.match(html, /devhunt\.org.*USD 19\.99.*历史报价/);
+  assert.match(html, /占全站会话<\/dt><dd>待核/);
+  assert.doesNotMatch(html, /0\.00%|SubmitDirs|Flatkey 冷启动价值评估|注册事件|购买次数/);
+  const other = await view({site:"modelfit.cc", result});
+  assert.doesNotMatch(other, /devhunt\.org|USD 19\.99|已核实绑定 1 条/);
+  const combined = await view({site:domain, result:{data:{record:{report: sample(), revision:1}, reviews:[review]}}});
+  assert.match(combined, /devhunt\.org.*Archive/);
+  review.periods[0] = {...period, total:40, sessions:1, share:0.025, state:"observed"};
+  assert.match(await view({site:domain, result}), /占全站会话<\/dt><dd>2\.50%/);
 });

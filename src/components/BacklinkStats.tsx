@@ -21,13 +21,15 @@ function rate(value: number | null) {
 }
 
 function Metrics({ counts: c, overall = false }: { counts: Counts; overall?: boolean }) {
+  const rateNote = c.rateState === "partial-delivery" ? "部分送达记录待核" :
+    c.rateState === "missing-delivery" ? "缺少送达凭证" : "暂无送达凭证";
   return <dl className={styles.metrics}>
     <div><dt>确认送达</dt><dd>{c.confirmedDelivered} 家</dd>
       <small>共 {c.publishers} 家发布方</small></div>
     <div><dt>人工回复率</dt><dd>{rate(c.humanReplyRate)}</dd>
-      <small>{c.confirmedDelivered ? c.humanReplies + " / " + c.confirmedDelivered + " 家" : "暂无送达凭证"}</small></div>
+      <small>{c.rateState === "verified" ? c.humanReplies + " / " + c.confirmedDelivered + " 家" : rateNote}</small></div>
     <div><dt>上线成功率</dt><dd>{rate(c.verifiedSuccessRate)}</dd>
-      <small>{c.confirmedDelivered ? c.verifiedLive + " / " + c.confirmedDelivered + " 家" : "暂无送达凭证"}</small></div>
+      <small>{c.rateState === "verified" ? c.verifiedLive + " / " + c.confirmedDelivered + " 家" : rateNote}</small></div>
     <div><dt>已核实付款（美元）</dt><dd>{c.paidCents === null ? "暂无凭证" : money(c.paidCents)}</dd>
       <small>{c.unverifiedPayments ? (c.paidCount ? "另有 " : "") + c.unverifiedPayments + " 笔待核" :
         c.paidCount ? c.paidCount + " 笔，含附加费" : overall ? "仅计已付金额" : null}</small></div>

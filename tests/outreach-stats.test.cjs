@@ -110,8 +110,41 @@ test("publisher aliases are deduplicated without transferring replies across tar
   assert.equal(result.overall.confirmedDelivered, 1);
   assert.equal(result.overall.humanReplies, 0);
   assert.equal(result.overall.unpairedHumanReplies, 1);
+  assert.equal(result.overall.rateState, "partial-delivery");
+  assert.equal(result.overall.humanReplyRate, null);
+  assert.equal(result.overall.verifiedSuccessRate, null);
   assert.equal(result.byTarget.unbound.publishers, 1);
   assert.deepEqual(result, report(b, a));
+});
+
+test("missing and mixed delivery proofs suppress rates and target decisions without losing evidenced counts", () => {
+  const verified = delivered("one");
+  const unknown = row("two", { stage: "replied", history: [reply("two")] });
+  const missing = report(unknown).overall;
+  assert.equal(missing.rateState, "missing-delivery");
+  assert.equal(missing.unpairedHumanReplies, 1);
+  const partial = report(verified, unknown).overall;
+  assert.equal(partial.rateState, "partial-delivery");
+  assert.equal(partial.confirmedDelivered, 1);
+  assert.equal(partial.deliveryUnknown, 1);
+  assert.equal(partial.humanReplyRate, null);
+  assert.equal(partial.humanReplyTargetMet, null);
+  assert.equal(partial.verifiedSuccessRate, null);
+  assert.equal(report(verified).overall.rateState, "verified");
+  assert.equal(report().overall.rateState, "no-deliveries");
+});
+
+test("a quote and a signed delivery alone never establish a published placement", () => {
+  const item = delivered("one", { stage: "replied" });
+  const quote = reply("one");
+  quote.receipt.quote = "USD 80";
+  quote.receipt.excerpt = "USD 80 for one insertion";
+  item.history.unshift(quote);
+  const counts = report(item).overall;
+  assert.equal(counts.humanReplies, 1);
+  assert.equal(counts.verifiedLive, 0);
+  assert.equal(counts.verifiedSuccessRate, 0);
+  assert.equal(counts.paidCents, null);
 });
 
 test("shared intake and repeated proof across publishers do not create credit", () => {

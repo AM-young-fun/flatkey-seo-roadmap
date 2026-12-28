@@ -82,6 +82,7 @@ export type BacklinkBook = {
   spanishCore?: (BacklinkTarget & {addedAt:string})[];
 };
 export type BacklinkResponse = {
+  performance?: import("./backlink-performance").BacklinkPerformance | null;
   scope?: BacklinkScopeData;
   version: number; book: BacklinkBook; storage: "local" | "database";
   tasks: Record<string, {title: string; status: string}>;

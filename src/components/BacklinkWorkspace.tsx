@@ -22,6 +22,7 @@ import { SeoTablePagination } from "./SeoTablePagination";
 import { BacklinkEditor, BacklinkDetail } from "./BacklinkDetail";
 import { BacklinkTabs } from "./BacklinkFlow";
 import { BacklinkStats, type WithOutreach } from "./BacklinkStats";
+import { BacklinkPerformancePanel } from "./BacklinkPerformance";
 import { backlinkFlow,currentPrice,flowTabs,type FlowTab } from "@/lib/backlink-flow";
 import { bindComparisons, sourcePriority } from "@/lib/backlink-scope";
 import { BacklinkScope, ScopeLabel, reviewCounts, scopeOptions, scopeMatches, type SourceDefaults } from "./BacklinkScope";
@@ -293,6 +294,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
           <Button className={s.stat} key={key} aria-pressed={tab===key} onClick={()=>reset(key)}><span>{label}</span><b>{n}</b><small>{subtitle}</small></Button>)}
       </div>
       <BacklinkStats outreach={data.outreach}/>
+      <BacklinkPerformancePanel performance={data.performance}/>
       <section className={s.panel}>
         {tab!=="scope"&&<BacklinkTabs active={queue} counts={queueCounts}
           change={next=>selectFilter("stage",next==="all"?"":next)}/>}

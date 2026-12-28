@@ -1,0 +1,323 @@
+require("./register-ui-modules.cjs");
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { coldSiteCard, coldSiteRows, coldTargets } = require("../src/lib/cold-site-review.ts");
+const { CLUSTER_SITES } = require("../src/lib/seo-cluster-sites.ts");
+const hash = c => c.repeat(64);
+const ref = {path: ".local/review.json", sha256: hash("a"), version: "r1", readback: hash("b")};
+const observedAt = "2026-12-28T03:00:00Z";
+const target = "https://flatkey.ai/models/a";
+const source = "https://publisher.org/submit";
+const terms = {
+  checkedAt: observedAt, evidence: hash("c"), free: false, priceCents: 2500, currency: "USD",
+  priceUrl: "https://publisher.org/pricing", duration: "28 days", impressions: 1500, example: "https://publisher.org/case",
+  oneTime: true, exchange: false, badge: false, link: false, widget: false, audience: "match", slot: "directory",
+};
+const sample = {
+  source, target, slot: "directory", start: "2026-11-29", end: "2026-12-26", evidence: hash("d"),
+  impressions: 1000, clicks: 100, complete: true, market: "US", duration: "28 days", audience: "developers",
+  comparable: { source: "https://other.org/case", evidence: hash("e"), currency: "USD", priceCents: 3000,
+    clicks: 100, market: "US", duration: "28 days", slot: "directory", audience: "developers" },
+};
+const candidate = {
+  publisher: "publisher.org", source, target, lane: "paid", status: "candidate", channel: "directory",
+  reviewState: "pending", nextCheck: "2026-12-29", sourceRef: ref, confirmedCostCents: null, costEvidence: null,
+  observedAt, evidence: hash("1"), targetProof: hash("2"), terms, sample, quote: null, listing: null,
+  placementProof: null, submittedAt: null, placementDate: null, market: "US",
+};
+const live = {...candidate, status: "live", submittedAt: "2026-11-20", placementDate: "2026-11-25",
+  listing: "https://publisher.org/flatkey", placementProof: hash("3"), reviewState: "accepted"};
+const session = {proof: hash("4"), publisher: live.publisher, medium: "referral", landing: "/models/a",
+  source, target, listing: live.listing, campaign: null,
+  events: {proof: hash("5"), registrations: 1, purchases: null, revenueUSD: null}};
+const period = {days: 7, period: "current", start: "2026-12-20", end: "2026-12-26",
+  total: 100, rowSum: 100, unassigned: 3, sourceSha256: hash("6"), complete: true,
+  scope: "all-site-sessions", sameSession: true, rows: [session]};
+function report(site = "flatkey.ai", rows = [candidate], periods = []) {
+  const peer = CLUSTER_SITES.find(s => s.domain === site);
+  const sourceTimezone = peer?.ga4TimeZone ?? "America/Los_Angeles";
+  return {
+    schema: "cold-site-review-v1", site, property: peer?.ga4 ?? "541304395", timezone: "America/Los_Angeles",
+    sourceTimezone, alignment: sourceTimezone === "Asia/Shanghai" ? "source-hour-filter" : "native",
+    day: "2026-12-28", cutoff: "2026-12-26", observedAt, sourceSha256: hash("a"), owner: "46",
+    releaseAllowed: false, rows, periods, inventoryComplete: true, ledger: ref, homepage: ref, history: [],
+  };
+}
+test("the four-site scope and exact target filters preserve the original per-site ownership", () => {
+  const cards = Object.keys(coldTargets).map(site => coldSiteCard(report(site, [
+    {...candidate, sample: null, target: "https://" + site + "/"},
+  ])));
+  assert.equal(cards.length, 4);
+  assert.equal(coldSiteRows(cards, {site: "rougecue.org", target: "https://rougecue.org/"}).length, 1);
+  assert.equal(coldSiteRows(cards, {site: "modelfit.cc", target: "https://flatkey.ai/"}).length, 0);
+  assert.throws(() => coldSiteCard(report("jev-llm.com", [])));
+  assert.throws(() => coldSiteCard(report("rackrate.org")));
+  assert.throws(() => coldSiteRows([cards[0], cards[0]]));
+});
+test("free first, paid review requires recent comparable terms, no automatic submission or charge", () => {
+  const free = {...candidate, target: "https://flatkey.ai/tools", lane: "free", sample: null,
+    terms: {...terms, free: true, priceCents: 0}};
+  const card = coldSiteCard(report(undefined, [candidate, free]));
+  assert.deepEqual(coldSiteRows([card]).map(r => r.lane), ["free", "paid"]);
+  assert.equal(card.paid[0].price, "USD 25.00");
+  assert.equal(card.paid[0].priceDecision, "reasonable");
+  assert.equal(card.paid[0].costPerClickCents, 25);
+  assert.equal(card.paid[0].state, "estimated");
+  assert.equal(card.summary.fee[0].meanCents, 2500);
+  assert.equal(card.summary.fee[0].confirmedCents, null);
+  assert.equal(card.submissionAllowed, false);
+  assert.equal(card.paymentAllowed, false);
+  assert.equal(card.contactAllowed, false);
+  const high = coldSiteCard(report(undefined, [{...candidate, terms: {...terms, priceCents: 3500}}]));
+  assert.equal(high.rows[0].followup, "negotiate");
+  for (const change of [{currency: "EUR"}, {audience: "writers"}, {market: "BR"}, {duration: "year"}]) {
+    const uncertain = {...candidate, sample: {...sample, comparable: {...sample.comparable, ...change}}};
+    const row = coldSiteCard(report(undefined, [uncertain])).rows[0];
+    assert.equal(row.priceDecision, "unknown");
+    assert.equal(row.followup, "hold");
+  }
+});
+test("a prior submission cannot become a new order, including historic publisher-only evidence", () => {
+  const prior = {publisher: candidate.publisher, target: null, evidence: hash("f")};
+  const card = coldSiteCard({...report(), history: [prior]});
+  assert.equal(card.statusOnly.length, 1);
+  assert.equal(card.paid.length, 0);
+  assert.equal(card.rows[0].estimatedClicks, null);
+  assert.throws(() => coldSiteCard(report(undefined, [candidate, candidate])));
+  const submitted = coldSiteCard(report(undefined, [{...candidate, status: "submitted"}]));
+  assert.equal(submitted.rows[0].submissionStatus, "OK");
+  assert.equal(submitted.rows[0].nextAction, "verify-placement");
+  assert.equal(submitted.summary.missingListing, 1);
+});
+test("missing inventory, absent homepage and mandatory link, widget or badge block eligibility", () => {
+  const incomplete = coldSiteCard({...report(), inventoryComplete: false, ledger: null});
+  assert.equal(incomplete.summary.discovered, null);
+  assert.equal(incomplete.summary.free, null);
+  assert.equal(incomplete.rows[0].followup, "hold");
+  const peer = report("modelfit.cc", [{...candidate, sample: null, target: "https://modelfit.cc/"}]);
+  assert(coldSiteCard({...peer, homepage: null}).rows[0].gaps.includes("homepage-acceptance"));
+  for (const condition of ["badge", "widget", "exchange", "link"]) {
+    const row = coldSiteCard(report(undefined, [{...candidate, terms: {...terms, [condition]: true}}])).rows[0];
+    assert.equal(row.followup, "excluded");
+    assert.equal(row.estimatedClicks, null);
+  }
+});
+test("only exact, reconciled sessions can expose outcomes, with six separate closed windows", () => {
+  const card = coldSiteCard(report(undefined, [live], [period]));
+  assert.equal(card.periods.length, 6);
+  assert.equal(card.periods[0].share, 0.01);
+  assert.equal(card.periods[0].unassigned, 3);
+  const result = coldSiteRows([card], {status: "OK"})[0].outcome;
+  assert.equal(result.registrations, 1);
+  assert.equal(result.purchases, null);
+  assert.equal(result.revenueUSD, null);
+  assert.equal(card.periods[1].sessions, null);
+  const mismatch = coldSiteCard(report(undefined, [live], [{...period, rowSum: 101}]));
+  assert.equal(mismatch.periods[0].share, null);
+  assert.equal(mismatch.periods[0].targets[0].registrations, null);
+  assert.throws(() => coldSiteCard(report(undefined, [live], [{...period, rows: [session, session]}])));
+  assert.throws(() => coldSiteCard(report(undefined, [live], [{...period, rows: [{...session, landing: "/"}]}])));
+  const peer = "https://rackrate.org/";
+  const peerRow = {...live, target: peer, sample: null};
+  assert.throws(() => coldSiteCard(report("rackrate.org", [peerRow], [
+    {...period, rows: [{...session, target: peer, landing: "/"}]},
+  ])));
+});
+
+test("historical quotes are visible without becoming confirmed fees or an approval", () => {
+  const historic = {...candidate, terms: null, sample: null, quote: {
+    currency: "USD", cents: 1999, source: "https://publisher.org/pricing", historic: true,
+  }};
+  const card = coldSiteCard(report(undefined, [historic]));
+  assert.equal(card.paid[0].price, "USD 19.99");
+  assert.equal(card.paid[0].priceDecision, "unknown");
+  assert.equal(card.summary.fee[0].meanCents, null);
+  assert.equal(card.summary.pending, 0);
+  assert.equal(card.summary.missingPrice, 1);
+});
+
+test("a verified listing can retain its original submission and missing dates independently", () => {
+  const row = {...live, submittedAt: null, confirmedSubmission: true, placementDate: null};
+  const card = coldSiteCard(report(undefined, [row]));
+  assert.equal(card.summary.submitted, 1);
+  assert.equal(card.summary.live, 1);
+  assert.equal(card.summary.missingSession, 1);
+  assert.equal(card.rows[0].submittedAt, null);
+  assert.equal(card.rows[0].state, "observed");
+  assert.equal(card.periods[0].share, null);
+  assert.equal(card.statusOnly.length, 1);
+});
+
+test("the provider history is confined to Flatkey and excluded peer entries cannot re-enter", () => {
+  const row = {...candidate, target: "https://rackrate.org/", publisher: "submitdirs.com",
+    source: null, sample: null, terms: null, status: "excluded", lane: null};
+  assert.equal(coldSiteCard(report("rackrate.org", [row])).rows[0].followup, "excluded");
+  assert.throws(() => coldSiteCard(report("rackrate.org", [{...row, status: "submitted"}])));
+  assert.throws(() => coldSiteCard(report("rackrate.org", [{...row, status: "candidate"}])));
+});
+
+test("peer candidates require the exact homepage and historical deep links stay status-only", () => {
+  for (const site of ["rackrate.org", "modelfit.cc", "rougecue.org"]) {
+    const home = "https://" + site + "/";
+    const row = {...candidate, target: home, sample: null};
+    assert.equal(coldSiteCard(report(site, [row])).rows[0].target, home);
+    for (const bad of [home+"models", home+"library?category=art", home+"?utm=1", "https://www."+site+"/"]) {
+      assert.throws(() => coldSiteCard(report(site, [{...row, target: bad}])));
+    }
+    const prior = {...live, target: home+"models", sample: null};
+    const card = coldSiteCard(report(site, [prior]));
+    assert.equal(card.rows[0].followup, "status-only");
+    assert.ok(card.rows[0].gaps.includes("target"));
+    assert.equal(card.periods[0].share, null);
+    assert.throws(() => coldSiteCard(report(site, [prior], [{...period, rows: [
+      {...session, landing: "/models", target: prior.target, events: null},
+    ]}])));
+  }
+  assert.equal(coldSiteCard(report()).rows[0].target, target);
+});
+
+test("a peer share requires a bound placement, exact landing, native total and a same-session proof", () => {
+  const site = "rackrate.org";
+  const home = "https://" + site + "/";
+  const placement = {...live, target: home, sample: null};
+  const row = {...session, target: home, landing: "/", events: null};
+  const p = {...period, rows: [row]};
+  const card = coldSiteCard(report(site, [placement], [p]));
+  assert.equal(card.periods[0].share, 0.01);
+  assert.equal(card.periods[0].targets[0].registrations, null);
+  assert.ok(card.periods.slice(1).every(w => w.share === null));
+  assert.throws(() => coldSiteCard(report(site, [{...placement, targetProof: null}], [p])));
+  assert.throws(() => coldSiteCard(report(site, [placement], [{...p, sameSession: false}])));
+  assert.equal(coldSiteCard(report(site, [placement], [{...p, rowSum: 99}])).periods[0].share, null);
+});
+
+test("the read-only adapter isolates invalid snapshots and exposes only verified display fields", async t => {
+  const Module = require("node:module");
+  const load = Module._load;
+  const { workflowHash } = require("../src/lib/seo-workflow-state.ts");
+  const db = { seoReportVersion: { findFirst: async ({where}) => {
+    assert.equal(where.kind, "SEO_COLD_SITE_REVIEW_V1");
+    return snapshots.get(where.siteDomain) ?? null;
+  }}};
+  t.mock.method(Module, "_load", function(id, ...args) {
+    if (id === "server-only") return {};
+    if (id === "../prisma") return { prisma: db };
+    return load.call(this, id, ...args);
+  });
+  const { projectSiteReview, readSiteDashboards } = require("../src/lib/services/cold-site-dashboard.ts");
+  const site = "rackrate.org";
+  const homepage = "https://" + site + "/";
+  const placement = {...live, target: homepage, sample: null};
+  const raw = report(site, [placement]);
+  const stored = {id: "SEO_COLD_SITE_REVIEW_V1:"+site+":"+raw.cutoff, payload:{report:raw, digest:workflowHash(raw)}};
+  const now = new Date("2026-12-29T00:00:00Z");
+  const card = projectSiteReview(site, stored, undefined, now);
+  assert.equal(card.rows[0].bound, true);
+  assert.equal(card.rows[0].share, null);
+  assert.ok(card.periods.every(p => p.sessions === null && p.share === null));
+  assert.doesNotMatch(JSON.stringify(card), /\.local|sourceRef|placementProof|targetProof|sourceSha256|readback/);
+  assert.throws(() => projectSiteReview("modelfit.cc", stored, undefined, now));
+  assert.throws(() => projectSiteReview(site, {...stored, id:"another"}, undefined, now));
+  assert.throws(() => projectSiteReview(site, stored, undefined, new Date("2026-12-25T00:00:00Z")));
+  const tampered = structuredClone(stored);
+  tampered.payload.report.rows[0].targetProof = null;
+  assert.throws(() => projectSiteReview(site, tampered, undefined, now));
+  const snapshots = new Map([[site, stored], ["modelfit.cc", tampered]]);
+  assert.deepEqual(await readSiteDashboards(undefined, db), [card]);
+});
+
+test("an independent native control stays separate from a discrepant source total", () => {
+  const p = {...period, total:9357, sourceTotal:9418, rowSum:9606, unassigned:84,
+    rows: [], complete:false, sameSession:false};
+  const card = coldSiteCard(report(undefined, [live], [p]));
+  assert.equal(card.periods[0].total, 9357);
+  assert.equal(card.periods[0].sourceTotal, 9418);
+  assert.equal(card.periods[0].rowSum, 9606);
+  assert.equal(card.periods[0].share, null);
+  assert.equal(card.periods[0].sessions, null);
+  assert.equal(card.periods[0].state, "partial");
+  const mismatched = coldSiteCard(report(undefined, [live], [{...period, sourceTotal: 99}]));
+  assert.equal(mismatched.periods[0].share, null);
+  assert.equal(mismatched.periods[0].targets[0].registrations, null);
+});
+
+test("site review confirmation is immutable and scoped to its exact site and cutoff", async t => {
+  const Module = require("node:module");
+  const load = Module._load;
+  const records = new Map();
+  const db = {seoReportVersion: {
+    findFirst: async ({where}) => records.get(where.id) ?? null,
+    createMany: async ({data:[row]}) => {
+      if (records.has(row.id)) return {count:0};
+      records.set(row.id, structuredClone(row));
+      return {count:1};
+    },
+  }};
+  t.mock.method(Module, "_load", function(id, ...args) {
+    if (id === "server-only") return {};
+    if (id === "../prisma") return {prisma:db};
+    return load.call(this, id, ...args);
+  });
+  const file = require.resolve("../src/lib/services/cold-site-receipts.ts");
+  delete require.cache[file];
+  const { saveSiteReview, readSiteReviewReceipt } = require(file);
+  const now = new Date("2026-12-29T00:00:00Z");
+  const input = {report:report(), expectedRevision:0};
+  const preview = await saveSiteReview(input, now);
+  assert.equal(preview.status, "preview");
+  assert.equal(records.size, 0);
+  const confirm = {...input, commit:true, expectedDigest:preview.digest};
+  await assert.rejects(saveSiteReview({...confirm, expectedDigest:hash("b")}, now), /source_conflict/);
+  const results = await Promise.all([saveSiteReview(confirm, now), saveSiteReview(confirm, now)]);
+  assert.equal(results.filter(r=>r.write).length, 1);
+  assert.equal(records.size, 1);
+  const key = {site:input.report.site, cutoff:input.report.cutoff};
+  const saved = await readSiteReviewReceipt(key, now);
+  assert.equal(saved.record.digest, preview.digest);
+  assert.equal(saved.record.schema, "cold-site-evaluation-v1");
+  assert.equal((await readSiteReviewReceipt({...key, site:"rackrate.org"}, now)).record, null);
+  await assert.rejects(saveSiteReview({...input,report:{...input.report,sourceSha256:hash("c")}}, now), /revision_conflict/);
+});
+
+test("the control overlay keeps two cutoffs, unknown native totals and the original placement ledger separate", t => {
+  const Module = require("node:module");
+  const load = Module._load;
+  t.mock.method(Module,"_load",function(id,...rest){
+    if(id==="server-only")return {};
+    if(id==="../prisma")return {prisma:{}};
+    return load.call(this,id,...rest);
+  });
+  const { projectDashboardControls } = require("../src/lib/services/cold-site-controls.ts");
+  const { workflowHash } = require("../src/lib/seo-workflow-state.ts");
+  const { shiftDay } = require("../src/lib/seo-date-range.ts");
+  const sites = ["flatkey.ai","rackrate.org","modelfit.cc","rougecue.org"];
+  const entries = sites.flatMap(site=>["2026-12-24","2026-12-26"].map(cutoff=>{
+    const raw = report(site, []);
+    const periods = [7,14,28].flatMap(days=>["current","previous"].map(period=>{
+      const end = shiftDay(cutoff,period==="current"?0:-days);
+      const quality = days===28 && period==="previous" ? "unknown" : "observed";
+      return {days,period,end,start:shiftDay(end,1-days),total:47,rowSum:47,unassigned:null,quality,
+        status:quality==="unknown"?"partial":"control-matched",sourceSha256:workflowHash([site,cutoff,days,period]),
+        sessions:null,share:null};
+    }));
+    return {site,cutoff,property:raw.property,sourceTimezone:raw.sourceTimezone,periods,
+      assessmentDigest:hash("a"),reviewDigest:hash("b")};
+  }));
+  const body = {schema:"cold-site-controls-v1",day:"2026-12-28",revision:1,sourceSha256:hash("a"),
+    dashboardDigest:hash("d"),sites:entries,sessionShares:null,status:"partial",
+    remoteWrite:false,releaseAllowed:false,paymentAllowed:false,submissionAllowed:false};
+  const record = {...body,digest:workflowHash(body)};
+  const controls = projectDashboardControls(record,[{site:"rackrate.org",digest:hash("a")}]);
+  assert.equal(controls.length,2);
+  assert.ok(controls.every(c=>c.site==="rackrate.org" && c.periods.length===6));
+  assert.equal(controls[0].periods[5].total,null);
+  assert.equal(controls[0].periods[5].difference,null);
+  assert.equal(controls[0].periods[5].rowSum,47);
+  assert.ok(controls.every(c=>c.periods.every(p=>p.sessions===null && p.share===null)));
+  assert.doesNotMatch(JSON.stringify(controls),/sourceSha256/);
+  assert.deepEqual(projectDashboardControls(record,[{site:"rackrate.org",digest:hash("b")}]),[]);
+  assert.throws(()=>projectDashboardControls({...record,digest:hash("e")},[]));
+  const wrong = structuredClone(body);
+  wrong.sites[0].periods[0].share = 0;
+  assert.throws(()=>projectDashboardControls({...wrong,digest:workflowHash(wrong)},[]));
+});

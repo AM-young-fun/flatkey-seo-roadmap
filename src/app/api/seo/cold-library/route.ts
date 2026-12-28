@@ -1,5 +1,10 @@
 import { authorizeWorkflow, workflowHeaders, workflowErrorResponse } from "@/lib/seo-workflow-http";
 import { readColdLibrary } from "@/lib/services/cold-library";
+import { readColdValuation } from "@/lib/services/cold-valuation";
+import { coldValuationCard } from "@/lib/cold-valuation";
+import { readColdCard } from "@/lib/services/cold-valuation";
+import { readSiteDashboards } from "@/lib/services/cold-site-dashboard";
+import { dashboardControls } from "@/lib/services/cold-site-controls";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 
@@ -8,6 +13,11 @@ export async function GET(request:Request) {
     const {actor,localPreview}=await authorizeWorkflow(request);
     if(actor!=="human"||request.headers.has("authorization"))
       return Response.json({code:"session_required"},{status:403,headers:workflowHeaders});
-    return Response.json({record:localPreview?null:await readColdLibrary()},{headers:workflowHeaders});
+    if (localPreview) return Response.json({record:null,valuation:null},{headers:workflowHeaders});
+    const [record, report] = await Promise.all([readColdLibrary(), readColdValuation().catch(() => null)]);
+    const valuation = report ? await readColdCard(report).catch(() => coldValuationCard(report)) : null;
+    const reviews = await readSiteDashboards(record?.report);
+    const controls = await dashboardControls(reviews).catch(() => []);
+    return Response.json({record,valuation,reviews,controls},{headers:workflowHeaders});
   }catch(error){return workflowErrorResponse(error);}
 }
