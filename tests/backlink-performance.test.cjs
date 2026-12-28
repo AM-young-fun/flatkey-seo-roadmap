@@ -129,4 +129,17 @@ test("page renders evidence gaps, period labels and offer details", () => {
   assert.match(html, /USD 80/);
   assert.match(html, /待补证/);
   assert.doesNotMatch(html, /private@/);
+  assert.match(html, /data-audit-state="partial"/);
+  assert.match(html, /覆盖报价所需收入 USD 80.00/);
+  assert.doesNotMatch(html, /data-audit-state="estimated"/);
+  const conflict=renderToStaticMarkup(createElement(BacklinkPerformancePanel, {
+    performance:backlinkPerformance(book,now,[period(backlinkRanges(now)[0].current,13), ...records(7)]),
+  }));
+  assert.match(conflict,/全站会话总数与明细不一致/);
+  const measured=renderToStaticMarkup(createElement(BacklinkPerformancePanel, {
+    performance:backlinkPerformance(book,now,[...periods,...records(56),review]),
+  }));
+  assert.match(measured,/data-audit-state="estimated"/);
+  assert.match(measured,/data-audit-state="observed"/);
+  assert.match(measured,/data-audit-state="assessed"/);
 });

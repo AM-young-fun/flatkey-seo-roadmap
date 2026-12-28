@@ -12,6 +12,7 @@ import { FeedbackButton } from "./FeedbackButton";
 import { PageHeader } from "./PageHeader";
 import { PageLoading } from "./PageLoading";
 import { SeoAnchor } from "./SeoAnchor";
+import { AttributionState } from "./AttributionState";
 import { SeoTablePagination } from "./SeoTablePagination";
 import { useSeoRead } from "./useSeoAnalytics";
 import s from "./ColdLibrary.module.css";
@@ -91,19 +92,23 @@ function listingHref(row: Row) {
 
 function DirectoryRow({ row }: { row: Row }) {
   const href = listingHref(row);
+  const state = href && row.observedAt ? "observed" : row.listingUrl || row.submitted || row.stage === "live" || row.stage === "review"
+    ? "partial" : row.observedAt && (row.stage === "excluded" || row.stage === "invalid" || row.stage === "inapplicable")
+      ? "assessed" : "unknown";
   const label = href ? "历史已上线" : row.listingUrl || row.stage === "live" ? "待核实" : stages[row.stage] ?? "待核实";
   const notes = new Set([row.reason, ...row.holds].map(key => reasons[key]).filter(Boolean));
   if (href && row.reason === "independent-listing") notes.add("独立核实");
   if (href && row.submitted) notes.add("有提交记录");
   return <tr>
     <th scope="row"><bdi>{row.name}</bdi><small>{row.host}</small></th>
-    <td><strong data-live={!!href}>{label}</strong>
+    <td><strong data-live={!!href}>{label}</strong> · <AttributionState state={state}/>
       {notes.size > 0 && <small>{[...notes].join(" · ")}</small>}</td>
     <td><span className={s.mobile}>历史报价</span>{row.quote ? row.quote.currency + " " + row.quote.amount.toFixed(2) : "未记录"}</td>
     <td><span className={s.mobile}>记录日期</span>{row.observedAt ? <time dateTime={row.observedAt}>{row.observedAt}</time> : "日期待核"}</td>
     <td>{href ? <SeoAnchor href={href} target="_blank" rel="noopener noreferrer nofollow" className={s.listing}
       aria-label={`查看 ${row.name} 的历史上线页（新窗口）`}>查看上线页 <ArrowUpRight size={14} aria-hidden /></SeoAnchor> :
-      <span className={s.muted}>{row.listingUrl ? "链接待核" : "暂无链接"}</span>}</td>
+      <span className={s.muted}>{row.listingUrl ? "链接待核" : "暂无链接"}</span>}
+      <small>同会话归因待核</small></td>
   </tr>;
 }
 

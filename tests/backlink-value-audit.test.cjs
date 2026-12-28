@@ -42,6 +42,7 @@ test("placement-specific values and estimates require complete independent perio
   assert.deepEqual(result.publishers[0].forecast.registrations,[0,28]);
   assert.deepEqual(result.publishers[0].forecast.purchases,[0,0]);
   assert.deepEqual(result.ranked,["test"]);
+  assert.equal(result.publishers[0].auditState,"observed");
   const missing = measure(evidence().slice(2));
   assert.equal(missing.publishers[0].forecast,null);
   assert.deepEqual(missing.ranked,[]);
@@ -79,6 +80,7 @@ test("a candidate without a verified placement has no revenue or ranking",()=>{
   const result=measure(evidence(),{...live,stage:"candidate",history:[],publication:undefined});
   assert.equal(result.comparisons[0].current.sessions,null);
   assert.equal(result.publishers[0].forecast,null);
+  assert.equal(result.publishers[0].auditState,"unknown");
   assert.deepEqual(result.ranked,[]);
 });
 test("missing conversion values stay unknown rather than zero",()=>{
@@ -86,5 +88,6 @@ test("missing conversion values stay unknown rather than zero",()=>{
   rows[0].payload.rows[0].revenueMicros=null;
   const result=measure(rows);
   assert.equal(result.publishers[0].forecast.revenueMicros,null);
+  assert.equal(result.publishers[0].auditState,"partial");
   assert.deepEqual(result.ranked,[]);
 });

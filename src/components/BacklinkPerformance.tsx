@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { BacklinkPerformance } from "@/lib/backlink-performance";
 import styles from "./BacklinkStats.module.css";
 import { SeoAnchor } from "./SeoAnchor";
+import { AttributionState } from "./AttributionState";
 
 type Window = BacklinkPerformance["comparisons"][number]["current"];
 type Quote = BacklinkPerformance["quotes"][number];
@@ -23,6 +24,7 @@ function range(values: readonly [number, number] | null | undefined, format = nu
 function Traffic({ window: w, label }: { window: Window; label: string }) {
   return <div className={styles.period}>
     <h4>{label} · {w.start} 至 {w.end} · {status[w.status]}</h4>
+    {w.denominatorConflict && <p>全站会话总数与明细不一致，归因及占比待核。</p>}
     <dl className={styles.metrics}>
       <div><dt>全站会话</dt><dd>{number(w.allSessions)}</dd></div>
       <div><dt>外链会话</dt><dd>{number(w.sessions)}</dd></div>
@@ -38,7 +40,7 @@ function Traffic({ window: w, label }: { window: Window; label: string }) {
     {w.rows.length > 0 && <details>
       <summary>查看发布方与落地页明细</summary>
       {w.rows.map(row => <div key={JSON.stringify(row)} className={styles.period}>
-        <strong>{row.publisher ?? "发布方待核"} · {row.attributed ? "已归因" : "待核"}</strong>
+        <strong>{row.publisher ?? "发布方待核"} · {row.attributed ? "已归因" : "待核"} · <AttributionState state={row.attributed ? "observed" : "partial"}/></strong>
         <p>{row.placement ? link(row.placement) : "发布页待核"} · {row.rel ?? "链接属性待核"} · {row.published ?? "发布日期待核"}</p>
         <p>{row.channel ?? "渠道待核"} · {[row.source, row.medium, row.campaign].map(v => v ?? "待核").join(" / ")}</p>
         <p>{row.landing ?? "落地页待核"} · {row.target ? link(row.target) : "目标待核"}</p>
@@ -53,7 +55,7 @@ function QuoteReview({ quote: q }: { quote: Quote }) {
   const terms = q.agreement;
   const estimate = q.potential;
   return <details>
-    <summary>{q.publisher} · {q.quote} · {decisions[q.decision]} · 证据完整度 {q.score}/100</summary>
+    <summary>{q.publisher} · {q.quote} · {decisions[q.decision]} · <AttributionState state={q.evidence ? "assessed" : "partial"}/> · 证据完整度 {q.score}/100</summary>
     <p>{link(q.sourceUrl)} · {q.market} · {link(q.target)}</p>
     <p>报价日期 {q.receivedAt.slice(0, 10)} · 币种 {q.currency ?? "待核"} · {q.terms ?? "条款待核"}</p>
     {q.ambiguous && <p>需复核原文中的金额和币种。</p>}
@@ -62,7 +64,11 @@ function QuoteReview({ quote: q }: { quote: Quote }) {
     {q.targetType === "unbound" && <p>目标页与原始关键词的绑定待核。</p>}
     <p>站点权威度 {q.authorityMetric} {number(q.checks.authority)} · 质量 {review[q.checks.quality]} · 读者 {review[q.checks.audience]} · 市场 {review[q.checks.market]}</p>
     {q.siteProfile && <p>渠道记录 {q.siteProfile.checkedAt} · {link(q.siteProfile.evidenceUrl)} · {q.siteProfile.language} · {q.siteProfile.fit}</p>}
-    <p>未来 28 天预估 · 会话 {range(estimate?.sessions)} · 注册 {range(estimate?.registrations)} · 购买 {range(estimate?.purchases)} · 收入 {range(estimate?.revenueMicros, usd)}</p>
+    {q.fitReason && <p>{q.fitReason} · {q.captureHash}</p>}
+    {q.breakEven && <p>覆盖报价所需收入 {q.breakEven.currency} {(q.breakEven.amountCents / 100).toFixed(2)}
+      {q.breakEven.taxIncluded ? " · 已核实含税总价" : " · 按报价计算，税费和附加成本待核"}</p>}
+    {estimate ? <p>未来 28 天预估 · 会话 {range(estimate.sessions)} · 注册 {range(estimate.registrations)} · 购买 {range(estimate.purchases)} · 收入 {range(estimate.revenueMicros, usd)}</p>
+      : <p>缺少同一发布页的四周实测数据，暂无法估算流量和收入。</p>}
     <p>预估收入与含税报价之比 {q.ratio === null || q.upperRatio === null ? "待核" : range([q.ratio,q.upperRatio], percent)} · {decisions[q.decision]}</p>
     {q.evidenceUrl && <p>站点依据 {link(q.evidenceUrl)} · {q.observedAt?.slice(0, 10)} · {q.evidence}</p>}
     {q.trafficSources.length > 0 && <p>预估依据 {q.trafficSources.join(" · ")}</p>}
@@ -80,14 +86,14 @@ function Publishers({ performance }: { performance: BacklinkPerformance }) {
     <summary>发布方评估 · {publishers.length} 家</summary>
     <p>{ranked.length ? "按最近 28 天已核实收入排序，其他发布方按台账顺序列出。" : "暂无可比较的上线记录。"}</p>
     {pagination.rows.map(p => <details key={p.id} className={styles.period}>
-      <summary>{p.publisher} · {decisions[p.decision]} · {p.verification}</summary>
+      <summary>{p.publisher} · <AttributionState state={p.auditState}/> · {decisions[p.decision]} · {p.verification}</summary>
       <p>{link(p.sourceUrl)} · {link(p.target)}</p>
       <p>人工回复 {p.confirmedReply ? "已核实" : "待核"} · 报价 {p.price ?? "待核"} · {p.terms ?? "条款待核"}</p>
       <p>质量 {p.quality ?? "待核"} · 受众 {p.fit ?? "待核"} · 可见度 {p.forecast ? "有实测会话" : "待核"}</p>
       {p.evidenceUrl && <p>依据 {link(p.evidenceUrl)}</p>}
       {p.publication ? <p>{link(p.publication.placement)} · {p.publication.rel} · {p.publication.published}</p> : <p>上线待核</p>}
       {p.observation.map(w => <p key={w.days}>近 {w.days} 天实测 · 会话 {number(w.totals?.sessions ?? null)} · 占全站 {percent(w.share ?? null)} · 注册 {number(w.totals?.registrations ?? null)} · 购买 {number(w.totals?.purchases ?? null)} · 收入 {usd(w.totals?.revenueMicros ?? null)}</p>)}
-      <p>未来 28 天预估 · 会话 {range(p.forecast?.sessions)} · 注册 {range(p.forecast?.registrations)} · 购买 {range(p.forecast?.purchases)} · 收入 {range(p.forecast?.revenueMicros, usd)}</p>
+      {p.forecast && <p>未来 28 天 · <AttributionState state="estimated"/> · 会话 {range(p.forecast.sessions)} · 注册 {range(p.forecast.registrations)} · 购买 {range(p.forecast.purchases)} · 收入 {range(p.forecast.revenueMicros, usd)}</p>}
     </details>)}
     <SeoTablePagination pagination={pagination} onPage={setPage}/>
   </details>;

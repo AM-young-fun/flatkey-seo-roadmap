@@ -69,6 +69,11 @@ test("the read-only page separates submitted, existing, historical and independe
   assert.match(html, /50\.00%.*提交且上线 1 \/ 2/);
   assert.match(html, /Flatkey · SubmitDirs Pro.*已付 USD 200.*承诺提交 60 个目录.*付费 10，免费 50.*待核对逐项报告并去重.*交付量待核/);
   assert.match(html, /独立核实/);
+  assert.match(html, /data-audit-state="observed"/);
+  assert.match(html, /data-audit-state="partial"/);
+  assert.match(html, /data-audit-state="unknown"/);
+  assert.match(html, /同会话归因待核/);
+  assert.doesNotMatch(html, /data-audit-state="estimated"/);
   assert.match(html, /<a [^>]*href="https:\/\/www.entry-0.example\/item"[^>]*rel="[^"]*nofollow[^"]*"/);
   assert.doesNotMatch(html, /<form|type="submit"|交付率 0|[a-f0-9]{64}|\/api\/seo\//);
 });

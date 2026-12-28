@@ -2,6 +2,7 @@ import "server-only";
 import { auditBacklinks } from "../backlink-audit";
 import { outreachStats } from "../outreach-stats";
 import { backlinkPerformance, backlinkRanges, backlinkSessionKind, backlinkSiteKind } from "../backlink-performance";
+import { verifiedBacklinkRows } from "./backlink-evidence";
 import { TRAFFIC_SUMMARY_KIND, trafficSummaryPeriodKind } from "../seo-traffic-summary";
 import {flowInput,flowSnapshot,recordFlow} from "../backlink-events";
 import {backlinkFlow} from "../backlink-flow";
@@ -246,7 +247,8 @@ function outreachSummary(book: BacklinkBook, now: Date) {
 async function performanceEvidence(now: Date, preview: boolean) {
   const ranges = backlinkRanges(now);
   const kinds = ranges.map(r => trafficSummaryPeriodKind(r.current));
-  return preview ? [] : await prisma.seoAnalyticsDay.findMany({
+  if (preview) return [];
+  const rows = await prisma.seoAnalyticsDay.findMany({
     where: { OR: [
       { kind: { in: [TRAFFIC_SUMMARY_KIND, backlinkSessionKind, ...kinds] },
         date: { gte: ranges[2].prior.start, lte: ranges[0].current.end } },
@@ -254,6 +256,7 @@ async function performanceEvidence(now: Date, preview: boolean) {
     ] },
     select: { kind: true, date: true, complete: true, payload: true },
   });
+  return verifiedBacklinkRows(rows);
 }
 
 export async function backlinkWorkspace(localPreview: boolean, input?: unknown, compact=false):

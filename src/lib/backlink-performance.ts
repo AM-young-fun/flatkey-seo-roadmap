@@ -36,6 +36,8 @@ const siteEvidence = z.strictObject({
   authority: z.number().min(0).max(100).nullable(), authorityMetric: z.enum(["DR", "UR", "DA"]).nullable(),
   quality: z.enum(["pass", "fail", "unknown"]),
   audience: z.enum(["match", "mismatch", "unknown"]), market: z.enum(["match", "mismatch", "unknown"]),
+  fitReason: z.string().trim().min(12).max(500).regex(/^[^<>@\p{Cc}\p{Cf}]+$/u).optional(),
+  captureHash: digest.optional(),
   agreement: z.strictObject({
     currency: z.enum(["USD", "EUR", "GBP", "BRL", "CNY"]), totalCents: count.positive(),
     taxIncluded: z.literal(true), duration: z.string().trim().min(1), renewal: z.string().trim().min(1),
@@ -78,6 +80,7 @@ function summarize(range: DateRange, evidence: Evidence[], placements: Placement
     if (sources.has(hash)) inconsistent = true;
     sources.add(hash);
   };
+  let denominatorConflict = false;
   let native: number | null = null;
   let inconsistent = false;
   for (const e of evidence) {
@@ -125,9 +128,10 @@ function summarize(range: DateRange, evidence: Evidence[], placements: Placement
   let unassigned = 0, unknown = 0, total = 0;
   const seen = new Set<string>();
   inconsistent ||= conflict;
+  denominatorConflict ||= conflict;
   for (const [date, input] of inputs) {
     total += input.totalSessions;
-    if (daily.has(date) && daily.get(date) !== input.totalSessions) inconsistent = true;
+    if (daily.has(date) && daily.get(date) !== input.totalSessions) denominatorConflict = true;
     for (const row of input.rows) {
       if (seen.has(row.proof)) inconsistent = true;
       seen.add(row.proof);
@@ -157,7 +161,8 @@ function summarize(range: DateRange, evidence: Evidence[], placements: Placement
       add(groups.get(id)!, row);
     }
   }
-  if (allSessions !== null && (total > allSessions || (!missing.length && total !== allSessions))) inconsistent = true;
+  if (allSessions !== null && (total > allSessions || (!missing.length && total !== allSessions))) denominatorConflict = true;
+  inconsistent ||= denominatorConflict;
   const complete = !inconsistent && !missing.length && (allSessions !== null || subperiod);
   const measured = complete && placements.some(p => p.published < range.end);
   const placementTotals = placements.map(p => {
@@ -165,7 +170,7 @@ function summarize(range: DateRange, evidence: Evidence[], placements: Placement
     return { id: p.id, totals, share: totals && allSessions ? totals.sessions / allSessions : null };
   });
   return { ...range, status: inconsistent ? "conflict" as const : complete ? "verified" as const : "partial" as const,
-    allSessions: inconsistent ? null : allSessions, placementTotals, missing, missingTotals: native !== null ? [] : days.filter(d => !daily.has(d)),
+    denominatorConflict, allSessions: inconsistent ? null : allSessions, placementTotals, missing, missingTotals: native !== null ? [] : days.filter(d => !daily.has(d)),
     sessions: measured ? observed.sessions : null,
     share: measured && allSessions ? observed.sessions / allSessions : null,
     registrations: measured ? observed.registrations : null, purchases: measured ? observed.purchases : null,
@@ -213,6 +218,8 @@ function evaluate(item: Backlink, now: Date, reviews: Review[], current: ReturnT
   const amount = parsed ? Number(parsed[2]) * 100 + Number((parsed[3] || "").padEnd(2, "0")) : null;
   const confirmed = !quote.ambiguous && !!agreement && agreement.currency === currency && agreement.totalCents === amount &&
     agreement.singleArticle && agreement.disclosure !== "none";
+  // A quoted amount is a revenue hurdle, not a prediction of traffic or profit.
+  const breakEven = currency && amount && !quote.ambiguous ? { currency, amountCents: amount, taxIncluded: confirmed } : null;
   const flow = backlinkFlow(item, book.landingChecks?.[item.targetUrl], now);
   const placement = item.publication;
   const potential = placement && placement.date < current.start && forecast ? forecast : null;
@@ -246,7 +253,8 @@ function evaluate(item: Backlink, now: Date, reviews: Review[], current: ReturnT
     authorityMetric: review?.authorityMetric ?? null, noDisclosure,
     siteProfile: item.profile ? { evidenceUrl: item.profile.evidenceUrl, checkedAt: item.profile.checkedAt,
       fit: item.profile.screening?.fit ?? null, language: item.profile.screening?.language ?? null } : null,
-    checks, score, decision, ratio, upperRatio, potential, evidence: review?.sourceSha256 ?? null,
+    checks, score, decision, ratio, upperRatio, potential, breakEven, evidence: review?.sourceSha256 ?? null,
+    fitReason: review?.fitReason ?? null, captureHash: review?.captureHash ?? null,
     evidenceUrl: review?.evidenceUrl ?? null, observedAt: review?.observedAt ?? null,
     trafficSources: potential ? current.sources : [], reason: flow.failure ?? null }];
 }
@@ -294,11 +302,16 @@ export function backlinkPerformance(book: BacklinkBook, now: Date, evidence: Evi
       days: c.days, ...c.current.placementTotals.find(p => p.id === i.id)
     }));
     const paid = i.expenses.some(e => e.state === "paid" || e.state === "reserved");
+    const recent = observation[2].totals;
+    const auditState: "observed" | "partial" | "assessed" | "unknown" = recent && recent.registrations !== null && recent.purchases !== null && recent.revenueMicros !== null
+      ? "observed" : publication || recent ? "partial"
+        : q?.evidence || (profile?.fit && profile.exampleUrl && i.profile?.checkedAt) ? "assessed"
+          : q || reply || i.watch ? "partial" : "unknown";
     const decision = q?.decision ?? (flow.bucket === "returned" || flow.bucket === null ||
       profile?.indexing === "noindex" ? "decline" : "hold");
     return {
       id: i.id, publisher: sourceFamily(i.sourceUrl), target: i.targetUrl, sourceUrl: i.sourceUrl,
-      targetType: targets.get(i.id), publication, verification: flow.reason, decision,
+      targetType: targets.get(i.id), publication, verification: flow.reason, decision, auditState,
       confirmedReply: reply?.kind === "human" && Date.parse(reply.receivedAt) <= +now,
       price: q?.quote ?? null, terms: q?.terms ?? i.profile?.requirements ?? null,
       quality: profile?.indexing ?? null, fit: profile?.fit ?? null, declaredRel: profile?.rel ?? null,
