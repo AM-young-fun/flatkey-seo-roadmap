@@ -1,10 +1,11 @@
 import "server-only";
 import { z } from "zod";
-import { shiftDay } from "../seo-date-range";
+import { seoToday, shiftDay } from "../seo-date-range";
 import { siteSourceReadiness } from "../seo-cluster-sites";
 import { workflowHash } from "../seo-workflow-state";
 import { coldTargets } from "../cold-site-review";
 import { prisma } from "../prisma";
+import { readSiteReviewReceipt } from "./cold-site-receipts";
 import type { SiteDashboard } from "./cold-site-dashboard";
 
 const pin = z.string().regex(/^[a-f0-9]{64}$/);
@@ -51,13 +52,73 @@ const controls = z.strictObject({
 export type SiteControlRecord = z.infer<typeof controls>;
 const scope={siteDomain:"flatkey.ai",kind:"SEO_COLD_SITE_CONTROLS_V1"};
 
-export function projectDashboardControls(value:unknown,reviews:SiteDashboard[]){
-  const record=controls.parse(value);
-  return record.sites.filter(s=>reviews.some(r=>r.site===s.site && r.digest===s.assessmentDigest))
-    .map(s=>({site:s.site,cutoff:s.cutoff,periods:s.periods.map(({sourceSha256:_,...p})=>({
-      ...p,total:p.quality==="unknown"?null:p.total,
-      difference:p.quality==="unknown"?null:p.total-p.rowSum,
-    }))}));
+const recordId = (day: string) => scope.kind + ":" + day;
+export const controlsRead = z.strictObject({ day: date });
+export const controlsRecord = z.strictObject({
+  record: controls, expectedRevision: z.literal(0),
+  expectedDigest: pin.optional(), commit: z.literal(true).optional(),
+}).refine(input => !!input.commit === !!input.expectedDigest);
+
+export async function readSiteControls(input: unknown) {
+  const { day } = controlsRead.parse(input);
+  const id = recordId(day);
+  const row = await prisma.seoReportVersion.findFirst({
+    where: { ...scope, id }, select: { id: true, payload: true },
+  });
+  if (!row) return { record: null };
+  const record = controls.parse(row.payload);
+  if (row.id !== id || record.day !== day) throw Error("source_conflict");
+  return { record };
+}
+
+export async function saveSiteControls(input: unknown, now = new Date()) {
+  const { record, expectedDigest, commit } = controlsRecord.parse(input);
+  const { day, digest, sites } = record;
+  if (day > seoToday(now)) throw Error("invalid_date");
+  if (commit && expectedDigest !== digest) throw Error("source_conflict");
+  const existing = (await readSiteControls({ day })).record;
+  if (existing) {
+    if (existing.digest !== digest) throw Error("revision_conflict");
+    return { record: existing, status: "verified", write: false };
+  }
+
+  // Both sets of controls refer to the original assessments. The later cutoff is validation only.
+  const cutoffs = sites.map(group => group.cutoff).sort();
+  const cutoff = cutoffs[0];
+  await Promise.all(Object.keys(coldTargets).map(async site => {
+    const { record: review } = await readSiteReviewReceipt({ site, cutoff }, now);
+    if (!review || review.day !== day ||
+        sites.some(group => group.site === site && group.assessmentDigest !== review.digest))
+      throw Error("source_conflict");
+  }));
+  if (!commit) return { record, status: "preview", write: false };
+  const result = await prisma.seoReportVersion.createMany({
+    data: [{ ...scope, id: recordId(day), payload: record,
+      periodStart: new Date(shiftDay(cutoff, -55)), periodEnd: new Date(cutoffs[cutoffs.length - 1]) }],
+    skipDuplicates: true,
+  });
+  const verified = (await readSiteControls({ day })).record;
+  if (verified?.digest !== digest) throw Error("revision_conflict");
+  return { record: verified, status: "verified", write: result.count === 1 };
+}
+
+export function projectDashboardControls(value: unknown, reviews: SiteDashboard[]) {
+  const record = controls.parse(value);
+  return record.sites.flatMap(group => {
+    const review = reviews.find(item => item.site === group.site && item.digest === group.assessmentDigest);
+    if (!review) return [];
+    const periods = group.periods.map(({ sourceSha256: _, ...p }) => {
+      const total = p.quality === "unknown" ? null : p.total;
+      const observation = group.cutoff === review.cutoff && p.status === "control-matched"
+        ? review.periods.find(w => w.days === p.days && w.period === p.period &&
+          w.start === p.start && w.end === p.end && w.state === "observed" && w.total === total &&
+          (w.unassigned === null || p.unassigned === null || w.unassigned === p.unassigned))
+        : undefined;
+      return { ...p, total, difference: total === null ? null : total - p.rowSum,
+        sessions: observation?.sessions ?? null, share: observation?.share ?? null };
+    });
+    return [{ site: group.site, cutoff: group.cutoff, periods }];
+  });
 }
 
 // An existing control record supplements the original placement ledger. Never overwrite it with a new cutoff.
@@ -68,7 +129,7 @@ export async function dashboardControls(reviews:SiteDashboard[]){
   });
   if(!row)return [];
   const record=controls.parse(row.payload);
-  if(row.id!==scope.kind+":"+record.day)throw Error("source_conflict");
+  if(row.id!==recordId(record.day))throw Error("source_conflict");
   return projectDashboardControls(record,reviews);
 }
 export type DashboardControls = Awaited<ReturnType<typeof dashboardControls>>;

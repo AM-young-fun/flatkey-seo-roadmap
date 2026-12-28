@@ -279,15 +279,7 @@ test("site review confirmation is immutable and scoped to its exact site and cut
   await assert.rejects(saveSiteReview({...input,report:{...input.report,sourceSha256:hash("c")}}, now), /revision_conflict/);
 });
 
-test("the control overlay keeps two cutoffs, unknown native totals and the original placement ledger separate", t => {
-  const Module = require("node:module");
-  const load = Module._load;
-  t.mock.method(Module,"_load",function(id,...rest){
-    if(id==="server-only")return {};
-    if(id==="../prisma")return {prisma:{}};
-    return load.call(this,id,...rest);
-  });
-  const { projectDashboardControls } = require("../src/lib/services/cold-site-controls.ts");
+function controlFixture() {
   const { workflowHash } = require("../src/lib/seo-workflow-state.ts");
   const { shiftDay } = require("../src/lib/seo-date-range.ts");
   const sites = ["flatkey.ai","rackrate.org","modelfit.cc","rougecue.org"];
@@ -307,6 +299,19 @@ test("the control overlay keeps two cutoffs, unknown native totals and the origi
     dashboardDigest:hash("d"),sites:entries,sessionShares:null,status:"partial",
     remoteWrite:false,releaseAllowed:false,paymentAllowed:false,submissionAllowed:false};
   const record = {...body,digest:workflowHash(body)};
+  return { record, body, workflowHash };
+}
+
+test("the control overlay keeps two cutoffs, unknown native totals and the original placement ledger separate", t => {
+  const Module = require("node:module");
+  const load = Module._load;
+  t.mock.method(Module,"_load",function(id,...rest){
+    if(id==="server-only")return {};
+    if(id==="../prisma")return {prisma:{}};
+    return load.call(this,id,...rest);
+  });
+  const { projectDashboardControls } = require("../src/lib/services/cold-site-controls.ts");
+  const { record, body, workflowHash } = controlFixture();
   const controls = projectDashboardControls(record,[{site:"rackrate.org",digest:hash("a")}]);
   assert.equal(controls.length,2);
   assert.ok(controls.every(c=>c.site==="rackrate.org" && c.periods.length===6));
@@ -320,4 +325,73 @@ test("the control overlay keeps two cutoffs, unknown native totals and the origi
   const wrong = structuredClone(body);
   wrong.sites[0].periods[0].share = 0;
   assert.throws(()=>projectDashboardControls({...wrong,digest:workflowHash(wrong)},[]));
+});
+
+test("only an observed exact review matches site controls and only at its original cutoff", () => {
+  const { projectDashboardControls } = require("../src/lib/services/cold-site-controls.ts");
+  const { record } = controlFixture();
+  const snapshot = record.sites[0];
+  const observation = { ...snapshot.periods[0], state: "observed", sessions: 1, share: 1 / 47 };
+  const view = { site: snapshot.site, cutoff: snapshot.cutoff, digest: snapshot.assessmentDigest };
+  const project = row => projectDashboardControls(record, [{ ...view, periods: [row] }]);
+  const both = project(observation);
+  assert.equal(both[0].periods[0].share, 1 / 47);
+  assert.equal(both[0].periods[0].sessions, 1);
+  assert.equal(both[1].periods[0].share, null);
+  for (const change of [{total:48}, {state:"partial"}, {start:"2026-12-12"}, {period:"previous"}]) {
+    assert.equal(project({...observation,...change})[0].periods[0].share, null);
+  }
+  assert.equal(record.sites[0].periods[0].share, null);
+});
+
+test("controls require all four original assessment identities and immutable confirmation", async t => {
+  const Module = require("node:module");
+  const load = Module._load;
+  const records = new Map();
+  const db = {seoReportVersion: {
+    findFirst: async ({where}) => records.get(where.id) ?? null,
+    createMany: async ({data:[row]}) => {
+      if (records.has(row.id)) return {count:0};
+      records.set(row.id, structuredClone(row));
+      return {count:1};
+    },
+  }};
+  const { body, workflowHash } = controlFixture();
+  const now = new Date("2026-12-29T00:00:00Z");
+  for (const group of body.sites) {
+    const source = {...report(group.site, []),cutoff:"2026-12-24"};
+    const id = ["SEO_COLD_SITE_REVIEW_V1",group.site,source.cutoff].join(":");
+    group.assessmentDigest = workflowHash(source);
+    records.set(id,{id,payload:{report:source,digest:group.assessmentDigest}});
+  }
+  t.mock.method(Module, "_load", function(id,...args) {
+    if (id === "server-only") return {};
+    if (id === "../prisma") return {prisma:db};
+    return load.call(this,id,...args);
+  });
+  for (const id of ["cold-site-controls","cold-site-receipts"]) {
+    const file = require.resolve("../src/lib/services/"+id+".ts");
+    const saved = require.cache[file];
+    delete require.cache[file];
+    t.after(() => { if (saved) require.cache[file] = saved; else delete require.cache[file]; });
+  }
+  const { saveSiteControls, readSiteControls } = require("../src/lib/services/cold-site-controls.ts");
+  const input = { record:{...body,digest:workflowHash(body)}, expectedRevision:0 };
+  const key = { day:body.day };
+  assert.equal((await readSiteControls(key)).record,null);
+  const wrong = structuredClone(body);
+  wrong.sites[1].assessmentDigest = hash("f");
+  await assert.rejects(saveSiteControls({...input,record:{...wrong,digest:workflowHash(wrong)}},now),/source_conflict/);
+  const preview = await saveSiteControls(input,now);
+  assert.equal(preview.status,"preview");
+  assert.equal(records.size,4);
+  const confirm = {...input,commit:true,expectedDigest:preview.record.digest};
+  await assert.rejects(saveSiteControls({...confirm,expectedDigest:hash("b")},now),/source_conflict/);
+  const results = await Promise.all([saveSiteControls(confirm,now),saveSiteControls(confirm,now)]);
+  assert.equal(results.filter(r=>r.write).length,1);
+  assert.equal(records.size,5);
+  assert.deepEqual((await readSiteControls(key)).record,input.record);
+  assert.equal((await readSiteControls({day:"2026-12-26"})).record,null);
+  const other = {...body,sourceSha256:hash("e")};
+  await assert.rejects(saveSiteControls({...input,record:{...other,digest:workflowHash(other)}},now),/revision_conflict/);
 });

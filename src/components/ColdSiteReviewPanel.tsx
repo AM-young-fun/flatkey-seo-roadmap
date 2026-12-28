@@ -58,6 +58,9 @@ export function ColdSiteReviewPanel({ review, controls }: { review: SiteDashboar
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
   const { summary, rows } = review;
+  const current = controls?.find(group => group.site === review.site && group.cutoff === review.cutoff)
+    ?.periods.find(p => p.days === 7 && p.period === "current");
+  const showRowSessions = !current || current.sessions !== null;
   const targets = [...new Set(rows.flatMap(row => row.target ? [row.target] : []))];
   const filtered = rows.filter(row => (!target || row.target === target) && (!lane || row.lane === lane) &&
     (!status || row.status === status || (status === "submitted" && row.submissionStatus === "OK")));
@@ -116,7 +119,7 @@ export function ColdSiteReviewPanel({ review, controls }: { review: SiteDashboar
         <td><span className={s.mobile}>渠道类型与报价</span>{row.lane ? lanes[row.lane] : "待核"} · <PublisherLink href={row.quoteSource}>
           {row.price === "free" ? "免费" : row.price ?? "待核"}</PublisherLink>{row.historicalQuote && <small>历史报价</small>}</td>
         <td><span className={s.mobile}>价格判断</span>{decisions[row.priceDecision]}</td>
-        <td><span className={s.mobile}>本期 7 天</span>{count(row.sessions)}<small>占全站会话 {share(row.share)}</small></td>
+        <td><span className={s.mobile}>本期 7 天</span>{count(showRowSessions ? row.sessions : null)}<small>占全站会话 {share(showRowSessions ? row.share : null)}</small></td>
         <td><span className={s.mobile}>复核日期</span>{row.nextCheck ?? "待核"}</td>
       </tr>)}</tbody>
     </table>
