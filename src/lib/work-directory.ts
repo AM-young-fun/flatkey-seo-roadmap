@@ -205,7 +205,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
       rows.push({id:o.taskId||o.id,name:o.title,country:o.country,keyword,keywords:keyword?[keyword]:[],
         topic:o.model||labels.topic,business:labels.category,intent:articleType,articleType,model:o.model,action,
         status,done:false,date:o.date,original:o.originalDate||o.date,carried:!!o.carriedFrom,href:"",url:o.pageUrl,
-        marker,archived:marker.expired,editorial:true,plannedTarget:!slot.gpuDeferred&&o.lane!=="refresh",executionWeek:slot.gpuDeferred?undefined:w.start,locale:slot.language,queryLanguage:o.queryLanguage});
+        marker,archived:marker.expired,editorial:true,plannedTarget:!slot.gpuDeferred&&o.state!=="research"&&o.lane!=="refresh",executionWeek:slot.gpuDeferred||o.state==="research"?undefined:w.start,locale:slot.language,queryLanguage:o.queryLanguage});
       dates.push(o.date);
     }
   }

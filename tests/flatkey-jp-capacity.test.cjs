@@ -3,7 +3,7 @@ const {test}=require("node:test");
 const assert=require("node:assert/strict");
 const {JP_FROM,editorialSlots,weekTemplate,buildWeeks,qualification,allowedToday}=require("../scripts/lib/flatkey-weekly.cjs");
 const {rapidSlot,validateStory,burstSlots}=require("../scripts/lib/flatkey-signals.cjs");
-const {classify,weeklyMix}=require("../scripts/lib/flatkey-editorial-mix.cjs");
+const {classify}=require("../scripts/lib/flatkey-editorial-mix.cjs");
 const markets={US:"en-US",ES:"es-ES",BR:"pt-BR",JP:"ja-JP"};
 const start="2027-01-01",date="2027-01-04",now=new Date(date+"T10:16:00+08:00");
 const plan={id:"january",status:"scheduled",version:1,weekStart:date,targets:{cadence:"growth",executionRange:{start,end:"2027-01-07"}},taskIds:[]};
@@ -89,11 +89,9 @@ test("rapid evidence can occupy only a real rotated extra vacancy, never a new o
   }
   assert.deepEqual(burstSlots([{...jp,lane:"rapid",index:7}],[date]),[]);
 });
-test("all four markets share one weekly hardware limit, including Japanese queries",()=>{
+test("hardware queries are classified in all four markets",()=>{
   for(const keyword of ["グラフィックボードの選び方","専用H100の性能","クラウドGPU料金"])assert.equal(classify({keyword}),"GPU");
   assert.equal(classify({keyword:"H1000"}),"Other");
   const set=Object.keys(markets).map(country=>({id:country,country,date,index:0,lane:"regular",keyword:"GPU料金"}));
-  const mix=weeklyMix(set);
-  assert.deepEqual([...mix.selected],["US","ES","BR"]);
-  assert.deepEqual([...mix.deferred],["JP"]);
+  assert.deepEqual(set.map(classify),["GPU","GPU","GPU","GPU"]);
 });

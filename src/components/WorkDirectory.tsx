@@ -168,9 +168,9 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
   if(summary.newTarget!==undefined)return <details className={d.schedule}>
     <summary>
       <b>{start===current?"当前周":"所选周"}排期</b>
-      <span>新稿 <strong>{summary.fixedNew??summary.new}</strong> / {summary.newTarget}</span>
+      <span>新稿 <strong>{summary.readyNew??0}</strong> / {summary.newTarget}</span>
       <span>{l.rapid_hotspot} <strong>{summary.rapidEvents??0}</strong> / 3 · {l.burst} +{summary.burst??0}</span>
-      <span>重写 <strong>{summary.refresh}</strong> / {summary.refreshTarget}</span>
+      <span>重写 <strong>{summary.readyRefresh??0}</strong> / {summary.refreshTarget}</span>
       <span>{copy.research} <strong>{summary.research}</strong></span>
       <span>新工具 <strong>{summary.tool}</strong> / {toolCap}{toolResearch>0&&<> · {l.research} {toolResearch}</>}</span>
       <span className={d.draft}>{copy.release}</span>
@@ -179,8 +179,7 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
     <div>
       <p>{start} 至 {end} · 项目周。{fourMarkets?copy.daily:copy.legacyDaily} {copy.releaseScope}</p><p>{l.sameDayNote}</p>
       <p>全站每周最多新增 2 个独立工具。每个项目工作日各轮合计最多制作 1 个工具的 1 种语言页面，其他语种分批完成。多语种研究和监测照常进行。</p>
-      {summary.topics&&<p>Token {summary.topics.Token} · API {summary.topics.API} · GPU {summary.topics.GPU} / 3 · 其他 {summary.topics.Other}
-        {!!summary.gpuDeferred&&<> · GPU 暂缓 {summary.gpuDeferred}。Flatkey 每周最多 3 篇 GPU 文章，含改写，主要 GPU 内容由 ModelFit 承担。</>}</p>}
+      {summary.topics&&<p>Token {summary.topics.Token} · API {summary.topics.API} · GPU {summary.topics.GPU} · 其他 {summary.topics.Other}</p>}
       <table className={d.calendar} aria-label={fourMarkets?"四语每日制稿排期":"三语每日制稿排期"}>
         <thead><tr><th>工作日</th>{targets.map(([code,name])=><th key={code}>{name}</th>)}</tr></thead>
         <tbody>{dates.map(date=><tr key={date}><th scope="row">{dayLabel(date)}</th>
@@ -190,12 +189,12 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
               if(id&&plan.cancelledIds?.includes(id))return <span key={i.index}>用户已取消</span>;
               const kind=i.gpuDeferred?"GPU · 暂缓":i.order?l[channel(i.order)]:i.lane==="regular"?"常规":i.lane==="extra"?"热点 "+i.index:"重写 "+((i.index||0)-2);
               return id?<Link key={i.index} data-lane={i.order?channel(i.order):i.lane} prefetch={false} href={recordHref(id)}
-                title={i.order?.title} aria-label={[dayLabel(date),language,kind,i.order?.title].filter(Boolean).join(" ")}>
-                {kind} <ArrowUpRight size={11}/></Link>:<span key={i.index}>{kind} 待补</span>;
+                title={i.order?.title} aria-label={[dayLabel(date),language,kind,i.order?.state==="research"&&!i.taskId?copy.research:null,i.order?.title].filter(Boolean).join(" ")}>
+                {kind}{i.order?.state==="research"&&!i.taskId&&<> · {copy.research}</>} <ArrowUpRight size={11}/></Link>:<span key={i.index}>{kind} 待补</span>;
             })}
           </td>)}</tr>)}</tbody>
       </table>
-      <p>{copy.regular} {summary.regular} · {copy.extra} {summary.extra} · {copy.rewrite} {summary.refresh} · {copy.cancelled} {summary.superseded}</p>
+      <p>{copy.cancelled} {summary.superseded}</p>
       {plan.tools.map(tool=><p key={tool.id}><strong>新工具</strong>{tool.research&&<> · {l.research}</>} · {dayLabel(tool.date)} · <Link prefetch={false}
         href={recordHref(tool.id)}><bdi>{tool.keyword}</bdi> <ArrowUpRight size={12}/></Link></p>)}
     </div>

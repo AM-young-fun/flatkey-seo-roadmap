@@ -3,7 +3,7 @@ const { isSeoWorkday }=require("./seo-workday.cjs");
 const { FROM:toolFrom, toolUnit, toolNeedsResearch }=require("./flatkey-tool-day.cjs");
 const {burstSlots,current,JP_FROM,locale:locales,fixedSlots}=require("./flatkey-signals.cjs");
 const {hasBlogYear}=require("./flatkey-blog-url.cjs");
-const {weeklyMix, classify}=require("./flatkey-editorial-mix.cjs");
+const {classify}=require("./flatkey-editorial-mix.cjs");
 const START="2026-12-18";
 const POLICY="locale-workdays-v1";
 const EDITORIAL="flatkey-editorial-v2",CUTOVER="2026-12-21";
@@ -186,32 +186,24 @@ function editorialProjection(week,agenda,entries,existing,now) {
     if(!t)return o?[o]:[];
     return [{...t,...o,date:s.date,index:s.index,title:[o?.title,t.title].filter(Boolean).join(" ")}];
   });
-  const mix=weeklyMix(occupied);
   const topics={Token:0,API:0,GPU:0,Other:0};
-  for(const row of occupied)if(!mix.deferred.has(row.id))topics[classify(row)]++;
-  for(const s of slots){
-    if(!mix.deferred.has(s.order?.id||s.taskId))continue;
-    s.gpuDeferred=true;
-    const item=s.taskId && items.find(i=>i.taskId===s.taskId);
-    if(item&&!item.started&&item.reason!=="complete"){item.date=null;item.reason="gpu_limit";}
-  }
-  const active=slots.filter(s=>!s.gpuDeferred);
+  for(const row of occupied)topics[classify(row)]++;
   const rapid=slots.flatMap(s=>s.order?.story?.kind==="rapid_hotspot"?[s.order]:[]);
-  const count=kind=>active.filter(s=>s.kind===kind&&(s.order||s.taskId)).length;
-  const ready=kind=>active.filter(s=>s.kind===kind&&(!s.order?.story||current(s.order,now))&&(s.taskId||["drafting","review","held"].includes(s.order?.state))).length;
+  const count=kind=>slots.filter(s=>s.kind===kind&&(s.order||s.taskId)).length;
+  const ready=kind=>slots.filter(s=>s.kind===kind&&(!s.order?.story||current(s.order,now))&&(s.taskId||["drafting","review","held"].includes(s.order?.state))).length;
   week.items=items;
   week.policy=EDITORIAL;
   week.agendaVersion=agenda?.version||0;
   week.slots=slots;
   week.dates=week.dates.filter(d=>d>=CUTOVER);
   week.summary={...week.summary,new:count("new"),refresh:count("refresh"),tool:items.filter(i=>i.kind==="tool"&&ids.has(i.taskId)).length,
-    perKind:0,topics,gpuDeferred:mix.deferred.size,newTarget:slots.filter(s=>s.kind==="new"&&s.lane!=="rapid").length,refreshTarget:slots.filter(s=>s.kind==="refresh").length,
+    perKind:0,topics,gpuDeferred:0,newTarget:slots.filter(s=>s.kind==="new"&&s.lane!=="rapid").length,refreshTarget:slots.filter(s=>s.kind==="refresh").length,
     rapidEvents:new Set(rapid.map(o=>o.story.eventId)).size,rapid:rapid.length,
-    burst:rapid.filter(o=>o.lane==="rapid").length,fixedNew:count("new")-rapid.filter(o=>o.lane==="rapid"&&!mix.deferred.has(o.id)).length,
-    regular:active.filter(s=>s.lane==="regular"&&(s.taskId||s.order)).length,
-    extra:active.filter(s=>s.lane==="extra"&&(s.taskId||s.order)).length,
+    burst:rapid.filter(o=>o.lane==="rapid").length,fixedNew:count("new")-rapid.filter(o=>o.lane==="rapid").length,
+    regular:slots.filter(s=>s.lane==="regular"&&(s.taskId||s.order)).length,
+    extra:slots.filter(s=>s.lane==="extra"&&(s.taskId||s.order)).length,
     readyNew:ready("new"),readyRefresh:ready("refresh"),
-    research:active.filter(s=>s.order?.state==="research"&&!s.taskId&&(!s.order.story||current(s.order,now))).length,
+    research:slots.filter(s=>s.order?.state==="research"&&!s.taskId&&(!s.order.story||current(s.order,now))).length,
     superseded:items.filter(i=>i.reason==="superseded").length,reserve:0};
 }
 function buildWeeks({plans=[],tasks=[],publications=[],now=new Date(),agendas}={}) {

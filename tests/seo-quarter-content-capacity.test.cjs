@@ -71,7 +71,7 @@ test("49 weekdays excluding holidays and makeup weekends yield 122 API and 123 G
   }
 });
 
-test("January growth plans require four local originals, six refreshes and an optional shared GPU ceiling", () => {
+test("January growth plans require four local originals, six refreshes with no separate GPU ceiling", () => {
   const { assertGrowthPlan } = require("../src/lib/seo-growth-plan.ts");
   const { plan, days } = sample("2027-01-01");
   const languages = { US: "en", ES: "es-ES", BR: "pt-BR", JP: "ja" };
@@ -111,8 +111,11 @@ test("January growth plans require four local originals, six refreshes and an op
   targets.gpuBlogs = 3;
   assert.doesNotThrow(() => check());
   extras[0].record.keyword = "クラウドGPU料金";
-  assert.throws(() => check([...originals, extras[0]]), { code: "flatkey_gpu_limit" });
+  assert.doesNotThrow(() => check([...originals, extras[0]]));
   targets.apiBlogs--;
+  targets.gpuBlogs++;
+  originals[3].record.business = "GPU";
+  assert.doesNotThrow(() => check());
   targets.gpuBlogs++;
   assert.throws(() => check(), { code: "growth_plan_capacity" });
 });

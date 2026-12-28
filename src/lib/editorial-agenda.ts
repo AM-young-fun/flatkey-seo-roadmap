@@ -1,7 +1,6 @@
 import {FROM as toolFrom} from "../../scripts/lib/flatkey-tool-day.cjs";
 import { z } from "zod";
 import { CUTOVER, editorialSlots, type Agenda, type Order, buildWeeks, category, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
-import { permitsUpdate } from "../../scripts/lib/flatkey-editorial-mix.cjs";
 import { rapidSlot, current, validateStory, sourceUrl } from "../../scripts/lib/flatkey-signals.cjs";
 import { isSeoWorkday } from "./seo-workday";
 import { seoToday, shiftDay, workWeekDateRange } from "./seo-date-range";
@@ -185,24 +184,6 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
     }
     o.updatedAt=now.toISOString();
   }
-  // Check the whole week, including assigned originals and the verified
-  // query/URL just supplied by a claim. Do not include tools or other sites.
-  if(op.action==="replace"||op.action==="rapid"||op.action==="bind"||op.action==="claim"){
-    const withTask=(o:Order)=>{
-      const task=o.taskId&&tasks.get(o.taskId);
-      return task?{...o,title:o.title+" "+task.title,business:task.business,status:task.status,draftStartedAt:task.draftStartedAt}:o;
-    };
-    // A task begun before the agenda cutover may still occupy an original
-    // slot without an order. Count that work once on both sides of the change.
-    const baseline=buildWeeks({...graph,agendas:old?[old]:[],now}).find(w=>w.start===op.start);
-    const legacy=(baseline?.slots||[]).flatMap(s=>{
-      if(s.order||!s.taskId)return [];
-      const task=tasks.get(s.taskId);
-      return task?[{...task,date:s.date,index:s.index}]:[];
-    });
-    if(!permitsUpdate([...legacy,...previous.map(withTask)],[...legacy,...result.orders.map(withTask)],op.action,
-      op.action==="claim"||op.action==="bind"?op.id:undefined))reject();
-  }
   const unique=new Set<string>(), seen=new Set<string>();
   const active=[...existing.filter(a=>a.start!==op.start&&a.start>=shiftDay(week.start,-28)),result];
   const history=new Set(active.flatMap(a=>a.orders.flatMap(o=>o.carriedFrom?[o.carriedFrom+":"+o.id]:[])));
@@ -220,12 +201,12 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
   if(!projected||projected.planIds.length!==1)reject();
   for(const o of result.orders){
     if(o.taskId){
-      // An expired or deferred binding can survive an unrelated update unchanged. It no
+      // An expired binding can survive an unrelated update unchanged. It no
       // longer has an execution date, and can never be newly assigned here.
       const retained=previous.some(p=>p.id===o.id&&workflowHash(p)===workflowHash(o))&&
         projected.slots.some(s=>s.taskId===o.taskId&&s.order?.id===o.id&&s.date===o.date);
       if(!projected.items.some(i=>i.taskId===o.taskId&&(i.date===o.date||i.reason==="complete"||
-          (i.reason==="expired"||i.reason==="gpu_limit")&&retained)))reject();
+          i.reason==="expired"&&retained)))reject();
     }else if(!projected.slots.some(s=>s.order?.id===o.id))reject();
   }
   return result;
