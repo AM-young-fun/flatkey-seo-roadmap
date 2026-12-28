@@ -18,6 +18,7 @@ export const librarySites = {
  */
 export const coldSiteInfo = {
   "flatkey.ai": {
+    label: "Flatkey",
     targetPages: [{ path: "/", label: "首页", intent: "产品定位与核心入口" },
       { path: "/models", label: "模型目录", intent: "模型发现与详情入口" },
       { path: "/tools", label: "工具目录", intent: "工具发现与使用入口" },
@@ -26,22 +27,27 @@ export const coldSiteInfo = {
     policy: "flatkey-complete", allowFree: true, allowPaid: true, registrationScope: "flatkey-only",
   },
   "rackrate.org": {
+    label: "RackRate",
     targetPages: [{ path: "/", label: "首页", intent: "GPU 价格比较与选型入口" }],
     policy: "free-first-value-review", allowFree: true, allowPaid: true, registrationScope: "none",
   },
   "modelfit.cc": {
+    label: "ModelFit",
     targetPages: [{ path: "/", label: "首页", intent: "模型显存适配与部署规划" }],
     policy: "free-first-value-review", allowFree: true, allowPaid: true, registrationScope: "none",
   },
   "rougecue.org": {
+    label: "RougeCue",
     targetPages: [{ path: "/", label: "首页", intent: "Prompt 库定位与使用入口" }],
     policy: "free-first-value-review", allowFree: true, allowPaid: true, registrationScope: "none",
   },
   "jev-llm.com": {
+    label: "JEV",
     targetPages: [{ path: "/", label: "首页", intent: "历史监测" }],
     policy: "free-first-value-review", allowFree: true, allowPaid: false, registrationScope: "none",
   },
   "mochichatbot.com": {
+    label: "Mochain",
     targetPages: [{ path: "/", label: "首页", intent: "历史监测" }],
     policy: "free-first-value-review", allowFree: true, allowPaid: false, registrationScope: "none",
   },

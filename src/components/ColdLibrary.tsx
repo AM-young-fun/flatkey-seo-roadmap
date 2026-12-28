@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { ArrowUpRight, CircleAlert, Search } from "lucide-react";
 import type { ColdLibraryReport } from "@/lib/cold-library";
-import { coldSiteInfo, librarySite, librarySites } from "@/lib/keyword-library-sites";
+import { coldSiteInfo } from "@/lib/keyword-library-sites";
 import { observationStamp } from "@/lib/reporting-clock";
 import { seoTablePage } from "@/lib/seo-table-page";
 import Link from "./AppLink";
@@ -181,16 +181,15 @@ function SiteView({ report, site, requestedSite, planWeek, valuation }: { report
         const entry = report.sites.find(candidate => candidate.site === domain);
         const params = new URLSearchParams({ site: domain });
         if (planWeek && /^(?:past|\d{4}-\d{2}-\d{2})$/.test(planWeek)) params.set("planWeek", planWeek);
-        const key = librarySite(domain);
         return <Link key={domain} href={"/cold-library?" + params} prefetch={false} scroll={false}
           aria-current={domain === site?.site ? "page" : undefined}>
-          {key ? librarySites[key] : domain}<span>{count(entry?.counts.directories ?? null)}</span>
+          {coldSiteInfo[domain as keyof typeof coldSiteInfo].label}<span>{count(entry?.counts.directories ?? null)}</span>
         </Link>;
       })}
     </nav>
     {!config ? <div className={s.empty} role="alert">目录库没有这个站点，请从上方选择。</div> : <>
       <div className={s.policy}>
-        <h2>{librarySites[requestedSite as keyof typeof librarySites] ?? requestedSite} <small>{requestedSite}</small></h2>
+        <h2>{config.label} <small>{requestedSite}</small></h2>
         <p>{config.policy === "flatkey-complete" ? "Flatkey 保持完整冷启动计划。" : "优先免费目录。低价目录须先评估价值。"}
           不交换链接或徽章。</p>
       </div>

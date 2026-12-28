@@ -173,6 +173,7 @@ test("cold-start tabs and target pages come from the shared site registry", asyn
   const { coldSiteInfo } = require("../src/lib/keyword-library-sites.ts");
   assert.deepEqual(Object.keys(coldSiteInfo), ["flatkey.ai", "rackrate.org", "modelfit.cc", "rougecue.org", "jev-llm.com", "mochichatbot.com"]);
   for (const [domain, config] of Object.entries(coldSiteInfo)) {
+    assert.ok(config.label, domain);
     assert.ok(config.targetPages.length > 0, domain);
     assert.equal(config.targetPages[0].path, "/", domain);
     assert.equal(new Set(config.targetPages.map(page => page.path)).size, config.targetPages.length, domain);
