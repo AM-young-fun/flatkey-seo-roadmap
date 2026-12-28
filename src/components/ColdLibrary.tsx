@@ -15,11 +15,14 @@ import { SeoAnchor } from "./SeoAnchor";
 import { AttributionState } from "./AttributionState";
 import { ColdValuationPanel } from "./ColdValuation";
 import type { ColdValuationCard } from "@/lib/cold-valuation";
+import type { SiteDashboard } from "@/lib/services/cold-site-dashboard";
+import { ColdSiteReviewPanel } from "./ColdSiteReviewPanel";
 import { SeoTablePagination } from "./SeoTablePagination";
 import { useSeoRead } from "./useSeoAnalytics";
 import s from "./ColdLibrary.module.css";
 
-type Response = { record: { revision: number; digest: string; report: ColdLibraryReport } | null; valuation?: ColdValuationCard | null };
+type Response = { record: { revision: number; digest: string; report: ColdLibraryReport } | null;
+  valuation?: ColdValuationCard | null; reviews?: SiteDashboard[] };
 type Site = ColdLibraryReport["sites"][number];
 type Row = Site["rows"][number];
 const count = (value: number | null) => value == null ? "待核" : value.toLocaleString("zh-CN");
@@ -156,14 +159,19 @@ function Directory({ site }: { site: Site }) {
   </section>;
 }
 
-function TargetPages({ config, site }: { config: NonNullable<typeof coldSiteInfo[keyof typeof coldSiteInfo]>; site?: Site }) {
-  const evidenceCount = site?.rows.filter(row => !!row.listingUrl && row.stage === "live").length ?? null;
+function TargetPages({ config, site, review }: { config: NonNullable<typeof coldSiteInfo[keyof typeof coldSiteInfo]>;
+  site?: Site; review?: SiteDashboard }) {
+  const evidenceCount = site?.rows.filter(row => !!listingHref(row)).length ?? null;
+  const bindings = review?.rows.filter(row => row.bound);
   return <section className={s.targets} aria-labelledby="target-pages-heading">
     <div className={s.targetHeading}><h2 id="target-pages-heading">目标页冷启动进度</h2>
-      <span>{config.targetPages.length} 个目标页 · {evidenceCount === null ? "已上线证据待核" : `目录上线证据 ${evidenceCount} 条，目标页绑定待核`}</span></div>
+      <span>{config.targetPages.length} 个目标页 · {bindings ? `已核实绑定 ${bindings.length} 条` :
+        evidenceCount === null ? "已上线证据待核" : `目录上线证据 ${evidenceCount} 条，目标页绑定待核`}</span></div>
     <div className={s.targetGrid}>
       {config.targetPages.map(target => {
-        const state = evidenceCount === null ? "待核" : evidenceCount ? "有目录证据，目标页待绑定" : "暂无上线证据";
+        const matches = bindings?.filter(row => row.target === "https://" + review?.site + target.path);
+        const state = matches?.length ? `已核实绑定 ${matches.length} 条` :
+          review || evidenceCount === null ? "待核" : evidenceCount ? "有目录证据，目标页待绑定" : "暂无上线证据";
         return <article key={target.path} className={s.targetCard}>
           <strong>{target.label}</strong><code>{target.path}</code>
           <small>{target.intent}</small>
@@ -174,18 +182,21 @@ function TargetPages({ config, site }: { config: NonNullable<typeof coldSiteInfo
   </section>;
 }
 
-function SiteView({ report, site, requestedSite, planWeek, valuation }: { report: ColdLibraryReport; site?: Site; requestedSite: string; planWeek?: string; valuation?: ColdValuationCard | null }) {
+function SiteView({ report, site, requestedSite, planWeek, valuation, reviews }: { report?: ColdLibraryReport;
+  site?: Site; requestedSite: string; planWeek?: string; valuation?: ColdValuationCard | null; reviews?: SiteDashboard[] }) {
+  const review = reviews?.find(item => item.site === requestedSite);
   const config = Object.hasOwn(coldSiteInfo, requestedSite)
     ? coldSiteInfo[requestedSite as keyof typeof coldSiteInfo] : null;
   return <>
     <nav className={s.sites} aria-label="选择站点">
       {Object.keys(coldSiteInfo).map(domain => {
-        const entry = report.sites.find(candidate => candidate.site === domain);
+        const entry = report?.sites.find(candidate => candidate.site === domain);
+        const current = reviews?.find(item => item.site === domain);
         const params = new URLSearchParams({ site: domain });
         if (planWeek && /^(?:past|\d{4}-\d{2}-\d{2})$/.test(planWeek)) params.set("planWeek", planWeek);
         return <Link key={domain} href={"/cold-library?" + params} prefetch={false} scroll={false}
-          aria-current={domain === site?.site ? "page" : undefined}>
-          {coldSiteInfo[domain as keyof typeof coldSiteInfo].label}<span>{count(entry?.counts.directories ?? null)}</span>
+          aria-current={domain === requestedSite ? "page" : undefined}>
+          {coldSiteInfo[domain as keyof typeof coldSiteInfo].label}<span>{count(current ? current.summary.discovered : entry?.counts.directories ?? null)}</span>
         </Link>;
       })}
     </nav>
@@ -195,8 +206,9 @@ function SiteView({ report, site, requestedSite, planWeek, valuation }: { report
         <p>{config.policy === "flatkey-complete" ? "Flatkey 保持完整冷启动计划。" : "优先免费目录。低价目录须先评估价值。"}
           不交换链接或徽章。</p>
       </div>
-      <TargetPages config={config} site={site} />
-      {!site || site.counts.directories === null ? <div className={s.empty} role="status">本站暂无目录清单，提交和上线情况待核实。</div>
+      <TargetPages config={config} site={site} review={review} />
+      {review && <ColdSiteReviewPanel key={review.site} review={review}/>}
+      {!site || site.counts.directories === null ? !review && <div className={s.empty} role="status">本站暂无目录清单，提交和上线情况待核实。</div>
         : <>
           <Metrics site={site} />
           <p className={s.note}>
@@ -204,8 +216,8 @@ function SiteView({ report, site, requestedSite, planWeek, valuation }: { report
             目录上线以历史页面为据，已有条目单独统计。报价仅供参考。
           </p>
         </>}
-      {requestedSite === "flatkey.ai" && <Vendor report={report} />}
-      {requestedSite === "flatkey.ai" && <ColdValuationPanel value={valuation}/>} 
+      {requestedSite === "flatkey.ai" && report && <Vendor report={report} />}
+      {requestedSite === "flatkey.ai" && <ColdValuationPanel value={valuation}/>}
       {site && site.counts.directories !== null && <Directory key={site.site} site={site} />}
     </>}
   </>;
@@ -224,14 +236,15 @@ export function ColdLibrary({ site = "flatkey.ai", planWeek }: { site?: string; 
         {observationStamp(record.report.asOf)}</time></span>}
     </header>
     {loading ? <PageLoading label="正在读取冷启动目录…" /> :
-      !error && record === null ? <>
+      !error && record === null && !data?.reviews?.length ? <>
         <div className={s.empty} role="status">尚无已核实的目录记录。</div>
         {site === "flatkey.ai" && <ColdValuationPanel value={data?.valuation}/>}
       </> :
-      error || !report || !valid ?
+      error || (record !== null && !valid) ?
         <div className={s.empty} role="alert">无法读取目录，请检查登录状态后重试。
           <FeedbackButton onClick={retry}>重试</FeedbackButton>
         </div> :
-        <SiteView report={report} site={report.sites.find(item => item.site === site)} requestedSite={site} planWeek={planWeek} valuation={data?.valuation} />}
+        <SiteView report={report} site={report?.sites.find(item => item.site === site)} requestedSite={site}
+          planWeek={planWeek} valuation={data?.valuation} reviews={data?.reviews} />}
   </main>;
 }

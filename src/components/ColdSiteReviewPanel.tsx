@@ -1,0 +1,95 @@
+import { useState } from "react";
+import type { SiteDashboard } from "@/lib/services/cold-site-dashboard";
+import { seoTablePage } from "@/lib/seo-table-page";
+import { AttributionState } from "./AttributionState";
+import { DirectorySelect } from "./DirectorySelect";
+import { SeoAnchor } from "./SeoAnchor";
+import { SeoTablePagination } from "./SeoTablePagination";
+import s from "./ColdLibrary.module.css";
+
+const count = (value: number | null) => value === null ? "待核" : value.toLocaleString("zh-CN");
+const share = (value: number | null) => value === null ? "待核" : (100 * value).toFixed(2) + "%";
+const decisions = { reasonable: "合理", high: "偏高", rejected: "已排除", free: "免费", unknown: "待核" };
+const statuses: Record<string, string> = {
+  candidate: "候选", submitted: "已提交", existing: "已有条目", live: "已上线", contacted: "已联系",
+  excluded: "已排除", paused: "暂停", OK: "已提交",
+};
+const lanes = { free: "免费", paid: "付费" };
+
+function PublisherLink({ href, children }: { href: string | null; children: string }) {
+  if (!href || new URL(href).search) return <>{children}</>;
+  return <SeoAnchor href={href} target="_blank" rel="noopener noreferrer nofollow" className={s.listing}>
+    {children}
+  </SeoAnchor>;
+}
+
+export function ColdSiteReviewPanel({ review }: { review: SiteDashboard }) {
+  const [target, setTarget] = useState("");
+  const [lane, setLane] = useState("");
+  const [status, setStatus] = useState("");
+  const [page, setPage] = useState(1);
+  const { summary, rows } = review;
+  const targets = [...new Set(rows.flatMap(row => row.target ? [row.target] : []))];
+  const filtered = rows.filter(row => (!target || row.target === target) && (!lane || row.lane === lane) &&
+    (!status || row.status === status || (status === "submitted" && row.submissionStatus === "OK")));
+  const pagination = seoTablePage(filtered, page);
+  return <section className={s.panel} aria-label={review.site + " 冷启动价值评估"}>
+    <div className={s.toolbar}>
+      <h2>冷启动价值评估 · <AttributionState state={review.state}/></h2>
+      <span>洛杉矶时间 · 截至 {review.cutoff}</span>
+    </div>
+    <dl className={s.metrics}>
+      <div><dt>目录总数</dt><dd>{count(summary.discovered)}</dd></div>
+      <div><dt>已提交</dt><dd>{count(summary.submitted)}</dd></div>
+      <div><dt>已上线</dt><dd>{count(summary.live)}</dd></div>
+      <div><dt>免费候选</dt><dd>{count(summary.free)}<small>已知 {summary.knownFree}</small></dd></div>
+      <div><dt>付费候选</dt><dd>{count(summary.paid)}<small>已知 {summary.knownPaid}</small></dd></div>
+      <div><dt>渠道待核</dt><dd>{summary.unknownLane}</dd></div>
+      <div><dt>价格待核</dt><dd>{count(summary.missingPrice)}</dd></div>
+    </dl>
+    {review.periods.map(p => <details className={s.reviewPeriod} key={p.period + p.days}
+      open={p.days === 7 && p.period === "current"}>
+      <summary>{p.period === "current" ? "本期" : "上期"} {p.days} 天 · {p.start} 至 {p.end} · <AttributionState state={p.state}/></summary>
+      <dl className={s.metrics}>
+        <div><dt>独立全站会话</dt><dd>{count(p.total)}</dd></div>
+        {p.sourceTotal != null && <div><dt>来源报表总数</dt><dd>{count(p.sourceTotal)}</dd></div>}
+        {p.rowSum != null && <div><dt>来源行合计</dt><dd>{count(p.rowSum)}</dd></div>}
+        <div><dt>Unassigned</dt><dd>{count(p.unassigned)}</dd></div>
+        <div><dt>发布位会话</dt><dd>{count(p.sessions)}</dd></div>
+        <div><dt>占全站会话</dt><dd>{share(p.share)}</dd></div>
+      </dl>
+      {p.sourceTotal != null && (p.sourceTotal !== p.rowSum || (p.total !== null && p.total !== p.sourceTotal)) &&
+        <p>总数校验冲突 · 同会话归因待核</p>}
+    </details>)}
+    <div className={s.toolbar}>
+      <h2>目录明细 <span role="status">匹配 {filtered.length} 条</span></h2>
+      <div className={s.controls}>
+        <DirectorySelect label="目标页" value={target} options={[{value: "", label: "全部目标页"},
+          ...targets.map(value => ({value, label: value}))]} onChange={value => { setTarget(value); setPage(1); }}/>
+        <DirectorySelect label="渠道类型" value={lane} options={[{value: "", label: "全部渠道"},
+          ...Object.entries(lanes).map(([value, label]) => ({value, label}))]} onChange={value => { setLane(value); setPage(1); }}/>
+        <DirectorySelect label="历史状态" value={status} options={[{value: "", label: "全部状态"},
+          ...Object.entries(statuses).filter(([value]) => value !== "OK").map(([value, label]) => ({value, label}))]}
+          onChange={value => { setStatus(value); setPage(1); }}/>
+      </div>
+    </div>
+    <table className={s.table} aria-label={review.site + " 冷启动目录"}>
+      <thead><tr>{["目录名称", "目标页", "渠道类型与报价", "价格判断", "本期 7 天", "复核日期"].map(label =>
+        <th key={label} scope="col">{label}</th>)}</tr></thead>
+      <tbody>{pagination.rows.map(row => <tr key={row.key}>
+        <th scope="row"><PublisherLink href={row.listing}>{row.publisher}</PublisherLink>
+          <small>{statuses[row.status]} · <AttributionState state={row.state}/></small>
+          {row.submissionStatus === "OK" && row.status !== "submitted" && <small>已提交</small>}</th>
+        <td><span className={s.mobile}>目标页</span>{row.target ?? "待核"}
+          <small>{row.bound ? "已核实绑定" : "目标页绑定待核"}</small>
+          {row.status === "live" && <small>{row.placementDate ?? "日期待核"}</small>}</td>
+        <td><span className={s.mobile}>渠道类型与报价</span>{row.lane ? lanes[row.lane] : "待核"} · <PublisherLink href={row.quoteSource}>
+          {row.price === "free" ? "免费" : row.price ?? "待核"}</PublisherLink>{row.historicalQuote && <small>历史报价</small>}</td>
+        <td><span className={s.mobile}>价格判断</span>{decisions[row.priceDecision]}</td>
+        <td><span className={s.mobile}>本期 7 天</span>{count(row.sessions)}<small>占全站会话 {share(row.share)}</small></td>
+        <td><span className={s.mobile}>复核日期</span>{row.nextCheck ?? "待核"}</td>
+      </tr>)}</tbody>
+    </table>
+    <SeoTablePagination pagination={pagination} onPage={setPage}/>
+  </section>;
+}

@@ -9,11 +9,16 @@ import { retrospectiveRead, retrospectiveWrite } from "@/lib/seo-retrospective";
 import { readRetrospective, saveRetrospective } from "@/lib/services/seo-retrospective";
 import { evidenceRead, evidenceRecord, readBacklinkEvidence, saveBacklinkEvidence } from "@/lib/services/backlink-evidence";
 import { valuationRead, valuationRecord, readValuationReceipt, saveColdValuation } from "@/lib/services/cold-valuation";
+import { siteReviewRead, siteReviewRecord, readSiteReviewReceipt, saveSiteReview } from "@/lib/services/cold-site-receipts";
 
 export const dynamic="force-dynamic";
 export const runtime="nodejs";
 const versions=["2025-11-25","2025-06-18","2025-03-26"];
 const tools=[
+  {name:"seo_cold_site_evaluation_read",description:"Read one site's pinned cold-start evaluation and matched LA windows.",
+   inputSchema:z.toJSONSchema(siteReviewRead),annotations:{readOnlyHint:true}},
+  {name:"seo_cold_site_evaluation_record",description:"Preview or confirm an immutable cold-start review for one site. No submissions or payments.",
+   inputSchema:z.toJSONSchema(siteReviewRecord),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
   {name:"seo_cold_valuation_read",description:"Read an exact cold-start valuation receipt, separate from the directory inventory.",
    inputSchema:z.toJSONSchema(valuationRead),annotations:{readOnlyHint:true}},
   {name:"seo_cold_valuation_record",description:"Preview or confirm a pinned cold-start source report. Aggregates cannot establish same-session conversions.",
@@ -48,7 +53,7 @@ export async function POST(req:Request){
     const msg=schema.safeParse(await readWorkflowBody(req,evidence?2*1024*1024:65536));
     if(!msg.success)return respond({jsonrpc:"2.0",id:null,error:{code:-32600,message:"invalid_request"}},400);
     const {id,method,params}=msg.data;
-    if(evidence && (method!=="tools/call" || !["seo_backlink_evidence_record","seo_cold_valuation_record"].includes(String(params?.name))))
+    if(evidence && (method!=="tools/call" || !["seo_backlink_evidence_record","seo_cold_valuation_record","seo_cold_site_evaluation_record"].includes(String(params?.name))))
       return respond({code:"invalid_request"},400);
     if(id===undefined)return new Response(null,{status:202,headers:workflowHeaders});
     const reply=(result:unknown)=>respond({jsonrpc:"2.0",id,result});
@@ -63,7 +68,8 @@ export async function POST(req:Request){
     if(!tools.some(t=>t.name===params?.name))return respond({jsonrpc:"2.0",id,error:{code:-32602,message:"unknown_tool"}});
     try {
       let value;
-      if(params?.name==="seo_cold_valuation_read")value=await readValuationReceipt(params.arguments);
+      if(params?.name==="seo_cold_site_evaluation_read")value=await readSiteReviewReceipt(params.arguments);
+      else if(params?.name==="seo_cold_valuation_read")value=await readValuationReceipt(params.arguments);
       else if(params?.name==="seo_backlink_evidence_read")value=await readBacklinkEvidence(params.arguments);
       else if(params?.name==="seo_batch_read")value={record:await readBatch(readArgs.parse(params.arguments).day)};
       else if(params?.name==="seo_retrospective_read")value={record:await readRetrospective(params.arguments)};
@@ -73,7 +79,8 @@ export async function POST(req:Request){
         value={record,...(record?.report.channel==="ctr"?{tasks:await ctrTasks(record.report)}:{})};
       }else {
         if(process.env.VERCEL_ENV!=="production"||!process.env.DATABASE_URL||process.env.SEO_PLATFORM_SNAPSHOT_DIR)throw Error("production_only");
-        if(params?.name==="seo_cold_valuation_record")value=await saveColdValuation(params.arguments);
+        if(params?.name==="seo_cold_site_evaluation_record")value=await saveSiteReview(params.arguments);
+        else if(params?.name==="seo_cold_valuation_record")value=await saveColdValuation(params.arguments);
         else if(params?.name==="seo_backlink_evidence_record")value=await saveBacklinkEvidence(params.arguments);
         else if(params?.name==="seo_retrospective_record")value=await saveRetrospective(params.arguments);
         else value=params?.name==="seo_signals_record"?await saveSignal(params.arguments):await saveBatch(params?.arguments);

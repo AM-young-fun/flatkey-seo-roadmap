@@ -3,6 +3,7 @@ import { readColdLibrary } from "@/lib/services/cold-library";
 import { readColdValuation } from "@/lib/services/cold-valuation";
 import { coldValuationCard } from "@/lib/cold-valuation";
 import { readColdCard } from "@/lib/services/cold-valuation";
+import { readSiteDashboards } from "@/lib/services/cold-site-dashboard";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 
@@ -14,6 +15,7 @@ export async function GET(request:Request) {
     if (localPreview) return Response.json({record:null,valuation:null},{headers:workflowHeaders});
     const [record, report] = await Promise.all([readColdLibrary(), readColdValuation().catch(() => null)]);
     const valuation = report ? await readColdCard(report).catch(() => coldValuationCard(report)) : null;
-    return Response.json({record,valuation},{headers:workflowHeaders});
+    const reviews = await readSiteDashboards(record?.report);
+    return Response.json({record,valuation,reviews},{headers:workflowHeaders});
   }catch(error){return workflowErrorResponse(error);}
 }

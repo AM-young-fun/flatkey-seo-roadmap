@@ -188,3 +188,28 @@ test("cold-start tabs and target pages come from the shared site registry", asyn
   assert.match(rack, /目标页冷启动进度.*首页.*GPU 价格比较与选型入口/);
   assert.doesNotMatch(rack, /SubmitDirs|Flatkey 冷启动价值评估/);
 });
+
+test("a verified peer review works without the legacy inventory and keeps absent shares unknown", async () => {
+  const domain = "rackrate.org";
+  const period = {days: 7, period: "current", start: "2026-12-20", end: "2026-12-26",
+    total: null, sessions: null, share: null, unassigned: null, state: "unknown"};
+  const review = {
+    site: domain, cutoff: period.end, state: "partial", periods: [period],
+    summary: {discovered:1, submitted:1, live:1, free:null, paid:null, knownFree:0, knownPaid:0, unknownLane:1, missingPrice:null},
+    rows: [{key:"a", publisher:"devhunt.org", target:"https://rackrate.org/", status:"live", bound:true,
+      listing:"https://devhunt.org/tool/rackrate", lane:"paid", price:"USD 19.99", quoteSource:"https://devhunt.org/pricing",
+      priceDecision:"unknown", state:"observed", submissionStatus:"OK", historicalQuote:true, nextCheck:null, sessions:null, share:null}],
+  };
+  const result = {data:{record:null, reviews:[review]}};
+  const html = await view({site:domain, result});
+  assert.match(html, /目标页冷启动进度.*已核实绑定 1 条/);
+  assert.match(html, /devhunt\.org.*USD 19\.99.*历史报价/);
+  assert.match(html, /占全站会话<\/dt><dd>待核/);
+  assert.doesNotMatch(html, /0\.00%|SubmitDirs|Flatkey 冷启动价值评估|注册事件|购买次数/);
+  const other = await view({site:"modelfit.cc", result});
+  assert.doesNotMatch(other, /devhunt\.org|USD 19\.99|已核实绑定 1 条/);
+  const combined = await view({site:domain, result:{data:{record:{report: sample(), revision:1}, reviews:[review]}}});
+  assert.match(combined, /devhunt\.org.*Archive/);
+  review.periods[0] = {...period, total:40, sessions:1, share:0.025, state:"observed"};
+  assert.match(await view({site:domain, result}), /占全站会话<\/dt><dd>2\.50%/);
+});

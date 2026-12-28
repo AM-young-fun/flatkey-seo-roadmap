@@ -55,6 +55,9 @@
 .targetCard small { color: var(--soft); line-height: 1.45; min-height: 34px; }
 .targetCard span { font-size: 12px; font-weight: 600; color: #007450; }
 .targetCard span[data-unknown=true] { color: var(--soft); }
+.reviewPeriod { padding: 12px 18px; border-top: 1px solid var(--edge); }
+.reviewPeriod summary { cursor: pointer; line-height: 1.6; }
+.reviewPeriod .metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); margin-top: 10px; }
 .metrics, .panel, .empty {
   border: 1px solid var(--edge);
   border-radius: 14px;

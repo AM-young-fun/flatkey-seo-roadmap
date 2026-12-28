@@ -55,7 +55,7 @@ test("HTTP MCP checks the collector and ignores notifications; readback uses sto
   assert.equal((await call("initialize",{}, {origin:"https://example.com"})).status,403);
   assert.equal((await call("tools/call",args,{},null)).status,202);
   assert.deepEqual((await (await call("tools/list")).json()).result.tools.map(t=>t.name),
-    ["seo_cold_valuation_read","seo_cold_valuation_record","seo_backlink_evidence_read","seo_backlink_evidence_record","seo_batch_read","seo_batch_record","seo_signals_read","seo_signals_record","seo_retrospective_read","seo_retrospective_record"]);
+    ["seo_cold_site_evaluation_read","seo_cold_site_evaluation_record","seo_cold_valuation_read","seo_cold_valuation_record","seo_backlink_evidence_read","seo_backlink_evidence_record","seo_batch_read","seo_batch_record","seo_signals_read","seo_signals_record","seo_retrospective_read","seo_retrospective_record"]);
   process.env.VERCEL_ENV="preview";
   assert((await (await call("tools/call",args)).json()).result.isError);
   assert.equal(rows.length,0);
