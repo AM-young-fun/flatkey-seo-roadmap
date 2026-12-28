@@ -67,8 +67,10 @@ function Vendor({ report }: { report: ColdLibraryReport }) {
 
 function Metrics({ site }: { site: Site }) {
   const c = site.counts;
+  const laneSplit = c.directories === null ? "待核" : `${site.rows.filter(row => !row.quote).length} / ${site.rows.filter(row => !!row.quote).length}`;
   const items = [
     ["目录总数", count(c.directories), "符合条件 " + count(c.eligible)],
+    ["免费/付费候选", laneSplit, "免费 / 付费"],
     ["已提交", count(c.submitted), "合格目录提交率 " + rate(site.submissionRate)],
     ["历史已上线", count(c.verified), "新增上线 " + count(c.newLive)],
     ["已有条目", count(c.existing), "按目录记录统计"],
@@ -107,7 +109,7 @@ function DirectoryRow({ row }: { row: Row }) {
     <th scope="row"><bdi>{row.name}</bdi><small>{row.host}</small></th>
     <td><strong data-live={!!href}>{label}</strong> · <AttributionState state={state}/>
       {notes.size > 0 && <small>{[...notes].join(" · ")}</small>}</td>
-    <td><span className={s.mobile}>历史报价</span>{row.quote ? row.quote.currency + " " + row.quote.amount.toFixed(2) : "免费或未记录"}
+    <td><span className={s.mobile}>渠道类型与报价</span>{row.quote ? "付费 · " + row.quote.currency + " " + row.quote.amount.toFixed(2) : "免费或未记录"}
       <small>{price.reason}</small></td>
     <td><span className={s.mobile}>价格判断</span><strong data-price={price.label}>{price.label}</strong><small>{price.reason}</small></td>
     <td><span className={s.mobile}>记录日期</span>{row.observedAt ? <time dateTime={row.observedAt}>{row.observedAt}</time> : "日期待核"}</td>
