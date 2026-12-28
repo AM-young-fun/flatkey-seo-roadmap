@@ -69,15 +69,15 @@ function NativeSessions() {
       <span>{current?.site ?? preview.site} · {preview.date} · Los Angeles</span>
       {zone==="Asia/Shanghai" && <span>GA4 资源使用北京时间，按小时对齐洛杉矶日期</span>}
       {preview.pendingDate && <span>洛杉矶 {preview.pendingDate} 数据待核</span>}
-      <span>{rows.length?"未采样，报告覆盖率 100%":"GA4 指标缺失，数据未知"}</span>
+      <span>{rows.length?"未采样，报告覆盖率 100%":"GA4 指标待核"}</span>
     </header>
     {[{label:"全站会话数", row:total}, {label:"自然搜索会话数", row:organic}].map(({label, row}) =>
       <div key={label}>
         <span>{label}</span>
         {row ? <>
-          <strong>{row.sessions.toLocaleString("zh-CN")}</strong>
-          <time dateTime={row.observedAt}>{time.format(new Date(row.observedAt))} LA · {row.quality==="intraday"?"日内数据":"每日数据"}</time>
-        </> : <strong>未知</strong>}
+          <strong>{row.quality==="empty"?"没有数据":row.sessions?.toLocaleString("zh-CN")}</strong>
+          <time dateTime={row.observedAt}>{time.format(new Date(row.observedAt))} LA{row.quality!=="empty" && (row.quality==="intraday"?" · 日内数据":" · 每日数据")}</time>
+        </> : <strong>待核</strong>}
       </div>)}
     {(sites||search) && <div className={styles.search}>
       <header>
