@@ -1,3 +1,4 @@
+const intake = require("./editorial-evidence.cjs");
 const test=require("node:test"),assert=require("node:assert/strict");
 require("./register-ui-modules.cjs");
 const {buildWeeks,allowedToday,editorialSlots,executionMap}=require("../scripts/lib/flatkey-weekly.cjs");
@@ -9,7 +10,7 @@ const {changeBacklinkBook,collectionInput}=require("../src/lib/backlinks.ts");
 const {guardOpportunities,currentReply,visibleReply}=require("../src/lib/backlink-receipts.ts");
 const now=new Date("2026-12-20T21:00:00+08:00"),mon=new Date("2026-12-21T10:16:00+08:00");
 const start="2026-12-18",date="2026-12-21";
-const t={siteDomain:"flatkey.ai",kind:"blog",id:"original",title:"original",keyword:"gateway API",country:"US",language:"en",
+const t={siteDomain:"flatkey.ai",kind:"blog",id:"original",wordLanguage:"en",topicId:"topic",keywordId:"kw",title:"original",keyword:"gateway API",country:"US",language:"en",
  pageUrl:"https://flatkey.ai/blog/first",dueAt:date+"T10:15:00+08:00",status:"ready",weekStart:date,source:"automation",dependencies:[]};
 const plan={id:"test-plan",version:53,taskIds:[t.id],weekStart:date,status:"scheduled",targets:{cadence:"growth",executionRange:{start,end:"2026-12-24"}}};
 const graph={plans:[plan],tasks:[t],publications:[]};
@@ -17,7 +18,55 @@ const req={version:0,start,planId:plan.id,planVersion:53,action:"replace",reques
 const order={id:"ed-source",date,country:"US",index:0,lane:"regular",title:"Comparison question",type:"comparison",comparison:"competitor",
  state:"research",sourceHash:"a".repeat(64)};
 const orders=[order];
+test("linked research and incomplete assignments retain the original slot and only a verified version counts",()=>{
+ const {weeklyProgressReport}=require("../src/lib/overview-progress.ts");
+ const range={start,end:"2026-12-24"};
+ const task={...t,contentVersion:"v2"};
+ const receipt={kind:"source_blog",taskId:t.id,siteDomain:t.siteDomain,pageUrl:t.pageUrl,
+   country:"US",language:"en",publishedAt:mon.toISOString(),status:"verified",contentVersion:"v2"};
+ for(const state of ["research","assigned"]){
+  const linked={...order,taskId:t.id,state,keyword:t.keyword,queryLanguage:"en",pageUrl:t.pageUrl};
+  const agenda={start,version:1,orders:[linked]};
+  const weeks=buildWeeks({...graph,tasks:[task],agendas:[agenda],now:mon});
+  const week=weeks[0];
+  assert.equal(week.slots.find(s=>s.taskId===t.id).order.id,order.id);
+  assert.equal(week.summary.readyNew,0);
+  assert.equal(week.summary.research,state==="research"?1:0);
+  assert.equal(allowedToday(task,weeks,mon),false);
+  const snap={...graph,flatkeyWeeks:weeks,tasks:[task],optimizations:[],historicalImports:[],issues:[],approvals:[]};
+  const progress=p=>weeklyProgressReport(range,{...snap,publications:p},null,mon).rows;
+  assert.deepEqual(progress([]),[]);
+  assert.deepEqual(progress([{...receipt,contentVersion:"v1"}]),[]);
+  assert.deepEqual(progress([receipt]),[{id:order.id,channel:"regular",deferred:false,done:true}]);
+  for(const period of [start,"all"]){
+   const rows=workDirectory(snap,new Map(),period,mon).rows.filter(r=>r.id===t.id);
+   assert.equal(rows.length,1);
+   assert.equal(rows[0].marker.orderId,order.id);
+   assert.ok(!rows[0].plannedTarget && !rows[0].taskChannel && !rows[0].executionWeek);
+  }
+ }
+});
 const prepare=(list,input,clock=now)=>prepareAgenda(input,list,graph,clock);
+test("binding an unassigned regular slot preserves research, slot identity and the original version",()=>{
+ const initial=prepare([],{...req,orders});
+ const fields={keyword:"verbatim query",pageUrl:"https://flatkey.ai/blog/query",queryLanguage:"en"};
+ const bind={...req,version:1,action:"bind",id:order.id,sourceHash:order.sourceHash,...fields,
+   topicBinding:{keywordId:"kw",topicId:"topic"},intake:intake({...order,...fields})};
+ for(const change of [{sourceHash:"7".repeat(64)},{planVersion:52},{topicBinding:undefined},{intake:undefined},
+   {intake:{...bind.intake,pending:1}},{keyword:"different"},{pageUrl:fields.pageUrl+"-2026"}]){
+   assert.throws(()=>prepare([initial],{...bind,...change},mon));
+ }
+ const saved=prepare([initial],bind,mon);
+ assert.deepEqual(initial.orders,[order]);
+ assert.deepEqual(saved.orders,[{...order,...fields,intake:bind.intake,topicBinding:{...bind.topicBinding,
+   planId:plan.id,planVersion:plan.version,version:2}}]);
+ const week=buildWeeks({...graph,agendas:[saved],now:mon})[0];
+ assert.equal(week.summary.readyNew,0);
+ assert.equal(week.summary.research,1);
+ assert.throws(()=>prepare([saved],bind,mon),{code:"agenda_conflict"});
+ assert.throws(()=>prepare([saved],{...bind,version:2},mon));
+ assert.deepEqual(prepare([saved],{...req,version:2,orders:[]},mon).orders,saved.orders);
+});
 test("rebuilds working days including holiday and partial weeks without changing originals",()=>{
  assert.equal(editorialSlots(start).length,60);
  assert.equal(editorialSlots("2026-12-25").length,75);
@@ -50,10 +99,10 @@ test("allows a fourth GPU topic while keeping research outside scheduled work",(
   {...order,id:"ed-one",title:"GPU rental H100"},
   {...order,id:"ed-two",country:"ES",title:"NVLink en español"},
   {...order,id:"ed-three",country:"BR",title:"Memória B300"},
-  {...order,id:"ed-four",date:"2026-12-22",title:"GPU allocation"}
+  {...order,id:"ed-four",date:"2026-12-22",title:"GPU allocation",keyword:"MI455X memory",queryLanguage:"en",pageUrl:"https://flatkey.ai/blog/mi455x-memory"}
  ];
  assert.equal(prepare([],{...req,orders:hardware}).orders.length,4);
- const claim={action:"claim",start,id:"ed-four",version:1,requestId:"first",runId:"author",
+ const claim={action:"claim",start,id:"ed-four",intake:intake(hardware[3]),version:1,requestId:"first",runId:"author",
   queryLanguage:"en",keyword:"MI455X memory",pageUrl:"https://flatkey.ai/blog/mi455x-memory",
   evidenceHash:"b".repeat(64),sourceHash:order.sourceHash,checkedAt:"2026-12-22T10:15:00+08:00",
   localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true};
@@ -69,13 +118,13 @@ test("allows a fourth GPU topic while keeping research outside scheduled work",(
  assert.equal(parked.executionWeek,undefined);
  const saved=prepare([],{...req,orders:[...hardware.slice(0,3),{...hardware[3],title:"Serving"}]});
  assert.equal(prepare([saved],claim,tuesday).orders[3].state,"drafting");
- const kept=prepare([saved],{...claim,keyword:"API routing",pageUrl:"https://flatkey.ai/blog/routing"},tuesday);
- assert.equal(kept.orders.find(o=>o.id==="ed-four").state,"drafting");
+ assert.throws(()=>prepare([saved],{...claim,keyword:"API routing",pageUrl:"https://flatkey.ai/blog/routing"},tuesday));
  const after=prepare([prior],{...req,version:1,orders:hardware.slice(0,3)});
  assert.equal(after.orders.length,3);
 });
 test("scheduled original must match its stored country, verbatim query, URL and actual date",()=>{
- const bound={...order,taskId:t.id,state:"assigned",pageUrl:t.pageUrl,keyword:t.keyword};
+ const bound={...order,taskId:t.id,state:"assigned",pageUrl:t.pageUrl,keyword:t.keyword,queryLanguage:"en"};
+ bound.intake=intake(bound,"2026-12-20");
  const saved=prepare([],{...req,orders:[bound]});
  assert(allowedToday(t,buildWeeks({...graph,agendas:[saved],now}),mon));
  assert.throws(()=>prepare([],{...req,orders:[{...bound,keyword:"rewritten"}]}));
@@ -86,10 +135,10 @@ test("scheduled original must match its stored country, verbatim query, URL and 
 });
 test("Japanese claims require a Japanese query and a real slot in the current template",()=>{
  const start="2027-01-01",date="2027-01-04",clock=new Date(date+"T10:16:00+08:00");
- const jp={...order,date,country:"JP",keyword:"API 料金",pageUrl:"https://flatkey.ai/ja/blog/api-price"};
+ const jp={...order,date,country:"JP",queryLanguage:"ja",keyword:"API 料金",pageUrl:"https://flatkey.ai/ja/blog/api-price"};
  const current={...graph,plans:[{...plan,weekStart:date,taskIds:[],targets:{cadence:"growth",executionRange:{start,end:"2027-01-07"}}}],tasks:[]};
  const save=row=>prepareAgenda({...req,start,orders:[row]},[],current,clock);
- const claim={action:"claim",start,id:jp.id,version:1,requestId:"jp-first",runId:"jp-author",queryLanguage:"ja",keyword:jp.keyword,pageUrl:jp.pageUrl,
+ const claim={action:"claim",start,id:jp.id,intake:intake(jp),version:1,requestId:"jp-first",runId:"jp-author",queryLanguage:"ja",keyword:jp.keyword,pageUrl:jp.pageUrl,
    evidenceHash:"b".repeat(64),sourceHash:jp.sourceHash,checkedAt:clock.toISOString(),localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true};
  const saved=save(jp);
  assert.equal(prepareAgenda(claim,[saved],current,clock).orders[0].state,"drafting");
@@ -98,8 +147,9 @@ test("Japanese claims require a Japanese query and a real slot in the current te
  assert.throws(()=>prepareAgenda(claim,[{...saved,orders:[{...jp,index:2}]}],current,clock),{code:"invalid_editorial_assignment"});
 });
 test("claim fencing, evidence, independent review and permanent publication hold",()=>{
- const saved=prepare([],{...req,orders});
- const claim={action:"claim",start,id:order.id,version:1,requestId:"first",runId:"author",queryLanguage:"en",keyword:"raw API query",pageUrl:"https://flatkey.ai/blog/new",
+ const original={...order,queryLanguage:"en",keyword:"raw API query",pageUrl:"https://flatkey.ai/blog/new"};
+ const saved=prepare([],{...req,orders:[original]});
+ const claim={action:"claim",start,id:order.id,intake:intake(original),version:1,requestId:"first",runId:"author",queryLanguage:"en",keyword:"raw API query",pageUrl:"https://flatkey.ai/blog/new",
  evidenceHash:"b".repeat(64),sourceHash:order.sourceHash,checkedAt:mon.toISOString(),localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true};
  const advance=(op,prev)=>prepare([prev],op,mon);
  assert.throws(()=>prepare([saved],claim,now));
@@ -194,9 +244,34 @@ test("the complete review evidence may extend the claim but cannot be exchanged 
    requestId:"no-retry",noActiveAttempt:true,billingReconciled:true,reconciliationHash:"8".repeat(64)},mon));
 });
 test("a weekly adjustment cannot silently drop a pinned original or an accepted carry",()=>{
- const bound={...order,taskId:t.id,state:"assigned",pageUrl:t.pageUrl,keyword:t.keyword};
+ const bound={...order,taskId:t.id,state:"assigned",pageUrl:t.pageUrl,keyword:t.keyword,queryLanguage:"en"};
+ bound.intake=intake(bound,"2026-12-20");
  const saved=prepare([],{...req,orders:[bound]});
  assert.throws(()=>prepare([saved],{...req,version:1,orders:[]}));
  const carried={...saved,orders:[{...order,carriedFrom:"2026-12-11",originalDate:"2026-12-14",carryHash:"4".repeat(64)}]};
  assert.deepEqual(prepare([carried],{...req,version:1,orders:[]}).orders,carried.orders);
+});
+
+test("unbound research cannot claim a slot using a guessed keyword, missing proof or a duplicate",()=>{
+ const row={...order,queryLanguage:"en",keyword:"local API intent",pageUrl:"https://flatkey.ai/blog/api-intent"};
+ const claim={action:"claim",start,id:row.id,version:1,requestId:"candidate",runId:"writer",queryLanguage:"en",
+   keyword:row.keyword,pageUrl:row.pageUrl,sourceHash:row.sourceHash,evidenceHash:"c".repeat(64),
+   checkedAt:mon.toISOString(),intake:intake(row),localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true};
+ const run=(original,op=claim,g=graph)=>prepareAgenda(op,[{version:1,start,orders:[original]}],g,mon);
+ assert.equal(run(row).orders[0].state,"drafting");
+ for(const patch of [{keyword:undefined},{queryLanguage:undefined},{pageUrl:undefined},{keyword:row.title}])
+   assert.throws(()=>run({...row,...patch}));
+ for(const patch of [{country:"ES"},{raw:"other"},{target:t.pageUrl},{language:"es"},{intent:" "},{observed:"2025-01-01"},
+   {observed:"2026-12-22"},{source:""},{pending:1},{cmsMatches:1},{redirected:true},{duplicateCheckHash:claim.intake.sourceReceipt}])
+   assert.throws(()=>run(row,{...claim,intake:{...claim.intake,...patch}}));
+ assert.throws(()=>run(row,{...claim,intake:undefined}));
+ assert.throws(()=>run(row,claim,{...graph,tasks:[{...t,pageUrl:row.pageUrl}]}));
+ assert.throws(()=>run(row,claim,{...graph,publications:[{...t,status:"published",keyword:row.keyword}]}));
+ const update={...row,index:3,lane:"refresh"};
+ const op={...claim,intake:intake(update)};
+ assert.equal(run(update,op).orders[0].state,"drafting");
+ for (const patch of [{originalCmsId:undefined},{currentVersion:undefined},{inSitemap:false},{cmsMatches:0}])
+   assert.throws(()=>run(update,{...op,intake:{...op.intake,...patch}}));
+ assert.throws(()=>run(update,op,{...graph,publications:[{...t,status:"verified",pageUrl:row.pageUrl,
+    automaticWrite:{sourceId:"different",contentVersion:op.intake.currentVersion}}]}));
 });

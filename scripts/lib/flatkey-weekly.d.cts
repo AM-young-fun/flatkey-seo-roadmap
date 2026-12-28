@@ -3,7 +3,16 @@ export const POLICY:"locale-workdays-v1";
 export const EDITORIAL:"flatkey-editorial-v2";
 export const CUTOVER:string;
 export const JP_FROM:string;
+export type EditorialEvidence={
+ country:string; raw:string; language:string; target:string; source:string; observed:string; intent:string;
+ sourceReceipt:string; duplicateCheckHash:string; pending:0; redirected:false; cmsMatches:0|1; inSitemap:boolean;
+ originalCmsId?:string; currentVersion?:string;
+};
+export function hasEditorialEvidence(order:Order,now:Date):boolean;
+export function editorialReady(slot:Slot,task:Task|undefined,now:Date):boolean;
 export type Order={
+ topicBinding?:{keywordId:string;topicId:string;planId:string;planVersion:number;version:number};
+ intake?:EditorialEvidence;
  id:string;date:string;country:"US"|"ES"|"BR"|"JP";index:number;lane:"regular"|"extra"|"rapid"|"refresh"|"tool";story?:import("./flatkey-signals.cjs").Story;
  type:string;comparison?:"model"|"competitor"|"upgrade"|"technical";title:string;keyword?:string;
  queryLanguage?:string;pageUrl?:string;model?:string;sourceHash:string;taskId?:string;
@@ -17,7 +26,7 @@ type Task={siteDomain:string;kind:string;dueAt:string;id:string;country?:string|
 type Plan={weekStart:string;status:string;taskIds:string[];id:string;targets?:unknown};
 type Publication={siteDomain:string;pageUrl:string;status:string};
 export function editorialSlots(start:string):Slot[];
-export type Slot={gpuDeferred?:boolean;lane?:Order["lane"];index?:number;order?:Order;kind:Lane;date:string;language:string;country:string;taskId:string|null};
+export type Slot={gpuDeferred?:boolean;researchOnly?:boolean;lane?:Order["lane"];index?:number;order?:Order;kind:Lane;date:string;language:string;country:string;taskId:string|null};
 export type Item={taskId:string;kind:Lane;country:string;language:string;date:string|null;original:string;
  week:string;reason:string;started:boolean;completed?:string};
 export type FlatkeyWeek=ReturnType<typeof weekTemplate>&{

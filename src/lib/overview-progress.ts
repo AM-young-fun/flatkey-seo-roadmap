@@ -1,4 +1,5 @@
 import { channel, current } from "../../scripts/lib/flatkey-signals.cjs";
+import { editorialReady } from "../../scripts/lib/flatkey-weekly.cjs";
 import type { ReviewSnapshot } from "./flatkey-editorial";
 import type { PlatformPanel } from "./platform-snapshot";
 import { pendingBlogReadbacks } from "./blog-readback";
@@ -73,7 +74,7 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
       (!task?.contentVersion || task.contentVersion===p.contentVersion) &&
       (!order?.draftHash || p.contentVersion.replace(/^sha256:/,"")===order.draftHash)));
     // An expired lead is no longer work to do. A proven delivery stays in history.
-    if(!done && !slot.gpuDeferred && order?.state==="research" && !id)continue;
+    if(!done && !slot.gpuDeferred && !editorialReady(slot,task,now))continue;
     if(!done && ((task && userCancelled(task)) || (order?.story && !current(order,now))))continue;
     seen.add(key);
     const counted=Boolean(done && url && !urls.has(url));

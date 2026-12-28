@@ -1,4 +1,5 @@
 "use strict";
+const intake = require("./editorial-evidence.cjs");
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const {classify,rank,deferredSlots}=require("../scripts/lib/flatkey-editorial-mix.cjs");
@@ -50,9 +51,10 @@ test("Weekly projections keep original order fields, dates, IDs and target capac
 });
 test("the fourth GPU task follows its original date and execution checks",()=>{
   const target=rows[3];
-  const task={siteDomain:"flatkey.ai",kind:"blog",id:"original",title:target.title,keyword:"AMD MI455X",country:"US",language:"en",
+  const task={siteDomain:"flatkey.ai",kind:"blog",id:"original",keywordId:"kw",topicId:"topic",wordLanguage:"en",title:target.title,keyword:"AMD MI455X",country:"US",language:"en",
     pageUrl:"https://flatkey.ai/blog/mi455x",dueAt:target.date+"T10:15:00+08:00",status:"ready",source:"automation"};
-  const agenda={start,version:4,orders:[...rows.slice(0,3),{...target,taskId:task.id,keyword:task.keyword,pageUrl:task.pageUrl,state:"assigned"}]};
+  const agenda={start,version:4,orders:[...rows.slice(0,3),{...target,taskId:task.id,keyword:task.keyword,pageUrl:task.pageUrl,queryLanguage:"en",state:"assigned"}]};
+  agenda.orders[3].intake=intake(agenda.orders[3]);
   const t=new Date(target.date+"T14:15:00+08:00");
   const weeks=buildWeeks({plans:[{...plan,taskIds:[task.id]}],tasks:[task],agendas:[agenda],now:t});
   assert.equal(weeks[0].items[0].reason,"");

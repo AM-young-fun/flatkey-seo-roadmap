@@ -1,3 +1,4 @@
+const intake = require("./editorial-evidence.cjs");
 const test=require("node:test"),assert=require("node:assert/strict");
 require("./register-ui-modules.cjs");
 const {buildWeeks}=require("../scripts/lib/flatkey-weekly.cjs");
@@ -71,7 +72,7 @@ test("cannot extend an event from discovery, reuse a prior day or originate a la
 });
 test("late evidence is fenced through claim, review, and hold including next day and version conflicts",()=>{
  const o=rapid(),a=admit(agenda()),now=clock(),stamp=now.toISOString();
- const claim={action:"claim",start,id:o.id,version:2,requestId:"claim",runId:"writer",queryLanguage:o.queryLanguage,
+ const claim={action:"claim",start,id:o.id,intake:intake(o),version:2,requestId:"claim",runId:"writer",queryLanguage:o.queryLanguage,
   keyword:o.keyword,pageUrl:o.pageUrl,evidenceHash:"5".repeat(64),sourceHash:o.sourceHash,checkedAt:stamp,
   localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true};
  assert.throws(()=>prepareAgenda(claim,[{...a,orders:[{...a.orders[0],lane:"rapid",index:7}]}],graph,now));
@@ -106,7 +107,8 @@ test("expired assigned stories retain their original slot but lose task eligibil
  const original=rapid(),{eventAt:_eventAt,eventId:_eventId,...proof}=original.story;
  const order={...original,state:"assigned",taskId:"original-launch",lane:"extra",index:1,
    story:{...proof,kind:"planned_hotspot",expiresAt:clock(date,"20:30").toISOString()}};
- const task={id:order.taskId,siteDomain:"flatkey.ai",kind:"blog",country:"US",language:"en",status:"ready",
+ order.intake=intake(order);
+ const task={id:order.taskId,wordLanguage:"en",siteDomain:"flatkey.ai",kind:"blog",country:"US",language:"en",status:"ready",
    dueAt:clock(date,"10:30").toISOString(),capacityClass:"authorized_hotspot_extra",keyword:order.keyword,pageUrl:order.pageUrl};
  const g={...graph,plans:[{...plan,taskIds:[task.id]}],tasks:[task]};
  const a=prepareAgenda({...base,version:0,action:"replace",orders:[order]},[],g,clock());

@@ -69,6 +69,14 @@ test("only an exact observed version, original task and same-market receipt clos
 });
 
 const {overviewProgress}=require("../src/lib/overview-progress.ts");
+const intake=require("./editorial-evidence.cjs");
+function reviewedSlot(s) {
+ const lane=s.order.lane||"refresh";
+ const order={...s.order,date:s.date,lane,index:lane==="refresh"?3:1,state:"drafting",
+   runId:"original-author",evidenceHash:"7".repeat(64)};
+ order.intake=intake(order, "2026-12-20");
+ return {...s,lane,index:order.index,order};
+}
 test("weekly progress counts the original order once with CMS evidence, a platform binding, or both",()=>{
  const week={...withTask.flatkeyWeeks[0],agendaVersion:1,toolCap:2};
  const progress=(changes={},blogReadback=report)=>overviewProgress(w,{...withTask,flatkeyWeeks:[week],...changes},
@@ -93,14 +101,19 @@ test("weekly progress counts the original order once with CMS evidence, a platfo
  assert.equal(legacyProgress({...legacyUnknown,taskId:"task",order:{...legacyUnknown.order,taskId:"other"}}).deferredBlogs.total,0);
  assert.equal(legacyProgress(legacyUnknown,altered({version:"2026-12-24T16:00:00Z"})).deferredBlogs.done,0);
  assert.deepEqual(progress({flatkeyWeeks:[{...week,slots:[slot]}]}).refresh,{done:1,total:1});
- assert.deepEqual(progress({},null).refresh,{done:null,total:1});
+ assert.deepEqual(progress({},null).refresh,{done:0,total:0});
+ assert.deepEqual(progress({flatkeyWeeks:[{...week,slots:[reviewedSlot(slot)]}]},null).refresh,{done:null,total:1});
  assert.deepEqual(progress().links,{done:0,total:2});
  assert.deepEqual(progress().retirement,{done:null,total:null});
 });
 test("series and planned hotspots are blogs, model reviews and the current 410 inventory stay separate",()=>{
- const slots=["planned_model_series","planned_hotspot","rapid_hotspot"].map((kind,i)=>({
+ const slots=["planned_model_series","planned_hotspot","rapid_hotspot"].map((kind,i)=>reviewedSlot({
   ...slot,kind:"new",date:w.end,order:{...slot.order,id:"order"+i,date:w.end,lane:i===2?"rapid":"extra",
-    story:{kind,observedAt:"2026-12-24T02:00:00Z",expiresAt:"2026-12-24T11:00:00Z"}}}));
+    model:"alpha",pageUrl:row.url+"-"+i,keyword:row.query+" "+i,
+    story:{kind,observedAt:"2026-12-24T02:00:00Z",expiresAt:"2026-12-24T11:00:00Z",
+      origin:"vendor",sourceUrl:"https://openai.com/index/alpha",marketHash:"a".repeat(64),
+      researchHash:"b".repeat(64),localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true,
+      ...(i===2?{eventId:"launch",eventAt:"2026-12-24T01:30:00Z"}:{})}}}));
  const task={id:"a",siteDomain:"flatkey.ai",kind:"review",loopWork:{group:"models"},dueAt:v,status:"verified"};
  const tasks=[task,task,{...task,id:"b",status:"planned"},{...task,id:"c",loopWork:{group:"models",withdrawn:true}},
    {...task,id:"d",dueAt:"2026-12-24T16:01:00Z"},{...task,id:"e",siteDomain:"other.ai"}];
@@ -116,7 +129,7 @@ test("series and planned hotspots are blogs, model reviews and the current 410 i
 
 test("weekly progress counts deferred and in-scope work as disjoint sets and distinguishes unavailable receipts",()=>{
  const {weeklyProgressReport}=require("../src/lib/overview-progress.ts");
- const slots=Array.from({length:24},(_,i)=>({...slot,gpuDeferred:i>=18,
+ const slots=Array.from({length:24},(_,i)=>reviewedSlot({...slot,gpuDeferred:i>=18,
    order:{...slot.order,id:"ed-"+String(i).padStart(24,"0"),date:slot.date,pageUrl:row.url+"-"+i,
      queryLanguage:i===19?undefined:"pt",lane:"refresh"}}));
  const published=slots.filter((s,i)=>i<15 || [18,19].includes(i));

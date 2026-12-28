@@ -189,8 +189,8 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
               if(id&&plan.cancelledIds?.includes(id))return <span key={i.index}>用户已取消</span>;
               const kind=i.gpuDeferred?"GPU · 暂缓":i.order?l[channel(i.order)]:i.lane==="regular"?"常规":i.lane==="extra"?"热点 "+i.index:"重写 "+((i.index||0)-2);
               return id?<Link key={i.index} data-lane={i.order?channel(i.order):i.lane} prefetch={false} href={recordHref(id)}
-                title={i.order?.title} aria-label={[dayLabel(date),language,kind,i.order?.state==="research"&&!i.taskId?copy.research:null,i.order?.title].filter(Boolean).join(" ")}>
-                {kind}{i.order?.state==="research"&&!i.taskId&&<> · {copy.research}</>} <ArrowUpRight size={11}/></Link>:<span key={i.index}>{kind} 待补</span>;
+                title={i.order?.title} aria-label={[dayLabel(date),language,kind,i.order?.state==="research"?copy.research:null,i.order?.title].filter(Boolean).join(" ")}>
+                {kind}{i.order?.state==="research"&&<> · {copy.research}</>} <ArrowUpRight size={11}/></Link>:<span key={i.index}>{kind} 待补</span>;
             })}
           </td>)}</tr>)}</tbody>
       </table>
