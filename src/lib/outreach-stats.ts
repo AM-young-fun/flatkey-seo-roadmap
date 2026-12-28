@@ -98,7 +98,8 @@ function paid(c: Counts, q: Quote) {
  * Paid USD cents are an evidenced subtotal across all stages, not a quote,
  * a commitment, or an estimate of missing payments. No private fields leave.
  */
-export function outreachStats(book: BacklinkBook, now: Date, scope?: BacklinkScopeData) {
+export function outreachStats(book: BacklinkBook, now: Date, scope?: BacklinkScopeData,
+  onPlacement?: (item: Backlink, group: Target, verified: boolean) => void) {
   const asOf = now.toISOString();
   const overall = empty();
   const groups = { modelDetail: empty(), blogArticle: empty(), other: empty(), unbound: empty() };
@@ -169,6 +170,7 @@ export function outreachStats(book: BacklinkBook, now: Date, scope?: BacklinkSco
       const live = flow.bucket === "live" && accepted(item, now, conflicts);
       const pairedLive = delivered && live && target(item, scope) !== "unbound" &&
         item.publication!.date >= seoToday(new Date(sent));
+      onPlacement?.(item, group, !ambiguous && live && group !== "unbound");
       const attempted = !!item.watch || !!item.flow?.lastContact || !!flow.failure && flow.failure !== "source" ||
         ["contacted", "replied", "live"].includes(item.stage) || human || auto ||
         item.history.some(e => e.label === stages.contacted);

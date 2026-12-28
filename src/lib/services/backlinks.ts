@@ -1,6 +1,8 @@
 import "server-only";
 import { auditBacklinks } from "../backlink-audit";
 import { outreachStats } from "../outreach-stats";
+import { backlinkPerformance, backlinkRanges, backlinkSessionKind, backlinkSiteKind } from "../backlink-performance";
+import { TRAFFIC_SUMMARY_KIND, trafficSummaryPeriodKind } from "../seo-traffic-summary";
 import {flowInput,flowSnapshot,recordFlow} from "../backlink-events";
 import {backlinkFlow} from "../backlink-flow";
 import { checkDestination } from "../../../scripts/lib/backlink-destination.cjs";
@@ -241,6 +243,19 @@ function outreachSummary(book: BacklinkBook, now: Date) {
   catch { return null; }
 }
 
+async function performanceEvidence(now: Date, preview: boolean) {
+  const ranges = backlinkRanges(now);
+  const kinds = ranges.map(r => trafficSummaryPeriodKind(r.current));
+  return preview ? [] : await prisma.seoAnalyticsDay.findMany({
+    where: { OR: [
+      { kind: { in: [TRAFFIC_SUMMARY_KIND, backlinkSessionKind, ...kinds] },
+        date: { gte: ranges[2].prior.start, lte: ranges[0].current.end } },
+      { kind: backlinkSiteKind, complete: true },
+    ] },
+    select: { kind: true, date: true, complete: true, payload: true },
+  });
+}
+
 export async function backlinkWorkspace(localPreview: boolean, input?: unknown, compact=false):
   Promise<BacklinkResponse & { outreach?: ReturnType<typeof outreachSummary> }> {
   const directory = localPreview ? previewDirectory() : null;
@@ -251,12 +266,20 @@ export async function backlinkWorkspace(localPreview: boolean, input?: unknown, 
   const snapshot = !change ? await readSnapshot(directory)
     : directory ? await savePreview(directory, change) : await saveDatabase(change);
   // A failed auxiliary status lookup cannot turn a committed write into a failure.
-  const [tasks,scope] = await Promise.all([
+  const now = new Date();
+  const [tasks,scope,evidence] = await Promise.all([
     directory ? {} : readTasks(snapshot.book).catch(() => ({})),
     loadBacklinkTargets(localPreview,new Date(),snapshot.book.spanishCore).catch(()=>({targets:[],warning:"选词依据暂不可用。"})),
+    compact ? performanceEvidence(now, !!directory).catch(() => null) : undefined,
   ]);
-  return { ...snapshot, scope:attachBook(scope,snapshot.book,compact), tasks, storage: directory ? "local" : "database",
-    ...(compact ? { outreach: outreachSummary(snapshot.book, new Date()) } : {}) };
+  const bound = attachBook(scope, snapshot.book, compact);
+  let performanceReview = null;
+  if (evidence) {
+    try { performanceReview = backlinkPerformance(snapshot.book, now, evidence, bound); }
+    catch { performanceReview = null; }
+  }
+  return { ...snapshot, scope:bound, tasks, storage: directory ? "local" : "database",
+    ...(compact ? { outreach: outreachSummary(snapshot.book, now), performance: performanceReview } : {}) };
 }
 
 // Never expose contacts, budgets, review notes, tasks or other private workspace fields.

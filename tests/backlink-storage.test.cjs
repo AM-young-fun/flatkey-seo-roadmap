@@ -43,7 +43,8 @@ Module._load = function (name, ...args) {
   if (name.endsWith("/backlink-destination.cjs")) return {...originalLoad.call(this,name,...args),checkDestination:async()=>({ok:available})};
   if (name === "next/headers") return { cookies: async () => ({ get: () => undefined }) };
   if (name === "./auth") return { isAuthEnabled: () => true, isValidAuthToken: async () => loggedIn };
-  if (name === "@/lib/prisma") return { prisma: { seoWorkflowRecord: table, async $queryRaw() { return []; } } };
+  if (name === "@/lib/prisma") return { prisma: { seoWorkflowRecord: table,
+    seoAnalyticsDay: { async findMany() { return []; } }, async $queryRaw() { return []; } } };
   if (name.startsWith("@/")) return originalLoad.call(this, path.resolve(__dirname, "../src", name.slice(2)) + ".ts", ...args);
   return originalLoad.call(this, name, ...args);
 };
@@ -676,6 +677,13 @@ test("only the collector can fill a missing ten, compare the exact page and send
   assert.equal(page.comparedAt,checkedAt);
   assert.equal((await send({...update,oversize:"x".repeat(128*1024)})).status,413);
   const compact=await (await GET(new Request(site+"/api/seo/backlinks?compact=1"))).json();
+  assert.equal(compact.performance.publishers[0].id, candidate.id);
+  assert.equal(compact.performance.publishers[0].target, candidate.targetUrl);
+  assert.equal(compact.performance.publishers[0].forecast, null);
+  assert.deepEqual(compact.performance.ranked, []);
+  assert.deepEqual(compact.performance.comparisons.map(c=>c.days), [7,14,28]);
+  assert.ok(compact.performance.comparisons.every(c=>c.current.sessions===null && c.current.share===null));
+  assert.equal(row.version,beforeVersion+1);
   assert.equal(Object.values(compact.book.comparisons)[0].sources.length,97);
   const compactPage=compact.scope.targets.find(t=>t.keyword===item.keyword&&t.market==="US").serp.pages[0];
   assert.equal(compactPage.comparison,undefined);

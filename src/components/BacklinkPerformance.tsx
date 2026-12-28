@@ -1,0 +1,112 @@
+import { seoTablePage } from "@/lib/seo-table-page";
+import { SeoTablePagination } from "./SeoTablePagination";
+import { useState } from "react";
+import type { BacklinkPerformance } from "@/lib/backlink-performance";
+import styles from "./BacklinkStats.module.css";
+
+type Window = BacklinkPerformance["comparisons"][number]["current"];
+type Quote = BacklinkPerformance["quotes"][number];
+const number = (value: number | null) => value === null ? "待核" : value.toLocaleString("zh-CN");
+const usd = (value: number | null) => value === null ? "待核" : "$" + (value / 1e6).toLocaleString("en-US", { maximumFractionDigits: 6 });
+const percent = (value: number | null) => value === null ? "待核" :
+  value > 0 && value < 0.0001 ? "<0.01%" : (value * 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + "%";
+const status = { verified: "已核实", partial: "证据不全", conflict: "数据冲突" };
+const decisions = { pursue: "值得跟进", decline: "不建议跟进", hold: "待补证" };
+const review = { pass: "通过", fail: "未通过", unknown: "待核", match: "匹配", mismatch: "不匹配" };
+const link = (url: string) => <a href={url} target="_blank" rel="noopener noreferrer">{url}</a>;
+
+function range(values: readonly [number, number] | null | undefined, format = number) {
+  return values ? values.map(format).join("–") : "待核";
+}
+
+function Traffic({ window: w, label }: { window: Window; label: string }) {
+  return <div className={styles.period}>
+    <h4>{label} · {w.start} 至 {w.end} · {status[w.status]}</h4>
+    <dl className={styles.metrics}>
+      <div><dt>全站会话</dt><dd>{number(w.allSessions)}</dd></div>
+      <div><dt>外链会话</dt><dd>{number(w.sessions)}</dd></div>
+      <div><dt>占全站会话</dt><dd>{percent(w.share)}</dd></div>
+      <div><dt>注册事件</dt><dd>{number(w.registrations)}</dd></div>
+      <div><dt>购买次数</dt><dd>{number(w.purchases)}</dd></div>
+      <div><dt>收入（美元）</dt><dd>{usd(w.revenueMicros)}</dd></div>
+      <div><dt>Unassigned 会话</dt><dd>{number(w.unassigned)}</dd></div>
+      <div><dt>来源待核</dt><dd>{number(w.unknown)}</dd></div>
+    </dl>
+    {w.missing.length > 0 && <p>缺少 {w.missing.length} 天的同会话证据。</p>}
+    {w.missingTotals.length > 0 && <p>全站会话缺少 {w.missingTotals.length} 天的记录。</p>}
+    {w.rows.length > 0 && <details>
+      <summary>查看发布方与落地页明细</summary>
+      {w.rows.map(row => <div key={JSON.stringify(row)} className={styles.period}>
+        <strong>{row.publisher ?? "发布方待核"} · {row.attributed ? "已归因" : "待核"}</strong>
+        <p>{row.placement ? link(row.placement) : "发布页待核"} · {row.rel ?? "链接属性待核"} · {row.published ?? "发布日期待核"}</p>
+        <p>{row.channel ?? "渠道待核"} · {[row.source, row.medium, row.campaign].map(v => v ?? "待核").join(" / ")}</p>
+        <p>{row.landing ?? "落地页待核"} · {row.target ? link(row.target) : "目标待核"}</p>
+        <p>{row.sessions} 次会话 · 注册 {number(row.attributed ? row.registrations : null)} · 购买 {number(row.attributed ? row.purchases : null)} · 收入 {usd(row.attributed ? row.revenueMicros : null)}</p>
+      </div>)}
+    </details>}
+    {w.sources.length > 0 && <details><summary>来源凭证</summary><p>{w.sources.join(" · ")}</p></details>}
+  </div>;
+}
+
+function QuoteReview({ quote: q }: { quote: Quote }) {
+  const terms = q.agreement;
+  const estimate = q.potential;
+  return <details>
+    <summary>{q.publisher} · {q.quote} · {decisions[q.decision]} · 证据完整度 {q.score}/100</summary>
+    <p>{link(q.sourceUrl)} · {q.market} · {link(q.target)}</p>
+    <p>报价日期 {q.receivedAt.slice(0, 10)} · 币种 {q.currency ?? "待核"} · {q.terms ?? "条款待核"}</p>
+    {terms && <p>含税总价 {terms.currency} {terms.totalCents / 100} · 期限 {terms.duration} · 续期 {terms.renewal} · {terms.disclosure}</p>}
+    {q.noDisclosure && <p>对方要求省略赞助标识。</p>}
+    {q.targetType === "unbound" && <p>目标页与原始关键词的绑定待核。</p>}
+    <p>站点权威度 {q.authorityMetric} {number(q.checks.authority)} · 质量 {review[q.checks.quality]} · 读者 {review[q.checks.audience]} · 市场 {review[q.checks.market]}</p>
+    {q.siteProfile && <p>渠道记录 {q.siteProfile.checkedAt} · {link(q.siteProfile.evidenceUrl)} · {q.siteProfile.language} · {q.siteProfile.fit}</p>}
+    <p>未来 28 天预估 · 会话 {range(estimate?.sessions)} · 注册 {range(estimate?.registrations)} · 购买 {range(estimate?.purchases)} · 收入 {range(estimate?.revenueMicros, usd)}</p>
+    <p>预估收入与含税报价之比 {q.ratio === null || q.upperRatio === null ? "待核" : range([q.ratio,q.upperRatio], percent)} · {decisions[q.decision]}</p>
+    {q.evidenceUrl && <p>站点依据 {link(q.evidenceUrl)} · {q.observedAt?.slice(0, 10)} · {q.evidence}</p>}
+    {q.trafficSources.length > 0 && <p>预估依据 {q.trafficSources.join(" · ")}</p>}
+    <p>报价凭证 {q.quoteProof}</p>
+  </details>;
+}
+
+function Publishers({ performance }: { performance: BacklinkPerformance }) {
+  const [page, setPage] = useState(1);
+  const { publishers, ranked } = performance;
+  const byId = new Map(publishers.map(p => [p.id, p]));
+  const ordered = [...ranked.map(id => byId.get(id)!), ...publishers.filter(p => !ranked.includes(p.id))];
+  const pagination = seoTablePage(ordered, page);
+  return <details>
+    <summary>发布方评估 · {publishers.length} 家</summary>
+    <p>{ranked.length ? "按最近 28 天已核实收入排序，其他发布方按台账顺序列出。" : "暂无可比较的上线记录。"}</p>
+    {pagination.rows.map(p => <details key={p.id} className={styles.period}>
+      <summary>{p.publisher} · {decisions[p.decision]} · {p.verification}</summary>
+      <p>{link(p.sourceUrl)} · {link(p.target)}</p>
+      <p>人工回复 {p.confirmedReply ? "已核实" : "待核"} · 报价 {p.price ?? "待核"} · {p.terms ?? "条款待核"}</p>
+      <p>质量 {p.quality ?? "待核"} · 受众 {p.fit ?? "待核"} · 可见度 {p.forecast ? "有实测会话" : "待核"}</p>
+      {p.evidenceUrl && <p>依据 {link(p.evidenceUrl)}</p>}
+      {p.publication ? <p>{link(p.publication.placement)} · {p.publication.rel} · {p.publication.published}</p> : <p>上线待核</p>}
+      {p.observation.map(w => <p key={w.days}>近 {w.days} 天实测 · 会话 {number(w.totals?.sessions ?? null)} · 占全站 {percent(w.share ?? null)} · 注册 {number(w.totals?.registrations ?? null)} · 购买 {number(w.totals?.purchases ?? null)} · 收入 {usd(w.totals?.revenueMicros ?? null)}</p>)}
+      <p>未来 28 天预估 · 会话 {range(p.forecast?.sessions)} · 注册 {range(p.forecast?.registrations)} · 购买 {range(p.forecast?.purchases)} · 收入 {range(p.forecast?.revenueMicros, usd)}</p>
+    </details>)}
+    <SeoTablePagination pagination={pagination} onPage={setPage}/>
+  </details>;
+}
+
+export function BacklinkPerformancePanel({ performance }: { performance?: BacklinkPerformance | null }) {
+  if (performance === undefined) return null;
+  if (!performance) return <p className={styles.unavailable}>外链归因和报价评估暂时无法读取。</p>;
+  return <section className={styles.block} aria-label="外链流量与报价">
+    <div className={styles.heading}><h2>外链流量与报价</h2><span>洛杉矶时间 · 已结束的统计周期</span></div>
+    {performance.comparisons.map(({ days, current, prior, delta }) => <details key={days} open={days === 7}>
+      <summary>近 {days} 天 · 外链会话 {number(current.sessions)} · 占全站 {percent(current.share)}</summary>
+      <Traffic window={current} label="本期"/>
+      <Traffic window={prior} label="上期"/>
+      <p>较上期 · 会话 {number(delta.sessions)} · 占比 {number(delta.share === null ? null : delta.share * 100)} 个百分点 · 注册 {number(delta.registrations)} · 购买 {number(delta.purchases)} · 收入 {usd(delta.revenueMicros)}</p>
+    </details>)}
+    <Publishers performance={performance}/>
+    {performance.quotes.length > 0 && <details open>
+      <summary>报价评估 · {performance.quotes.length} 家</summary>
+      <p>每项已核实的证据计 10 分。假设流量和转化保持稳定，按同一发布页最近四个完整周的最低值和最高值各乘以 4，估算未来 28 天的范围。收入区间与含税总价比较。</p>
+      {performance.quotes.map(q => <QuoteReview key={q.id} quote={q}/>)}
+    </details>}
+  </section>;
+}
