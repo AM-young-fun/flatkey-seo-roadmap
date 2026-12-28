@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
+import { workflowHash } from "../seo-workflow-state";
 import { coldSiteCard, coldSiteRows, coldTargets, type ColdSite } from "../cold-site-review";
 import { parseSiteReview, siteReviewKind } from "./cold-site-receipts";
 import type { ColdLibraryReport } from "../cold-library";
@@ -25,7 +26,8 @@ export function projectSiteReview(site: ColdSite, stored: { id: string; payload:
     sourceTotal: p.sourceTotal, rowSum: p.rowSum,
     unassigned: p.unassigned, sessions: p.sessions, share: p.share, state: p.state,
   }));
-  return { site, cutoff: card.cutoff, state: card.state, inventoryComplete: card.inventoryComplete,
+  return { site, digest: workflowHash(report),
+    cutoff: card.cutoff, state: card.state, inventoryComplete: card.inventoryComplete,
     summary: card.summary, rows, periods };
 }
 

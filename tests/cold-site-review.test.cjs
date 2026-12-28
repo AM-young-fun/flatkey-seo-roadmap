@@ -278,3 +278,46 @@ test("site review confirmation is immutable and scoped to its exact site and cut
   assert.equal((await readSiteReviewReceipt({...key, site:"rackrate.org"}, now)).record, null);
   await assert.rejects(saveSiteReview({...input,report:{...input.report,sourceSha256:hash("c")}}, now), /revision_conflict/);
 });
+
+test("the control overlay keeps two cutoffs, unknown native totals and the original placement ledger separate", t => {
+  const Module = require("node:module");
+  const load = Module._load;
+  t.mock.method(Module,"_load",function(id,...rest){
+    if(id==="server-only")return {};
+    if(id==="../prisma")return {prisma:{}};
+    return load.call(this,id,...rest);
+  });
+  const { projectDashboardControls } = require("../src/lib/services/cold-site-controls.ts");
+  const { workflowHash } = require("../src/lib/seo-workflow-state.ts");
+  const { shiftDay } = require("../src/lib/seo-date-range.ts");
+  const sites = ["flatkey.ai","rackrate.org","modelfit.cc","rougecue.org"];
+  const entries = sites.flatMap(site=>["2026-12-24","2026-12-26"].map(cutoff=>{
+    const raw = report(site, []);
+    const periods = [7,14,28].flatMap(days=>["current","previous"].map(period=>{
+      const end = shiftDay(cutoff,period==="current"?0:-days);
+      const quality = days===28 && period==="previous" ? "unknown" : "observed";
+      return {days,period,end,start:shiftDay(end,1-days),total:47,rowSum:47,unassigned:null,quality,
+        status:quality==="unknown"?"partial":"control-matched",sourceSha256:workflowHash([site,cutoff,days,period]),
+        sessions:null,share:null};
+    }));
+    return {site,cutoff,property:raw.property,sourceTimezone:raw.sourceTimezone,periods,
+      assessmentDigest:hash("a"),reviewDigest:hash("b")};
+  }));
+  const body = {schema:"cold-site-controls-v1",day:"2026-12-28",revision:1,sourceSha256:hash("a"),
+    dashboardDigest:hash("d"),sites:entries,sessionShares:null,status:"partial",
+    remoteWrite:false,releaseAllowed:false,paymentAllowed:false,submissionAllowed:false};
+  const record = {...body,digest:workflowHash(body)};
+  const controls = projectDashboardControls(record,[{site:"rackrate.org",digest:hash("a")}]);
+  assert.equal(controls.length,2);
+  assert.ok(controls.every(c=>c.site==="rackrate.org" && c.periods.length===6));
+  assert.equal(controls[0].periods[5].total,null);
+  assert.equal(controls[0].periods[5].difference,null);
+  assert.equal(controls[0].periods[5].rowSum,47);
+  assert.ok(controls.every(c=>c.periods.every(p=>p.sessions===null && p.share===null)));
+  assert.doesNotMatch(JSON.stringify(controls),/sourceSha256/);
+  assert.deepEqual(projectDashboardControls(record,[{site:"rackrate.org",digest:hash("b")}]),[]);
+  assert.throws(()=>projectDashboardControls({...record,digest:hash("e")},[]));
+  const wrong = structuredClone(body);
+  wrong.sites[0].periods[0].share = 0;
+  assert.throws(()=>projectDashboardControls({...wrong,digest:workflowHash(wrong)},[]));
+});

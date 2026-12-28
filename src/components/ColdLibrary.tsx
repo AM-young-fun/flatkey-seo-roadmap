@@ -16,13 +16,14 @@ import { AttributionState } from "./AttributionState";
 import { ColdValuationPanel } from "./ColdValuation";
 import type { ColdValuationCard } from "@/lib/cold-valuation";
 import type { SiteDashboard } from "@/lib/services/cold-site-dashboard";
+import type { DashboardControls } from "@/lib/services/cold-site-controls";
 import { ColdSiteReviewPanel } from "./ColdSiteReviewPanel";
 import { SeoTablePagination } from "./SeoTablePagination";
 import { useSeoRead } from "./useSeoAnalytics";
 import s from "./ColdLibrary.module.css";
 
 type Response = { record: { revision: number; digest: string; report: ColdLibraryReport } | null;
-  valuation?: ColdValuationCard | null; reviews?: SiteDashboard[] };
+  valuation?: ColdValuationCard | null; reviews?: SiteDashboard[]; controls?: DashboardControls };
 type Site = ColdLibraryReport["sites"][number];
 type Row = Site["rows"][number];
 const count = (value: number | null) => value == null ? "待核" : value.toLocaleString("zh-CN");
@@ -182,8 +183,9 @@ function TargetPages({ config, site, review }: { config: NonNullable<typeof cold
   </section>;
 }
 
-function SiteView({ report, site, requestedSite, planWeek, valuation, reviews }: { report?: ColdLibraryReport;
-  site?: Site; requestedSite: string; planWeek?: string; valuation?: ColdValuationCard | null; reviews?: SiteDashboard[] }) {
+function SiteView({ report, site, requestedSite, planWeek, valuation, reviews, controls }: { report?: ColdLibraryReport;
+  site?: Site; requestedSite: string; planWeek?: string; valuation?: ColdValuationCard | null;
+  reviews?: SiteDashboard[]; controls?: DashboardControls }) {
   const review = reviews?.find(item => item.site === requestedSite);
   const config = Object.hasOwn(coldSiteInfo, requestedSite)
     ? coldSiteInfo[requestedSite as keyof typeof coldSiteInfo] : null;
@@ -207,7 +209,8 @@ function SiteView({ report, site, requestedSite, planWeek, valuation, reviews }:
           不交换链接或徽章。</p>
       </div>
       <TargetPages config={config} site={site} review={review} />
-      {review && <ColdSiteReviewPanel key={review.site} review={review}/>}
+      {review && <ColdSiteReviewPanel key={review.site} review={review}
+        controls={controls?.filter(item => item.site === review.site)}/>}
       {!site || site.counts.directories === null ? !review && <div className={s.empty} role="status">本站暂无目录清单，提交和上线情况待核实。</div>
         : <>
           <Metrics site={site} />
@@ -245,6 +248,6 @@ export function ColdLibrary({ site = "flatkey.ai", planWeek }: { site?: string; 
           <FeedbackButton onClick={retry}>重试</FeedbackButton>
         </div> :
         <SiteView report={report} site={report?.sites.find(item => item.site === site)} requestedSite={site}
-          planWeek={planWeek} valuation={data?.valuation} reviews={data?.reviews} />}
+          planWeek={planWeek} valuation={data?.valuation} reviews={data?.reviews} controls={data?.controls} />}
   </main>;
 }

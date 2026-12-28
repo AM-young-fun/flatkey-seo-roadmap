@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { SiteDashboard } from "@/lib/services/cold-site-dashboard";
+import type { DashboardControls } from "@/lib/services/cold-site-controls";
 import { seoTablePage } from "@/lib/seo-table-page";
 import { AttributionState } from "./AttributionState";
 import { DirectorySelect } from "./DirectorySelect";
@@ -23,7 +24,35 @@ function PublisherLink({ href, children }: { href: string | null; children: stri
   </SeoAnchor>;
 }
 
-export function ColdSiteReviewPanel({ review }: { review: SiteDashboard }) {
+function SessionControls({ review, controls }: { review: SiteDashboard; controls: DashboardControls }) {
+  return <section aria-label={review.site + " 全站会话"}>
+    {controls.map(group => <section key={group.cutoff} aria-label={group.cutoff + " 全站会话"}>
+      <div className={s.toolbar}><h2>洛杉矶时间 · 截至 {group.cutoff}</h2></div>
+      {group.periods.map(p => {
+        const source = group.cutoff === review.cutoff
+          ? review.periods.find(w => w.period === p.period && w.days === p.days && w.start === p.start && w.end === p.end)
+          : undefined;
+        return <details className={s.reviewPeriod} key={p.period + p.days} open={p.days === 7 && p.period === "current"}>
+          <summary>{p.period === "current" ? "本期" : "上期"} {p.days} 天 · {p.start} 至 {p.end} ·
+            {p.quality === "intraday" ? " 日内数据" : p.quality === "unknown" ? " 待核" : " 已观测"}</summary>
+          <dl className={s.metrics}>
+            <div><dt>独立全站会话</dt><dd>{count(p.total)}</dd></div>
+            <div><dt>渠道行合计</dt><dd>{count(p.rowSum)}</dd></div>
+            <div><dt>差额</dt><dd>{p.difference !== null && p.difference > 0 ? "+" : ""}{count(p.difference)}</dd></div>
+            {source?.sourceTotal != null && <div><dt>来源报表总数</dt><dd>{count(source.sourceTotal)}</dd></div>}
+            {source?.rowSum != null && <div><dt>来源行合计</dt><dd>{count(source.rowSum)}</dd></div>}
+            <div><dt>Unassigned</dt><dd>{count(p.unassigned)}</dd></div>
+            <div><dt>发布位会话</dt><dd>{count(p.sessions)}</dd></div>
+            <div><dt>占全站会话</dt><dd>{share(p.share)}</dd></div>
+          </dl>
+          {p.difference !== null && p.difference !== 0 && <p>总数校验冲突 · 同会话归因待核</p>}
+        </details>;
+      })}
+    </section>)}
+  </section>;
+}
+
+export function ColdSiteReviewPanel({ review, controls }: { review: SiteDashboard; controls?: DashboardControls }) {
   const [target, setTarget] = useState("");
   const [lane, setLane] = useState("");
   const [status, setStatus] = useState("");
@@ -47,7 +76,8 @@ export function ColdSiteReviewPanel({ review }: { review: SiteDashboard }) {
       <div><dt>渠道待核</dt><dd>{summary.unknownLane}</dd></div>
       <div><dt>价格待核</dt><dd>{count(summary.missingPrice)}</dd></div>
     </dl>
-    {review.periods.map(p => <details className={s.reviewPeriod} key={p.period + p.days}
+    {controls?.length ? <SessionControls review={review} controls={controls}/> :
+      review.periods.map(p => <details className={s.reviewPeriod} key={p.period + p.days}
       open={p.days === 7 && p.period === "current"}>
       <summary>{p.period === "current" ? "本期" : "上期"} {p.days} 天 · {p.start} 至 {p.end} · <AttributionState state={p.state}/></summary>
       <dl className={s.metrics}>
