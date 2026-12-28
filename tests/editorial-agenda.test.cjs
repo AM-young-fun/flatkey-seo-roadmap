@@ -3,7 +3,7 @@ const test=require("node:test"),assert=require("node:assert/strict");
 require("./register-ui-modules.cjs");
 const {buildWeeks,allowedToday,editorialSlots,executionMap}=require("../scripts/lib/flatkey-weekly.cjs");
 const {prepareAgenda}=require("../src/lib/editorial-agenda.ts");
-const {workflowSnapshot}=require("../src/lib/seo-workflow-state.ts");
+const {workflowSnapshot,workflowHash}=require("../src/lib/seo-workflow-state.ts");
 const {workDirectory,backlinkDirectory}=require("../src/lib/work-directory.ts");
 const {buildLibrary,activeTerm}=require("../src/lib/keyword-library.ts");
 const {changeBacklinkBook,collectionInput}=require("../src/lib/backlinks.ts");
@@ -119,8 +119,9 @@ test("allows a fourth GPU topic while keeping research outside scheduled work",(
  const saved=prepare([],{...req,orders:[...hardware.slice(0,3),{...hardware[3],title:"Serving"}]});
  assert.equal(prepare([saved],claim,tuesday).orders[3].state,"drafting");
  assert.throws(()=>prepare([saved],{...claim,keyword:"API routing",pageUrl:"https://flatkey.ai/blog/routing"},tuesday));
- const after=prepare([prior],{...req,version:1,orders:hardware.slice(0,3)});
- assert.equal(after.orders.length,3);
+ // Omission of a research order in a partial replacement must fail closed.
+ assert.throws(()=>prepare([prior],{...req,version:1,orders:hardware.slice(0,3)}));
+ assert.deepEqual(prior.orders,hardware);
 });
 test("scheduled original must match its stored country, verbatim query, URL and actual date",()=>{
  const bound={...order,taskId:t.id,state:"assigned",pageUrl:t.pageUrl,keyword:t.keyword,queryLanguage:"en"};
@@ -274,4 +275,88 @@ test("unbound research cannot claim a slot using a guessed keyword, missing proo
    assert.throws(()=>run(update,{...op,intake:{...op.intake,...patch}}));
  assert.throws(()=>run(update,op,{...graph,publications:[{...t,status:"verified",pageUrl:row.pageUrl,
     automaticWrite:{sourceId:"different",contentVersion:op.intake.currentVersion}}]}));
+});
+
+
+test("a partial replacement cannot drop or displace original research orders",()=>{
+ const orders=[{...order,id:"ed-pricing",title:"Price audit",type:"pricing",comparison:undefined,lane:"extra",index:1,model:"gpt-test"},order];
+ const prior={start,version:1,orders};
+ const attempt=rows=>prepareAgenda({...req,version:1,orders:rows},[prior],graph,mon);
+ assert.throws(()=>attempt([orders[0]]));
+ assert.throws(()=>attempt([]));
+ assert.throws(()=>attempt([{...orders[0],date:"2026-12-22"},order]));
+ assert.throws(()=>attempt([{...orders[0],sourceHash:"b".repeat(64)},order]));
+ assert.deepEqual(attempt(orders).orders,orders);
+});
+
+test("a reviewed pricing carry needs a genuine vacancy and a fresh execution-day review",()=>{
+ const monday="2026-12-28";
+ const clock=new Date("2026-12-24T14:20:00+08:00");
+ const origin={id:"ed-price",date,country:"ES",index:1,lane:"extra",type:"pricing",model:"gpt-test",
+   state:"research",title:"Precio por tarea",sourceHash:order.sourceHash};
+ const previous={start,version:1,orders:[origin]};
+ const next={...plan,id:"next-plan",weekStart:monday,taskIds:[],targets:{...plan.targets,
+   executionRange:{start:"2026-12-25",end:"2026-12-31"}}};
+ const full={...graph,plans:[plan,next]};
+ const other={...order,id:"ed-other",date:monday};
+ const target={start:"2026-12-25",version:2,orders:[other]};
+ const ref={start:target.start,version:target.version,planId:next.id,planVersion:next.version};
+ const review={taskId:origin.id,sourceHash:origin.sourceHash,checkedAt:clock.toISOString(),verdict:"pass",
+   independent:true,score:94,draftHash:"b".repeat(64),evidenceHash:"c".repeat(64),formatHash:"d".repeat(64),
+   reviewHash:"e".repeat(64),localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true};
+ const candidate={id:origin.id,from:start,version:1,date:monday,index:1,sourceHash:origin.sourceHash,
+   checkedAt:clock.toISOString(),intentStillCurrent:true,pricingReview:review};
+ const operation=transfer=>({...ref,action:"replace",orders:[],requestId:"carry-test",
+   carry:[{...transfer,carryHash:workflowHash({transfer,...ref})}]});
+ const op=operation(candidate);
+ const run=(input=op,prior=previous,nextAgenda=target)=>prepareAgenda(input,[prior,nextAgenda],full,clock);
+ const saved=run();
+ assert.deepEqual(saved.orders[0],other);
+ const moved=saved.orders[1];
+ assert.equal(moved.id,origin.id);
+ assert.equal(moved.originalDate,date);
+ assert.equal(moved.date,monday);
+ assert.equal(moved.state,"research");
+ assert.equal(moved.story,undefined);
+ assert.equal(moved.reviewHash,undefined);
+ assert.equal(previous.orders[0].date,date);
+ assert.equal(target.orders.length,1);
+ assert.throws(()=>run(op,previous,saved),e=>e.code==="agenda_conflict");
+ assert.throws(()=>run({...op,planVersion:ref.planVersion+1}),e=>e.code==="agenda_conflict");
+ assert.throws(()=>run(op,{...previous,version:2}));
+ assert.throws(()=>run({...op,carry:[...op.carry,...op.carry]}));
+ assert.throws(()=>run({...op,carry:[{...op.carry[0],carryHash:"f".repeat(64)}]}));
+ const occupied={...target,orders:[other,{...origin,date:monday,id:"ed-occupied"}]};
+ assert.throws(()=>run(op,previous,occupied),e=>e.code==="no_eligible_position");
+ for(const patch of [{pricingReview:undefined},{date:"2026-12-26"},{index:4},{version:0},
+    {pricingReview:{...review,score:89}},{pricingReview:{...review,checkedAt:mon.toISOString()}},
+    {pricingReview:{...review,taskId:"ed-another"}},{pricingReview:{...review,independent:false}}])
+   assert.throws(()=>run(operation({...candidate,...patch})));
+ for(const patch of [{runId:"writer"},{state:"drafting"},{carryHash:"e".repeat(64)},{type:"review"}])
+   assert.throws(()=>run(op,{...previous,orders:[{...origin,...patch}]}));
+ const dayClock=new Date(monday+"T10:25:00+08:00");
+ const story={kind:"planned_model_series",origin:"vendor",sourceUrl:"https://openai.com/news",
+   observedAt:monday+"T10:18:00+08:00",expiresAt:monday+"T23:59:59+08:00",
+   marketHash:"1".repeat(64),researchHash:"2".repeat(64),localIntentVerified:true,
+   uniqueIntent:true,factsVerified:true,targetVerified:true};
+ const bind={...ref,version:saved.version,action:"bind",requestId:"fresh-bind",id:origin.id,
+   sourceHash:origin.sourceHash,keyword:"coste por tarea",queryLanguage:"es",
+   pageUrl:"https://flatkey.ai/es/blog/coste-por-tarea",story};
+ const bindAt=input=>prepareAgenda(input,[previous,saved],full,dayClock);
+ assert.throws(()=>bindAt(bind));
+ assert.throws(()=>bindAt({...bind,pricingReview:review}));
+ const fresh={...review,checkedAt:dayClock.toISOString(),evidenceHash:"3".repeat(64),reviewHash:"4".repeat(64)};
+ const bound=bindAt({...bind,pricingReview:fresh});
+ assert.equal(bound.orders[1].state,"research");
+ assert.equal(bound.orders[1].originalDate,date);
+ assert.equal(bound.orders[1].story.marketHash,story.marketHash);
+ const claim={start:target.start,version:bound.version,action:"claim",requestId:"claim-review",
+   id:origin.id,sourceHash:origin.sourceHash,keyword:bind.keyword,queryLanguage:bind.queryLanguage,
+   pageUrl:bind.pageUrl,runId:"fresh-run",checkedAt:dayClock.toISOString(),evidenceHash:fresh.evidenceHash,
+   intake:intake(bound.orders[1]),localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true};
+ assert.throws(()=>prepareAgenda({...claim,intake:intake(bound.orders[1],date)},[previous,bound],full,dayClock));
+ const claimed=prepareAgenda(claim,[previous,bound],full,dayClock);
+ assert.equal(claimed.orders[1].state,"drafting");
+ assert.equal(claimed.orders[1].originalDate,date);
+ assert.equal(previous.orders[0].state,"research");
 });
