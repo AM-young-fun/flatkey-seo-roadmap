@@ -109,3 +109,40 @@ test("missing report, missing URL, partial and foreign market rows never contrib
   assert.equal(early.after.gaps.pending[0], "2026-11-03");
   assert.equal(early.after.totals, null);
 });
+
+test("archived workbench proof preserves the original observation cohort and partial reviews", () => {
+  const { signalSchema, advanceSignal } = require("../src/lib/seo-signals.ts");
+  const identity = {
+    path: "/models/MiniMax-M4", taskId: "seo-improve-models-" + "a".repeat(28),
+    actionId: "b".repeat(22), reportId: "seo-loop-20261102-models",
+    locales: ["en","zh","ja","de","fr","ru","pt","es","id","vi"],
+    checkedAt: verifiedAt, proof: "c".repeat(64),
+  };
+  const change = {
+    ...identity, cohort: "retained-13",
+    release: { version: "d".repeat(40), run: 100, publishedAt },
+    baseline: { version: "e".repeat(40), run: 99, publishedAt: "2026-11-01T06:00:00Z" },
+  };
+  const review = { ...identity, path: "/models/second", taskId: "seo-improve-models-" + "f".repeat(28),
+    locales: ["en"], gaps: ["production_readback"] };
+  const source = { channel: "model-evidence", day: "2026-12-16", source: "f".repeat(64),
+    observedAt: now.toISOString(), site: "flatkey.ai", releaseAllowed: false, releases: [change], reviews: [review] };
+  const saved = advanceSignal(null, { expectedRevision: 0, report: source }, now);
+  assert.throws(() => advanceSignal(saved, { expectedRevision: 1, report: { ...source, source: "0".repeat(64) } }, now));
+  assert.equal(signalSchema.safeParse({ ...source, releases: [{ ...change, locales: ["de"] }] }).success, false);
+  const rows = modelPages(panel, [site + review.path, site + "/es" + review.path], null, now, [saved.report]);
+  const result = modelEffects(rows, [], now);
+  const de = result.find(r => r.path === path);
+  assert.equal(de.progress, "verified");
+  assert.equal(de.change.day, day);
+  assert.equal(de.effects[0].before.end, "2026-10-30");
+  assert.deepEqual(de.effects[0].overlap, [day]);
+  assert.equal(result.find(r => r.path === review.path).progress, "review");
+  assert.equal(result.find(r => r.path === "/es" + review.path).progress, "unknown");
+  const html = renderToStaticMarkup(createElement(ModelDirectory, {
+    data: { pages: result, unavailable: [], window: null, snapshot: null },
+  }));
+  assert.match(html, /Playground/);
+  assert.match(html, /缺少生产环境回读/);
+  assert.match(html, /发布重叠/);
+});

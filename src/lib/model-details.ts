@@ -1,6 +1,7 @@
 import { rangeDays, type AnalyticsObservation } from "./seo-analytics";
 import { shiftDay, type DateRange } from "./seo-date-range";
 import { completeGscReports, gscDate, gscPeriodEnd, gscPoint } from "./seo-page-effects";
+import type { ModelEvidence } from "./seo-signals";
 import type { PlatformPanel } from "./platform-snapshot";
 import { publicPath } from "./retirement-view";
 import type { WorkflowPublication, WorkflowSnapshot, WorkflowTask } from "./seo-workflow";
@@ -10,7 +11,7 @@ const route = /^\/(?:(zh|es|pt|fr|ja|id|ru|de|vi)\/)?models\/[a-zA-Z0-9_-][a-zA-
 const languages: Record<string, string> = { zh: "zh-CN", es: "es-ES", pt: "pt-BR" };
 const periods = [7, 14, 28] as const;
 type Workflow = Pick<WorkflowSnapshot, "tasks" | "publications" | "optimizations" | "approvals">;
-type Progress = "unknown" | "pending" | "active" | "blocked" | "published" | "verified";
+type Progress = "review" | "unknown" | "pending" | "active" | "blocked" | "published" | "verified";
 type Change = { id: string; version: string; publishedAt: string; day: string; summary: string | null };
 type ModelPage = {
   path: string;
@@ -19,6 +20,8 @@ type ModelPage = {
   taskId: string | null;
   change: Change | null;
   verified: boolean;
+  workbench?: ModelEvidence["releases"][number];
+  review?: ModelEvidence["reviews"][number];
   otherDays: string[];
   traffic: "monitor" | "visibility" | "verify_coverage" | null;
   views: number | null;
@@ -63,7 +66,7 @@ function count(x: unknown) {
   return typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : null;
 }
 
-export function modelPages(panel: PlatformPanel | null, inventory: string[], workflow: Workflow | null, now: Date) {
+export function modelPages(panel: PlatformPanel | null, inventory: string[], workflow: Workflow | null, now: Date, evidence: ModelEvidence[] = []) {
   const pages = new Map<string, ModelPage>();
   function add(input: unknown, row?: Record<string, unknown>) {
     const path = publicPath(input);
@@ -103,6 +106,34 @@ export function modelPages(panel: PlatformPanel | null, inventory: string[], wor
     if (row.kind === "model") add(row.path, row);
   }
   for (const url of inventory) add(url);
+  // Evidence is joined only to explicitly checked language URLs. Retain the
+  // original media observation anchor when a later workbench check overlaps.
+  for (const report of evidence) {
+    for (const item of [...report.releases, ...report.reviews]) {
+      for (const locale of item.locales) {
+        const page = pages.get((locale === "en" ? "" : "/" + locale) + item.path);
+        if (!page || page.language !== locale || Date.parse(item.checkedAt) > now.getTime()) continue;
+        if ("gaps" in item) {
+          if (page.review && page.review.checkedAt >= item.checkedAt) continue;
+          if (page.change && page.change.publishedAt >= item.checkedAt) continue;
+          page.review = item;
+          page.taskId = item.taskId;
+          page.progress = "review";
+          continue;
+        }
+        const { release, baseline } = item;
+        if (page.change && Date.parse(page.change.publishedAt) >= Date.parse(release.publishedAt)) continue;
+        page.workbench = item;
+        if (page.review && page.review.checkedAt < item.checkedAt) delete page.review;
+        page.taskId = item.taskId;
+        page.verified = true;
+        page.change = { id: String(release.run), version: release.version, publishedAt: release.publishedAt,
+          day: gscDate(new Date(release.publishedAt)), summary: null };
+        page.progress = page.review ? "review" : "verified";
+        if (baseline.version !== release.version) page.otherDays.push(page.change.day);
+      }
+    }
+  }
   return [...pages.values()].sort((a, b) => a.path.localeCompare(b.path));
 }
 
@@ -111,7 +142,7 @@ export function modelSearchDates(pages: ModelPage[], now: Date) {
   const end = gscPeriodEnd(now);
   for (const page of pages) {
     if (!page.verified || !page.change) continue;
-    const day = page.change.day;
+    const day = page.workbench ? gscDate(new Date(page.workbench.baseline.publishedAt)) : page.change.day;
     for (const date of rangeDays({ start: shiftDay(day, -28), end: shiftDay(day, 28) })) {
       if (date !== day && date <= end) dates.add(date);
     }
@@ -126,7 +157,7 @@ export function modelEffects(pages: ModelPage[], observations: AnalyticsObservat
   const byDay = new Map(reports.map(r => [r.date, { ...r, rows: r.rows.filter(p => p.url.startsWith(site + "/") && route.test(p.url.slice(site.length))) }]));
   return pages.map(page => {
     if (!page.verified || !page.change) return { ...page, effects: [] };
-    const day = page.change.day;
+    const day = page.workbench ? gscDate(new Date(page.workbench.baseline.publishedAt)) : page.change.day;
     function compare(range: DateRange) {
       const gaps = { missing: [] as string[], incomplete: [] as string[], pending: [] as string[] };
       let clicks = 0, impressions = 0;
@@ -157,5 +188,5 @@ export type ModelDetails = {
   pages: ModelDetail[];
   snapshot: string | null;
   window: DateRange | null;
-  unavailable: ("noInventory" | "noWorkflow" | "noSearch")[];
+  unavailable: ("gap" | "noInventory" | "noWorkflow" | "noSearch")[];
 };

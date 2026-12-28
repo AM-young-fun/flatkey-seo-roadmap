@@ -21,9 +21,20 @@ const copy = {
   "overlap": "对比期内存在其他发布",
   "noWorkflow": "无法读取工作流",
   "noSearch": "无法读取搜索数据",
-  "noInventory": "无法读取 URL 清单"
+  "noInventory": "无法读取 URL 清单",
+  "gap": "证据来源不可用",
+  "workbench": "已恢复完整 Playground，包含提示词编辑、参数、请求预览、输出以及同一模型的六个场景链接。",
+  "verified": "桌面端与移动端已核验",
+  "evidence": "发布运行记录",
+  "review": "最近核验日期"
+};
+const gaps = {
+  production_readback: "缺少生产环境回读", reviewed_detail_revision: "缺少已复核修订版",
+  officialVersion: "官方版本", pricing: "定价", capabilities: "能力", limits: "限制", releaseDate: "发布日期",
+  dedicatedMedia: "专属图片和视频素材",
 };
 const progress = {
+  review: "部分核验（证据缺失）",
   unknown: "执行情况未核实", pending: "待处理", active: "处理中", blocked: "受阻",
   published: "已上线待核验", verified: "上线已核验",
 };
@@ -58,7 +69,7 @@ function WindowDetails({ effect }: { effect: Effect }) {
 }
 
 function DetailRow({ item }: { item: ModelDetail }) {
-  const { path, language, change } = item;
+  const { path, language, change, workbench, review } = item;
   return <tr>
     <td>
       <SeoAnchor href={"https://flatkey.ai" + path} target="_blank" rel="noopener noreferrer">{path}</SeoAnchor>
@@ -67,15 +78,21 @@ function DetailRow({ item }: { item: ModelDetail }) {
     </td>
     <td>
       <span className={s.badge} data-state={item.progress}>{progress[item.progress]}</span>
+      {review && <><small>{copy.review} {review.checkedAt.slice(0, 10)}</small>
+        <small className={styles.gap}>{review.gaps.map(key => gaps[key]).join("、")}</small></>}
       {item.taskId && <Link href={"/work/" + encodeURIComponent(item.taskId)}>查看任务</Link>}
     </td>
     <td>{change ? <>
-      <strong>{change.summary || copy.noSummary}</strong>
+      <strong>{workbench ? copy.workbench : change.summary || copy.noSummary}</strong>
       <small>上线 {change.day} · {item.verified ? "已核验" : "待核验"}</small>
       <small>版本 {change.version}</small>
-      <small>发布记录 {change.id}</small>
+      {workbench ? <><small>{copy.verified}</small>
+        <SeoAnchor href={"https://github.com/solvea-plg/flatkey/actions/runs/" + workbench.release.run}
+          target="_blank" rel="noopener noreferrer">{copy.evidence} {change.id}</SeoAnchor></> : <small>发布记录 {change.id}</small>}
     </> : <span className={styles.gap}>{copy.noChange}</span>}</td>
-    <td>{item.effects.length ? item.effects.map(effect => <WindowDetails key={effect.days} effect={effect}/>) :
+    <td>{workbench && workbench.baseline.version !== workbench.release.version &&
+      <small>基准为原始素材发布版本 {workbench.baseline.version}</small>}
+      {item.effects.length ? item.effects.map(effect => <WindowDetails key={effect.days} effect={effect}/>) :
       <span className={styles.gap}>{copy.noDate}</span>}</td>
   </tr>;
 }

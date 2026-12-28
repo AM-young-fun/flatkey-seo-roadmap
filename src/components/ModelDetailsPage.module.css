@@ -24,7 +24,7 @@
 .directory td:nth-child(2) span { display: inline-block; }
 .directory [data-state="unknown"] { background: #f1f2f6; color: #4c5166; }
 .directory [data-state="verified"] { background: #e7f6ee; color: #166044; }
-.directory [data-state="blocked"], .directory [data-state="published"] { background: #fff2da; color: #874100; }
+.directory [data-state="review"], .directory [data-state="blocked"], .directory [data-state="published"] { background: #fff2da; color: #874100; }
 .gap { color: #874100; font-size: 13px; }
 .period + .period { margin-top: 6px; }
 .period summary { color: #443675; }

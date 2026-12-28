@@ -4,6 +4,7 @@ import { analyticsObservationSchema } from "../seo-analytics";
 import { readAnalyticsEvidence } from "../seo-analytics-files";
 import { validRange, type DateRange } from "../seo-date-range";
 import { loadPanel } from "./platform-panels";
+import { modelEvidenceReports } from "./seo-signals";
 import { loadWorkflowSnapshot } from "./seo-workflow";
 
 async function searchDays(dates: string[], local: boolean) {
@@ -33,12 +34,13 @@ async function inventory(now: Date) {
 
 export async function readModelDetails(local: boolean, now = new Date()): Promise<ModelDetails> {
   const unavailable: ModelDetails["unavailable"] = [];
-  const [panel, workflow] = await Promise.all([
+  const [panel, workflow, evidence] = await Promise.all([
     loadPanel("retirements", local).catch(() => null),
     loadWorkflowSnapshot({ allHistory: true }, local).catch(() => null),
+    local ? [] : modelEvidenceReports().catch(() => { unavailable.push("gap"); return []; }),
   ]);
   const urls = local ? [] : await inventory(now).catch(() => []);
-  const pages = modelPages(panel, urls, workflow, now);
+  const pages = modelPages(panel, urls, workflow, now, evidence);
   if (!pages.length || !panel) unavailable.push("noInventory");
   if (!workflow) unavailable.push("noWorkflow");
   const observations = await searchDays(modelSearchDates(pages, now), local).catch(() => {

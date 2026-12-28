@@ -41,6 +41,18 @@ export async function readTrafficReports(start:string,end:string){
   });
 }
 
+// Preserve each independently verified release and review by its original task.
+export async function modelEvidenceReports(db:Prisma.TransactionClient=prisma){
+  const rows=await db.seoReportVersion.findMany({
+    where:{siteDomain,kind:kind("model-evidence")},orderBy:{id:"asc"},select:{id:true,payload:true}
+  });
+  return rows.map(row=>{
+    const report=signalSchema.parse(row.payload);
+    if(report.channel!=="model-evidence"||row.id!==key(report,1))throw Error("invalid_model_evidence");
+    return report;
+  });
+}
+
 export async function ctrTasks(report:Ctr,db:Prisma.TransactionClient=prisma){
   const recordId=ctrReportId(report.day);
   const loop=await db.seoWorkflowRecord.findUnique({where:{key:"seo_loop:"+recordId,siteDomain,kind:"seo_loop"},select:{payload:true}});
@@ -80,6 +92,16 @@ async function persist(args:ReturnType<typeof saveSignalArgs.parse>,db:Prisma.Tr
   const {day,channel}=report;
   const previous=await readSignal(day,channel,0,db);
   const next=advanceSignal(previous,args);
+  if(report.channel==="model-evidence"&&next!==previous){
+    const evidence=[...report.releases,...report.reviews];
+    const tasks=await db.seoWorkflowRecord.findMany({
+      where:{kind:"task",siteDomain,recordId:{in:evidence.map(i=>i.taskId)}},select:{payload:true}
+    });
+    const records=tasks.map(t=>t.payload as unknown as WorkflowTask);
+    if(!evidence.every(i=>records.some(t=>t.id===i.taskId && !t.deletedAt && t.pageUrl==="https://flatkey.ai"+i.path &&
+      t.loopWork?.group==="models" && !t.loopWork.withdrawn && t.loopWork.signals.some(s=>s.id===i.actionId &&
+        s.reportId===i.reportId))))throw Error("model_task_binding_failed");
+  }
   if(report.channel==="behavior"&&report.gaSource&&next!==previous){
     const anchor=(await readSignal(day,"module-traffic",0,db))?.report;
     if(anchor?.channel!=="module-traffic"||!matchesBehaviorTraffic(report,anchor))throw Error("source_conflict");

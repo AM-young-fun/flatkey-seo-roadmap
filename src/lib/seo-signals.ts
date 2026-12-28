@@ -434,9 +434,35 @@ function retainBehavior(old:BehaviorObservation,next:BehaviorObservation){
     throw Error("source_conflict");
 }
 
-export const signalSchema=z.discriminatedUnion("channel",[ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior])
+const modelRelease = z.strictObject({
+  version: z.string().regex(/^[a-f0-9]{40}$/), run: z.int().positive(), publishedAt: z.iso.datetime(),
+});
+const modelIdentity = {
+  path: z.string().regex(/^\/models\/[A-Za-z0-9_-][A-Za-z0-9_.~-]*$/).max(180).refine(p=>!p.includes("..")&&p!=="/models/prompts"),
+  taskId: z.string().regex(/^seo-improve-models-[a-f0-9]{28}$/),
+  reportId: z.string().regex(/^seo-loop-\d{8}-models(?:-\d+)?$/),
+  actionId: z.string().regex(/^[a-f0-9]{22}$/),
+  locales: z.array(z.enum(["en","es","de","fr","ja","pt","ru","zh","id","vi"])).min(1).max(10)
+    .refine(values=>new Set(values).size===values.length),
+};
+const modelEvidence = z.strictObject({...base,channel:z.literal("model-evidence"),
+  releases:z.array(z.strictObject({...modelIdentity,release:modelRelease,baseline:modelRelease,checkedAt:z.iso.datetime(),
+    proof:hash,cohort:z.enum(["retained-13","varied-11","workbench-12"])})).max(100),
+  reviews:z.array(z.strictObject({...modelIdentity,checkedAt:z.iso.datetime(),proof:hash,
+    gaps:z.array(z.enum(["production_readback","reviewed_detail_revision","dedicatedMedia","officialVersion","pricing","capabilities","limits","releaseDate"])).min(1).max(8)})).max(100),
+}).refine(r=>{
+  const items=[...r.releases,...r.reviews];
+  return items.length>0 && new Set(items.map(i=>i.path)).size===items.length &&
+    new Set(items.map(i=>i.taskId)).size===items.length &&
+    items.every(i=>Date.parse(i.checkedAt)<=Date.parse(r.observedAt)) &&
+    r.releases.every(i=>Date.parse(i.baseline.publishedAt)<=Date.parse(i.release.publishedAt) &&
+      Date.parse(i.release.publishedAt)<=Date.parse(i.checkedAt) && i.locales.length===10 &&
+      (i.cohort==="workbench-12") === (i.release.version===i.baseline.version));
+});
+export type ModelEvidence=z.infer<typeof modelEvidence>;
+export const signalSchema=z.discriminatedUnion("channel",[modelEvidence,ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior])
   .refine(r=>today(new Date(r.observedAt))===r.day);
-export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior"])});
+export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["model-evidence","ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior"])});
 export const saveSignalArgs=z.strictObject({expectedRevision:count,report:signalSchema});
 export type Signal=z.infer<typeof signalSchema>;
 export type SignalRecord={revision:number;digest:string;report:Signal};
@@ -457,7 +483,7 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
     if(old.channel==="overview"&&report.channel==="overview")retainOverview(old,report);
     if(old.channel==="cold-start"&&report.channel==="cold-start"&&
        (old.collection===report.collection||Date.parse(old.observedAt)>=Date.parse(report.observedAt)))throw Error("source_conflict");
-    if(old.channel==="registration"||old.channel==="cluster-baseline")throw Error("source_conflict");
+    if(old.channel==="model-evidence"||old.channel==="registration"||old.channel==="cluster-baseline")throw Error("source_conflict");
     if(old.channel==="ahrefs"&&report.channel==="ahrefs"&&old.rankings&&!report.rankings)throw Error("source_conflict");
     if(old.channel==="topics"&&report.channel==="topics"&&old.items.some(t=>
       !report.items.some(i=>i.title===t.title&&t.date===i.date&&t.sourceUrl===i.sourceUrl)))throw Error("source_conflict");
