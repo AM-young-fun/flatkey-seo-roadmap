@@ -95,7 +95,6 @@ test("301 comparisons are visible only on the matching 301 tab",()=>{
  const show=initialTab=>renderToStaticMarkup(createElement(Retirements,{data:panel,initialTab}));
  assert.match(show("301"),/查看合并前后对比/);
  assert.doesNotMatch(show("410"),/查看合并前后对比|cost question/);
- assert.doesNotMatch(show("model"),/查看合并前后对比|cost question/);
  delete panel.mergeObservations.details;
  assert.doesNotMatch(show("301"),/查看合并前后对比/);
 });

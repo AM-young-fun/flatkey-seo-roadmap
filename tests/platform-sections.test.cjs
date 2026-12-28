@@ -1,10 +1,10 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs");
 test("platform has the unified navigation and lifecycle routes",()=>{
  const header=fs.readFileSync(require.resolve("../src/components/PageHeader.tsx"),"utf8");
- for(const [key,path,label] of [["overview","/","总览"],["opportunities","/library","总词库"],["backlinks","/backlinks","外链库"],["cold-library","/cold-library","冷启动库"],["clusters","/clusters","集群站点"],["retirements","/retirements","废弃页面"],["knowledge","/knowledge","SEO 研究与运营"]]){
+ for(const [key,path,label] of [["overview","/","总览"],["opportunities","/library","总词库"],["backlinks","/backlinks","外链库"],["cold-library","/cold-library","冷启动库"],["clusters","/clusters","集群站点"],["model-details","/model-details","模型详情"],["retirements","/retirements","废弃页面"],["knowledge","/knowledge","SEO 研究与运营"]]){
   assert.match(header,new RegExp('"'+key+'"[,\\s]+"'+path+'"'));assert.match(header,new RegExp(label));
  }
- for(const file of ["competitors","retirements","knowledge","daily-seo-work-items"])assert.ok(fs.existsSync("src/app/"+file+"/page.tsx"));
+ for(const file of ["competitors","retirements","model-details","knowledge","daily-seo-work-items"])assert.ok(fs.existsSync("src/app/"+file+"/page.tsx"));
 });
 
 test("details are visible immediately in exactly one lifecycle tab, with disjoint counts",()=>{
@@ -23,10 +23,10 @@ test("details are visible immediately in exactly one lifecycle tab, with disjoin
   candidates:[{path:"/es/blog/retired",locale:"es"},{path:"/tools/other",locale:"en"}],
   productionChecks:[{path:"/es/blog/retired",http:410,checkedAt:"2026-12-22T15:00:00Z"}]};
  const groups=lifecycleLists(data);
- assert.deepEqual([groups["301"].length,groups["410"].length,groups.model.length],[1,1,1]);
+ assert.deepEqual([groups["301"].length,groups["410"].length],[1,1]);
  assert.equal(groups["410"].filter(r=>r.state==="effective").length,1);
  const render=initialTab=>renderToStaticMarkup(createElement(Retirements,{data,initialTab}));
- const redirect=render("301"), retired=render("410"), model=render("model");
+ const redirect=render("301"), retired=render("410");
  assert.match(redirect,/href="https:\/\/flatkey.ai\/es\/blog\/former"/);
  assert.match(redirect,/href="https:\/\/flatkey.ai\/es\/blog\/new"/);
  assert.match(redirect,/浏览 <b>0<\/b>/);
@@ -34,14 +34,13 @@ test("details are visible immediately in exactly one lifecycle tab, with disjoin
  assert.match(retired,/HTTP 410/);
  assert.match(retired,/已处理/);
  assert.doesNotMatch(retired,/former|my-model|blog\/keep|tools\/other|tools\/third|<details|80 页/);
- assert.match(model,/my-model/);
- assert.doesNotMatch(model,/blog\/|tools\//);
- for (const html of [redirect,retired,model]) {
+ assert.doesNotMatch(redirect,/my-model|模型优化/);
+ for (const html of [redirect,retired]) {
    assert.equal(html.match(/<table /g).length,1);
    assert.equal(html.match(/aria-selected="true"/g).length,1);
    for(const label of ["链接","语言","处理方案","处理状态"])assert.ok(html.includes(">"+label+"</th>"));
  }
- for(const html of [redirect,model])assert.match(html,/>最新数据<\/th>/);
+ assert.match(redirect,/>最新数据<\/th>/);
  assert.equal(retired.match(/<th /g).length,4);
  assert.equal(retired.match(/<td /g).length,4);
  assert.doesNotMatch(retired,/最新数据|浏览 |点击 |展示 |表示缺少数据|已核实为零/);

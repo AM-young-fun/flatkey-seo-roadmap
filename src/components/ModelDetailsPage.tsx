@@ -1,0 +1,155 @@
+"use client";
+
+import { useState } from "react";
+import type { ModelDetail, ModelDetails } from "@/lib/model-details";
+import Link from "./AppLink";
+import { SeoAnchor } from "./SeoAnchor";
+import { PageHeader } from "./PageHeader";
+import { UiSelect } from "./UiSelect";
+import { useSeoRead } from "./useSeoAnalytics";
+import s from "./PlatformKnowledgePage.module.css";
+import styles from "./ModelDetailsPage.module.css";
+
+const copy = {
+  "note": "按已核实发布日前后等长的 7、14、28 天窗口，对比该页面的 GSC 点击与展示，不含发布当天，日期以洛杉矶时间为准。",
+  "noChange": "无匹配的发布记录",
+  "noDate": "无已核实发布日期，无法对比",
+  "noSummary": "无版本匹配的变更摘要",
+  "missing": "缺少每日 GSC 报告",
+  "incomplete": "报告中缺少该 URL 行",
+  "pending": "该日期尚未结算",
+  "overlap": "对比期内存在其他发布",
+  "noWorkflow": "无法读取工作流",
+  "noSearch": "无法读取搜索数据",
+  "noInventory": "无法读取 URL 清单"
+};
+const progress = {
+  unknown: "执行情况未核实", pending: "待处理", active: "处理中", blocked: "受阻",
+  published: "已上线待核验", verified: "上线已核验",
+};
+const traffic = { monitor: "有浏览或点击", visibility: "有展示，零点击", verify_coverage: "待核对覆盖" };
+const languages: Record<string, string> = {
+  en: "英语", es: "西班牙语", pt: "葡萄牙语", zh: "中文", ja: "日语", de: "德语",
+  fr: "法语", ru: "俄语", id: "印尼语", vi: "越南语",
+};
+const pageSize = 20;
+const delta = (n: number) => n > 0 ? "+" + n : String(n);
+type Effect = ModelDetail["effects"][number];
+
+function WindowDetails({ effect }: { effect: Effect }) {
+  const { before, after, overlap } = effect;
+  const missing = [before, after].some(period => period.gaps.missing.length || period.gaps.incomplete.length);
+  return <details className={styles.period}>
+    <summary>
+      <b>{effect.days} 天</b>
+      {before.totals && after.totals ? <span>点击 {delta(after.totals.clicks - before.totals.clicks)} · 展示 {delta(after.totals.impressions - before.totals.impressions)}</span>
+        : <span className={styles.gap}>{missing ? "缺少数据" : "观察期未满"}</span>}
+      {!!overlap.length && <span className={styles.gap}>发布重叠</span>}
+    </summary>
+    {([["上线前", before], ["上线后", after]] as const).map(([label, period]) =>
+      <div key={label} className={styles.range}>
+        <strong>{label} {period.start} 至 {period.end}</strong>
+        {period.totals && <span>点击 {period.totals.clicks} · 展示 {period.totals.impressions}</span>}
+        {(["missing", "incomplete", "pending"] as const).map(key => period.gaps[key].length > 0 &&
+          <span key={key} className={styles.gap}>{copy[key]} · {period.gaps[key].join("、")}</span>)}
+      </div>)}
+    {!!overlap.length && <span className={styles.gap}>{copy.overlap} · {overlap.join("、")}</span>}
+  </details>;
+}
+
+function DetailRow({ item }: { item: ModelDetail }) {
+  const { path, language, change } = item;
+  return <tr>
+    <td>
+      <SeoAnchor href={"https://flatkey.ai" + path} target="_blank" rel="noopener noreferrer">{path}</SeoAnchor>
+      <small>{languages[language]} · {language}</small>
+      <small>浏览 {item.views ?? "—"} · 点击 {item.clicks ?? "—"} · 展示 {item.impressions ?? "—"}</small>
+    </td>
+    <td>
+      <span className={s.badge} data-state={item.progress}>{progress[item.progress]}</span>
+      {item.taskId && <Link href={"/work/" + encodeURIComponent(item.taskId)}>查看任务</Link>}
+    </td>
+    <td>{change ? <>
+      <strong>{change.summary || copy.noSummary}</strong>
+      <small>上线 {change.day} · {item.verified ? "已核验" : "待核验"}</small>
+      <small>版本 {change.version}</small>
+      <small>发布记录 {change.id}</small>
+    </> : <span className={styles.gap}>{copy.noChange}</span>}</td>
+    <td>{item.effects.length ? item.effects.map(effect => <WindowDetails key={effect.days} effect={effect}/>) :
+      <span className={styles.gap}>{copy.noDate}</span>}</td>
+  </tr>;
+}
+
+export function ModelDirectory({ data }: { data: ModelDetails }) {
+  const [query, setQuery] = useState("");
+  const [language, setLanguage] = useState("");
+  const [state, setState] = useState("");
+  const [phase, setPhase] = useState("");
+  const [page, setPage] = useState(0);
+  const term = query.trim().toLowerCase();
+  const matched = data.pages.filter(item => (!language || item.language === language) &&
+    (!phase || item.traffic === phase) && [item.path, item.change?.summary, item.change?.version]
+      .some(part => part?.toLowerCase().includes(term)));
+  const filtered = matched.filter(item => !state || item.progress === state);
+  const total = Math.ceil(filtered.length / pageSize);
+  const current = Math.max(0, Math.min(total - 1, page));
+  const reset = () => { setQuery(""); setLanguage(""); setState(""); setPhase(""); setPage(0); };
+  return <section className={s.card}>
+    <div className={s.filters} role="group" aria-label="优化进度">
+      {["", ...Object.keys(progress)].map(id => <button key={id} aria-pressed={id === state}
+        className={id === state ? s.tabActive : s.tab} onClick={() => { setState(id); setPage(0); }}>
+        {id ? progress[id as keyof typeof progress] : "全部"} <b>{id ? matched.filter(row => row.progress === id).length : matched.length}</b>
+      </button>)}
+    </div>
+    <div className={s.toolbar + " " + styles.filters}>
+      <input type="search" placeholder="搜索模型、链接、改动或版本" aria-label="搜索模型详情" value={query}
+        onChange={e => { setQuery(e.target.value); setPage(0); }}/>
+      <UiSelect aria-label="语言" value={language} onChange={value => { setLanguage(value); setPage(0); }}
+        options={[{ value: "", label: "全部语言" }, ...Object.entries(languages).map(([value, label]) => ({ value, label }))]}/>
+      <UiSelect aria-label="流量分类" value={phase} onChange={value => { setPhase(value); setPage(0); }}
+        options={[{ value: "", label: "全部流量" }, ...Object.entries(traffic).map(([value, label]) => ({
+          value, label: label + " " + data.pages.filter(item => item.traffic === value).length,
+        }))]}/>
+      <button onClick={reset}>重置</button>
+    </div>
+    <div className={s.row}>
+      <span className={s.note}>{data.window ? data.window.start + " 至 " + data.window.end + " · " : ""}
+        流量快照 · — 表示缺少数据，0 表示已核实为零。</span>
+      <div className={s.tabs}>
+        <span aria-live="polite" className={s.note}>共 {filtered.length} 条{total > 0 && " · 第 " + (current + 1) + " / " + total + " 页"}</span>
+        {total > 1 && <>
+          <UiSelect aria-label="跳至页码" value={String(current)} onChange={value => setPage(Number(value))}
+            options={Array.from({ length: total }, (_, i) => ({ value: String(i), label: "第 " + (i + 1) + " 页" }))}/>
+          <button className={s.button} disabled={!current} onClick={() => setPage(current - 1)}>上一页</button>
+          <button className={s.button} disabled={current + 1 >= total} onClick={() => setPage(current + 1)}>下一页</button>
+        </>}
+      </div>
+    </div>
+    {filtered.length ? <table className={styles.directory} aria-label="各语言模型详情">
+      <thead><tr>{["页面与语言", "优化进度", "最近一次实际改动", "上线前后变化"].map(label =>
+        <th scope="col" key={label}>{label}</th>)}</tr></thead>
+      <tbody>{filtered.slice(current * pageSize, (current + 1) * pageSize).map(item =>
+        <DetailRow key={item.path} item={item}/>)}</tbody>
+    </table> : <p className={s.empty}>当前条件下没有匹配的页面。</p>}
+  </section>;
+}
+
+export function ModelDetailsPage() {
+  const { data, error, retry } = useSeoRead<ModelDetails>("/api/seo/model-details", { showFeedback: false });
+  return <main className={s.root}>
+    <PageHeader active="model-details"/>
+    <div className={s.canvas}>
+      <header className={s.header}>
+        <div><h1>模型详情</h1><p>{copy.note}</p></div>
+        <div className={s.tabs}>
+          {data?.snapshot && <span className={s.badge}>快照归档日 {data.snapshot}</span>}
+          <Link href="/work?channel=models&stage=all">查看模型任务</Link>
+        </div>
+      </header>
+      {data?.unavailable.map(key => <p key={key} className={s.warning}>{copy[key]}</p>)}
+      {data ? <ModelDirectory data={data}/> : error ?
+        <p className={s.warning}>无法读取模型详情 <button className={s.button} onClick={retry}>重新加载</button></p>
+        : <p className={s.empty}>正在读取模型详情…</p>}
+    </div>
+  </main>;
+}

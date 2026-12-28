@@ -4,7 +4,7 @@ import Link from "@/components/AppLink";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { LoopBell } from "./LoopBell";
-import { CircleCheck, Menu, X, LayoutDashboard, Link2, LogOut, Library, Archive, BookOpen, Network, FolderSearch, BookOpenCheck } from "lucide-react";
+import { CircleCheck, Menu, X, LayoutDashboard, Link2, LogOut, Library, Boxes, Archive, BookOpen, Network, FolderSearch, BookOpenCheck } from "lucide-react";
 import { usePreviewMode } from "./PreviewMode";
 import { dashboardStore } from "@/lib/dashboard-client";
 import { clientReadCache } from "@/lib/client-read-cache";
@@ -16,13 +16,14 @@ const workspaceLinks = [
   ["backlinks", "/backlinks", "外链库", Link2],
   ["cold-library", "/cold-library", "冷启动库", FolderSearch],
   ["clusters", "/clusters", "集群站点", Network],
+  ["model-details", "/model-details", "模型详情", Boxes],
   ["retirements", "/retirements", "废弃页面", Archive],
   ["knowledge", "/knowledge", "SEO 研究与运营", BookOpen],
   ["retrospectives", "/retrospectives", "复盘报告", BookOpenCheck],
 ] as const;
 export function PageHeader({ active, planWeek }: {
   planWeek?: string;
-  active: "loading" | "overview" | "keywords" | "manage" | "traffic" | "pages" | "records" | "clusters" | "daily-seo-work-items" | "work" | "approvals" | "opportunities" | "rankings" | "deliveries" | "optimizations" | "issues" | "runs" | "credentials" | "automations" | "optimization-effects" | "backlinks" | "cold-library" | "competitors" | "retirements" | "knowledge" | "results" | "retrospectives";
+  active: "loading" | "overview" | "keywords" | "manage" | "traffic" | "pages" | "records" | "clusters" | "daily-seo-work-items" | "work" | "approvals" | "opportunities" | "rankings" | "deliveries" | "optimizations" | "issues" | "runs" | "credentials" | "automations" | "optimization-effects" | "backlinks" | "cold-library" | "competitors" | "model-details" | "retirements" | "knowledge" | "results" | "retrospectives";
 }) {
   const preview = usePreviewMode();
   const [query, setQuery] = useState("");

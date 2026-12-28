@@ -239,7 +239,7 @@ function Schedule({data}:{data:OverviewReport}) {
   const items = [
     ["常规博客",q.regular,"已上线 / 排期",plan("regular")],
     ["热点博客",q.trending,"含模型专题",plan("trending")],
-    ["模型优化",q.models,"已验收 / 任务",work("models")],
+    ["模型详情",q.models,"已验收 / 任务","/model-details"],
     ["紧急热点",q.rapid,"已上线 / 排期",plan("rapid_hotspot")],
     ["文章优化",q.refresh,"原页更新 / 排期",plan("refresh")],
     ["外链建设",q.links,"首次纳入 / 周上限","/backlinks?planWeek="+p.start],

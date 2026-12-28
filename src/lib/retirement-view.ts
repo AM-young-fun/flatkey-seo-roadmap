@@ -2,7 +2,7 @@ import type { PlatformPanel } from "./platform-snapshot";
 import { validRange, collectionDateRange, shiftDay } from "./seo-date-range";
 
 type Row = Record<string, unknown>;
-type Tab = "301" | "410" | "model";
+type Tab = "301" | "410";
 const row = (v: unknown): Row => v && typeof v === "object" && !Array.isArray(v) ? v as Row : {};
 const records = (v: unknown): Row[] => Array.isArray(v) ? v.map(row) : [];
 const str = (v: unknown) => typeof v === "string" ? v.trim() : "";
@@ -67,7 +67,7 @@ function explain(item:Row, panel:PlatformPanel, done:boolean) {
 
 export function lifecycleLists(data: PlatformPanel) {
   const all = new Map<string, Row>();
-  const groups: Record<Tab, Row[]> = { "301": [], "410": [], model: [] };
+  const groups: Record<Tab, Row[]> = { "301": [], "410": [] };
   const pathOf = (r: Row) => publicPath(r.path || r.url);
   for (const item of records(data.rows)) {
     const path = pathOf(item);
@@ -101,9 +101,8 @@ export function lifecycleLists(data: PlatformPanel) {
   }
   for (const [path, item] of all) {
     const base = { ...item, path, language: item.language || item.locale, target: publicPath(item.target) };
-    if (item.kind === "model") {
-      groups.model.push({ ...base, action: "optimize", state: item.phase || "review" });
-    } else if (item.status === "redirect" || item.recommendation === "301") {
+    if (item.kind === "model") continue;
+    if (item.status === "redirect" || item.recommendation === "301") {
       groups["301"].push({ ...base, action: "301", state: item.status === "redirect" ? "registered" : "pending" });
     } else {
       const reviewed = review.get(path);
