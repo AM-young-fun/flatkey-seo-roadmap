@@ -44,6 +44,17 @@
 .sites a:hover, .sites a[aria-current] { color: var(--violet); background: var(--tint); border-color: #c7b4f5; }
 .sites a[aria-current] { box-shadow: inset 0 -2px currentColor; }
 .policy { margin: 18px 0 12px; }
+.policy h2 small { color: var(--soft); font-size: 13px; font-weight: 400; }
+.targets { margin: 16px 0; border: 1px solid var(--edge); border-radius: 14px; background: white; }
+.targetHeading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--edge); }
+.targetHeading h2 { margin: 0; font-size: 18px; }
+.targetHeading span { color: var(--soft); font-size: 12px; }
+.targetGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; padding: 12px 20px 18px; }
+.targetCard { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--edge); border-radius: 10px; min-width: 0; }
+.targetCard code { color: var(--violet); font-size: 12px; overflow-wrap: anywhere; }
+.targetCard small { color: var(--soft); line-height: 1.45; min-height: 34px; }
+.targetCard span { font-size: 12px; font-weight: 600; color: #007450; }
+.targetCard span[data-unknown=true] { color: var(--soft); }
 .metrics, .panel, .empty {
   border: 1px solid var(--edge);
   border-radius: 14px;
@@ -88,6 +99,8 @@
 .table th, .table td { padding: 12px; vertical-align: middle; }
 .table :is(td, th):first-child { width: 28%; padding-left: 20px; }
 .table :is(td, th):nth-child(2) { width: 24%; }
+.table :is(td, th):nth-child(3) { width: 14%; }
+.table :is(td, th):nth-child(4) { width: 12%; }
 .table thead th { color: #575671; background: #f7f7fb; font-weight: 550; }
 .table tbody tr + tr > * { border-top: 1px solid #eeeef5; }
 .table small { display: block; margin-top: 3px; }
@@ -103,6 +116,7 @@
   .sites, .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .metrics { row-gap: 16px; }
   .metrics div:nth-child(4) { border-left: 0; }
+  .targetGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
   .heading { margin: 18px 0 12px; gap: 5px; }
@@ -124,12 +138,15 @@
   }
   .table tbody tr > :is(th, td):nth-child(n) { width: auto; padding: 0; border: 0; }
   .table td:last-child { grid-column: 1 / -1; }
+  .targetHeading { align-items: flex-start; flex-direction: column; padding: 14px; }
+  .targetGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 14px; }
   .mobile { display: block; color: var(--soft); font-size: 12px; }
   .panel nav { padding: 12px; }
   .panel nav button { min-height: 44px; }
 }
 @media (max-width: 520px) {
   .sites, .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .targetGrid { grid-template-columns: 1fr; }
   .metrics div:nth-child(odd) { border-left: 0; }
   .metrics div:nth-child(even) { border-left: 1px solid var(--edge); }
   .metrics dd { font-size: 21px; }

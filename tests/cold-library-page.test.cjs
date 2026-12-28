@@ -94,7 +94,8 @@ test("site links retain week and the same read supports nullable inventory, part
     const html = await view({ report, site: entry.site });
     assert.equal(html.match(/href="\/cold-library\?site=/g).length, 6);
     assert.ok(html.includes('href="/cold-library?site=' + entry.site + '&amp;planWeek=2025-01-31" aria-current="page"'));
-    assert.match(html, /Flatkey · SubmitDirs Pro/);
+    if (entry.site === "flatkey.ai") assert.match(html, /Flatkey · SubmitDirs Pro/);
+    else assert.doesNotMatch(html, /Flatkey · SubmitDirs Pro/);
     if (entry.counts.directories === null) {
       assert.match(html, /本站暂无目录清单/);
       assert.doesNotMatch(html, /<table|匹配 0 条|0\.00%|<dd/);
@@ -166,4 +167,23 @@ test("unknown sites keep the picker but cannot silently show another site's rows
   const report = sample();
   report.sites.pop();
   assert.match(await view({ report }), /无法读取目录/);
+});
+
+test("cold-start tabs and target pages come from the shared site registry", async () => {
+  const { coldSiteInfo } = require("../src/lib/keyword-library-sites.ts");
+  assert.deepEqual(Object.keys(coldSiteInfo), ["flatkey.ai", "rackrate.org", "modelfit.cc", "rougecue.org", "jev-llm.com", "mochichatbot.com"]);
+  for (const [domain, config] of Object.entries(coldSiteInfo)) {
+    assert.ok(config.targetPages.length > 0, domain);
+    assert.equal(config.targetPages[0].path, "/", domain);
+    assert.equal(new Set(config.targetPages.map(page => page.path)).size, config.targetPages.length, domain);
+  }
+  assert.deepEqual(coldSiteInfo["rackrate.org"].targetPages.map(page => page.path), ["/"]);
+  assert.deepEqual(coldSiteInfo["modelfit.cc"].targetPages.map(page => page.path), ["/"]);
+  assert.deepEqual(coldSiteInfo["rougecue.org"].targetPages.map(page => page.path), ["/"]);
+  assert.deepEqual(coldSiteInfo["flatkey.ai"].targetPages.map(page => page.path), ["/", "/models", "/tools", "/prompts", "/gpus"]);
+  assert.equal(coldSiteInfo["flatkey.ai"].registrationScope, "flatkey-only");
+  assert.equal(coldSiteInfo["rackrate.org"].registrationScope, "none");
+  const rack = await view({ site: "rackrate.org" });
+  assert.match(rack, /目标页冷启动进度.*首页.*GPU 价格比较与选型入口/);
+  assert.doesNotMatch(rack, /SubmitDirs|Flatkey 冷启动价值评估/);
 });
