@@ -6,10 +6,12 @@ import type { PlatformPanel } from "./platform-snapshot";
 import { publicPath } from "./retirement-view";
 import type { WorkflowPublication, WorkflowSnapshot, WorkflowTask } from "./seo-workflow";
 
+import { localizedPath, type RegressionRelease, type RegressionWindow } from "./model-regression";
+
 const site = "https://flatkey.ai";
 const route = /^\/(?:(zh|es|pt|fr|ja|id|ru|de|vi)\/)?models\/[a-zA-Z0-9_-][a-zA-Z0-9_.~-]*$/;
-const languages: Record<string, string> = { zh: "zh-CN", es: "es-ES", pt: "pt-BR" };
-const periods = [7, 14, 28] as const;
+const languages: Record<string, string> = { en: "en-US", zh: "zh-CN", es: "es-ES", pt: "pt-BR", de: "de-DE", ja: "ja-JP", fr: "fr-FR", id: "id-ID", ru: "ru-RU", vi: "vi-VN" };
+export const periods = [7, 14, 28] as const;
 type Workflow = Pick<WorkflowSnapshot, "tasks" | "publications" | "optimizations" | "approvals">;
 type Progress = "review" | "unknown" | "pending" | "active" | "blocked" | "published" | "verified";
 type Change = { id: string; version: string; publishedAt: string; day: string; summary: string | null };
@@ -20,6 +22,7 @@ type ModelPage = {
   progress: Progress;
   taskId: string | null;
   change: Change | null;
+  prior: { change: Change; workbench?: ModelEvidence["releases"][number] }[];
   verified: boolean;
   workbench?: ModelEvidence["releases"][number];
   review?: ModelEvidence["reviews"][number];
@@ -67,7 +70,7 @@ function count(x: unknown) {
   return typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : null;
 }
 
-export function modelPages(panel: PlatformPanel | null, inventory: string[], workflow: Workflow | null, now: Date, evidence: ModelEvidence[] = []) {
+export function modelPages(panel: PlatformPanel | null, inventory: string[], workflow: Workflow | null, now: Date, evidence: ModelEvidence[] = [], registrations: RegressionRelease[] = []) {
   const pages = new Map<string, ModelPage>();
   function add(input: unknown, row?: Record<string, unknown>) {
     const path = publicPath(input);
@@ -89,15 +92,19 @@ export function modelPages(panel: PlatformPanel | null, inventory: string[], wor
     const latest = releases.find(p => p.kind === "optimization");
     const conflict = latest && releases.some(p => p.id !== latest.id && Date.parse(p.publishedAt) === Date.parse(latest.publishedAt));
     const verified = !!latest && !conflict && verifiedRelease(latest, now);
-    const change = latest && workflow && !conflict ? {
-      id: latest.id, version: latest.contentVersion, publishedAt: latest.publishedAt,
-      day: gscDate(new Date(latest.publishedAt)), summary: changeSummary(latest, workflow),
-    } : null;
+    const describe = (p: WorkflowPublication) => ({
+      id: p.id, version: p.contentVersion, publishedAt: p.publishedAt,
+      day: gscDate(new Date(p.publishedAt)), summary: workflow ? changeSummary(p, workflow) : null,
+    });
+    const change = latest && !conflict ? describe(latest) : null;
+    const prior = releases.filter(p => p !== latest && p.kind === "optimization" && verifiedRelease(p, now) &&
+      !releases.some(other => other.id !== p.id && Date.parse(other.publishedAt) === Date.parse(p.publishedAt)))
+      .map(p => ({ change: describe(p) }));
     const newerTask = task && latest && task.id !== latest.taskId && Date.parse(task.updatedAt) > Date.parse(latest.publishedAt);
     const state = progress(task);
     const current = change && !(newerTask && state !== "unknown") ? verified ? "verified" : "published" : state;
     pages.set(path, {
-      path, language, progress: current, taskId: task?.id ?? latest?.taskId ?? null, change, verified,
+      path, language, progress: current, taskId: task?.id ?? latest?.taskId ?? null, change, verified, prior,
       otherDays: releases.filter(p => p !== latest).map(p => gscDate(new Date(p.publishedAt))),
       traffic, views: count(row?.views), clicks: count(row?.clicks), impressions: count(row?.impressions),
     });
@@ -107,6 +114,33 @@ export function modelPages(panel: PlatformPanel | null, inventory: string[], wor
     if (row.kind === "model") add(row.path, row);
   }
   for (const url of inventory) add(url);
+  for (const release of workflow?.publications ?? []) {
+    if (release.siteDomain !== "flatkey.ai" || release.kind !== "optimization" || !verifiedRelease(release, now)) continue;
+    const path = publicPath(release.pageUrl);
+    if (pages.has(path) || !matches(route.exec(path)?.[1] || "en", release.language)) continue;
+    add(path);
+    const extra = pages.get(path);
+    if (extra) extra.historical = true;
+  }
+  function register(page: ModelPage, change: Change, taskId: string, workbench?: ModelPage["workbench"]) {
+    const current = page.change;
+    if (current && Date.parse(current.publishedAt) >= Date.parse(change.publishedAt)) {
+      if (current.version === change.version && current.publishedAt === change.publishedAt) return;
+      page.prior.push({ change, workbench });
+      page.otherDays.push(change.day);
+      return;
+    }
+    if (current) {
+      page.otherDays.push(current.day);
+      if (page.verified) page.prior.push({ change: current, workbench: page.workbench });
+    }
+    page.workbench = workbench;
+    if (page.review && Date.parse(page.review.checkedAt) <= Date.parse(change.publishedAt)) delete page.review;
+    page.taskId = taskId;
+    page.change = change;
+    page.verified = true;
+    page.progress = page.review ? "review" : "verified";
+  }
   // Evidence is joined only to explicitly checked language URLs. Retain the
   // original media observation anchor when a later workbench check overlaps.
   for (const report of evidence) {
@@ -130,39 +164,50 @@ export function modelPages(panel: PlatformPanel | null, inventory: string[], wor
           page.progress = "review";
           continue;
         }
-        const { release, baseline } = item;
-        if (page.change && Date.parse(page.change.publishedAt) >= Date.parse(release.publishedAt)) continue;
-        page.workbench = item;
-        if (page.review && page.review.checkedAt < item.checkedAt) delete page.review;
-        page.taskId = item.taskId;
-        page.verified = true;
-        page.change = { id: String(release.run), version: release.version, publishedAt: release.publishedAt,
-          day: gscDate(new Date(release.publishedAt)), summary: null };
-        page.progress = page.review ? "review" : "verified";
-        if (baseline.version !== release.version) page.otherDays.push(page.change.day);
+        const { release } = item;
+        register(page, { id: String(release.run), version: release.version, publishedAt: release.publishedAt,
+          day: gscDate(new Date(release.publishedAt)), summary: null }, item.taskId, item);
       }
     }
+  }
+  for (const r of registrations) {
+    if (Date.parse(r.checkedAt) > now.getTime()) continue;
+    for (const locale of r.locales) {
+      const path = localizedPath(r.model, locale);
+      add(path);
+      const page = pages.get(path);
+      if (page) register(page, { id: r.actionId, version: r.version, publishedAt: r.publishedAt,
+        day: gscDate(new Date(r.publishedAt)), summary: null }, r.taskId);
+    }
+  }
+  for (const page of pages.values()) {
+    page.prior.sort((a, b) => Date.parse(b.change.publishedAt) - Date.parse(a.change.publishedAt));
   }
   return [...pages.values()].sort((a, b) => a.path.localeCompare(b.path));
 }
 
-export function modelSearchDates(pages: ModelPage[], now: Date) {
+export function modelSearchDates(pages: ModelPage[], now: Date, includeHistory = false) {
   const dates = new Set<string>();
   const end = gscPeriodEnd(now);
   for (const page of pages) {
-    if (!page.verified || !page.change) continue;
-    const day = page.workbench ? gscDate(new Date(page.workbench.baseline.publishedAt)) : page.change.day;
-    for (const date of rangeDays({ start: shiftDay(day, -28), end: shiftDay(day, 28) })) {
-      if (date !== day && date <= end) dates.add(date);
+    const versions = includeHistory ? [...page.prior] : [];
+    if (page.verified && page.change) versions.push({ change: page.change, workbench: page.workbench });
+    for (const { change, workbench } of versions) {
+      const day = workbench ? gscDate(new Date(workbench.baseline.publishedAt)) : change.day;
+      for (const date of rangeDays({ start: shiftDay(day, -28), end: shiftDay(day, 28) })) {
+        if (date !== day && date <= end) dates.add(date);
+      }
     }
   }
   return [...dates].sort();
 }
 
-type NativeWindow = ModelSearch["windows"][number];
+type NativeWindow = ModelSearch["windows"][number] | RegressionWindow;
 
 export function modelEffects(pages: ModelPage[], observations: AnalyticsObservation[], now: Date,
-  nativeReports: ModelSearch[] = [], evidence: ModelEvidence[] = []) {
+  nativeReports: ModelSearch[] = [], evidence: ModelEvidence[] = [], recurring: RegressionWindow[] = []) {
+  const byLaunch = new Map(recurring.filter(w => Date.parse(w.observedAt) <= now.getTime())
+    .map(w => [[w.model, w.launch, w.days].join("/"), w]));
   const sources = nativeReports.flatMap(report => {
     const anchor = evidence.find(item => item.day === report.evidenceDay);
     if (!anchor || Date.parse(report.observedAt) > now.getTime() || !matchesModelSearch(report, anchor)) return [];
@@ -173,20 +218,21 @@ export function modelEffects(pages: ModelPage[], observations: AnalyticsObservat
     .filter(r => r.property === "sc-domain:flatkey.ai");
   const byDay = new Map(reports.map(r => [r.date, { ...r, rows: r.rows.filter(p => p.url.startsWith(site + "/") && route.test(p.url.slice(site.length))) }]));
   return pages.map(page => {
-    if (!page.verified || !page.change) return { ...page, effects: [], latestEffects: [] };
-    const { workbench, change } = page;
-    const windows = workbench ? sources.flatMap(source =>
-      source.releases.has(workbench.proof + workbench.taskId) ? source.windows : []) : [];
-    const day = page.workbench ? gscDate(new Date(page.workbench.baseline.publishedAt)) : page.change.day;
+    const slug = page.path.split("/").at(-1);
+    const allDays = [...page.otherDays, ...(page.change ? [page.change.day] : [])];
     function compare(range: DateRange, native?: NativeWindow["before"]) {
       const gaps = { missing: [] as string[], incomplete: [] as string[], pending: [] as string[] };
-      let clicks = 0, impressions = 0;
+      let clicks = 0, impressions = 0, weightedPosition = 0, ranked = 0;
       for (const date of rangeDays(range)) {
         if (date > end) { gaps.pending.push(date); continue; }
         const report = byDay.get(date);
         if (!report) { gaps.missing.push(date); continue; }
         const point = gscPoint(report, site + page.path);
         if (!point) { gaps.incomplete.push(date); continue; }
+        if (point.position != null) {
+          weightedPosition += point.position * point.impressions;
+          ranked += point.impressions;
+        }
         clicks += point.clicks;
         impressions += point.impressions;
       }
@@ -197,7 +243,9 @@ export function modelEffects(pages: ModelPage[], observations: AnalyticsObservat
         (complete && (row.clicks !== clicks || row.impressions !== impressions)));
       const daily = complete ? { clicks, impressions } : null;
       const totals = conflict ? null : row ? { clicks: row.clicks, impressions: row.impressions } : daily;
-      return { ...range, totals, gaps, conflict, native: !!row, absent: !!native && !row };
+      const position = row ? ("position" in row ? Number(row.position) : null) :
+        complete && ranked && ranked === impressions ? weightedPosition / ranked : null;
+      return { ...range, totals, position: totals ? position : null, gaps, conflict, native: !!row, absent: !!native && !row };
     }
     function measure(launch: string, days: number, others: string[], window?: NativeWindow) {
       const before = compare({ start: shiftDay(launch, -days), end: shiftDay(launch, -1) }, window?.before);
@@ -205,14 +253,24 @@ export function modelEffects(pages: ModelPage[], observations: AnalyticsObservat
       const overlap = others.filter(d => d >= before.start && d <= after.end);
       return { days, before, after, overlap };
     }
-    const effects = periods.map(days => measure(day, days, page.otherDays,
-      windows.find(w => w.days === days && w.launch === day && w.cohort === workbench?.cohort)));
-    const latestEffects = day === change.day ? [] : periods.flatMap(days => {
-      const window = windows.find(w => w.days === days && w.launch === change.day && w.cohort === "all");
-      const others = [day, ...page.otherDays.filter(d => d !== change.day)];
-      return window ? [measure(change.day, days, others, window)] : [];
-    });
-    return { ...page, effects, latestEffects };
+    function version(change: Change, workbench?: ModelPage["workbench"]) {
+      const windows = workbench ? sources.flatMap(source =>
+        source.releases.has(workbench.proof + workbench.taskId) ? source.windows : []) : [];
+      const day = workbench ? gscDate(new Date(workbench.baseline.publishedAt)) : change.day;
+      const others = [...allDays];
+      others.splice(others.indexOf(change.day), 1);
+      const effects = periods.map(days => measure(day, days, day === change.day ? others : [...others, change.day],
+        workbench ? windows.find(w => w.days === days && w.launch === day && w.cohort === workbench.cohort) :
+          byLaunch.get([slug, day, days].join("/"))));
+      const latestEffects = day === change.day ? [] : periods.flatMap(days => {
+        const window = windows.find(w => w.days === days && w.launch === change.day && w.cohort === "all");
+        return window ? [measure(change.day, days, [day, ...others], window)] : [];
+      });
+      return { effects, latestEffects };
+    }
+    const history = page.prior.map(v => ({ ...v, ...version(v.change, v.workbench) }));
+    const current = page.verified && page.change ? version(page.change, page.workbench) : { effects: [], latestEffects: [] };
+    return { ...page, history, ...current };
   });
 }
 

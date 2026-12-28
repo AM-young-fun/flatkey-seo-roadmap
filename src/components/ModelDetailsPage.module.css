@@ -26,6 +26,9 @@
 .directory [data-state="verified"] { background: #e7f6ee; color: #166044; }
 .directory [data-state="review"], .directory [data-state="blocked"], .directory [data-state="published"] { background: #fff2da; color: #874100; }
 .gap { color: #874100; font-size: 13px; }
+.history { margin-top: 10px; padding-top: 8px; border-top: 1px solid #e8e9f1; }
+.history > summary { color: #545774; font-size: 13px; cursor: pointer; }
+.history[open] small { margin-bottom: 6px; }
 .period + .period { margin-top: 6px; }
 .period summary { color: #443675; }
 .period summary span { margin-left: 8px; }

@@ -53,6 +53,10 @@ const pageSize = 20;
 const delta = (n: number) => n > 0 ? "+" + n : String(n);
 type Effect = ModelDetail["effects"][number];
 
+function rate(clicks: number, impressions: number) {
+  return impressions ? (100 * clicks / impressions).toFixed(2) + "%" : "—";
+}
+
 function WindowDetails({ effect }: { effect: Effect }) {
   const { before, after, overlap } = effect;
   const missing = [before, after].some(period => !period.totals &&
@@ -61,7 +65,7 @@ function WindowDetails({ effect }: { effect: Effect }) {
     <summary>
       <b>{effect.days} 天</b>
       {before.totals && after.totals ? <span>点击 {delta(after.totals.clicks - before.totals.clicks)} · 展示 {delta(after.totals.impressions - before.totals.impressions)}</span>
-        : <span className={styles.gap}>{missing ? "缺少数据" : "观察期未满"}</span>}
+        : <span className={styles.gap}>{after.gaps.pending.length ? "观察期未满 · " + after.end : missing || before.absent || after.absent ? "缺少数据" : "—"}</span>}
       {!!overlap.length && <span className={styles.gap}>发布重叠</span>}
     </summary>
     {([["上线前", before], ["上线后", after]] as const).map(([label, period]) =>
@@ -70,7 +74,10 @@ function WindowDetails({ effect }: { effect: Effect }) {
         {period.conflict && <span className={styles.gap}>{copy.conflict}</span>}
         {period.absent && <span className={styles.gap}>{copy.absent}</span>}
         {period.native && period.totals && <span>{copy.native}</span>}
-        {period.totals && <span>点击 {period.totals.clicks} · 展示 {period.totals.impressions}</span>}
+        {period.totals && <>
+          <span>点击 {period.totals.clicks} · 展示 {period.totals.impressions}</span>
+          <span>点击率 {rate(period.totals.clicks, period.totals.impressions)} · 平均排名 {period.position?.toFixed(2) ?? "—"}</span>
+        </>}
         {period.native && !!(period.gaps.missing.length || period.gaps.incomplete.length) && <span>{copy.daily}</span>}
         {(["missing", "incomplete", "pending"] as const).map(key => period.gaps[key].length > 0 &&
           <span key={key} className={styles.gap}>{copy[key]} · {period.gaps[key].join("、")}</span>)}
@@ -108,7 +115,17 @@ function DetailRow({ item }: { item: ModelDetail }) {
       {workbench && workbench.baseline.version !== workbench.release.version &&
       <small>基准为原始素材发布版本 {workbench.baseline.version}</small>}
       {item.effects.length ? item.effects.map(effect => <WindowDetails key={effect.days} effect={effect}/>) :
-      <span className={styles.gap}>{copy.noDate}</span>}</td>
+      <span className={styles.gap}>{copy.noDate}</span>}
+      {item.history.map(previous => <details className={styles.history} key={previous.change.id + previous.change.publishedAt}>
+        <summary>历史版本 · {previous.change.day} · {previous.change.version}</summary>
+        <small>{previous.workbench ? copy.workbench : previous.change.summary || copy.noSummary}</small>
+        {previous.latestEffects.length > 0 && <small>{copy.latest}</small>}
+        {previous.latestEffects.map(effect => <WindowDetails key={effect.days} effect={effect}/>)}
+        {previous.workbench && previous.workbench.baseline.version !== previous.workbench.release.version &&
+          <small>基准为原始素材发布版本 {previous.workbench.baseline.version}</small>}
+        {previous.effects.map(effect => <WindowDetails key={effect.days} effect={effect}/>)}
+      </details>)}
+    </td>
   </tr>;
 }
 
@@ -123,7 +140,8 @@ export function ModelDirectory({ data }: { data: ModelDetails }) {
   const archivedCount = data.pages.filter(item => item.historical).length;
   const scope = data.pages.filter(item => !!item.historical === historical);
   const matched = scope.filter(item => (!language || item.language === language) &&
-    (!phase || item.traffic === phase) && [item.path, item.change?.summary, item.change?.version]
+    (!phase || item.traffic === phase) && [item.path, item.change?.summary, item.change?.version,
+      ...item.history.flatMap(v => [v.change.version, v.change.summary])]
       .some(part => part?.toLowerCase().includes(term)));
   const filtered = matched.filter(item => !state || item.progress === state);
   const total = Math.ceil(filtered.length / pageSize);

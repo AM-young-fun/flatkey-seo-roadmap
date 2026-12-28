@@ -1,3 +1,5 @@
+import { regressionRead, regressionRecord } from "@/lib/model-regression";
+import { readRegression, saveRegression } from "@/lib/services/model-regression";
 import { z } from "zod";
 import { readWorkflowBody,workflowHeaders,workflowErrorResponse } from "@/lib/seo-workflow-http";
 import { authenticateImportToken } from "@/lib/services/import-tokens";
@@ -17,6 +19,10 @@ export const dynamic="force-dynamic";
 export const runtime="nodejs";
 const versions=["2025-11-25","2025-06-18","2025-03-26"];
 const tools=[
+  {name:"seo_model_regression_read",description:"List outstanding 7/14/28 day measurements or read one immutable record.",
+   inputSchema:z.toJSONSchema(regressionRead),annotations:{readOnlyHint:true}},
+  {name:"seo_model_regression_record",description:"Preview or confirm one verified model release or finalized search window.",
+   inputSchema:z.toJSONSchema(regressionRecord),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
   {name:"seo_cold_site_attribution_read",description:"Read one closed LA day of cold-start session aggregates.",
    inputSchema:z.toJSONSchema(sessionRead),annotations:{readOnlyHint:true}},
   {name:"seo_cold_site_attribution_record",description:"Preview or confirm one pinned per-site cold-start aggregate.",
@@ -82,7 +88,8 @@ export async function POST(req:Request){
     if(!tools.some(t=>t.name===params?.name))return respond({jsonrpc:"2.0",id,error:{code:-32602,message:"unknown_tool"}});
     try {
       let value;
-      if(params?.name==="seo_cold_site_evaluation_read")value=await readSiteReviewReceipt(params.arguments);
+      if(params?.name==="seo_model_regression_read")value=await readRegression(params.arguments);
+      else if(params?.name==="seo_cold_site_evaluation_read")value=await readSiteReviewReceipt(params.arguments);
       else if(params?.name==="seo_cold_site_attribution_read")value=await readSessionReceipt(params.arguments);
       else if(params?.name==="seo_cold_site_controls_read")value=await readSiteControls(params.arguments);
       else if(params?.name==="seo_cold_valuation_read")value=await readValuationReceipt(params.arguments);
@@ -95,7 +102,8 @@ export async function POST(req:Request){
         value={record,...(record?.report.channel==="ctr"?{tasks:await ctrTasks(record.report)}:{})};
       }else {
         if(process.env.VERCEL_ENV!=="production"||!process.env.DATABASE_URL||process.env.SEO_PLATFORM_SNAPSHOT_DIR)throw Error("production_only");
-        if(params?.name==="seo_cold_site_evaluation_record")value=await saveSiteReview(params.arguments);
+        if(params?.name==="seo_model_regression_record")value=await saveRegression(params.arguments);
+        else if(params?.name==="seo_cold_site_evaluation_record")value=await saveSiteReview(params.arguments);
         else if(params?.name==="seo_cold_site_attribution_record")value=await saveSessionReceipt(params.arguments);
         else if(params?.name==="seo_cold_site_controls_record")value=await saveSiteControls(params.arguments);
         else if(params?.name==="seo_cold_valuation_record")value=await saveColdValuation(params.arguments);
