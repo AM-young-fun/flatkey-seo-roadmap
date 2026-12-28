@@ -57,6 +57,8 @@
 .linkTable th:nth-child(2){width:13%}
 .linkTable th:nth-child(3){width:22%}
 .linkTable th:nth-child(4){width:12%}
+.linkTable.processed th:nth-child(1){width:40%}
+.linkTable.processed th:nth-child(3){width:auto}
 .linkTable tbody tr:hover{background:#fafaff}
 .gapList{display:grid;gap:5px;margin-top:8px}
 .gapList b{color:#874100;font-size:13px}

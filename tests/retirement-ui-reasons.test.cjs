@@ -57,6 +57,12 @@ test("only admits mature zero-view URLs and keeps incomplete evidence separate f
    assert.equal(parsePlatformPanel({...site,externalCoverage:{...report,...fields}},"retirements"),null);
  const html=renderToStaticMarkup(createElement(Retirements,{data:site,initialTab:"410"}));
  assert.match(html,/外部入链 报表未检出/);assert.doesNotMatch(html,/外部入链 0/);
+ const mixed={...site,productionChecks:[{path:"/blog/retired",http:410,checkedAt:"2026-12-23T12:00:00Z"}]};
+ const table=renderToStaticMarkup(createElement(Retirements,{data:mixed,initialTab:"410"}));
+ assert.match(table,/>最新数据<\/th>/);
+ assert.match(table,/外部入链 报表未检出/);
+ assert.equal(table.match(/浏览 <b>/g).length,1);
+ assert.doesNotMatch(table,/生产核验 · HTTP 410/);
 });
 test("counts the union by path once and only treats current production 410 as processed",()=>{
  const path=seed.path,check={path,checkedAt:"2026-12-20T05:00:00Z",http:410};

@@ -39,8 +39,12 @@ test("details are visible immediately in exactly one lifecycle tab, with disjoin
  for (const html of [redirect,retired,model]) {
    assert.equal(html.match(/<table /g).length,1);
    assert.equal(html.match(/aria-selected="true"/g).length,1);
-   for(const label of ["链接","语言","处理方案","处理状态","最新数据"])assert.ok(html.includes(">"+label+"</th>"));
+   for(const label of ["链接","语言","处理方案","处理状态"])assert.ok(html.includes(">"+label+"</th>"));
  }
+ for(const html of [redirect,model])assert.match(html,/>最新数据<\/th>/);
+ assert.equal(retired.match(/<th /g).length,4);
+ assert.equal(retired.match(/<td /g).length,4);
+ assert.doesNotMatch(retired,/最新数据|浏览 |点击 |展示 |表示缺少数据|已核实为零/);
  data.productionChecks.push({path:"/es/blog/retired",http:200,checkedAt:"2026-12-23T15:00:00Z"});
  assert.equal(lifecycleLists(data)["410"].filter(r=>r.state==="effective").length,0);
  for (const bad of ["//external.org","https://flatkey.ai.evil/blog/name","/../models","javascript:alert(1)"])assert.equal(publicPath(bad),"");
