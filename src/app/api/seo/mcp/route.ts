@@ -11,11 +11,16 @@ import { evidenceRead, evidenceRecord, readBacklinkEvidence, saveBacklinkEvidenc
 import { valuationRead, valuationRecord, readValuationReceipt, saveColdValuation } from "@/lib/services/cold-valuation";
 import { controlsRead, controlsRecord, readSiteControls, saveSiteControls } from "@/lib/services/cold-site-controls";
 import { siteReviewRead, siteReviewRecord, readSiteReviewReceipt, saveSiteReview } from "@/lib/services/cold-site-receipts";
+import { sessionRead, sessionRecord, readSessionReceipt, saveSessionReceipt } from "@/lib/services/cold-site-attribution";
 
 export const dynamic="force-dynamic";
 export const runtime="nodejs";
 const versions=["2025-11-25","2025-06-18","2025-03-26"];
 const tools=[
+  {name:"seo_cold_site_attribution_read",description:"Read one closed LA day of cold-start session aggregates.",
+   inputSchema:z.toJSONSchema(sessionRead),annotations:{readOnlyHint:true}},
+  {name:"seo_cold_site_attribution_record",description:"Preview or confirm one pinned per-site cold-start aggregate.",
+   inputSchema:z.toJSONSchema(sessionRecord),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
   {name:"seo_cold_site_evaluation_read",description:"Read one site's pinned cold-start evaluation and matched LA windows.",
    inputSchema:z.toJSONSchema(siteReviewRead),annotations:{readOnlyHint:true}},
   {name:"seo_cold_site_evaluation_record",description:"Preview or confirm an immutable cold-start review for one site. No submissions or payments.",
@@ -54,10 +59,14 @@ export async function POST(req:Request){
     if(!/^application\/json\s*(;|$)/i.test(req.headers.get("content-type")||""))return respond({code:"invalid_content_type"},415);
     const version=req.headers.get("mcp-protocol-version");
     if(version&&!versions.includes(version))return respond({code:"unsupported_version"},400);
-    const evidence = new URL(req.url).searchParams.get("input")==="backlink-evidence";
-    const msg=schema.safeParse(await readWorkflowBody(req,evidence?2*1024*1024:65536));
+    const input = new URL(req.url).searchParams.get("input");
+    const evidence = input==="backlink-evidence";
+    const session = input==="cold-site-attribution";
+    const msg=schema.safeParse(await readWorkflowBody(req,evidence||session?2*1024*1024:65536));
     if(!msg.success)return respond({jsonrpc:"2.0",id:null,error:{code:-32600,message:"invalid_request"}},400);
     const {id,method,params}=msg.data;
+    if(session && (method!=="tools/call" || params?.name!=="seo_cold_site_attribution_record"))
+      return respond({code:"invalid_request"},400);
     if(evidence && (method!=="tools/call" || !["seo_backlink_evidence_record","seo_cold_valuation_record","seo_cold_site_evaluation_record","seo_cold_site_controls_record"].includes(String(params?.name))))
       return respond({code:"invalid_request"},400);
     if(id===undefined)return new Response(null,{status:202,headers:workflowHeaders});
@@ -74,6 +83,7 @@ export async function POST(req:Request){
     try {
       let value;
       if(params?.name==="seo_cold_site_evaluation_read")value=await readSiteReviewReceipt(params.arguments);
+      else if(params?.name==="seo_cold_site_attribution_read")value=await readSessionReceipt(params.arguments);
       else if(params?.name==="seo_cold_site_controls_read")value=await readSiteControls(params.arguments);
       else if(params?.name==="seo_cold_valuation_read")value=await readValuationReceipt(params.arguments);
       else if(params?.name==="seo_backlink_evidence_read")value=await readBacklinkEvidence(params.arguments);
@@ -86,6 +96,7 @@ export async function POST(req:Request){
       }else {
         if(process.env.VERCEL_ENV!=="production"||!process.env.DATABASE_URL||process.env.SEO_PLATFORM_SNAPSHOT_DIR)throw Error("production_only");
         if(params?.name==="seo_cold_site_evaluation_record")value=await saveSiteReview(params.arguments);
+        else if(params?.name==="seo_cold_site_attribution_record")value=await saveSessionReceipt(params.arguments);
         else if(params?.name==="seo_cold_site_controls_record")value=await saveSiteControls(params.arguments);
         else if(params?.name==="seo_cold_valuation_record")value=await saveColdValuation(params.arguments);
         else if(params?.name==="seo_backlink_evidence_record")value=await saveBacklinkEvidence(params.arguments);

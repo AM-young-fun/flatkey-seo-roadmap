@@ -191,6 +191,59 @@ test("a peer share requires a bound placement, exact landing, native total and a
   assert.equal(coldSiteCard(report(site, [placement], [{...p, rowSum: 99}])).periods[0].share, null);
 });
 
+test("daily BigQuery receipts bind to a verified review and show only the same-session aggregate", async t=>{
+  const Module=require("node:module");
+  const load=Module._load;
+  const {workflowHash}=require("../src/lib/seo-workflow-state.ts");
+  const {createHash}=require("node:crypto");
+  const site="flatkey.ai";
+  const prior=report(site,[live]);
+  const stored={id:"SEO_COLD_SITE_REVIEW_V1:"+site+":"+prior.cutoff,
+    payload:{report:prior,digest:workflowHash(prior)}};
+  const records=[];
+  const db={seoReportVersion:{
+    findFirst:async ({where})=>where.id===stored.id?stored:records.find(r=>r.kind===where.kind && r.siteDomain===where.siteDomain)??null,
+    findMany:async ({where})=>records.filter(r=>r.kind===where.kind && r.siteDomain===where.siteDomain && +r.periodEnd===+where.periodEnd),
+    createMany:async ({data})=>({count:data.map(r=>records.push(structuredClone(r))).length}),
+  }};
+  t.mock.method(Module,"_load",function(id,...args){
+    if(id==="server-only")return {};
+    if(id==="../prisma")return {prisma:db};
+    return load.call(this,id,...args);
+  });
+  const {readSessionReceipt,saveSessionReceipt,latestSessionCard}=require("../src/lib/services/cold-site-attribution.ts");
+  const now=new Date("2027-01-05T07:00:00Z");
+  const key={site,cutoff:"2026-12-28"};
+  const sourceKey=createHash("sha256").update(JSON.stringify(["cold-directory",site,live.publisher])).digest("hex");
+  const row={source:live.publisher,medium:"referral",campaign:null,landingPath:"/models/a",sourceKey,
+    target:live.target,attribution:"placement",sessions:2,registrations:1,purchases:1,revenueUSD:17,
+    publisher:live.publisher,placement:live.listing,providerCampaign:null};
+  const result={...key,schema:"cold-site-attribution-v1",property:prior.property,timezone:prior.timezone,
+    observedAt:"2027-01-05T03:00:00Z",quality:"complete",sourceSha256:hash("1"),resultSha256:hash("2"),querySha256:hash("3"),
+    reviewDigest:hash("4"),reviewCutoff:prior.cutoff,assessmentDigest:stored.payload.digest,jobId:"flatkey-weekly-report:US.job_fixture",
+    total:2,sessions:2,shareScope:"same-session-keyed-site",coverage:"known-placements",share:1,sourceOnly:0,unknown:0,
+    unknownStarts:0,registrations:1,purchases:1,revenueUSD:17,rows:[row]};
+  const body={...key,day:"2027-01-05",observedAt:result.observedAt,revision:1,previousDigest:null,result};
+  const payload=data=>({record:{...data,digest:workflowHash(data)},expectedRevision:0});
+  const args=payload(body);
+  assert.equal(await latestSessionCard(site,db,now),null);
+  for(const patch of [{share:0.4},{total:4},{assessmentDigest:hash("0")},{rows:[row,row]},
+    {rows:[{...row,target:"https://flatkey.ai/other"}]},{rows:[{...row,user_pseudo_id:"example"}]}]){
+    await assert.rejects(saveSessionReceipt(payload({...body,result:{...result,...patch}}),now,db));
+  }
+  assert.equal((await saveSessionReceipt(args,now,db)).status,"preview");
+  assert.equal((await readSessionReceipt(key,now,db)).record,null);
+  const request={...args,commit:true,expectedDigest:args.record.digest};
+  assert.equal((await saveSessionReceipt(request,now,db)).write,true);
+  assert.equal((await saveSessionReceipt(request,now,db)).write,false);
+  assert.deepEqual((await readSessionReceipt(key,now,db)).record,args.record);
+  const card=await latestSessionCard(site,db,now);
+  assert.equal(card.rows[0].landingPath,"/models/a");
+  assert.equal(card.revenueUSD,17);
+  assert.doesNotMatch(JSON.stringify(card),/sourceSha256|jobId|digest|user_pseudo_id|sourceKey/);
+  assert.equal(await latestSessionCard("rackrate.org",db,now),null);
+});
+
 test("the read-only adapter isolates invalid snapshots and exposes only verified display fields", async t => {
   const Module = require("node:module");
   const load = Module._load;

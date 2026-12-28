@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { SiteDashboard } from "@/lib/services/cold-site-dashboard";
 import type { DashboardControls } from "@/lib/services/cold-site-controls";
+import type { SessionCard } from "@/lib/services/cold-site-attribution";
 import { seoTablePage } from "@/lib/seo-table-page";
 import { AttributionState } from "./AttributionState";
 import { DirectorySelect } from "./DirectorySelect";
@@ -58,7 +59,42 @@ function SessionControls({ review, controls }: { review: SiteDashboard; controls
   </section>;
 }
 
-export function ColdSiteReviewPanel({ review, controls }: { review: SiteDashboard; controls?: DashboardControls }) {
+function SessionAttribution({ session }: { session: SessionCard }) {
+  const flatkey = session.site === "flatkey.ai";
+  return <details className={s.reviewPeriod} open>
+    <summary>同会话归因 · 洛杉矶时间 {session.cutoff} · {session.quality === "complete" ? "已观测" : "待核"}</summary>
+    <dl className={s.metrics}>
+      <div><dt>全站可识别会话</dt><dd>{count(session.total)}</dd></div>
+      <div><dt>发布位会话</dt><dd>{count(session.sessions)}</dd></div>
+      <div><dt>占比</dt><dd>{session.share === null ? "待核" : (100 * session.share).toFixed(4) + "%"}</dd></div>
+      <div><dt>仅识别来源</dt><dd>{count(session.sourceOnly)}</dd></div>
+      <div><dt>归因待核</dt><dd>{count(session.unknown)}</dd></div>
+      {session.unknownStarts > 0 && <div><dt>缺少会话标识</dt><dd>{count(session.unknownStarts)}</dd></div>}
+      {flatkey && <>
+        <div><dt>注册</dt><dd>{count(session.registrations)}</dd></div>
+        <div><dt>购买</dt><dd>{count(session.purchases)}</dd></div>
+        <div><dt>收入（USD）</dt><dd>{count(session.revenueUSD)}</dd></div>
+      </>}
+    </dl>
+    {session.rows.map((row,i) => <details key={i} className={s.reviewPeriod}>
+      <summary>{row.publisher} · {row.attribution === "placement" ? "发布位会话" : "仅识别来源"} {row.sessions}</summary>
+      <dl className={s.metrics}>
+        <div><dt>来源 / 媒介</dt><dd>{row.source ?? "待核"} / {row.medium ?? "待核"}</dd></div>
+        <div><dt>广告系列</dt><dd>{row.campaign ?? "待核"}</dd></div>
+        <div><dt>首次落地页</dt><dd>{row.landingPath ?? "待核"}</dd></div>
+        {flatkey && row.attribution === "placement" && <>
+          <div><dt>注册</dt><dd>{count(row.registrations)}</dd></div>
+          <div><dt>购买</dt><dd>{count(row.purchases)}</dd></div>
+          <div><dt>收入（USD）</dt><dd>{count(row.revenueUSD)}</dd></div>
+        </>}
+      </dl>
+    </details>)}
+  </details>;
+}
+
+export function ColdSiteReviewPanel({ review, controls, session }: {
+  review: SiteDashboard; controls?: DashboardControls; session?: SessionCard;
+}) {
   const [target, setTarget] = useState("");
   const [lane, setLane] = useState("");
   const [status, setStatus] = useState("");
@@ -85,6 +121,7 @@ export function ColdSiteReviewPanel({ review, controls }: { review: SiteDashboar
       <div><dt>渠道待核</dt><dd>{summary.unknownLane}</dd></div>
       <div><dt>价格待核</dt><dd>{count(summary.missingPrice)}</dd></div>
     </dl>
+    {session?.site === review.site && <SessionAttribution session={session}/>}
     {controls?.length ? <SessionControls review={review} controls={controls}/> :
       review.periods.map(p => <details className={s.reviewPeriod} key={p.period + p.days}
       open={p.days === 7 && p.period === "current"}>
