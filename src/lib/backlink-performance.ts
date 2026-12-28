@@ -206,9 +206,12 @@ function evaluate(item: Backlink, now: Date, reviews: Review[], current: ReturnT
   const review = matches.length === 1 ? matches[0] : null;
   const agreement = review?.agreement;
   const parsed = /^(USD |EUR |GBP |BRL |CNY |€|£)(\d+)(?:[.,](\d{1,2}))?$/.exec(quote.quote);
-  const currency = !quote.ambiguous && parsed ? parsed[1] === "€" ? "EUR" : parsed[1] === "£" ? "GBP" : parsed[1].trim() : null;
+  // Preserve the unit in the original structured quote even when the free
+  // text needs review. Ambiguous amounts still cannot enter a comparison.
+  const currency = parsed && !quote.display.currencyUnspecified
+    ? parsed[1] === "€" ? "EUR" : parsed[1] === "£" ? "GBP" : parsed[1].trim() : null;
   const amount = parsed ? Number(parsed[2]) * 100 + Number((parsed[3] || "").padEnd(2, "0")) : null;
-  const confirmed = !!agreement && agreement.currency === currency && agreement.totalCents === amount &&
+  const confirmed = !quote.ambiguous && !!agreement && agreement.currency === currency && agreement.totalCents === amount &&
     agreement.singleArticle && agreement.disclosure !== "none";
   const flow = backlinkFlow(item, book.landingChecks?.[item.targetUrl], now);
   const placement = item.publication;
@@ -224,7 +227,7 @@ function evaluate(item: Backlink, now: Date, reviews: Review[], current: ReturnT
     agreement?.singleArticle === false;
   const fit = target === "modelDetail" || target === "blogArticle";
   const checks = {
-    price: currency && amount ? 1 : null, terms: confirmed ? 1 : null,
+    price: currency && amount && !quote.ambiguous ? 1 : null, terms: confirmed ? 1 : null,
     authority: review?.authority ?? null, quality: review?.quality ?? "unknown",
     audience: review?.audience ?? "unknown", market: review?.market ?? "unknown",
     traffic: potential?.sessions ?? null, registrations: potential?.registrations ?? null,
@@ -238,7 +241,8 @@ function evaluate(item: Backlink, now: Date, reviews: Review[], current: ReturnT
     review.audience !== "match" || review.market !== "match" ? "hold" : ratio >= 1 ? "pursue" : upperRatio !== null && upperRatio < 1 ? "decline" : "hold";
   return [{ id: item.id, publisher, market: item.market, sourceUrl: item.sourceUrl, target: item.targetUrl,
     targetType: target, quote: quote.quote, quoteProof: quote.proof, receivedAt: quote.receivedAt,
-    currency, amountCents: currency ? amount : null, terms: quote.display.terms ?? null, agreement,
+    currency, amountCents: currency ? amount : null, ambiguous: quote.ambiguous,
+    terms: quote.display.terms ?? null, agreement,
     authorityMetric: review?.authorityMetric ?? null, noDisclosure,
     siteProfile: item.profile ? { evidenceUrl: item.profile.evidenceUrl, checkedAt: item.profile.checkedAt,
       fit: item.profile.screening?.fit ?? null, language: item.profile.screening?.language ?? null } : null,

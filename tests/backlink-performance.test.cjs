@@ -108,6 +108,18 @@ test("unknown outcomes and ambiguous or undisclosed prices remain separate from 
   assert.equal(q.currency, null);
   assert.equal(q.ratio, null);
 });
+test("quoted currency remains visible when localized terms prevent a price comparison", () => {
+  for (const [quote, excerpt, currency] of [
+    ["USD 700", "Our rate is $700 USD", "USD"], ["€450", "El precio es de 450 euros", "EUR"],
+  ]) {
+    const row = { ...item, history: [item.history[0], { ...item.history[1], receipt: { ...receipt, quote, excerpt } }] };
+    const q = backlinkPerformance({ items: [row] }, now, [...periods, ...records(28), review]).quotes[0];
+    assert.equal(q.currency, currency);
+    assert.equal(q.ambiguous, true);
+    assert.equal(q.ratio, null);
+    assert.equal(q.decision, "hold");
+  }
+});
 test("page renders evidence gaps, period labels and offer details", () => {
   require.extensions[".css"] = m => { m.exports = {}; };
   const { BacklinkPerformancePanel } = require("../src/components/BacklinkPerformance.tsx");

@@ -3,6 +3,7 @@ import { SeoTablePagination } from "./SeoTablePagination";
 import { useState } from "react";
 import type { BacklinkPerformance } from "@/lib/backlink-performance";
 import styles from "./BacklinkStats.module.css";
+import { SeoAnchor } from "./SeoAnchor";
 
 type Window = BacklinkPerformance["comparisons"][number]["current"];
 type Quote = BacklinkPerformance["quotes"][number];
@@ -13,7 +14,7 @@ const percent = (value: number | null) => value === null ? "待核" :
 const status = { verified: "已核实", partial: "证据不全", conflict: "数据冲突" };
 const decisions = { pursue: "值得跟进", decline: "不建议跟进", hold: "待补证" };
 const review = { pass: "通过", fail: "未通过", unknown: "待核", match: "匹配", mismatch: "不匹配" };
-const link = (url: string) => <a href={url} target="_blank" rel="noopener noreferrer">{url}</a>;
+const link = (url: string) => <SeoAnchor href={url} target="_blank" rel="noopener noreferrer">{url}</SeoAnchor>;
 
 function range(values: readonly [number, number] | null | undefined, format = number) {
   return values ? values.map(format).join("–") : "待核";
@@ -55,6 +56,7 @@ function QuoteReview({ quote: q }: { quote: Quote }) {
     <summary>{q.publisher} · {q.quote} · {decisions[q.decision]} · 证据完整度 {q.score}/100</summary>
     <p>{link(q.sourceUrl)} · {q.market} · {link(q.target)}</p>
     <p>报价日期 {q.receivedAt.slice(0, 10)} · 币种 {q.currency ?? "待核"} · {q.terms ?? "条款待核"}</p>
+    {q.ambiguous && <p>需复核原文中的金额和币种。</p>}
     {terms && <p>含税总价 {terms.currency} {terms.totalCents / 100} · 期限 {terms.duration} · 续期 {terms.renewal} · {terms.disclosure}</p>}
     {q.noDisclosure && <p>对方要求省略赞助标识。</p>}
     {q.targetType === "unbound" && <p>目标页与原始关键词的绑定待核。</p>}
