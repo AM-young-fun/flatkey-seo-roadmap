@@ -2,7 +2,7 @@ import { z } from "zod";
 import { dashboardRange, shiftDay, type DateRange } from "./seo-date-range";
 import { trafficSummaryDaySchema, trafficSummaryPeriodSchema, TRAFFIC_SUMMARY_KIND, trafficSummaryPeriodKind } from "./seo-traffic-summary";
 import { visibleReply } from "./backlink-receipts";
-import { backlinkFlow, currentPrice } from "./backlink-flow";
+import { backlinkFlow, currentPrice, failedTarget } from "./backlink-flow";
 import { independentSource, sourceFamily, type BacklinkScopeData } from "./backlink-scope";
 import { relLabels, type Backlink, type BacklinkBook } from "./backlink-types";
 import { outreachStats } from "./outreach-stats";
@@ -32,6 +32,7 @@ export const backlinkSessionDay = z.strictObject({
 
 const siteEvidence = z.strictObject({
   publisher: z.string().min(1), sourceUrl: url, target: url, quoteProof: digest,
+  targetMarket: z.enum(["US", "ES", "BR", "JP", "GLOBAL"]).optional(),
   observedAt: z.iso.datetime({ offset: true }), sourceSha256: digest, evidenceUrl: url,
   authority: z.number().min(0).max(100).nullable(), authorityMetric: z.enum(["DR", "UR", "DA"]).nullable(),
   quality: z.enum(["pass", "fail", "unknown"]),
@@ -201,14 +202,18 @@ function estimateRange(id: string, weeks: Window[], current: Window) {
 }
 
 function evaluate(item: Backlink, now: Date, reviews: Review[], current: ReturnType<typeof summarize>,
-  book: BacklinkBook, target: string, forecast: ReturnType<typeof estimateRange>) {
+  book: BacklinkBook, target: string, forecast: ReturnType<typeof estimateRange>, sharedProofs: Set<string>) {
   const quote = currentPrice(item, now);
   if (!quote) return [];
   const publisher = sourceFamily(item.sourceUrl);
-  const matches = reviews.filter(r => r.publisher === publisher && r.sourceUrl === item.sourceUrl &&
-    r.target === item.targetUrl && r.quoteProof === quote.proof && Date.parse(r.observedAt) >= Date.parse(quote.receivedAt) &&
-    Date.parse(r.observedAt) <= +now);
-  const review = matches.length === 1 ? matches[0] : null;
+  const matches = reviews.filter(r => r.quoteProof === quote.proof);
+  const candidate = matches.length === 1 ? matches[0] : null;
+  const conflict = sharedProofs.has(quote.proof) || matches.length > 1 || !!candidate &&
+    (candidate.publisher !== publisher || candidate.sourceUrl !== item.sourceUrl ||
+      candidate.target !== item.targetUrl || sourceFamily(candidate.evidenceUrl) !== publisher ||
+      (candidate.targetMarket !== undefined && candidate.targetMarket !== item.market) ||
+      Date.parse(candidate.observedAt) < Date.parse(quote.receivedAt));
+  const review = conflict ? null : candidate;
   const agreement = review?.agreement;
   const parsed = /^(USD |EUR |GBP |BRL |CNY |€|£)(\d+)(?:[.,](\d{1,2}))?$/.exec(quote.quote);
   // Preserve the unit in the original structured quote even when the free
@@ -220,19 +225,27 @@ function evaluate(item: Backlink, now: Date, reviews: Review[], current: ReturnT
     agreement.singleArticle && agreement.disclosure !== "none";
   // A quoted amount is a revenue hurdle, not a prediction of traffic or profit.
   const breakEven = currency && amount && !quote.ambiguous ? { currency, amountCents: amount, taxIncluded: confirmed } : null;
-  const flow = backlinkFlow(item, book.landingChecks?.[item.targetUrl], now);
+  const landing = book.landingChecks?.[item.targetUrl];
+  const flow = backlinkFlow(item, landing, now);
+  const targetIssue = failedTarget(landing, now) ?? null;
   const placement = item.publication;
-  const potential = placement && placement.date < current.start && forecast ? forecast : null;
+  const verifiedPlacement = placement && flow.bucket === "live" && current.placementTotals.some(p => p.id === item.id)
+    ? placement : null;
+  const potential = verifiedPlacement && verifiedPlacement.date < current.start && !conflict ? forecast : null;
   const revenue = potential?.revenueMicros;
-  const ratio = confirmed && currency === "USD" && revenue ? revenue[0] / (agreement.totalCents * 10000) : null;
-  const upperRatio = confirmed && currency === "USD" && revenue ? revenue[1] / (agreement.totalCents * 10000) : null;
   const noDisclosure = /\bno sponsored label\b|\bwithout (?:a )?sponsored (?:label|disclosure)\b/i.test(
     [quote.display.excerpt, quote.display.terms].join(" "));
-  const blocked = flow.bucket === "returned" || flow.bucket === null || noDisclosure ||
+  const disclosureConflict = noDisclosure || agreement?.disclosure === "none" ||
+    !!verifiedPlacement && !["sponsored", "both"].includes(verifiedPlacement.rel);
+  const blocked = flow.bucket === "returned" || flow.bucket === null || disclosureConflict ||
     quote.choice === "decline" || review?.quality === "fail" ||
-    review?.audience === "mismatch" || review?.market === "mismatch" || agreement?.disclosure === "none" ||
+    review?.audience === "mismatch" || review?.market === "mismatch" ||
     agreement?.singleArticle === false;
   const fit = target === "modelDetail" || target === "blogArticle";
+  const comparable = !blocked && fit && confirmed && currency === "USD" && revenue &&
+    review?.quality === "pass" && review.audience === "match" && review.market === "match";
+  const ratio = comparable ? revenue[0] / (agreement.totalCents * 10000) : null;
+  const upperRatio = comparable ? revenue[1] / (agreement.totalCents * 10000) : null;
   const checks = {
     price: currency && amount && !quote.ambiguous ? 1 : null, terms: confirmed ? 1 : null,
     authority: review?.authority ?? null, quality: review?.quality ?? "unknown",
@@ -243,11 +256,29 @@ function evaluate(item: Backlink, now: Date, reviews: Review[], current: ReturnT
   // The score is evidence coverage. Commercial value is measured in comparable
   // currency and never extrapolated from authority, rankings or a rate card.
   const score = Object.values(checks).filter(v => v !== null && v !== "unknown").length * 10;
-  const decision: "decline" | "hold" | "pursue" = blocked ? "decline" : !fit || !confirmed || ratio === null ||
-    current.unknown !== 0 || current.unassigned !== 0 || review?.quality !== "pass" ||
-    review.audience !== "match" || review.market !== "match" ? "hold" : ratio >= 1 ? "pursue" : upperRatio !== null && upperRatio < 1 ? "decline" : "hold";
+  const decision: "decline" | "hold" | "pursue" = blocked ? "decline" : ratio === null || upperRatio === null
+    ? "hold" : ratio >= 1 ? "pursue" : upperRatio < 1 ? "decline" : "hold";
+  const decisionReasons = [
+    ...(targetIssue ? ["invalid-target"] : !fit ? ["unbound-target"] : []),
+    ...(disclosureConflict ? ["sponsored-disclosure"] : []),
+    ...(conflict ? ["quote-evidence-conflict"] : []),
+    ...(flow.failure && !targetIssue ? [flow.failure] : []),
+    ...(review?.quality === "fail" ? ["quality"] : []),
+    ...(review?.audience === "mismatch" ? ["audience"] : []),
+    ...(review?.market === "mismatch" ? ["market"] : []),
+    ...(agreement?.singleArticle === false ? ["placement-scope"] : []),
+    ...(quote.choice === "decline" ? ["declined"] : []),
+    ...(flow.bucket === null ? ["closed"] : []),
+    ...(!confirmed ? ["terms-incomplete"] : []),
+    ...(!verifiedPlacement ? ["placement-unverified"] : !potential ? ["traffic-incomplete"] : []),
+    ...(ratio !== null && upperRatio !== null ? [ratio >= 1 ? "covers-cost" : upperRatio < 1 ? "below-cost" : "range-overlap"] : []),
+  ];
   return [{ id: item.id, publisher, market: item.market, sourceUrl: item.sourceUrl, target: item.targetUrl,
     targetType: target, quote: quote.quote, quoteProof: quote.proof, receivedAt: quote.receivedAt,
+    keyword: item.keyword, excerpt: quote.display.excerpt, targetIssue, decisionReasons,
+    evidenceState: conflict ? "conflict" as const : review ? "matched" as const : "missing" as const,
+    placement: verifiedPlacement?.url ?? null, rel: verifiedPlacement?.rel ?? null,
+    published: verifiedPlacement?.date ?? null,
     currency, amountCents: currency ? amount : null, ambiguous: quote.ambiguous,
     terms: quote.display.terms ?? null, agreement,
     authorityMetric: review?.authorityMetric ?? null, noDisclosure,
@@ -288,8 +319,16 @@ export function backlinkPerformance(book: BacklinkBook, now: Date, evidence: Evi
     .flatMap(e => (backlinkSiteReviews.safeParse(e.payload).data ?? []).filter(r =>
       la.format(new Date(r.observedAt)) === e.date && Date.parse(r.observedAt) <= +now &&
       Date.parse(r.observedAt) >= +now - 28 * 86400000));
+  const proofs = new Set<string>();
+  const sharedProofs = new Set<string>();
+  for (const item of book.items) for (const event of item.history) {
+    if (!event.receipt) continue;
+    if (proofs.has(event.receipt.proof)) sharedProofs.add(event.receipt.proof);
+    proofs.add(event.receipt.proof);
+  }
   const quotes = book.items.flatMap(item => independentSource(item.sourceUrl) ?
-    evaluate(item, now, reviews, comparisons[2].current, book, targets.get(item.id) ?? "unbound", forecasts.get(item.id) ?? null) : []);
+    evaluate(item, now, reviews, comparisons[2].current, book, targets.get(item.id) ?? "unbound",
+      forecasts.get(item.id) ?? null, sharedProofs) : []);
   const quoteIndex = new Map(quotes.map(q => [q.id, q]));
   const verified = new Map(placements.map(p => [p.id, p]));
   const publishers = book.items.filter(i => targets.has(i.id)).map(i => {

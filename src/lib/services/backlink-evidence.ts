@@ -123,6 +123,8 @@ async function validate(db: Db, report: Report, now: Date) {
       independentSource(i.sourceUrl) && sourceFamily(i.sourceUrl) === review.publisher &&
       currentPrice(i, now)?.proof === review.quoteProof);
     if (matches.length !== 1 || sourceFamily(review.evidenceUrl) !== review.publisher ||
+        (review.targetMarket !== undefined && matches[0].market !== review.targetMarket) ||
+        book.items.some(i => i !== matches[0] && i.history.some(e => e.receipt?.proof === review.quoteProof)) ||
         +at < Date.parse(currentPrice(matches[0], now)!.receivedAt)) throw Error("source_conflict");
   }
   return new Date(Math.max(...report.payload.map(r => Date.parse(r.observedAt))));

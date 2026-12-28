@@ -143,3 +143,60 @@ test("page renders evidence gaps, period labels and offer details", () => {
   assert.match(measured,/data-audit-state="observed"/);
   assert.match(measured,/data-audit-state="assessed"/);
 });
+
+test("a site review cannot transfer across quote, publisher, evidence host, target or market", () => {
+  for (const patch of [{ publisher: "other.org" }, { sourceUrl: "https://example.org/other" },
+    { evidenceUrl: "https://other.org/page" }, { target: "https://flatkey.ai/blog/wrong" },
+    { targetMarket: "ES" }, { quoteProof: hash("another") }]) {
+    const evidence = { ...review, payload: [{ ...review.payload[0], ...patch }] };
+    const q = backlinkPerformance(book, now, [...periods, ...records(28), evidence]).quotes[0];
+    assert.equal(q.ratio, null);
+    assert.equal(q.decision, "hold");
+    assert.equal(q.checks.authority, null);
+    assert.equal(q.evidenceState, patch.quoteProof ? "missing" : "conflict");
+  }
+  const shared = { ...item, id: "two", sourceUrl: "https://other.org/guide" };
+  const report = backlinkPerformance({ items: [item, shared] }, now, [...periods, ...records(28), review]);
+  assert.ok(report.quotes.every(q => q.evidenceState === "conflict" && q.ratio === null && q.potential === null));
+});
+
+test("only a verified, disclosed placement can enter a financial comparison", () => {
+  const data = [...periods, ...records(28), review];
+  const current = backlinkPerformance(book, now, data).quotes[0];
+  assert.equal(current.publisher, "example.org");
+  assert.equal(current.sourceUrl, sourceUrl);
+  assert.equal(current.target, target);
+  assert.equal(current.market, "US");
+  assert.equal(current.excerpt, receipt.excerpt);
+  assert.equal(current.quoteProof, receipt.proof);
+  assert.equal(current.placement, sourceUrl);
+  assert.equal(current.rel, "sponsored");
+  assert.ok(current.trafficSources.includes(hash(end)));
+  for (const changed of [
+    { stage: "replied" }, { history: [item.history[1]] },
+    { publication: { ...item.publication, rel: "editorial" } },
+    { publication: { ...item.publication, url: "https://other.org/post" } },
+  ]) {
+    const q = backlinkPerformance({ items: [{ ...item, ...changed }] }, now, data).quotes[0];
+    assert.equal(q.ratio, null);
+    assert.equal(q.upperRatio, null);
+    assert.notEqual(q.decision, "pursue");
+  }
+});
+
+test("rejection details preserve disclosure and exact landing failures separately", () => {
+  const blocked = { ...item, stage: "replied", history: [{ ...item.history[1],
+    receipt: { ...receipt, excerpt: "$15, permanent dofollow with no sponsored label", quote: "$15", currencyUnspecified: true } }] };
+  const cases = [
+    [blocked, { status: 301 }, "原网址返回 HTTP 301"],
+    [{ ...item, stage: "replied" }, { status: 200, canonical: true, indexable: true, language: true, inSitemap: false }, "同语种站点地图缺少目标页"],
+  ];
+  for (const [entry, landing, reason] of cases) {
+    const q = backlinkPerformance({ items: [entry], landingChecks: { [target]: { ...landing, checkedAt: observedAt } } }, now).quotes[0];
+    assert.equal(q.targetIssue, reason);
+    assert.equal(q.decision, "decline");
+    assert.equal(q.ratio, null);
+    assert.ok(q.decisionReasons.includes("invalid-target"));
+    assert.equal(q.decisionReasons.includes("sponsored-disclosure"), entry === blocked);
+  }
+});

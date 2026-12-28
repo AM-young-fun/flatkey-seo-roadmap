@@ -80,6 +80,7 @@ test("session evidence needs the separate scalar and a closed LA date",async()=>
   rows.delete(session.kind+date);
 });
 test("an original quote without a placement has a fit decision and a cost hurdle, never invented returns",async()=>{
+  await assert.rejects(preview({...review,payload:[{...review.payload[0],targetMarket:"ES"}]}),/source_conflict/);
   const changed={...review,payload:[{...review.payload[0],quoteProof:hash("other")}]};
   await assert.rejects(preview(changed),/source_conflict/);
   await assert.rejects(preview({...review,payload:[...review.payload,...review.payload]}),/source_conflict/);

@@ -74,10 +74,15 @@ type Counts = ReturnType<typeof empty>;
 
 function rates(c: Counts) {
   const n = c.confirmedDelivered;
-  return { ...c,
-    humanReplyRate: n ? c.humanReplies / n : null,
-    humanReplyTargetMet: n ? c.humanReplies * 10 > n : null,
-    verifiedSuccessRate: n ? c.verifiedLive / n : null };
+  const missing = c.uncertain + c.deliveryUnknown;
+  const unpaired = c.unpairedHumanReplies + c.unpairedLive;
+  const rateState = !n ? (missing || unpaired ? "missing-delivery" : "no-deliveries")
+    : missing || unpaired ? "partial-delivery" : "verified";
+  const verified = rateState === "verified";
+  return { ...c, rateState,
+    humanReplyRate: verified ? c.humanReplies / n : null,
+    humanReplyTargetMet: verified ? c.humanReplies * 10 > n : null,
+    verifiedSuccessRate: verified ? c.verifiedLive / n : null };
 }
 
 function paid(c: Counts, q: Quote) {
@@ -168,9 +173,10 @@ export function outreachStats(book: BacklinkBook, now: Date, scope?: BacklinkSco
         if (delivered && time(reply.receivedAt) >= sent) pairedHuman = true;
       }
       const live = flow.bucket === "live" && accepted(item, now, conflicts);
-      const pairedLive = delivered && live && target(item, scope) !== "unbound" &&
+      const verified = !ambiguous && live && group !== "unbound";
+      const pairedLive = delivered && verified &&
         item.publication!.date >= seoToday(new Date(sent));
-      onPlacement?.(item, group, !ambiguous && live && group !== "unbound");
+      onPlacement?.(item, group, verified);
       const attempted = !!item.watch || !!item.flow?.lastContact || !!flow.failure && flow.failure !== "source" ||
         ["contacted", "replied", "live"].includes(item.stage) || human || auto ||
         item.history.some(e => e.label === stages.contacted);
