@@ -5,6 +5,14 @@ const { shiftDay } = require("../src/lib/seo-date-range.ts");
 const now = new Date("2026-12-20T04:30:00Z");
 const source = () => ({ daily: new Map(), periods: [], keywords: new Map() });
 
+test("an unchecked week keeps known plan counts separate from verified delivery",()=>{
+  const {blogDeliveryValue}=require("../src/lib/library-overview.ts");
+  assert.equal(blogDeliveryValue({done:0,total:0}),null);
+  assert.equal(blogDeliveryValue({done:0,total:0},"2026-12-29T01:00:00Z"),0);
+  assert.equal(blogDeliveryValue({done:1,total:2}),1);
+  assert.equal(blogDeliveryValue({done:null,total:3},"2026-12-29T01:00:00Z"),null);
+});
+
 test("each historical Friday has a distinct range, including across the planning cutoff and year boundary", () => {
   assert.equal(overviewPeriod(undefined, now).start, "2026-12-18");
   assert.equal(overviewPeriod("past", now).start, "2026-12-11");

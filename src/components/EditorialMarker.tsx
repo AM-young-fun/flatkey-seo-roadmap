@@ -34,10 +34,13 @@ export function TaskBadge({row,detail=false}:{row:DirectoryRow;detail?:boolean})
 }
 
 export function ChannelPicker({items,value,onChange}:{items:DirectoryRow[];value:string;onChange:(v:string)=>void}){
- const choices:Record<string,string>={"":l.all,...taskTypes};
+ const choices:Record<string,string>={"":l.all+"类型",...taskTypes};
  if(value==="planned_hotspot"||value==="planned_model_series")choices[value]=l[value];
- return <div className={m.filter} role="group" aria-label={l.plan}>
-  {Object.entries(choices).map(([k,label])=><button type="button" key={k} aria-pressed={value===k}
-    onClick={()=>onChange(k)} data-kind={k}>{label} <b>{items.filter(i=>matchesChannel(i,k)).length}</b></button>)}
+ return <div className={m.filter} role="group" aria-label="工作类型">
+  {Object.entries(choices).map(([k,label])=>{
+    const count=items.filter(i=>matchesChannel(i,k)).length;
+    return !count&&k&&k!==value?null:<button type="button" key={k} aria-pressed={value===k}
+      onClick={()=>onChange(k)} data-kind={k}>{label} <b>{count}</b></button>;
+  })}
  </div>;
 }

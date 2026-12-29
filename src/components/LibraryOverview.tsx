@@ -1,6 +1,7 @@
 "use client";
 
 import { useOverviewRead } from "./useSeoAnalytics";
+import { blogDeliveryValue } from "@/lib/library-overview";
 import { useState } from "react";
 import { Weeks } from "./OverviewWeeks";
 import { NativeSessions } from "./NativeSessions";
@@ -261,11 +262,11 @@ function Schedule({data}:{data:OverviewReport}) {
   const plan = (channel:string)=>planHref(p.start,{channel,stage:"all"});
   const work = (channel:string)=>"/work?"+new URLSearchParams({planWeek:p.start,stage:"all",channel});
   const items = [
-    ["常规博客",q.regular,"已上线 / 排期",plan("regular")],
-    ["热点博客",q.trending,"已上线 / 已排期，含模型选题",plan("trending")],
+    ["常规博客",q.regular,"已上线 / 排期",plan("regular"),true],
+    ["热点博客",q.trending,"已上线 / 排期 · 含模型选题",plan("trending"),true],
     ["模型详情",q.models,"已验收 / 任务","/model-details"],
-    ["紧急热点",q.rapid,"已上线 / 排期",plan("rapid_hotspot")],
-    ["文章优化",q.refresh,"原页更新 / 排期",plan("refresh")],
+    ["紧急热点",q.rapid,"已上线 / 排期",plan("rapid_hotspot"),true],
+    ["文章优化",q.refresh,"原页更新 / 排期",plan("refresh"),true],
     ["外链建设",q.links,"首次纳入 / 周上限","/backlinks?planWeek="+p.start],
     ["废弃页面回收",q.retirement,"410 生效 / 清单"+(q.retirementDay?" · "+md(q.retirementDay):""),"/retirements?tab=410"],
     ["新增工具",q.tools,"已上线 / 周上限",work("tool")],
@@ -282,19 +283,20 @@ function Schedule({data}:{data:OverviewReport}) {
       <Link href={planHref(p.start,{stage:"research"})}>待核验调研 <strong>{fmt(data.writing.research)}</strong></Link>
       <span>合格任务 / 产能{!!data.writing.burst && " · "+l.burst+" +"+data.writing.burst}</span>
     </div>}
-    <div className={s.lanes}>{items.map(([label,item,detail,href])=>
+    <div className={s.lanes}>{items.map(([label,item,detail,href,blog])=>
       <Link key={label} prefetch={false} href={href} title={detail}>
-        <span>{label}</span><strong>{fmt(item.done)}<span> / {fmt(item.total)}</span></strong>
+        <span>{label}</span><strong>{blog?blogDeliveryValue(item,q.checkedAt)??"待核":fmt(item.done)}<span> / {fmt(item.total)}</span></strong>
         <small>{detail}</small>
       </Link>)}</div>
     <div className={s.checks}>
       {checks.map(([name,item])=>item.total>0 && <span key={name}>{name} {item.done}/{item.total}</span>)}
       {q.ctr && <span>点击率优化（{md(q.ctr.day)}）{q.ctr.done}/{q.ctr.total}</span>}
-      {q.checkedAt && <details><summary>日期与来源说明</summary>
+      {q.checkedAt && <details><summary>日期与来源</summary>
         <span>博客核验 {new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit",
           hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(q.checkedAt))} 北京时间</span>
       </details>}
-      {!!q.deferredBlogs?.total && <span>GPU 暂缓 {fmt(q.deferredBlogs.total)} · 已核实上线 {q.deferredBlogs.done==null?"待核":fmt(q.deferredBlogs.done)}</span>}
+      {!q.checkedAt && data.writing && p.start<=p.today && <span>博客交付待核验</span>}
+      {!!q.deferredBlogs?.total && <span>GPU 暂缓 {fmt(q.deferredBlogs.total)} · 已核实上线 {blogDeliveryValue(q.deferredBlogs,q.checkedAt)??"待核"}</span>}
     </div>
   </section>;
 }
