@@ -14,7 +14,7 @@ function Authority({report:r,previous,reference}:{report:Report["ahrefs"];previo
       <Link className={s.more} href="/backlinks">外链建设 <ArrowRight size={14} aria-hidden="true"/></Link></div>
     {r&&a?<><details className={m.note}><summary>Ahrefs · {r.overviewObservedAt?observationDay(r.overviewObservedAt)+" · 洛杉矶时间":r.day+" 记录 · 观测日期未核实"}{reference?" · 仅历史数据":""}</summary>
       含子域名 ·
-      {r.overviewObservedAt?observationStamp(r.overviewObservedAt)+" 洛杉矶时间采集":r.observedAt?"记录于 "+observationStamp(r.observedAt)+" 洛杉矶时间，采集时间待核":"采集时间待核"}</details>
+      {r.overviewObservedAt?<time dateTime={r.overviewObservedAt}>{observationStamp(r.overviewObservedAt).slice(11)}</time>:r.observedAt?"记录于 "+observationStamp(r.observedAt)+" 洛杉矶时间，采集时间待核":"采集时间待核"}</details>
       <dl className={m.metrics}>{([["域名评分 DR","dr"],["首页评分 UR","ur"],["外链","backlinks"],["引荐域名","referringDomains"],["自然流量估算","organicTraffic"],["自然关键词","organicKeywords"],["前 3 名","top3OrganicKeywords"]] as const)
         .map(([label,key])=>{
           const delta=previous?Number((a[key]-previous[key]).toFixed(2)):null;
