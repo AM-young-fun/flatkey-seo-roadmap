@@ -3,12 +3,13 @@ import { prisma } from "@/lib/prisma";
 import { buildGrowthHotspotView, type HotspotPlan } from "@/lib/growth-hotspots";
 import { loadGrowthStrategy } from "./growth-strategy";
 import { loadWorkflowSnapshot } from "./seo-workflow";
+import type { loadDashboardPlans } from "./growth-workspace";
 
 export async function loadGrowthHotspotView(localPreview = false, now = new Date(), mode: "weekly" | "topics" = "weekly",
-  history?: ReturnType<typeof loadWorkflowSnapshot>) {
+  history?: ReturnType<typeof loadWorkflowSnapshot>, sharedPlans?: ReturnType<typeof loadDashboardPlans>) {
   const [strategy, workflow, planRows] = await Promise.all([
     loadGrowthStrategy(localPreview), history ?? loadWorkflowSnapshot({ allHistory: true }, localPreview),
-    localPreview ? Promise.resolve([]) : prisma.seoWorkflowRecord.findMany({ where: { kind: "plan", status: { in: ["scheduled", "reviewed"] } }, select: { recordId: true, status: true, payload: true } }),
+    localPreview ? Promise.resolve([]) : sharedPlans ?? prisma.seoWorkflowRecord.findMany({ where: { kind: "plan", status: { in: ["scheduled", "reviewed"] } }, select: { recordId: true, status: true, payload: true } }),
   ]);
   const plans: HotspotPlan[] = planRows.flatMap(row => {
     const plan = row.payload as Record<string, unknown>;

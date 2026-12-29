@@ -303,29 +303,60 @@ test("production catalog excludes ranking-only aliases from published counts and
    {...target,id:"b",keyword:"plan",plannedUrls:[rankUrl],pageState:"planned"}];
  const expanded=[...base,{...target,id:"c",keyword:"rank only"}].map(t=>({...t,rankUrl,
    publishedUrls:[...t.publishedUrls,rankUrl],pageState:"published",workState:"completed"}));
- let historyReads=0,hotspotHistory;
+ let historyReads=0,hotspotHistory,planReads=0,activePlans;
  const loadWorkflowSnapshot=async()=>{historyReads++;return {tasks:[],publications:[]};};
  const hotspots=withMocks("src/lib/services/growth-hotspots.ts",{
-   "server-only":{},"@/lib/prisma":{prisma:{seoWorkflowRecord:{findMany:async()=>[]}}},
+   "server-only":{},"@/lib/prisma":{prisma:{seoWorkflowRecord:{findMany:async()=>{planReads++;return [];}}}},
    "@/lib/growth-hotspots":{buildGrowthHotspotView:(_,history)=>{hotspotHistory=history;return {items:[]};}},
    "./growth-strategy":{loadGrowthStrategy:async()=>({})},"./seo-workflow":{loadWorkflowSnapshot}
  });
  const {loadKeywordLibrary}=withMocks("src/lib/services/keyword-library.ts",{
-   "server-only":{},"../prisma":{prisma:{$queryRaw:async()=>[]}},
+   "server-only":{},"../prisma":{prisma:{$queryRaw:async()=>[],seoWorkflowRecord:{findMany:async()=>{
+     planReads++;
+     return ["scheduled","reviewed","draft"].map(status=>({recordId:status,status,payload:{id:status,status,taskIds:[]}}));
+   }}}},
    "../growth-keyword-catalog":{catalogWorkspace:()=>({targets:expanded,generatedAt:date})},
    "../approved-weekly-keyword-capture":{},"./approved-weekly-keyword-capture":{loadNovemberSecondKeywordCapture:async()=>null},
-   "./growth-workspace":{loadGrowthDashboardWorkspace:async()=>({targets:base})},
+   "./growth-workspace":{loadGrowthDashboardWorkspace:async(_local,_now,_site,_tx,plans)=>{
+     activePlans=await plans;
+     return {targets:base};
+   }},
    "./growth-hotspots":hotspots,"./seo-workflow":{loadWorkflowSnapshot}
  });
  const data=await loadKeywordLibrary(false),page=view(data,"stage=made");
  assert.equal(historyReads,1);
+ assert.equal(planReads,1);
+ assert.deepEqual(activePlans.map(row=>row.status),["scheduled","reviewed"]);
  assert.deepEqual(hotspotHistory,{tasks:[],publications:[]});
  await hotspots.loadGrowthHotspotView(false);
  assert.equal(historyReads,2);
+ assert.equal(planReads,2);
  assert.deepEqual(page.stageCounts,{all:3,pending:2,made:1,discovered:0});
  assert.equal(page.rows[0].text,"production");assert.equal(page.rows[0].bound,1);
  const other=view(data,"q=rank+only&stage=pending");
  assert.equal(other.rows[0].bound,0);assert.equal(view(data,"entry="+other.rows[0].id).detail.ranks[0].url,rankUrl);
+});
+
+test("a failed full plan read preserves the narrower catalog and its incomplete-history warning",async()=>{
+ let fallbackReads=0;
+ const {loadKeywordLibrary}=withMocks("src/lib/services/keyword-library.ts",{
+   "server-only":{},"../prisma":{prisma:{$queryRaw:async()=>[],
+     seoWorkflowRecord:{findMany:async()=>{throw Error("history unavailable");}}}},
+   "../growth-keyword-catalog":{catalogWorkspace:base=>base},
+   "../approved-weekly-keyword-capture":{},"./approved-weekly-keyword-capture":{loadNovemberSecondKeywordCapture:async()=>null},
+   "./growth-workspace":{
+     loadDashboardPlans:async()=>{fallbackReads++;return [];},
+     loadGrowthDashboardWorkspace:async(_local,_now,_site,_tx,plans)=>{await plans;return {targets:[target],generatedAt:date};}
+   },
+   "./growth-hotspots":{loadGrowthHotspotView:async()=>({items:[]})},
+   "./seo-workflow":{loadWorkflowSnapshot:async()=>({tasks:[],publications:[]})},
+   "./platform-panels":{loadPanel:async()=>null}
+ });
+ const data=await loadKeywordLibrary(false);
+ assert.equal(fallbackReads,1);
+ assert.equal(data.terms.length,1);
+ assert.ok(data.warnings.includes("任务与交付记录未读到"));
+ assert.ok(!data.warnings.includes("目标词库未读到"));
 });
 
 const active=(data,query="",now="2026-12-20T03:00:00Z")=>

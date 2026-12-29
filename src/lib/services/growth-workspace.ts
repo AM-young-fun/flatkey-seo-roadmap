@@ -280,9 +280,13 @@ export function loadGrowthDashboardHistory(localPreview = false): Promise<Dashbo
   });
 }
 
+export async function loadDashboardPlans(db: Prisma.TransactionClient = prisma) {
+  return db.seoWorkflowRecord.findMany({where:{kind:"plan",status:{in:["scheduled","reviewed"]}},select:{recordId:true,status:true,payload:true}});
+}
+
 export function loadGrowthDashboardWorkspace(localPreview = false, now = new Date(), selectedSite?: string,
-  transaction?: { db: Prisma.TransactionClient; workflow: WorkflowSnapshot }) {
-  return readGrowthWorkspace(localPreview, now, selectedSite, { view: "dashboard", transaction });
+  transaction?: { db: Prisma.TransactionClient; workflow: WorkflowSnapshot }, plans?: ReturnType<typeof loadDashboardPlans>) {
+  return readGrowthWorkspace(localPreview, now, selectedSite, { view: "dashboard", transaction, plans });
 }
 
 /** Paid manifests need exact task/publication/QA and all saved SERP evidence,
@@ -382,7 +386,11 @@ async function readGrowthCore(db: Prisma.TransactionClient, sites: string[]): Pr
   return rows;
 }
 
-async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSite: string | undefined, { view = "full", transaction }: { view?: "dashboard" | "catalog" | "collection" | "full"; transaction?: { db: Prisma.TransactionClient; workflow: WorkflowSnapshot } }): Promise<GrowthWorkspace> {
+async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSite: string | undefined, { view = "full", transaction, plans: sharedPlans }: {
+  view?: "dashboard" | "catalog" | "collection" | "full";
+  transaction?: { db: Prisma.TransactionClient; workflow: WorkflowSnapshot };
+  plans?: ReturnType<typeof loadDashboardPlans>;
+}): Promise<GrowthWorkspace> {
   if (!process.env.DATABASE_URL) throw new Error("GROWTH_DATABASE_UNAVAILABLE");
   const db = transaction?.db ?? prisma;
   const goalSites = GROWTH_SITES.filter(site => site.keywordGoals).map(site => site.domain);
@@ -394,7 +402,7 @@ async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSit
     db.seoPageInventory.findMany({ select: { url: true, lastSeen: true } }),
     transaction?.workflow ?? timedRead("workflow", () => collection || view === "full" ? loadGrowthHistoricalInputs(localPreview, view === "full") : loadGrowthDashboardHistory(localPreview)),
     db.seoSite.findMany({ select: { domain: true, active: true, ga4PropertyId: true } }),
-    db.seoWorkflowRecord.findMany({where:{kind:"plan",status:{in:["scheduled","reviewed"]}},select:{recordId:true,status:true,payload:true}}),
+    sharedPlans ?? loadDashboardPlans(db),
     db.seoWorkflowRecord.findUnique({ where: { key: "growth-strategy:2026-close" }, select: { payload: true } }),
     db.keywordCurationAudit.findFirst({ where: { status: QUARTER_MEMBERSHIP_STATUS }, orderBy: { appliedAt: "desc" },
       select: { id: true, siteDomain: true, status: true, payloadHash: true, before: true, after: true, summary: true, appliedAt: true, restoredAt: true } }),
