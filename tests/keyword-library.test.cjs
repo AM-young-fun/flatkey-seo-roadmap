@@ -148,6 +148,16 @@ test("protected read model rejects collector tokens, invalid sessions, malformed
  actor="human";assert.equal((await GET(new Request(url+"?entry=x"))).status,400);assert.equal(reads,0);
  const response=await GET(new Request(url));assert.equal(response.headers.get("cache-control"),"private, no-store");
  assert.equal(response.status,200);assert.equal(reads,1);assert.equal((await response.json()).total,1);
+ assert.match(response.headers.get("server-timing"),/library;dur=.*page;dur=.*total;dur=/);
+ const profile=await GET(new Request(url+"?mode=active&profile=1"));
+ assert.equal(profile.headers.get("cache-control"),"private, no-store");
+ const timing=await profile.json();
+ assert.deepEqual(Object.keys(timing),["durationMs","phases","payloadBytes"]);
+ assert.ok(timing.payloadBytes>0);
+ assert.deepEqual(timing.phases.map(p=>p.phase).sort(),["library","links","page"]);
+ actor="collector";
+ assert.equal((await GET(new Request(url+"?profile=1"))).status,403);
+ assert.equal(reads,2);
 });
 test("the private importer validates both views, skips unchanged records and never overwrites changed days",async()=>{
  const store=new Map();
@@ -293,14 +303,25 @@ test("production catalog excludes ranking-only aliases from published counts and
    {...target,id:"b",keyword:"plan",plannedUrls:[rankUrl],pageState:"planned"}];
  const expanded=[...base,{...target,id:"c",keyword:"rank only"}].map(t=>({...t,rankUrl,
    publishedUrls:[...t.publishedUrls,rankUrl],pageState:"published",workState:"completed"}));
+ let historyReads=0,hotspotHistory;
+ const loadWorkflowSnapshot=async()=>{historyReads++;return {tasks:[],publications:[]};};
+ const hotspots=withMocks("src/lib/services/growth-hotspots.ts",{
+   "server-only":{},"@/lib/prisma":{prisma:{seoWorkflowRecord:{findMany:async()=>[]}}},
+   "@/lib/growth-hotspots":{buildGrowthHotspotView:(_,history)=>{hotspotHistory=history;return {items:[]};}},
+   "./growth-strategy":{loadGrowthStrategy:async()=>({})},"./seo-workflow":{loadWorkflowSnapshot}
+ });
  const {loadKeywordLibrary}=withMocks("src/lib/services/keyword-library.ts",{
    "server-only":{},"../prisma":{prisma:{$queryRaw:async()=>[]}},
    "../growth-keyword-catalog":{catalogWorkspace:()=>({targets:expanded,generatedAt:date})},
    "../approved-weekly-keyword-capture":{},"./approved-weekly-keyword-capture":{loadNovemberSecondKeywordCapture:async()=>null},
    "./growth-workspace":{loadGrowthDashboardWorkspace:async()=>({targets:base})},
-   "./growth-hotspots":{loadGrowthHotspotView:async()=>({items:[]})},"./seo-workflow":{loadWorkflowSnapshot:async()=>({})}
+   "./growth-hotspots":hotspots,"./seo-workflow":{loadWorkflowSnapshot}
  });
  const data=await loadKeywordLibrary(false),page=view(data,"stage=made");
+ assert.equal(historyReads,1);
+ assert.deepEqual(hotspotHistory,{tasks:[],publications:[]});
+ await hotspots.loadGrowthHotspotView(false);
+ assert.equal(historyReads,2);
  assert.deepEqual(page.stageCounts,{all:3,pending:2,made:1,discovered:0});
  assert.equal(page.rows[0].text,"production");assert.equal(page.rows[0].bound,1);
  const other=view(data,"q=rank+only&stage=pending");
