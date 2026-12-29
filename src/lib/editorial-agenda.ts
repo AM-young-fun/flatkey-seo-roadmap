@@ -372,6 +372,15 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
   if(!projected||projected.planIds.length!==1)reject();
   for(const o of result.orders){
     if(o.taskId){
+      const task=tasks.get(o.taskId);
+      const withdrawn=o.lane==="tool"&&o.type==="tool"&&o.state==="assigned"&&!o.runId&&
+        !o.draftHash&&!o.evidenceHash&&previous.some(p=>p.id===o.id&&workflowHash(p)===workflowHash(o))&&
+        task?.siteDomain==="flatkey.ai"&&task.kind==="landing"&&task.status==="blocked"&&task.version>1&&
+        task.title==="【用户已取消】"+o.title&&task.pageUrl===o.pageUrl&&task.keyword===o.keyword&&
+        task.country===o.country&&task.language===o.queryLanguage&&seoToday(new Date(task.dueAt))===o.date&&
+        !task.contentVersion&&!task.draftStartedAt&&projected.items.some(i=>i.taskId===o.taskId&&
+          i.kind==="tool"&&i.original===o.date&&i.country===o.country&&!i.started&&i.date===null&&i.reason==="not_ready");
+      if(withdrawn)continue;
       // An expired binding can survive an unrelated update unchanged. It no
       // longer has an execution date, and can never be newly assigned here.
       const retained=previous.some(p=>p.id===o.id&&workflowHash(p)===workflowHash(o))&&

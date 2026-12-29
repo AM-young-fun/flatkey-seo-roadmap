@@ -408,6 +408,19 @@ test("Japanese research on approved flexible dates keeps every original position
  assert.throws(()=>prepare({}, {...graph,tasks:[{...t,keyword:rows[0].proposal.keyword,country:"JP"}]}));
  assert.throws(()=>prepare({}, graph,new Date("2026-12-30T15:00:00+08:00")));
  assert.throws(()=>prepareAgenda(request({...input,version:2,agendaHash:workflowHash(saved)}),[saved],graph,clock));
+  const oldTool={id:"ed-withdrawn",lane:"tool",type:"tool",country:"US",date:start,index:5,
+    state:"assigned",taskId:"seo-20261225-flatkey-us-gpu-training-cost-calculator",keyword:"gpu training cost calculator",
+    pageUrl:"https://flatkey.ai/compute/gpu-training-cost-calculator",title:"Original",queryLanguage:"en",sourceHash:"a".repeat(64)};
+  const cancelled={...t,id:oldTool.taskId,kind:"landing",pageType:"tool",pageUrl:oldTool.pageUrl,
+    keyword:oldTool.keyword,title:"【用户已取消】"+oldTool.title,version:2,status:"blocked",dueAt:start+"T12:00:00+08:00"};
+  const withTool={...original,orders:[...original.orders,oldTool]};
+  const data={...graph,plans:[{...weeks,taskIds:[cancelled.id]}],tasks:[cancelled]};
+  const reserve={...input,agendaHash:workflowHash(withTool)};
+  const retained=prepareAgenda(request(reserve),[withTool],data,clock);
+  assert.deepEqual(retained.orders.at(-1),oldTool);
+  assert.equal(buildWeeks({...data,agendas:[retained],now:clock})[0].summary.tool,0);
+  assert.throws(()=>prepareAgenda(request(reserve),[withTool],{...data,tasks:[{...cancelled,title:"Blocked"}]},clock));
+  assert.throws(()=>prepareAgenda(request(reserve),[withTool],{...data,tasks:[{...cancelled,version:1}]},clock));
   const originalSlot=saved.orders.find(o=>o.japanResearch),proposal=originalSlot.japanResearch;
   const approval={originalCountry:originalSlot.country,originalSourceHash:originalSlot.sourceHash,
     originalTitle:originalSlot.title,originalType:originalSlot.type,originalModel:originalSlot.model,
