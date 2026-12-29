@@ -8,7 +8,8 @@ import { prisma } from "@/lib/prisma";
 import { workflowErrorResponse, readWorkflowBody, workflowHeaders } from "@/lib/seo-workflow-http";
 import { WorkflowError, workflowHash } from "@/lib/seo-workflow-state";
 import { agendaKind, agendaInput, prepareAgenda, conflict, agendaReceipt } from "@/lib/editorial-agenda";
-import type { WorkflowPlan, WorkflowTask, WorkflowPublication } from "@/lib/seo-workflow";
+import type { WorkflowPlan, WorkflowTask, WorkflowPublication, WorkflowOptimization, WorkflowApproval, WorkflowRun } from "@/lib/seo-workflow";
+import { hotspotLeaseConflict } from "@/lib/growth-hotspot-admission";
 import type { Agenda } from "../../../../../../scripts/lib/flatkey-weekly.cjs";
 import { authenticateImportToken } from "@/lib/services/import-tokens";
 
@@ -66,6 +67,9 @@ export async function POST(request:Request){
     if(params.size&&!preview)conflict();
     const requestHash=workflowHash(input),requestId=agendaKind+":"+input.requestId;
     const receipt=await prisma.$transaction(async tx=>{
+      const mayLink = input.action === "claim" || input.action === "approveGlossary" && input.priorRefresh ||
+        input.action === "recoverReviewedRefresh" && input.rows.some(row => row.priorRefresh);
+      if (mayLink) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('flatkey-seo-workflow-claims-v1'))`;
       const previous=await tx.seoWorkflowEvent.findUnique({where:{requestId}});
       if(previous){
         if(preview||previous.requestHash!==requestHash||previous.kind!==agendaKind)conflict();
@@ -75,8 +79,36 @@ export async function POST(request:Request){
         select:{kind:true,payload:true}});
       const get=<T,>(kind:string)=>rows.filter(row=>row.kind===kind).map(r=>r.payload as unknown as T);
       const agendas=get<Agenda>(agendaKind);
+      const tasks=get<WorkflowTask>("task");
+      const pins = input.action === "recoverReviewedRefresh" ? input.rows.map(row => row.priorRefresh)
+        : input.action === "approveGlossary" ? [input.priorRefresh]
+        : input.action === "claim" ? [agendas.find(a => a.start === input.start)?.orders.find(o => o.id === input.id)?.priorRefresh] : [];
+      const ids = pins.flatMap(pin => pin ? [pin.taskId] : []);
+      let ownerChecks;
+      if (ids.length) {
+        const [clock] = await tx.$queryRaw<{now: Date}[]>`SELECT CURRENT_TIMESTAMP AS now`;
+        const leases = await tx.seoWorkflowLease.findMany({
+          where:{status:"running",leaseUntil:{gt:clock.now}},
+          select:{runId:true,status:true,stage:true,scheduledFor:true,leaseUntil:true},
+        });
+        const records = await tx.seoWorkflowRecord.findMany({
+          where:{OR:[
+            {kind:"approval",siteDomain},
+            {kind:"optimization",siteDomain,OR:ids.map(taskId => ({payload:{path:["taskId"],equals:taskId}}))},
+            {kind:"run",OR:[{status:"running"},{recordId:{in:leases.map(l=>l.runId)}}]},
+          ]},select:{kind:true,payload:true},
+        });
+        const runs = records.filter(r=>r.kind==="run").map(r=>r.payload as unknown as WorkflowRun);
+        const busy = hotspotLeaseConflict(ids, runs, leases.map(l=>({...l,leaseUntil:l.leaseUntil.toISOString(),
+          scheduledFor:l.scheduledFor.toISOString()})), clock.now, tasks);
+        ownerChecks = {
+          activeTaskIds:new Set(busy ? ids : []),
+          optimizations:records.filter(r=>r.kind==="optimization").map(r=>r.payload as unknown as WorkflowOptimization),
+          approvals:records.filter(r=>r.kind==="approval").map(r=>r.payload as unknown as WorkflowApproval),
+        };
+      }
       const saved=prepareAgenda(input,agendas,{
-        tasks:get<WorkflowTask>("task"),plans:get<WorkflowPlan>("plan"),publications:get<WorkflowPublication>("publication")
+        tasks,plans:get<WorkflowPlan>("plan"),publications:get<WorkflowPublication>("publication"),...ownerChecks
       });
       const bindings = saved.orders.filter(o => o.lane === "regular" &&
         ((input.action === "claim" || input.action === "bind") && o.id === input.id ||

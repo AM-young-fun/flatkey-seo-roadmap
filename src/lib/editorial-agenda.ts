@@ -5,7 +5,7 @@ import { rapidSlot, current, validateStory, sourceUrl, approvedJapan } from "../
 import { isSeoWorkday } from "./seo-workday";
 import { seoToday, shiftDay, workWeekDateRange } from "./seo-date-range";
 import { WorkflowError, workflowHash } from "./seo-workflow-state";
-import type {WorkflowPlan,WorkflowTask,WorkflowPublication} from "./seo-workflow";
+import type {WorkflowPlan,WorkflowTask,WorkflowPublication,WorkflowOptimization,WorkflowApproval} from "./seo-workflow";
 import {editorialLabels as copy} from "./editorial-labels";
 import {hasBlogYear} from "../../scripts/lib/flatkey-blog-url.cjs";
 
@@ -58,6 +58,9 @@ const prewritingReview=z.strictObject({
 const glossaryApproval=prewritingReview.extend({
   originalCmsId:id,currentVersion:hash,sourceReceipt:hash,nativeHash:hash,
 });
+const priorRefresh=z.strictObject({
+  taskId:id,taskVersion:z.int().positive(),taskHash:hash,baselineId:id,baselineHash:hash,
+}).optional();
 const japanApproval=prewritingReview.extend({
   originalCountry:z.enum(["ES","BR","US"]),originalSourceHash:hash,originalTitle:raw,
   originalType:schema.shape.type,originalModel:raw.optional(),title:raw,type:z.enum(["tutorial","glossary","use-case","troubleshooting"]),
@@ -70,14 +73,14 @@ const jpTarget=z.strictObject({
 const base={start:z.iso.date(),version:z.int().min(0).max(2147483646),requestId:id};
 export const agendaInput=z.discriminatedUnion("action",[
   z.strictObject({...base,action:z.literal("approveGlossary"),planId:id,planVersion:z.int().positive(),
-    agendaHash:hash,id,sourceHash:hash,approval:glossaryApproval}),
+    agendaHash:hash,id,sourceHash:hash,approval:glossaryApproval,priorRefresh}),
   z.strictObject({...base,action:z.literal("approveJapanese"),planId:id,planVersion:z.int().positive(),
     agendaHash:hash,id,sourceHash:hash,proposal:japanReservation,approval:japanApproval}),
   z.strictObject({...base,action:z.literal("reserveJapanese"),planId:id,planVersion:z.int().positive(),
     agendaHash:hash,rows:z.array(jpTarget).min(1).max(2)}),
   z.strictObject({...base,action:z.literal("recoverReviewedRefresh"),planId:id,planVersion:z.int().positive(),
     agendaHash:hash,rows:z.array(z.strictObject({
-      id,sourceHash:hash,runId:id,reviewRun:id,review:pricingReview,intake,
+      id,sourceHash:hash,runId:id,reviewRun:id,review:pricingReview,intake,priorRefresh,
       approvalHash:hash,terminalHash:hash,writerReceiptHash:hash,scopeHash:hash,cmsReadbackHash:hash,
       checkedAt:time
     })).min(1).max(6)}),
@@ -101,7 +104,10 @@ export const agendaInput=z.discriminatedUnion("action",[
   z.strictObject({...base,action:z.literal("block"),id,runId:id,reason:z.enum(["evidence","duplicate","billing","rejected","technical","stale","unknown"])}),
   z.strictObject({...base,action:z.literal("reconcile"),id,runId:id,reconciliationHash:hash,noActiveAttempt:z.literal(true),billingReconciled:z.literal(true)})
 ]);
-type Graph={plans:WorkflowPlan[];tasks:WorkflowTask[];publications:WorkflowPublication[]};
+type Graph={
+  plans:WorkflowPlan[];tasks:WorkflowTask[];publications:WorkflowPublication[];
+  optimizations?:WorkflowOptimization[];approvals?:WorkflowApproval[];activeTaskIds?:ReadonlySet<string>;
+};
 export function conflict():never {throw new WorkflowError("agenda_conflict",copy.conflict,409);}
 function noVacancy():never {
   throw new WorkflowError("no_eligible_position",copy.invalid,422);
@@ -116,17 +122,58 @@ function validPage(o:Order) {
   return o.pageUrl.startsWith(prefix)&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(o.pageUrl.slice(prefix.length));
 }
 const key=(country:string,query:string)=>country+":"+query.normalize("NFKC").toLowerCase().trim().replace(/\s+/g," ");
-function checkEligibility(order: Order, graph: Graph, now: Date) {
+function checkEligibility(order: Order, graph: Graph, now: Date, existing: Agenda[]) {
   if (!hasEditorialEvidence(order, now)) reject();
-  checkConflicts(order, graph);
+  checkConflicts(order, graph, now, existing);
 }
 
-function checkConflicts(order: Order, graph: Graph) {
+// A historical refresh has a "drafting" baseline before a writer starts.
+// Resolve it only when the exact, unstarted task has no slot of its own.
+function verifyPriorRefresh(order: Order, graph: Graph, now: Date, existing: Agenda[]) {
+  const pin = order.priorRefresh;
+  if (!pin) return;
+  const source = order.glossaryApproval ?? order.intake;
+  const task = graph.tasks.find(t => t.id === pin.taskId);
+  if (order.lane !== "refresh" || order.taskId || !source?.originalCmsId || !source.currentVersion ||
+      !task || task.version !== pin.taskVersion || workflowHash(task) !== pin.taskHash ||
+      task.status !== "ready" || task.deletedAt || task.draftStartedAt || task.contentVersion ||
+      task.artifactUrl || task.approval || task.loopWork || task.dependencies.length ||
+      task.source !== "automation" || task.owner !== "Codex SEO" || task.channel !== "website" ||
+      task.kind !== "optimization" || task.pageType !== "blog" || task.workClass !== "content_refresh" ||
+      task.capacityClass !== "routine" || task.workflowContract !== "growth-v1.5" ||
+      task.siteDomain !== "flatkey.ai" || task.country !== order.country || task.pageUrl !== order.pageUrl ||
+      task.language !== locale[order.country] || !task.keyword || seoToday(new Date(task.recordedAt)) >= CUTOVER ||
+      !task.problemKey?.startsWith(["content-freshness",task.siteDomain,task.country,task.language,source.originalCmsId,""].join(":")) ||
+      task.maintenance?.refresh?.baseContentVersion !== "sha256:" + source.currentVersion ||
+      task.maintenance.refresh.baselineId !== pin.baselineId) reject();
+
+  const rows = graph.optimizations?.filter(o => o.taskId === task.id || o.id === pin.baselineId);
+  const baseline = rows?.[0];
+  if (!baseline || rows?.length !== 1 || baseline.id !== pin.baselineId || baseline.taskId !== task.id ||
+      baseline.version !== 1 || baseline.status !== "drafting" || workflowHash(baseline) !== pin.baselineHash ||
+      baseline.siteDomain !== task.siteDomain || baseline.pageUrl !== task.pageUrl ||
+      baseline.country !== task.country || baseline.language !== task.language || baseline.keyword !== task.keyword ||
+      baseline.changes.length || baseline.observations.length || graph.activeTaskIds?.has(task.id) !== false ||
+      !graph.approvals || graph.approvals.some(a => a.items.some(item => item.taskId === task.id)) ||
+      graph.publications.some(p => p.taskId === task.id) ||
+      existing.some(a => a.orders.some(o => o.taskId === task.id ||
+        o.priorRefresh?.taskId === task.id && (o.id !== order.id || o.date !== order.date)))) reject();
+
+  const weeks = buildWeeks({...graph, agendas:existing, now});
+  const matches = weeks.flatMap(w => w.items.filter(i => i.taskId === task.id));
+  const slot = matches[0];
+  if (matches.length !== 1 || slot.week <= workWeekDateRange(order.date).start ||
+      slot.original !== seoToday(new Date(task.dueAt)) || slot.started || slot.date !== null ||
+      slot.reason !== "superseded" || weeks.some(w => w.slots.some(s => s.taskId === task.id))) reject();
+}
+
+function checkConflicts(order: Order, graph: Graph, now: Date, existing: Agenda[]) {
+  verifyPriorRefresh(order, graph, now, existing);
   const duplicate = (row: { pageUrl?: string | null; country?: string | null; keyword?: string | null }) =>
     row.pageUrl === order.pageUrl || (row.country === order.country && row.keyword &&
       key(order.country, row.keyword) === key(order.country, order.keyword!));
   if (graph.tasks.some(t => t.siteDomain === "flatkey.ai" && t.id !== (order.taskId ?? order.id) &&
-      !t.deletedAt && !t.loopWork && ["planned","ready","drafting","review_pending","approved"].includes(t.status) &&
+      t.id !== order.priorRefresh?.taskId && !t.deletedAt && !t.loopWork && ["planned","ready","drafting","review_pending","approved"].includes(t.status) &&
       duplicate(t))) reject();
   const live = graph.publications.filter(p => p.siteDomain === "flatkey.ai" &&
     ["published","verified"].includes(p.status) && duplicate(p));
@@ -184,7 +231,8 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
           new Set([item.terminalHash,item.approvalHash,item.writerReceiptHash,item.scopeHash,item.cmsReadbackHash,
             row.sourceHash,review.draftHash,review.evidenceHash,review.reviewHash,review.formatHash]).size!==10)reject();
         checkPricingReview(review,row,now);
-        checkEligibility({...row,intake:item.intake},graph,now);
+        if(item.priorRefresh)row.priorRefresh=item.priorRefresh;
+        checkEligibility({...row,intake:item.intake},graph,now,existing);
         runs.add(item.runId);runs.add(item.reviewRun);reviews.add(review.reviewHash);
         Object.assign(row,{state:"held",runId:item.runId,reviewRun:item.reviewRun,reviewScore:review.score,
           draftHash:review.draftHash,evidenceHash:review.evidenceHash,reviewHash:review.reviewHash,
@@ -204,8 +252,9 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
         existing.some(a=>a.orders.some(o=>o.glossaryApproval?.reviewHash===approval.reviewHash ||
           o.glossaryApproval?.evidenceHash===approval.evidenceHash)))reject();
       row.glossaryApproval=approval;
+      if(op.priorRefresh)row.priorRefresh=op.priorRefresh;
       if(!prewritingApproved(row,now))reject();
-      checkConflicts(row,graph);
+      checkConflicts(row,graph,now,existing);
     }else if(op.action==="approveJapanese"){
       const row=result.orders.find(o=>o.id===op.id),a=op.approval,p=op.proposal;
       if(!old||op.start!=="2026-12-25"||!isSeoWorkday(now)||workflowHash(old)!==op.agendaHash||
@@ -277,7 +326,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
         row.story=op.story;
         if(!validateStory(row,now))reject();
       }
-      if(op.intake)checkEligibility({...row,intake:op.intake},graph,now);
+      if(op.intake)checkEligibility({...row,intake:op.intake},graph,now,existing);
     }else if(op.action==="rapid"){
       if(op.start!==week.start||!old||op.order.date!==today)reject();
       const o:Order={...op.order,lane:"extra",index:1};
@@ -352,7 +401,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       if((o.type==="comparison")!==Boolean(o.comparison)||o.lane==="extra"&&!o.model&&!o.story||
         Boolean(o.taskId)!==(o.state==="assigned")||!validPage(o)||o.lane==="refresh"&&!o.keyword||
         (o.queryLanguage&&(!o.keyword||o.queryLanguage.split("-")[0]!==locale[o.country])))reject();
-      if (o.taskId && o.lane !== "tool") checkEligibility(o, graph, now);
+      if (o.taskId && o.lane !== "tool") checkEligibility(o, graph, now, existing);
       if(o.taskId) {
         const t=tasks.get(o.taskId);
         const kind=o.lane==="regular"||o.lane==="extra"?"new":o.lane;
@@ -393,7 +442,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
           o.keyword !== op.keyword || o.pageUrl !== op.pageUrl || !op.intake || op.evidenceHash === o.sourceHash ||
           Date.parse(op.intake.observed) > Date.parse(op.checkedAt) ||
           Date.parse(op.checkedAt) > +now || +now - Date.parse(op.checkedAt) > 86400000) reject();
-      checkEligibility({ ...o, intake: op.intake }, graph, now);
+      checkEligibility({ ...o, intake: op.intake }, graph, now, existing);
       Object.assign(o, { state:"drafting", runId:op.runId, evidenceHash:op.evidenceHash, intake:op.intake });
       if(!validPage(o))reject();
     }else if(op.action==="review"){
@@ -418,6 +467,8 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
     o.updatedAt=now.toISOString();
   }
   const unique=new Set<string>(), seen=new Set<string>();
+  const reservedTasks=new Set(existing.flatMap(a=>a.orders.flatMap(o=>o.priorRefresh?[o.priorRefresh.taskId]:[])));
+  if(result.orders.some(o=>o.taskId&&reservedTasks.has(o.taskId)))reject();
   const active=[...existing.filter(a=>a.start!==op.start&&a.start>=shiftDay(week.start,-28)),result];
   const history=new Set(active.flatMap(a=>a.orders.flatMap(o=>o.carriedFrom?[o.carriedFrom+":"+o.id]:[])));
   for(const o of active.flatMap(a=>a.orders.filter(o=>!history.has(a.start+":"+o.id)))) {
