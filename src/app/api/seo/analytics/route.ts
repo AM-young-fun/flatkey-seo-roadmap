@@ -265,7 +265,8 @@ async function readTrafficOverview(request: Request, search: URLSearchParams, ra
     const overview = trafficOverview(scan, selected, summaries, [...sources, ...localAnalytics]);
     const comparison = await readTrafficPeriodComparison(overview).catch(() => null);
     return Response.json({ ...overview, automatic: !requested, comparison,
-      ...(archived && { acquisitionCutoff: archived.week.end, latestClosedEnd: latest }) }, { headers });
+      ...(archived && { acquisitionCutoff: archived.week.end, latestClosedEnd: latest,
+        requestedAcquisition: archived.requested }) }, { headers });
   } catch {
     return Response.json({ message: "暂时无法读取流量与注册数据。" }, { status: 503, headers });
   }

@@ -252,7 +252,7 @@ export async function loadOverviewTrafficGoal(localPreview = false, now = new Da
   const activeMilestoneEnd = milestones.find(week => week.start <= reference && week.end >= reference)?.end;
   return { daysRemaining: growthDaysRemaining(state.deadline, now), mode: final ? "final" : "rolling",
     period, latestClosedEnd: requestedPeriod.end, sessions, sources: total && { organic: total.organic, referrals: total.referrals },
-    monthly, fallback, milestones, activeMilestoneEnd };
+    monthly, fallback, milestones, activeMilestoneEnd, requestedAcquisition: acquisition?.requested };
 }
 
 export async function loadGrowthStrategyDashboard(localPreview = false, now = new Date()): Promise<GrowthDashboardView> {

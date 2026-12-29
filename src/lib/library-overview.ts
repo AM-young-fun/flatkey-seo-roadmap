@@ -277,6 +277,7 @@ export function buildOverview(window: OverviewPeriod, source: Evidence) {
 
 export type OverviewReport = ReturnType<typeof buildOverview> & {
   moduleTraffic?: import("./traffic-display").TrafficDisplay;
+  moduleArchive?: import("./behavior-display").ModuleArchive | null;
   behavior?: import("./behavior-display").BehaviorDisplay;
   rolling?: ReturnType<typeof rollingTraffic>;
   latestClosed?: string;
