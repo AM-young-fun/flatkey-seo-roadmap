@@ -33,7 +33,7 @@ export function OverviewGoalCharts({ traffic, trafficStatus }: {
   const monthlyDaily = monthly?.dailySessions ?? null;
   const trafficDay = sessions !== null ? window?.end : null;
   const progress = monthlyDaily === null ? null : monthlyDaily / CLOSEOUT_TRAFFIC_TARGET * 100;
-  const note = [traffic ? `剩余 ${traffic.daysRemaining} 天` : null, trafficDay ? `流量截至 ${shortDay(trafficDay)}` : null].filter(Boolean).join(" · ");
+  const note = traffic ? `剩余 ${traffic.daysRemaining} 天` : "";
 
   return <ChartPanel title="2026 收官季目标进度" note={note} className={closeout.panel}>
     <section className={closeout.traffic} aria-labelledby="closeout-traffic">
@@ -55,7 +55,10 @@ export function OverviewGoalCharts({ traffic, trafficStatus }: {
         : trafficDay && window && <p className={closeout.context}>洛杉矶 {shortRange(window.start, window.end)} · 7 个完整自然日</p>}
       {archiveLag && latestClosedEnd && archivedEnd && <p className={closeout.context}>洛杉矶 {shortDay(latestClosedEnd)} 截止窗口待归档，当前展示截至 {shortDay(archivedEnd)} 的数据。</p>}
       {sources && <p className={closeout.context}>自然搜索 {chartNumber(sources.organic)} 次 · 非广告外链 {chartNumber(sources.referrals)} 次</p>}
-      <p className={closeout.context}>六站按洛杉矶完整日统计。非广告外链含集群站跳转。任一站同窗数据不全时显示待采集。</p>
+      <details className={closeout.context}><summary>统计口径说明</summary>
+        {trafficDay && <p>流量截至 {shortDay(trafficDay)}</p>}
+        六站按洛杉矶完整日统计。非广告外链含集群站跳转。任一站同窗数据不全时显示待采集。
+      </details>
       {trafficStatus}
     </section>
   </ChartPanel>;

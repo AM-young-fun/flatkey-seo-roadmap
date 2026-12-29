@@ -359,7 +359,10 @@ function Body({initial,week}:{initial:string;week:string}){
     if(!("stage" in delta))next.set("stage",current);
     setDraft(null);
     url.search=next.toString();
-    if(location.href!==url.href)history[replace?"replaceState":"pushState"](null,"",url);
+    if(location.href!==url.href) {
+      const fromList = !replace && delta.entry && !new URLSearchParams(location.search).has("entry");
+      history[replace?"replaceState":"pushState"](fromList?{keywordDetail:delta.entry}:null,"",url);
+    }
   },[]);
   useEffect(()=>{
     const back=()=>{setDialog(null);setDraft(null);};
@@ -489,7 +492,10 @@ function Body({initial,week}:{initial:string;week:string}){
           {dialog&&currentData&&<Modal label={dialog==="directory"?"词库目录":"数据口径"} close={close}>
             {dialog==="directory"?<Directory data={data} p={p} change={change} done={close}/>:<Rules data={data}/>}
           </Modal>}
-          {entry&&<Modal key={entry} label="原词详情" wide close={()=>change({entry:""},true)}>
+          {entry&&<Modal key={entry} label="原词详情" wide close={()=>{
+            if(history.state?.keywordDetail===entry)history.back();
+            else change({entry:""},true);
+          }}>
             {selected?<More r={selected} data={inline?data:lookup.data!} week={selected.plannedWeek||data.planWeek} change={change}/>:
               lookup.error?<p className={s.warning} role="alert">{lookup.error} <button onClick={lookup.retry}>重试</button></p>:
               waiting||lookup.pending?<div role="status" className={s.more}>

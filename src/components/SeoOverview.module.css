@@ -61,6 +61,8 @@
 .native a:hover, .native button:hover { text-decoration:underline; }
 .native tr[data-selected=true] { background:var(--fk-tint); }
 .native details p { margin:5px 0 0; }
+.native details dd { margin:0; overflow-wrap:anywhere; }
+.native details dt { color:var(--text); margin-top:8px; }
 .native summary { width:fit-content; padding:5px 0; }
 @media(max-width:820px) {
   .native :is(table,tbody) { display:block; }

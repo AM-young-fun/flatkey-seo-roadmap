@@ -40,7 +40,9 @@ test("GA4 retains distinct users, independent action totals and anonymous exampl
  for(const h of [r.source,r.gaSource,parent.source,r.claritySource]) assert.ok(!JSON.stringify(view).includes(h));
  const page=html(view);
  for(const word of ["注册与付费入口","自然搜索","全渠道","跨域重名","注册后","钱包优惠链接","—","/pt","各入口","按官网入口查看","查看付款流程和各入口表现","核查着陆路径和跨域重名"])assert.ok(page.includes(word),word);
- assert.doesNotMatch(page,/<details|根路径的注册成功事件从|钱包优惠链接记录了|未标记操作位置|各入口带来的收入仍待核实/);
+ assert.match(page,/<details[^>]*><summary>Clarity · 全渠道 · 每次查看时的过去 3 天<\/summary>洛杉矶时间/);
+ assert.equal(page.match(/<details/g)?.length,1);
+ assert.doesNotMatch(page,/根路径的注册成功事件从|钱包优惠链接记录了|未标记操作位置|各入口带来的收入仍待核实/);
  assert.equal(html(null),"");
 });
 test("wrong day, period or upstream figures cannot replace a matched pair",()=>{

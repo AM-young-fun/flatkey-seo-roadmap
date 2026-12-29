@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CLUSTER_SITES } from "@/lib/seo-cluster-sites";
+import type { nativePreviewReadback } from "@/lib/native-preview";
 import type { NativePreview, NativeSitePreview } from "@/lib/seo-signals";
 import { useOverviewRead } from "./useSeoAnalytics";
 import Link from "./AppLink";
@@ -43,12 +44,13 @@ function SiteRow({site,week,active,choose}:{site:SitePreview;week?:string;active
 }
 
 export function NativeSessions({week}:{week?:string}) {
-  const { data,error,retry,pending } = useOverviewRead<{preview:Preview|null}>("/api/seo/overview-progress?view=native-preview");
+  const { data,error,retry,pending } = useOverviewRead<{preview:Preview|null;evidence?:ReturnType<typeof nativePreviewReadback>["evidence"]}>("/api/seo/overview-progress?view=native-preview");
   const [selected,setSelected] = useState("flatkey.ai");
   const preview = data?.preview;
-  if (!preview && pending) return <p role="status">正在读取…</p>;
+  if (!preview && pending) return <p id="native-sessions" role="status">正在读取…</p>;
   const sites:SitePreview[] = preview?.sites ?? (preview ? [{site:"flatkey.ai",ga4Timezone:preview.timezone,rows:preview.rows??[],search:preview.search}] : unknownSites);
   const current = sites.find(s=>s.site===selected) ?? sites[0];
+  const proof = data?.evidence?.sites?.find(s=>s.site===current.site);
   const time = new Intl.DateTimeFormat("zh-CN",{ timeZone:"America/Los_Angeles", year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23" });
   const stamp = (value:string) => <time dateTime={value}>{time.format(new Date(value))}</time>;
   return <section className={styles.native} aria-labelledby="native-sessions" aria-busy={pending}>
@@ -76,6 +78,12 @@ export function NativeSessions({week}:{week?:string}) {
           {current.search?.observedAt===at && <> · Search Console 网页搜索 · {current.search.status==="partial"?"部分数据":"已观测"}</>}
         </p>)}
       {!current.search && <p>Search Console · 数据未知</p>}
+      {data?.evidence && <p>第 {data.evidence.revision} 版 · {data.evidence.digest}</p>}
+      {proof && <dl>
+        {[proof.totalSessions,proof.organicSessions,proof.search].map((item,i)=>item && <div key={i}>
+          <dt>{i===2?"Search Console":labels[i]}</dt><dd>{item.source}</dd>
+        </div>)}
+      </dl>}
     </details>
   </section>;
 }

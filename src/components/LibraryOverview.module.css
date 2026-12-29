@@ -48,6 +48,9 @@
   padding: var(--inset);
 }
 .panel { display: flex; flex-direction: column; }
+.archive { border:1px solid var(--line); background:white; border-radius:var(--fk-panel-radius); padding:var(--inset); margin:16px 0; }
+.archive > summary { color:var(--accent); font-weight:600; }
+.archive > section { margin-block:12px; }
 .heading h3 { font-size: 14px; font-weight: 600; }
 .more { display: inline-flex; color: var(--accent); text-decoration: none; gap: 5px; }
 .more:hover { text-decoration: underline; }

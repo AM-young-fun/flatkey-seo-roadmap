@@ -31,7 +31,10 @@ const clearFrom=(depth:number)=>({term:"",target:"",...Object.fromEntries(Array.
 const reset={...clearFrom(0),stage:"",search:"",channel:"",record:""};
 function navigateDirectory(delta:Record<string,string>,replace=false,scope?:DirectoryData) {
   const url=directoryUrl(location.href,delta,scope);
-  if(url.href!==location.href)history[replace?"replaceState":"pushState"](null,"",url);
+  if(url.href!==location.href){
+    const fromList = !replace && delta.record && !new URLSearchParams(location.search).has("record");
+    history[replace?"replaceState":"pushState"](fromList?{directoryDetail:delta.record}:null,"",url);
+  }
 }
 
 type SelectTerm = (country:string, term:string) => void;
@@ -314,7 +317,11 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
       </div>
     </section>
     {drawer&&<Modal label={label} close={()=>show(false)}>{directory}</Modal>}
-    {selected&&<Modal label={work?"任务详情":"外链详情"} wide close={()=>{if(!review?.busy)update({record:""},true)}}>
+    {selected&&<Modal label={work?"任务详情":"外链详情"} wide close={()=>{
+      if(review?.busy)return;
+      if(history.state?.directoryDetail===p.get("record"))history.back();
+      else update({record:""},true);
+    }}>
       <Detail r={selected} work={work} selectTerm={selectTerm} week={data.planWeek} review={review}/>
     </Modal>}
   </div>;

@@ -301,6 +301,14 @@ function Summary({ data }: { data: OverviewReport }) {
       <p role="status">截至 {data.latestClosed} 的数据尚在核对。下方渠道与入口分析保留上次已核实的时段。</p>}
     <ModuleTraffic windows={data.moduleTraffic} behavior={data.behavior}/>
     <BehaviorPanel report={data.behavior} preliminary={data.browserOverview ?? null}/>
+    {!data.moduleTraffic && data.moduleArchive?.windows && <details className={s.archive}>
+      <summary>归档趋势 · {data.moduleArchive.start} 至 {data.moduleArchive.end} · 洛杉矶时间</summary>
+      <ModuleTraffic windows={data.moduleArchive.windows} behavior={data.moduleArchive.behavior ?? undefined}/>
+      {data.moduleArchive.behavior && <BehaviorPanel report={data.moduleArchive.behavior}/>}
+      <details><summary>日期与来源说明</summary>
+        <time dateTime={data.moduleArchive.observedAt}>{data.moduleArchive.observedAt}</time>
+      </details>
+    </details>}
     <div className={s.layout}><Traffic data={data} /><OverviewRankings signals={data.signals}/></div>
 
   </>;
