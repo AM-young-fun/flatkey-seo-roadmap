@@ -378,8 +378,8 @@ function Body({initial,week}:{initial:string;week:string}){
   const site=librarySite(p.get("site"));
   const primary=site==="flatkey.ai";
   // Clear stale rows synchronously when switching sites, including on back/forward.
-  const latest=currentData??previousData;
-  const data=latest?.site===site?latest:undefined;
+  const controls=currentData??previousData;
+  const data=controls?.site===site?controls:undefined;
   const research=p.get("mode")==="research";
   const assigned=!research && !p.has("collection");
   const waiting=pending&&!currentData;
@@ -395,7 +395,7 @@ function Body({initial,week}:{initial:string;week:string}){
   const [extra,setExtra]=useState(false);
   const advanced=!!(p.has("channel")||p.has("lang")||p.has("sort")||p.has("group")||p.has("exact")||filter!=="all"&&filter!=="heat");
   const close=()=>setDialog(null);
-  const open=(entry:string)=>{if(!waiting)change({entry});};
+  const open=(entry:string)=>change({entry});
   const path=keys.filter(k=>p.has(k));
   const drill=(g:Group)=>change({[data!.view]:g.key,group:""});
   const toggle=(v:string)=>change({filter:filter===v?"":v,group:""});
@@ -408,8 +408,8 @@ function Body({initial,week}:{initial:string;week:string}){
     <div className={s.canvas}>
       <header className={s.heading}>
         <div><h1>{research?"搜索原词":"总词库"} {data?.local&&<small>本地快照</small>}</h1>
-          <div className={s.sub}>{site&&<b>{librarySites[site]} · </b>}{assigned?"待处理只看所选周，已制作包含所有周。":"按原词查看搜索记录。"}
-            {data?.end&&data.start&&<span> GSC · {!primary&&loopLabels.destination+" · "}{data.start} 至 {data.end}</span>}</div>
+          <div className={s.sub}>{site&&<b>{librarySites[site]}</b>}
+            {data?.end&&data.start&&<span> · GSC · {!primary&&loopLabels.destination+" · "}{data.start} 至 {data.end}</span>}</div>
         </div>
         <div className={s.headingTools}>
           {!research&&<DirectorySelect label="词库目录" value={p.get("collection")||"assigned"}
@@ -419,17 +419,17 @@ function Body({initial,week}:{initial:string;week:string}){
             value={data.planWeek} onChange={planWeek=>change({planWeek,stage:!assigned?"":data.stage==="research"?"research":"pending"})}
             options={data.weeks.map(({start,end,pending})=>({value:start,label:(start===data.currentWeek?"当前周 · "+shortDate(start,end):start.slice(0,4)+"."+shortDate(start,end))+(assigned?" · 待处理 "+pending:"")}))}/>}
           <div className={s.actions}>
-          <button onClick={()=>setDialog("rules")} disabled={!data}><CircleHelp size={15}/>数据口径</button></div></div>
+          <button onClick={()=>setDialog("rules")} disabled={!currentData}><CircleHelp size={15}/>数据口径</button></div></div>
       </header>
       {!research&&<SitePicker value={site} collection={p.get("collection")} change={change}/>}
       {error?<div className={s.warning} role="alert">词库读取失败，请检查登录状态。<button onClick={retry}>重试</button></div>:
-        !data?<div className={s.loader} role="status">正在读取原词和最近四周的表现…</div>:<>
-          <SiteTraffic data={data} change={change}/>
-          {(data.warnings.length>0||data.missing.length>0)&&<p className={s.warning} role="status">
+        !data?<div className={s.loader} role="status" aria-busy={pending}>正在读取原词和最近四周的表现…</div>:<>
+          {currentData&&<SiteTraffic data={data} change={change}/>}
+          {currentData&&(data.warnings.length>0||data.missing.length>0)&&<p className={s.warning} role="status">
             {data.warnings.join(" · ")}{data.missing.length>0?" 近 28 天缺 "+data.missing.length+" 天，暂不汇总全期。":""}</p>}
-          {primary&&!data.linksAvailable&&<p className={s.warning}>外链状态暂时无法读取。<button className={s.textLink} onClick={retry}>重试</button></p>}
+          {currentData&&primary&&!data.linksAvailable&&<p className={s.warning}>外链状态暂时无法读取。<button className={s.textLink} onClick={retry}>重试</button></p>}
           <div className={research?undefined:s.layout}>
-            {!research&&<aside className={s.side} aria-label="词库目录"><Directory data={data} p={p} change={change}/></aside>}
+            {!research&&<aside className={s.side} aria-label="词库目录" inert={waiting}><Directory data={data} p={p} change={change}/></aside>}
             <section className={s.panel} aria-busy={waiting}>
               {!research&&<>
               {assigned&&<StageTabs label="制作状态" choices={{all:"全部",pending:"待处理",research:loopLabels.research,made:"已制作"}}
@@ -437,8 +437,8 @@ function Body({initial,week}:{initial:string;week:string}){
                 change={stage=>change({stage})}/>}
               <div className={s.toolsRow}>
                 <div className={s.crumbs}>
-                  <button className={s.mobile} onClick={()=>setDialog("directory")}><Filter size={15}/>目录</button>
-                  {!path.length?<b>{primary?scopeTitle(p.get("scope")||"all"):librarySites[data.site]}</b>:path.map(k=>
+                  <button className={s.mobile} disabled={waiting} onClick={()=>setDialog("directory")}><Filter size={15}/>目录</button>
+                  {waiting?<span role="status">正在读取…</span>:!path.length?<b>{primary?scopeTitle(p.get("scope")||"all"):librarySites[data.site]}</b>:path.map(k=>
                     <button key={k} onClick={()=>change(Object.fromEntries(keys.slice(keys.indexOf(k)).map(x=>[x,""])))}>{rowLabel(k)}<X size={12}/></button>)}
                 </div>
                 <div className={s.filters}>
@@ -472,20 +472,21 @@ function Body({initial,week}:{initial:string;week:string}){
               </div></div>}
               </>}
 
-              {waiting&&<div role="status" className={s.updating}>更新中…</div>}
+              {waiting?<div className={s.loader} role="status">正在读取原词和最近四周的表现…</div>:<>
               {data.total===0?<div className={s.loader}>没有符合条件的原词。<button className={s.textLink} onClick={()=>change(reset)}>重置筛选</button></div>:
                 data.view==="terms"?<RawTable rows={data.rows} open={open} primary={primary} research={!assigned&&data.collection!=="overdue"}/>:<GroupTable rows={data.groups} view={data.view} open={drill}/>}
               <div className={s.footer}>
-                <span>{fmt(data.total)} {data.view==="terms"?"条原词":"组"} · 点击行查看{data.view==="terms"?"详情":"原词"}</span>
+                <span role="status">{fmt(data.total)} {data.view==="terms"?"条原词":"组"}</span>
                 {data.maxPage>1&&<div className={s.pager}>
                   <button disabled={data.page===1} aria-label="上一页" onClick={()=>change({page:String(data.page-1)})}><ChevronLeft size={16}/></button>
                   {data.page} / {data.maxPage}
                   <button disabled={data.page===data.maxPage} aria-label="下一页" onClick={()=>change({page:String(data.page+1)})}><ChevronRight size={16}/></button>
                 </div>}
               </div>
+              </>}
             </section>
           </div>
-          {dialog&&<Modal label={dialog==="directory"?"词库目录":"数据口径"} close={close}>
+          {dialog&&currentData&&<Modal label={dialog==="directory"?"词库目录":"数据口径"} close={close}>
             {dialog==="directory"?<Directory data={data} p={p} change={change} done={close}/>:<Rules data={data}/>}
           </Modal>}
           {entry&&<Modal key={entry} label="原词详情" wide close={()=>change({entry:""},true)}>

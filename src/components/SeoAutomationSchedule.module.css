@@ -21,6 +21,8 @@
 .heading { padding: var(--inset); border-bottom: 1px solid var(--border); }
 .meta, .note, .table small, .receipts p { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.65; font-weight: 400; }
 .meta { flex-wrap: wrap; gap: 2px 18px; }
+.note summary { color:var(--fk-interactive); cursor:pointer; width:fit-content; padding:4px 0; }
+.note[open] { max-width:64ch; }
 .meta time, .receipts time { color: var(--ui-text); }
 .controls { flex-wrap: wrap; gap: 8px 18px; }
 .jump { display: none; }

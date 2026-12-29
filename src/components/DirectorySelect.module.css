@@ -33,6 +33,10 @@
   box-shadow: 0 0 0 3px rgb(99 54 222 / 10%);
 }
 .field .trigger:focus-visible { outline: 2px solid #6336de; }
+@media (max-width:760px) {
+  .field .trigger { min-height:44px; }
+  .menu [role="option"] { min-height:44px; }
+}
 .field .trigger:disabled { opacity: .6; cursor: default; background: #f8f8fb; }
 .value { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .icon, .chevron { display: inline-flex; align-items: center; justify-content: center; flex: none; color: #777992; }

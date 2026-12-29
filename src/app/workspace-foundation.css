@@ -35,6 +35,12 @@ main:has(> [data-seo-workspace]) :where(a, button, summary, select, [tabindex]):
   outline-offset: 3px;
 }
 main:has(> [data-seo-workspace]) :where(a, button, select, summary) { -webkit-tap-highlight-color: transparent; }
+main:has(> [data-seo-workspace]) :where(summary) { cursor:pointer; }
+main:has(> [data-seo-workspace]) :where(details, table, td, th, a, code, bdi) { overflow-wrap:anywhere; }
+main:has(> [data-seo-workspace]) :where([role=alert], [role=status]) { overflow-wrap:anywhere; }
+@media (max-width:760px) {
+  main:has(> [data-seo-workspace]) :where(summary) { min-height:40px; align-content:center; }
+}
 main:has(> [data-seo-workspace]) :where(a, button):not(:disabled) {
   transition: background-color .18s var(--fk-motion), color .18s var(--fk-motion), border-color .18s var(--fk-motion);
 }

@@ -83,6 +83,16 @@
 .schedule .draft{color:#70400c;background:#fff5df;border-radius:6px;padding:3px 8px;font-size:12px}
 .expand{display:flex;align-items:center;gap:3px;margin-left:auto;color:var(--violet)}
 .schedule[open] .expand svg{transform:rotate(90deg)}
+.schedule details summary{padding:6px 0;color:var(--violet);display:block;list-style:revert}
+.schedule .calendar td a{min-height:34px;overflow-wrap:anywhere}
+.rows .name,.rows .term,.rows .reply{min-height:32px}
+@media(max-width:760px){
+ .schedule>summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+ .schedule>summary :is(b,.expand){grid-column:1/-1;margin:0}
+ .schedule>summary .expand{min-height:36px}
+ .schedule .calendar td a{min-height:42px}
+ .rows .name,.rows .term,.rows .reply{min-height:40px}
+}
 .schedule>div{padding:0 20px 15px}
 .schedule p{font-size:12px;line-height:1.8;color:var(--muted)}
 .schedule table{width:100%;text-align:left;border-spacing:0;margin:10px 0;font-size:13px}

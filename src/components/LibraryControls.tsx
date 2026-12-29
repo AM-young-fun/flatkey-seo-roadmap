@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect, useRef, type ReactNode} from "react";
+import {useLayoutEffect, useRef, type ReactNode} from "react";
 import {ChevronDown, ChevronRight, Folder, FolderOpen, X} from "lucide-react";
 import s from "./KeywordLibrary.module.css";
 
@@ -32,11 +32,15 @@ export function FolderRow({depth, title, selected, last, total, onChoose, childr
 
 export function Modal({label,close,children,wide=false}:{label:string;close:()=>void;children:ReactNode;wide?:boolean}) {
   const ref=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     const el=ref.current;
     if(!el)return;
+    const trigger=document.activeElement;
     el.showModal();
-    return ()=>el.close();
+    return ()=>{
+      el.close();
+      if(trigger instanceof HTMLElement && trigger.isConnected)trigger.focus({preventScroll:true});
+    };
   },[]);
   return <dialog ref={ref} className={s.drawer} aria-label={label} data-wide={wide}
     onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===ref.current)close()}}>

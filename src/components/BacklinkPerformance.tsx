@@ -88,9 +88,9 @@ function PrePurchase({ quote }: { quote: Quote }) {
     {p.samples?.reach && <p>拟投放版位 · {p.samples.reach.slot} · {number(p.samples.reach.impressions)} 次曝光</p>}
     {p.samples?.clicks && <p>可比链接 · {link(p.samples.clicks.placement)} · {number(p.samples.clicks.clicks)} 次点击 / {number(p.samples.clicks.impressions)} 次曝光</p>}
     {p.samples?.signups && <p>同会话注册 · {number(p.samples.signups.registeredSessions)} / {number(p.samples.signups.sessions)} 次会话</p>}
-    {p.samples && Object.entries(p.samples).map(([key, s]) => s && <p key={key}>
+    {p.samples && <details><summary>日期与来源说明</summary>{Object.entries(p.samples).map(([key, s]) => s && <p key={key}>
       {s.market} · {s.start} 至 {s.end} · {link(s.evidenceUrl)} · {s.sourceSha256}
-    </p>)}
+    </p>)}</details>}
     {p.state === "estimated" && <p>按样本中点击、到站和注册率各自的 95% Wilson 区间估算。成本使用整笔含税报价。</p>}
   </div>;
 }
@@ -120,9 +120,12 @@ function QuoteReview({ quote: q }: { quote: Quote }) {
     {estimate ? <p>未来 28 天预估 · 会话 {range(estimate.sessions)} · 注册 {range(estimate.registrations)} · 购买 {range(estimate.purchases)} · 收入 {range(estimate.revenueMicros, usd)}</p>
       : <p>缺少同一发布页的四周实测数据，暂无法估算流量和收入。</p>}
     <p>预估收入与含税报价之比 {q.ratio === null || q.upperRatio === null ? "待核" : range([q.ratio,q.upperRatio], percent)} · {decisions[q.decision]}</p>
-    {q.evidenceUrl && <p>站点依据 {link(q.evidenceUrl)} · {q.observedAt?.slice(0, 10)} · {q.evidence}</p>}
+    {q.evidenceUrl && <p>站点依据 {link(q.evidenceUrl)} · {q.observedAt?.slice(0, 10)}</p>}
+    <details><summary>来源凭证</summary>
+    {q.evidence && <p>{q.observedAt} · {q.evidence}</p>}
     {q.trafficSources.length > 0 && <p>预估依据 {q.trafficSources.join(" · ")}</p>}
     <p>报价凭证 {q.quoteProof}</p>
+    </details>
   </details>;
 }
 

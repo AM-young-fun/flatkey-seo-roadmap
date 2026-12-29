@@ -67,7 +67,13 @@ export function PageHeader({ active, planWeek }: {
       </Link>
       <button className={styles.menuButton} type="button" ref={menuButton}
         aria-controls="workspace-navigation" aria-expanded={menuOpen}
-        aria-label={menuOpen ? "关闭主导航" : "打开主导航"} onClick={() => setMenuOpen(open => !open)}>
+        aria-label={menuOpen ? "关闭主导航" : "打开主导航"} onClick={() => setMenuOpen(open => !open)}
+        onKeyDown={event => {
+          if (event.key === "Tab" && !event.shiftKey && menuOpen) {
+            event.preventDefault();
+            header.current?.querySelector<HTMLAnchorElement>("nav a")?.focus();
+          }
+        }}>
         {menuOpen ? <X size={21} aria-hidden="true" /> : <Menu size={21} aria-hidden="true" />}
       </button>
       <nav id="workspace-navigation" className={styles.nav} data-open={menuOpen} aria-label="主导航">

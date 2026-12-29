@@ -287,6 +287,7 @@ export type OverviewReport = ReturnType<typeof buildOverview> & {
   research?: import("./seo-batch").Batch | null;
   signals?: import("./overview-signals").OverviewSignals | null;
   progress: ReturnType<typeof import("./overview-progress").overviewProgress>;
+  writing?: { readyNew?:number; newTarget?:number; readyRefresh?:number; refreshTarget?:number; research?:number; burst?:number };
   editorial?: { target:number|null; reserved:number; blocked:number; byChannel:Record<string,number>; research:number; ready:number; held:number; burst:number; rapidEvents:number; missing:number };
   published: { blogs: number; landings: number; refresh: number; languages: number } | null;
   unavailable: string[];

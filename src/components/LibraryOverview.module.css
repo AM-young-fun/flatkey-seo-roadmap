@@ -199,19 +199,31 @@
 .checks { display:flex; flex-wrap:wrap; gap:6px 20px; margin-top:12px; color:var(--muted);
   font-size:12px; line-height:1.6; font-variant-numeric:tabular-nums; }
 .checks:empty { display:none; }
+.writing { display:flex; align-items:center; flex-wrap:wrap; gap:6px 22px; padding:8px 0;
+  border-bottom:1px solid var(--line); font-size:13px; color:var(--muted); }
+.writing a { color:var(--ink); text-decoration:none; padding:6px 0; }
+.writing a:hover { color:var(--accent); text-decoration:underline; }
+.writing strong { font-size:18px; color:var(--accent); }
+.writing > span { margin-left:auto; font-size:12px; }
+.checks details { margin-left:auto; }
+.root details > summary { cursor:pointer; }
+.checks summary { color:var(--accent); }
+.checks details[open] { width:100%; }
 .checks > span { min-width:0; overflow-wrap:anywhere; text-wrap:pretty; }
-.lanes { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-top:14px; }
+.lanes { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-top:10px; }
 .lanes>a { display:grid; grid-template-columns:1fr auto; align-items:center; gap:6px; border-radius:9px;
-  background:#f8f9fc; padding:12px 14px; color:var(--ink); text-decoration:none; border:1px solid transparent; }
+  background:#f8f9fc; padding:8px 12px; color:var(--ink); text-decoration:none; border:1px solid transparent; }
 .lanes>a:hover,.lanes>a:focus-visible { border-color:var(--accent); background:var(--wash); }
-.lanes strong { font-size:22px; line-height:1.2; color:var(--accent); }
+.lanes strong { font-size:18px; line-height:1.2; color:var(--accent); }
 .lanes strong span { color:var(--muted); font-size:16px; font-weight:500; }
 .lanes small { grid-column:1 / -1; }
 @media(max-width:920px) {
   .lanes { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
 }
 @media(max-width:650px) {
-  .lanes>a { grid-template-columns:1fr; gap:3px; padding:10px; }
+  .writing { gap:2px 12px; }
+  .writing > span { margin-left:0; }
+  .lanes>a { grid-template-columns:1fr; gap:3px; padding:8px; }
   .lanes small { font-size:11px; }
   .tabs { gap:4px; }
   .tabs button { padding:8px 1px; text-align:center; font-size:10px; }

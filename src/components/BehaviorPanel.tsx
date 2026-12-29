@@ -55,7 +55,8 @@ function Clarity({rows}:{rows: Data["clarity"]}) {
     ["site:wallet","访问钱包页"], ["site:sign-up+wallet","注册页和钱包页都访问过"]];
   return <div>
     <h3>官网访客去哪了</h3>
-    <p className={styles.note}>Clarity · 全渠道 · 每次查看时的过去 3 天<br/>洛杉矶时间 {localTime(times[0])} 至 {localTime(times[times.length-1])} 采集</p>
+    <details className={styles.note}><summary>Clarity · 全渠道 · 每次查看时的过去 3 天</summary>
+      洛杉矶时间 {localTime(times[0])}{times[0]!==times.at(-1) && <> 至 {localTime(times[times.length-1])}</>} 采集</details>
     <table aria-label="从官网进入的会话"><thead><tr><th>同一会话内</th><th>会话数</th><th>快速后退</th></tr></thead>
       <tbody>{views.map(([key,label])=><tr key={key}><th scope="row">{label}</th><td>{session(key)}</td>
         <td>{fmt(byKey.get(key)?.friction?.quick)}</td></tr>)}</tbody></table>

@@ -159,7 +159,9 @@ export async function GET(request: Request) {
         const reserved=week.slots.filter(s=>!s.gpuDeferred && s.kind!=="tool" && s.lane!=="rapid" &&
           (s.order ? orders.includes(s.order) : !!s.taskId)).length;
         // A completed review remains held even when the event is no longer actionable.
-        return {published,snapshot,editorial:{byChannel,target,reserved,blocked:orders.filter(o=>o.state==="blocked").length,held:records.filter(o=>o.state==="held").length,
+        const {readyNew,readyRefresh,research,burst}=week.summary;
+        const writing={readyNew,newTarget,readyRefresh,refreshTarget,research,burst};
+        return {published,snapshot,writing,editorial:{byChannel,target,reserved,blocked:orders.filter(o=>o.state==="blocked").length,held:records.filter(o=>o.state==="held").length,
           research:orders.filter(o=>o.state==="research").length,
           ready:orders.filter(o=>o.state==="assigned"||o.state==="drafting"||o.state==="review").filter(o=>!o.story||current(o,now)).length,
           missing:orders.filter(o=>o.lane==="extra"&&!o.story).length,
@@ -216,6 +218,7 @@ export async function GET(request: Request) {
       priorConversions: priorConversions ? {...priorConversions,paths:[]} : null,
       published: workflow.status === "fulfilled" && window.start <= window.today ? workflow.value.published : null,
       editorial:workflow.status==="fulfilled"?workflow.value.editorial:undefined,
+      writing:workflow.status==="fulfilled"?workflow.value.writing:undefined,
       progress:overviewProgress(window,workflow.status==="fulfilled"?workflow.value.snapshot:undefined,
         evidence.status==="fulfilled"?evidence.value:null, retirements.status==="fulfilled"?retirements.value:null,
         backlinks.status==="fulfilled"?backlinks.value:null),

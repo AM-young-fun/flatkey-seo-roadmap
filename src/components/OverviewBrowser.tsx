@@ -45,8 +45,8 @@ export function BrowserTraffic({report}: {report:BrowserOverviewView}) {
   return <>
     <p className={s.range}><strong>最近 7 天 </strong>{md(start)} – {md(end)} · 洛杉矶时间 · 初步数据</p>
     <dl className={style.totals}>{summary.map(([label,number,daily])=>
-      <div key={label}><dt>{label}</dt><dd>{fmt(number)}</dd><dd>{md(end)} 当日 {fmt(daily)}</dd></div>)}</dl>
-    <p className={ot.note}>GA4 会话取自整段报表总计。数据仍在更新，暂不计算环比。</p>
+      <div key={label}><dt>{label}</dt><dd>{fmt(number)}</dd><dd>当日 {fmt(daily)}</dd></div>)}</dl>
+    <details className={ot.note}><summary>统计口径说明</summary>GA4 会话取自整段报表总计。数据仍在更新，暂不计算环比。</details>
     {first?.value!=null&&organic!=null&&<p className={ot.note}>
       Flatkey · {md(first.start)} – {md(end)} · 全部注册 {fmt(first.value)} · 首次来自自然搜索的注册人数 {fmt(organic)}
     </p>}
@@ -62,12 +62,12 @@ export function BrowserTraffic({report}: {report:BrowserOverviewView}) {
       <p className={ot.note}>每段日期内的访客和注册人数均已去重。注册率为注册人数除以访客人数。数据不足时显示「—」。</p>
     </div>}
     {users!=null&&<div className={ot.section}>
-      <div className={s.heading}><h3>自然搜索带来的注册和付费</h3><span className={s.sub}>GA4 · {md(start)} – {md(end)} · 按会话来源统计</span></div>
+      <div className={s.heading}><h3>自然搜索带来的注册和付费</h3><span className={s.sub}>GA4 · 按会话来源统计</span></div>
       <dl className={ot.metrics}>{conversions.map(([label,v])=><div key={label}><dt>{label}</dt><dd>{v}</dd></div>)}</dl>
       <p className={ot.note}>访客与注册人数按同一七天区间去重。付费统计包含路由服务，购买事件按触发次数计。</p>
     </div>}
     {pages&&<div className={ot.section}>
-      <div className={s.heading}><h3>自然搜索热门着陆页</h3><span className={s.sub}>官网 · {md(start)} – {md(end)}</span></div>
+      <div className={s.heading}><h3>自然搜索热门着陆页</h3><span className={s.sub}>官网</span></div>
       <table className={ot.pages}><thead><tr><th scope="col">页面路径</th><th scope="col">自然会话</th></tr></thead>
         <tbody>{pages.items.slice(0,expanded?undefined:5).map(p=><tr key={p.path}>
           <th scope="row"><SeoAnchor href={"https://flatkey.ai"+p.path} target="_blank" rel="noopener noreferrer"><bdi>{p.path} ↗</bdi></SeoAnchor></th>

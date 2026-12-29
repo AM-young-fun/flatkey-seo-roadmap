@@ -128,7 +128,9 @@ test("schedule renders only the requested page and preserves arrangement groups 
   assert.match(secondHtml, /Codex 定时任务/); assert.match(secondHtml, /服务器定时任务/);
   assert.match(secondHtml, /隔周周三/); assert.match(secondHtml, /服务器调度检查与续跑/);
   for (const html of [firstHtml, secondHtml]) {
-    assert.doesNotMatch(html, /查看费用|查看回执|开启并执行|暂停新的付费提交|采集与调度回执|最近开始|最近完成|<details|<form|role="switch"/);
+    assert.match(html, /<details[^>]*><summary>洛杉矶时间 · 日期与来源说明<\/summary>/);
+    assert.equal(html.match(/<details/g)?.length, 1);
+    assert.doesNotMatch(html, /查看费用|查看回执|开启并执行|暂停新的付费提交|采集与调度回执|最近开始|最近完成|<form|role="switch"/);
     assert.doesNotMatch(html, /周五11:30 钉钉周报/);
     assert.equal((html.match(/<button/g) ?? []).length, 3);
   }

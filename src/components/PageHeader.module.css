@@ -121,7 +121,9 @@
   .nav[data-open="true"] { display: grid; }
   .nav > .navLink::after { content: none; }
   .nav > .navLink svg { display: block; }
-  .header .navLink { justify-content: flex-start; width: 100%; min-height: 42px; padding: 0 12px; border-radius: 4px; }
+  .header .navLink { justify-content: flex-start; width: 100%; min-height: 44px; padding: 0 10px; border-radius: 4px; }
+  .menuButton, .logout button { width: 40px; height: 44px; }
+  .navLink span { white-space: normal; overflow-wrap: anywhere; }
   .header .navLink:is(:hover,[aria-current="page"]) { background: var(--fk-tint); }
   .tools { margin: 3px 0 0; grid-column: 1 / -1; border-top: 1px solid var(--border); padding-top: 7px; }
   .tools .navLink > span:first-of-type { position: static; width: auto; height: auto; clip-path: none; }

@@ -328,7 +328,9 @@ function Results({data,latestEnd,signals}:{data:RankingTimeline}&RankProps) {
       <span>{index+1} / {pages}</span>
       <button type="button" disabled={index+1>=pages} onClick={()=>setPage(index+1)}>下一页</button>
     </div>}
-    <p className={s.note}>新进指上期未在所选区间、本期进入的词。卡片显示净变化。上期未见可能与采集范围有关。同词优先采用当期 Google 桌面端和移动端的最佳自然名次。域名反查仅补充未重复且未被实测推翻的词，日期为原始排名更新日。采集时间按洛杉矶时间显示。来源只提供日期时保留原日期。页面表现包含该页所有自然搜索词，缺失数据以 — 表示。</p></>}
+    <details className={s.note}><summary>统计口径说明</summary>
+      <p>新进指上期未在所选区间、本期进入的词。卡片显示净变化。上期未见可能与采集范围有关。同词优先采用当期 Google 桌面端和移动端的最佳自然名次。域名反查仅补充未重复且未被实测推翻的词，日期为原始排名更新日。采集时间按洛杉矶时间显示。来源只提供日期时保留原日期。页面表现包含该页所有自然搜索词，缺失数据以 — 表示。</p>
+    </details></>}
   </>;
 }
 
