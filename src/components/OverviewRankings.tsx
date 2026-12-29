@@ -15,7 +15,7 @@ import s from "./LibraryOverview.module.css";
 import m from "./OverviewSignals.module.css";
 import {CtrCases} from "./OverviewSignals";
 import type {OverviewSignals} from "@/lib/overview-signals";
-import {shiftDay,type DateRange} from "@/lib/seo-date-range";
+import {latestClosedLa7DayRange,shiftDay,type DateRange} from "@/lib/seo-date-range";
 import {matchingCtr} from "@/lib/ctr-match";
 
 const url = "/api/seo/ranked-keyword-coverage?reconciled=1&view=overview";
@@ -204,7 +204,15 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
   const selectedIndex=periods.findIndex(p=>p.periodKey===key);
   const active=selectedIndex>=0&&combined[selectedIndex]?selectedIndex:latest;
   const snapshot=combined[active], period=periods[active];
-  const performance=useRankingPages(period,isAhrefs?observationDay(ahrefs!.observedAt):week&&latestEnd!==null?undefined:latestEnd);
+  // An Ahrefs capture can arrive before its LA day closes. Keep its timestamp
+  // on the ranking, but request page totals only through the selected cutoff.
+  let pageEnd = week && latestEnd !== null ? undefined : latestEnd;
+  if (isAhrefs && ahrefs && latestEnd !== null) {
+    const captured = observationDay(ahrefs.observedAt);
+    const cutoff = latestEnd ?? latestClosedLa7DayRange().end;
+    pageEnd = captured < cutoff ? captured : cutoff;
+  }
+  const performance = useRankingPages(period, pageEnd);
   const previous=periods[active-1];
   const comparable=!!previous&&!!combined[active-1]&&complete(period)&&complete(previous)&&!changed(period,previous);
   const primary=nonBrandTopTen(snapshot);

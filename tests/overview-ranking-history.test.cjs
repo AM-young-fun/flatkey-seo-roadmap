@@ -110,14 +110,14 @@ test("the overview loads completed primary and supplemental ledgers, verifying q
 });
 
 test("the dashboard shows one deduplicated ranking with measured and dated index rows and precise source labels",()=>{
-  let current;
+  let current, pageRequest;
   const load=Module._load;
   Module._load=function(name,parent,...args){
-    if(name==="./useSeoAnalytics")return {useOverviewRead:url=>({data:url?.includes("rankEnd=")?{
+    if(name==="./useSeoAnalytics")return {useOverviewRead:url=>({data:url?.includes("rankEnd=")?(pageRequest=url,{
       metrics:{range:{start:"2026-12-16",end:"2026-12-22"},gaDays:7,gscDays:7,
         items:[{url:"https://flatkey.ai/blog/sample",sessions:39,clicks:12,impressions:130}]},
       paths:[{path:"/blog/sample",registrationRate:0.125}],
-    }:current})};
+    }):current})};
     if(name==="./SeoAnchor")return {SeoAnchor:"a"};
     if(name.endsWith(".module.css"))return {};
     return load.call(this,name,parent,...args);
@@ -194,6 +194,14 @@ test("the dashboard shows one deduplicated ranking with measured and dated index
     assert.match(only,/前 100 名<\/span><strong>1<\/strong>/);
     assert.match(only,/来源与覆盖范围 · 2 条市场记录/);
     assert.doesNotMatch(only,/DataForSEO|较上期|<line /);
+    const readAhrefs = latestEnd => {
+      pageRequest = undefined;
+      renderToStaticMarkup(React.createElement(OverviewRankings,{week,signals:{ahrefs},latestEnd}));
+      return pageRequest;
+    };
+    assert.match(readAhrefs("2026-12-27"),/rankEnd=2026-12-27$/);
+    assert.match(readAhrefs("2026-12-30"),/rankEnd=2026-12-28$/);
+    assert.equal(readAhrefs(null),undefined);
   } finally {Module._load=load;}
 });
 
