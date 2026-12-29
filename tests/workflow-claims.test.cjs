@@ -22,6 +22,20 @@ afterEach(() => { if (saved === undefined) delete process.env.DATABASE_URL; else
 const command = patch => ({ action: "claim", runId: "RESEARCH-2026-11-10", stage: "RESEARCH", scheduledFor: "2026-11-10T01:00:00Z", owner: "worker-a", leaseSeconds: 30, ...patch });
 const evidence = [{ label: "run receipt", artifact: "/tmp/run.json", observedAt: "2026-11-10T01:00:00Z" }];
 
+test("an associated refresh cannot reacquire an original or versioned task lease", async () => {
+  const {claimId}=require("../src/lib/cluster-disposition.ts");
+  const {agendaKind}=require("../src/lib/editorial-agenda.ts");
+  const priorRefresh={taskId:"original",taskVersion:2};
+  receipts.set("agenda",{kind:agendaKind,payload:{orders:[{priorRefresh}]}});
+  for(const id of ["original",JSON.stringify(["original",1]),JSON.stringify(["original",2])]){
+    const runId=claimId(id),stage="TASK_"+runId.slice(11).toUpperCase();
+    for(const attempt of [{runId,stage},{runId,stage:"WORK"},{runId:"alias",stage}]){
+      await assert.rejects(mutateWorkflowClaim(command(attempt)),error=>error.code==="refresh_owner_reserved");
+    }
+  }
+  assert.equal(leases.size,0);
+  assert.equal((await mutateWorkflowClaim(command({runId:claimId("other")}))).acquired,true);
+});
 test("two workers requesting a stage receive one lease and no duplicate stage ID", async () => {
   const results = await Promise.all([mutateWorkflowClaim(command()), mutateWorkflowClaim(command({ owner: "worker-b" }))]);
   assert.equal(results.filter(row => row.acquired).length, 1); assert.equal(results[1].reason, "leased"); assert.equal(locks, 2);

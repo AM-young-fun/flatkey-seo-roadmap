@@ -12,6 +12,7 @@ export function hasEditorialEvidence(order:Order,now:Date):boolean;
 export function prewritingApproved(order:Order,now:Date):boolean;
 export function editorialReady(slot:Slot,task:Task|undefined,now:Date):boolean;
 export type Order={
+ priorRefresh?:{taskId:string;taskVersion:number;taskHash:string;baselineId:string;baselineHash:string};
  glossaryApproval?:{checkedAt:string;reviewer:string;reviewHash:string;evidenceHash:string;duplicateCheckHash:string;
    originalCmsId:string;currentVersion:string;marketHash:string;sourceReceipt:string;nativeHash:string;
    verdict:"pass";independent:true;localIntentVerified:true;uniqueIntent:true;factsVerified:true;targetVerified:true};

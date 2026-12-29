@@ -25,6 +25,7 @@ import { loadReservedOriginalAdmissions } from "./reserved-original-keyword";
 import { canClaimMoeBlogContinuation, moeBlogPlanId, moeBlogResearchId, moeBlogRunId, moeBlogRunStage, moeBlogTaskId } from "@/lib/moe-blog-continuation";
 
 import { clusterKind, claimId, type Disposition } from "../cluster-disposition";
+import { editorialLabels } from "../editorial-labels";
 import {agendaKind} from "../editorial-agenda";
 import type {Agenda} from "../../../scripts/lib/flatkey-weekly.cjs";
 const legacyKinds = Object.keys(WORKFLOW_SCHEMAS);
@@ -412,10 +413,21 @@ export async function mutateWorkflowClaim(input: unknown) {
       if (existing && existing.status === "running" && existing.leaseUntil > now) return { acquired: false, reason: "leased", runId: existing.runId, status: existing.status, leaseUntil: existing.leaseUntil.toISOString() };
       if (command.runId.startsWith("task-claim:") || command.stage.startsWith("TASK_")) {
         const rows=await tx.seoWorkflowRecord.findMany({where:{kind:clusterKind},select:{kind:true,payload:true}});
-        for(const id of waiting(rows)){
+        const matches = (id:string) => {
           const runId=claimId(id);
-          if(command.runId===runId || command.stage==="TASK_"+runId.slice(11).toUpperCase())
-            throw new WorkflowError("cluster_waitlisted","该任务仍在候补名单中。",409);
+          return command.runId===runId || command.stage==="TASK_"+runId.slice(11).toUpperCase();
+        };
+        for(const id of waiting(rows)){
+          if(matches(id)) throw new WorkflowError("cluster_waitlisted","该任务仍在候补名单中。",409);
+        }
+        const schedules = await tx.seoWorkflowRecord.findMany({where:{kind:agendaKind},select:{kind:true,payload:true}});
+        for (const order of editorial(schedules).flatMap(a=>a.orders)) {
+          const pin = order.priorRefresh;
+          if (!pin) continue;
+          if (matches(pin.taskId)) throw new WorkflowError("refresh_owner_reserved",editorialLabels.conflict);
+          for (let version=1;version<=pin.taskVersion;version++) {
+            if (matches(JSON.stringify([pin.taskId,version]))) throw new WorkflowError("refresh_owner_reserved",editorialLabels.conflict);
+          }
         }
       }
       if (command.runId === moeBlogRunId || command.stage === moeBlogRunStage) {

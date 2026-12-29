@@ -14,7 +14,7 @@ import { buildLibrary, type Source, type Library, type KeywordPlan } from "../ke
 import { catalogWorkspace } from "../growth-keyword-catalog";
 import { approvedCaptureRankedWords } from "../approved-weekly-keyword-capture";
 import { loadNovemberSecondKeywordCapture } from "./approved-weekly-keyword-capture";
-import { loadGrowthDashboardWorkspace } from "./growth-workspace";
+import { loadGrowthDashboardWorkspace, loadDashboardPlans } from "./growth-workspace";
 import { loadGrowthHotspotView } from "./growth-hotspots";
 import { loadWorkflowSnapshot } from "./seo-workflow";
 import { loadPanel } from "./platform-panels";
@@ -78,7 +78,8 @@ async function savedCatalog(dir:string,warnings:string[]) {
   if(!source.asOf) warnings.push("目标词库未读到");
   return source;
 }
-async function readCatalog(site:LibrarySite, local:boolean, warnings:string[], history:ReturnType<typeof loadWorkflowSnapshot>): Promise<Source> {
+async function readCatalog(site:LibrarySite, local:boolean, warnings:string[], history:ReturnType<typeof loadWorkflowSnapshot>,
+  activePlans?:ReturnType<typeof loadDashboardPlans>): Promise<Source> {
   if (local) {
     const dir=previewDir();
     if (site!=="flatkey.ai") {
@@ -105,12 +106,12 @@ async function readCatalog(site:LibrarySite, local:boolean, warnings:string[], h
     }))};
   }
   if (site!=="flatkey.ai") {
-    const workspace=await loadGrowthDashboardWorkspace(false,new Date(),site);
+    const workspace=await loadGrowthDashboardWorkspace(false,new Date(),site,undefined,activePlans);
     return {targets:[...workspace.targets,...workspace.opportunities],topics:workspace.topics,asOf:workspace.generatedAt};
   }
   const [base,hotspots,capture]=await Promise.all([
-    loadGrowthDashboardWorkspace(false,new Date(),"flatkey.ai"),
-    loadGrowthHotspotView(false,undefined,"weekly",history).catch(()=>null), loadNovemberSecondKeywordCapture().catch(()=>null),
+    loadGrowthDashboardWorkspace(false,new Date(),"flatkey.ai",undefined,activePlans),
+    loadGrowthHotspotView(false,undefined,"weekly",history,activePlans).catch(()=>null), loadNovemberSecondKeywordCapture().catch(()=>null),
   ]);
   if (!hotspots) warnings.push("热点记录未读到");
   if (!capture?.complete) warnings.push("历史排名记录未读齐");
@@ -126,11 +127,7 @@ async function readCatalog(site:LibrarySite, local:boolean, warnings:string[], h
 }
 // The normal all-history snapshot contains only one Monday plan. Retrieve
 // every plan's membership separately, without sending plan notes to clients.
-async function readPlans(local:boolean,site:LibrarySite):Promise<Pick<Source,"plans"|"projection">> {
-  if(!local) {
-    const rows=await prisma.seoWorkflowRecord.findMany({where:{kind:"plan"},select:{payload:true}});
-    return {plans:rows.map(row=>row.payload as unknown as KeywordPlan)};
-  }
+async function readPreviewPlans(site:LibrarySite):Promise<Pick<Source,"plans"|"projection">> {
   const dir=process.env.SEO_WORKFLOW_PREVIEW_DIR||join(process.cwd(),".local","seo-workflow");
   if(!isAbsolute(dir))throw Error("invalid_preview");
   const load=async(name:string)=>readFile(join(dir,name),"utf8").then(raw=>JSON.parse(raw)).catch((e:NodeJS.ErrnoException)=>{
@@ -243,12 +240,20 @@ async function readInputs(local:boolean,site:LibrarySite,global:boolean) {
   const warnings:string[]=[];
   // Hotspots and the keyword list must use the same all-history snapshot.
   const history=timedRead("history",()=>loadWorkflowSnapshot({allHistory:true},local));
+  const allPlans=local?undefined:timedRead("plans",()=>prisma.seoWorkflowRecord.findMany({
+    where:{kind:"plan"},select:{recordId:true,status:true,payload:true},
+  }));
+  // The catalog and hotspots need only active plans. An unavailable history
+  // must still allow their original, narrower read and a partial result.
+  const activePlans=site==="flatkey.ai"||site==="rackrate.org"||site==="modelfit.cc"
+    ? allPlans?.then(rows=>rows.filter(row=>row.status==="scheduled"||row.status==="reviewed"),()=>loadDashboardPlans())
+    : undefined;
   const [catalog,workflow,days,plans,knowledge]=await Promise.allSettled([
-    timedRead("catalog",()=>readCatalog(site,local,warnings,history)),history,
+    timedRead("catalog",()=>readCatalog(site,local,warnings,history,activePlans)),history,
     timedRead("days",async()=>site==="flatkey.ai"
       ? {propertyDays:await readDays(local,warnings),pageDays:[]}
       : {propertyDays:[],pageDays:await readPageDays(site,local,warnings,global)}),
-    timedRead("plans",()=>readPlans(local,site)),
+    allPlans?allPlans.then(rows=>({plans:rows.map(row=>row.payload as unknown as KeywordPlan)})):timedRead("plans",()=>readPreviewPlans(site)),
     site==="flatkey.ai"?timedRead("knowledge",()=>loadPanel("knowledge",local)):null,
   ]);
   if (catalog.status==="rejected") warnings.push("目标词库未读到");

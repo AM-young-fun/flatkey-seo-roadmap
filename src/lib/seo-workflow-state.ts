@@ -1,5 +1,6 @@
 import { FROM as toolFrom, isToolPage, toolDayAllowed } from "../../scripts/lib/flatkey-tool-day.cjs";
 import {hasBlogYear} from "../../scripts/lib/flatkey-blog-url.cjs";
+import { editorialLabels } from "./editorial-labels";
 import { allowedToday, buildWeeks, executionMap, managed, START, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
 import { flatkeyPlanningLanguage, isSeoKeywordLanguage, isSeoKeywordWork, keywordScopePublications, planningKeyword, seoKeywordLanguageMessage } from "./seo-keyword-scope";
 import { weeklyHotspotAdmissionProblem } from "./seo-weekly-hotspot";
@@ -708,6 +709,17 @@ export function prepareWorkflowMutation(input: unknown, all: WorkflowStoredRow[]
   if (kind === "run") { const run = parsed as WorkflowRun; if (run.completedAt && Date.parse(run.completedAt) < Date.parse(run.startedAt)) reject("run_time_order", "完成时间不能早于开始时间"); }
   const previous = all.find(row => row.kind === kind && row.record.id === parsed.id)?.record;
   if ((previous?.version ?? 0) !== mutation.expectedVersion) reject("version_conflict", "记录已被其他任务修改；请重新读取并保留人工变更");
+  // A linked refresh keeps its original baseline for audit. Only the agenda
+  // order may run the update, even after the old plan reaches its due date.
+  if (agendas?.length) {
+    const reserved = new Set(agendas.flatMap(a => a.orders.flatMap(o => o.priorRefresh ? [o.priorRefresh.taskId] : [])));
+    if (reserved.has(parsed.id) && kind === "task" ||
+        (kind === "publication" || kind === "optimization") && "taskId" in parsed && parsed.taskId && reserved.has(parsed.taskId) ||
+        kind === "approval" && "items" in parsed && parsed.items.some(item => reserved.has(item.taskId)) ||
+        kind === "run" && "taskIds" in parsed && parsed.status === "running" && parsed.taskIds.some(id => reserved.has(id))) {
+      reject("refresh_owner_reserved", editorialLabels.conflict);
+    }
+  }
   const stamp = now.toISOString();
   const deletingTask = kind === "task" && Boolean((parsed as WorkflowTask).deletedAt);
   const record = { ...(deletingTask && previous ? { ...previous, deletedAt: stamp } : parsed), version: (previous?.version ?? 0) + 1, recordedAt: previous?.recordedAt ?? stamp, updatedAt: stamp,
