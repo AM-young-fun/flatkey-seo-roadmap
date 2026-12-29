@@ -28,9 +28,52 @@ const site = z.strictObject({site:z.string(),policy:z.enum(["paid-review","free-
   verifiedRate:rate,submissionRate:rate,submittedLiveRate:rate,holds:z.array(status).max(2),rows:z.array(row).max(10000)});
 const vendor = z.strictObject({plan:z.literal("Pro"),paidUsd:z.literal(249),promised:z.literal(105),
   paidDirectories:z.literal(20),freeDirectories:z.literal(85),verified:total,report:pin.nullable(),deduplicated:z.boolean(),deliveryRate:rate});
+const cycleSite = z.enum(["flatkey.ai","rackrate.org","modelfit.cc","rougecue.org"]);
+const publicLink = z.url().max(1024).refine(value=>{
+  const url=new URL(value);
+  return url.protocol==="https:" && url.href===value && !url.search && !url.hash && !url.port &&
+    !url.username && !url.password && !url.pathname.includes("//");
+});
+const code = z.string().max(100).regex(/^[a-z][a-z0-9_-]*$/);
+const cycleRow = z.strictObject({
+  site:cycleSite, publisher:z.string().max(253).regex(/^[a-z0-9.-]+(?:\/[a-z0-9_.-]+\/[a-z0-9_.-]+)?$/),
+  key:pin, target:publicLink, entry:publicLink.nullable(), listing:publicLink.nullable(),
+  status:z.enum(["fresh","hold","free-ready","paid-review","status-only","submitted",
+    "confirmation-pending","uncertain","existing","live","rejected"]),
+  reasons:z.array(code).max(30), next:code, observedAt:z.iso.datetime().nullable(),
+  sourceHash:pin, evidenceHash:pin, reservation:pin.nullable(), historyOnly:z.boolean(),
+  price:z.strictObject({amount:z.number().nonnegative(),currency:z.string().regex(/^[A-Z]{3}$/),
+    duration:z.string().max(120).nullable()}).nullable(),
+});
+const shape=z.strictObject({schema:z.literal("cold-library-cycle-v1"),day:z.iso.date(),
+  observedAt:z.iso.datetime(),inventory:pin,rows:z.array(cycleRow).max(10000),digest:pin});
+export const coldLibraryCycle=shape.refine(value=>{
+  const {digest,...body}=value;
+  if(digest!==sha(body) || new Set(body.rows.map(r=>r.key)).size!==body.rows.length)return false;
+  return body.rows.every(r=>{
+    const homepage="https://"+r.site+"/";
+    const target=new URL(r.target);
+    const listing=["existing","live"].includes(r.status);
+    const reservation=["submitted","confirmation-pending","uncertain","rejected","existing","live"].includes(r.status);
+    const matches=(link:string|null)=>{
+      if(!link)return true;
+      const url=new URL(link);
+      const host=url.hostname.replace(/^www\./,"");
+      return host==="github.com"?host+"/"+url.pathname.split("/").slice(1,3).join("/").toLowerCase()===r.publisher:
+        host===r.publisher;
+    };
+    return r.key===sha(["cold-directory",r.site,r.publisher]) && matches(r.entry) && matches(r.listing) &&
+      (!r.observedAt || Date.parse(r.observedAt)<=Date.parse(value.observedAt)) &&
+      r.historyOnly===(r.target!==homepage) && (!r.historyOnly || reservation && target.origin===homepage.slice(0,-1)) &&
+      reservation===!!r.reservation && listing===!!r.listing && (!listing || new URL(r.listing!).pathname!=="/") &&
+      (r.status!=="fresh" || r.price===null) && (r.status!=="paid-review" || !!r.price?.amount);
+  });
+},"invalid_cold_cycle");
+export type ColdLibraryCycle=z.infer<typeof coldLibraryCycle>;
+
 const report = z.strictObject({schema:z.literal("cold-library-v1"),asOf:z.iso.datetime(),sourceHashes:sources,
   sites:z.array(site).length(domains.length),submitDirs:vendor,submissionAllowed:off,sendAllowed:off,write:off,
-  paymentAllowed:off,releaseAllowed:off,linkAllowed:off,badgeAllowed:off,digest:pin});
+  paymentAllowed:off,releaseAllowed:off,linkAllowed:off,badgeAllowed:off,cycle:coldLibraryCycle.optional(),digest:pin});
 export type ColdLibraryReport = z.infer<typeof report>;
 type Directory = z.infer<typeof row>;
 const ratio=(n:number|null,d:number|null)=>d && n!==null?n/d:null;
@@ -90,7 +133,8 @@ function validSite(s:z.infer<typeof site>,index:number,body:ColdLibraryReport){
 export const coldLibrarySchema=report.refine(value=>{
   const {digest,...body}=value;
   const v=body.submitDirs;
-  return digest===sha(body)&&v.report===(body.sourceHashes.vendor??null)&&v.deduplicated===!!v.report&&
+  return digest===sha(body)&&(!body.cycle||Date.parse(body.cycle.observedAt)<=Date.parse(body.asOf))&&
+    v.report===(body.sourceHashes.vendor??null)&&v.deduplicated===!!v.report&&
     (v.report?!!body.sourceHashes.review&&v.verified!==null&&v.verified<=105:v.verified===null)&&
     v.deliveryRate===ratio(v.verified,105)&&body.sites.every((s,i)=>validSite(s,i,value));
 },"invalid_cold_library");
@@ -105,6 +149,15 @@ export function advanceColdLibrary(previous:RecordType|null,input:z.infer<typeof
   if((previous?.revision??0)!==expectedRevision)throw Error("revision_conflict");
   if(previous){
     const old=previous.report;
+    if(old.cycle){
+      const rows=new Map(r.cycle?.rows.map(row=>[row.key,row]));
+      if(!r.cycle || r.cycle.day<old.cycle.day || old.cycle.rows.some(row=>{
+        if(!row.reservation)return false;
+        const next=rows.get(row.key);
+        return !next || next.reservation!==row.reservation || next.target!==row.target ||
+          (row.listing!==null && next.listing!==row.listing);
+      }))throw Error("source_conflict");
+    }
     if(Date.parse(old.asOf)>=Date.parse(r.asOf)||old.sourceHashes.vendor&&old.sourceHashes.vendor!==r.sourceHashes.vendor||
       old.sites.some((s,i)=>s.counts.eligible!==null&&r.sites[i].counts.eligible===null||
         s.rows.some(x=>!r.sites[i].rows.some(y=>x.key===y.key&&(!x.listingUrl||x.listingUrl===y.listingUrl)))))

@@ -268,12 +268,12 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
   }
   rows.sort((a,b)=>Number(!!b.editorial)-Number(!!a.editorial)|| (a.editorial?a.date.localeCompare(b.date)||(priority.get(a.id)??2)-(priority.get(b.id)??2)||a.country.localeCompare(b.country):0));
   const schedule=selected&&{start:selected.start,end:selected.end,dates:selected.dates,slots:selected.slots,
-    scheduledIds: selected.slots.flatMap(slot => {
+    scheduledIds: selected.agendaVersion ? selected.slots.flatMap(slot => {
       const id=slot.order?.taskId||slot.taskId||slot.order?.id;
       if(!id || cancelled.has(id) || slot.gpuDeferred || !slot.order) return [];
       const assignment=weekly?.get(slot.order.id);
       return assignment || editorialReady(slot,tasks.get(id),now) ? [id] : [];
-    }),
+    }) : undefined,
     cancelledIds:selected.slots.flatMap(slot=>{
       const id=slot.order?.taskId||slot.taskId||slot.order?.id;
       return id&&cancelled.has(id)?[id]:[];

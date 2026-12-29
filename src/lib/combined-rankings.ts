@@ -12,6 +12,17 @@ export type CombinedSnapshot = {
 // Match growthWordKey without pulling the server workspace into the browser.
 const normalize = (value: string) => value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
 
+// Rows are sorted by rank before projection. A market filter can select
+// several placements for the same term, but that term only counts once.
+export function distinctRankingWords(rows: CombinedRow[]) {
+  const words = new Map<string,CombinedRow>();
+  for (const row of rows) {
+    const key = normalize(row.keyword);
+    if (!words.has(key)) words.set(key,row);
+  }
+  return [...words.values()];
+}
+
 export type AhrefsRows={observedAt:string;rankings?:Array<Omit<RankingRow,"checkedAt">&{updated:string}>};
 // The chart is a series of distinct terms. The directory retains every
 // independently observed market and page, with one winner per exact identity.

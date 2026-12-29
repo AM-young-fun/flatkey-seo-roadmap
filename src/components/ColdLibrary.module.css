@@ -144,6 +144,7 @@
 .panel, .empty { margin-top: 12px; border-radius: var(--fk-panel-radius); }
 .toolbar { padding: 12px 18px; }
 .toolbar h2 { margin: 0; }
+.toolbar h2 small { display:block; color:var(--soft); font-size:12px; font-weight:400; margin-top:4px; }
 .toolbar code { font: inherit; }
 .table td:last-child { text-align: right; }
 .table td:last-child details { display: inline-block; vertical-align: middle; margin-left: 12px; }

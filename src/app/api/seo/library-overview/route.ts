@@ -5,6 +5,7 @@ import { readBatch } from "@/lib/services/seo-batch";
 import { buildSignals } from "@/lib/overview-signals";
 import { overviewSources } from "@/lib/services/overview-signals";
 import {overviewForDisplay} from "@/lib/seo-signals";
+import {editorialReady} from "../../../../../scripts/lib/flatkey-weekly.cjs";
 import {readSignal} from "@/lib/services/seo-signals";
 import {dashboardPeriods} from "@/lib/services/dashboard-periods";
 import {overviewPanels} from "@/lib/services/platform-panels";
@@ -151,19 +152,20 @@ export async function GET(request: Request) {
         const now=new Date();
         const records=week.slots.flatMap(s=>!s.gpuDeferred&&s.order?[s.order]:[]);
         const orders=records.filter(o=>!o.story||current(o,now));
+        const tasks=new Map(snapshot.tasks?.map(task=>[task.id,task]));
+        const executable=week.slots.filter(slot=>slot.order && editorialReady(slot,slot.taskId?tasks.get(slot.taskId):undefined,now));
         const byChannel:Record<string,number>={};
-        for(const o of orders)byChannel[channel(o)]=(byChannel[channel(o)]||0)+1;
+        for(const {order} of executable)if(order)byChannel[channel(order)]=(byChannel[channel(order)]||0)+1;
         const {newTarget,refreshTarget}=week.summary;
         const target=newTarget!=null&&refreshTarget!=null?newTarget+refreshTarget:null;
         // Standalone rapid additions and tool work have separate capacity.
-        const reserved=week.slots.filter(s=>!s.gpuDeferred && s.kind!=="tool" && s.lane!=="rapid" &&
-          (s.order ? orders.includes(s.order) : !!s.taskId)).length;
+        const reserved=executable.filter(s=>s.kind!=="tool"&&s.lane!=="rapid").length;
         // A completed review remains held even when the event is no longer actionable.
         const {readyNew,readyRefresh,research,burst}=week.summary;
         const writing={readyNew,newTarget,readyRefresh,refreshTarget,research,burst};
         return {published,snapshot,writing,editorial:{byChannel,target,reserved,blocked:orders.filter(o=>o.state==="blocked").length,held:records.filter(o=>o.state==="held").length,
           research:orders.filter(o=>o.state==="research").length,
-          ready:orders.filter(o=>o.state==="assigned"||o.state==="drafting"||o.state==="review").filter(o=>!o.story||current(o,now)).length,
+          ready:executable.length,
           missing:orders.filter(o=>o.lane==="extra"&&!o.story).length,
           burst:week.summary.burst??0,rapidEvents:week.summary.rapidEvents??0}};
       }),

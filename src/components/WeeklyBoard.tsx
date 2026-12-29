@@ -81,6 +81,7 @@ function Overview({data,open}:{data:Data;open:(r:Row)=>void}){
  return <>
  <div className={s.board}><div className={s.flex}><h2>每周计划</h2><div className={s.controls}>
     <Link className={s.more} href={"/opportunities?view=library&filter=heat&planWeek="+week}><HeatMark size={16}/>热门原词</Link>
+    <Link className={s.more} href={"/library?view=plan&stage=research&planWeek="+week}>待核验调研</Link>
     <Link className={s.more} href={"/opportunities?view=library&planWeek="+week}><Library size={15}/>总词库</Link>
     <span>项目周</span></div></div>
   {(["keywords","backlinks"] as const).map(v=><Link className={s.group} key={v} href={paths[v]+"?planWeek="+week}>
@@ -137,18 +138,18 @@ export function WeeklyBoard({view,initialWeek,initialSection="",initialHot=false
    [asset?"页面标题":issues?"异常":"原始关键词","语言 · 市场",asset?"上线类型":"计划动作",asset?"上线日":"计划日","状态"];
  return <main className={s.shell}>
  <PageHeader active={active} planWeek={week}/>
- <div className={s.layout}>
-  <aside className={s.sidebar} aria-label="周计划">
-    {weeks.map(d=><button type="button" key={d} aria-current={week===d?"date":undefined} title={full(d)} onClick={()=>select(d)}>
-      {d==="past"&&<Archive size={15}/>}<span>{display(d)}</span>{d===current&&<small>当前周</small>}</button>)}
-  </aside>
-  <section className={s.content}>
    <div className={s.flex}><h1>{views[view]}</h1>
     <select className={s.mobile} value={week} aria-label="选择周计划" onChange={e=>select(e.target.value)}>
       {weeks.map(d=><option key={d} value={d}>{d!=="past"?d.slice(0,4)+" ":""}{display(d)}{current===d?" 当前周":""}</option>)}
     </select>
    </div>
    <div className={s.sub}>{full(week)}</div>
+ <div className={s.layout}>
+  <aside className={s.sidebar} aria-label="周计划">
+    {weeks.map(d=><button type="button" key={d} aria-current={week===d?"date":undefined} title={full(d)} onClick={()=>select(d)}>
+      {d==="past"&&<Archive size={15}/>}<span>{display(d)}</span>{d===current&&<small>当前周</small>}</button>)}
+  </aside>
+  <section className={s.content}>
    {view==="keywords"&&<div className={s.controls} aria-label="关键词视图">
     {[["","周计划"],["assets","上线页面"],["inventory","资产历史"],["issues","异常"]].map(([key,val])=><button key={key} aria-pressed={section===key} onClick={()=>select(week,key)}>{val}</button>)}
     <Link className={s.more} href={"/opportunities?view=library&planWeek="+week}><Library size={16}/>总词库</Link>

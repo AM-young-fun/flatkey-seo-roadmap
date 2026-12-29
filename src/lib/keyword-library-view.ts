@@ -119,7 +119,7 @@ function tree(terms:Term[],path:Path) {
       counts.set(key,item);
     }
     const list = [...counts.values()].sort((a,b)=>{
-      const priority = (k:string) => field==="country" && markets.includes(k)?markets.indexOf(k):3;
+      const priority = (k:string) => field==="country" && markets.includes(k)?markets.indexOf(k):markets.length;
       return priority(a.key)-priority(b.key) || b.hot-a.hot || b.total-a.total || a.label.localeCompare(b.label);
     });
     const rows=list.map(({key,label,total,hot})=>({key,label,total,hot}));
@@ -303,7 +303,7 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
     langCounts.set(lang,(langCounts.get(lang)||0)+1);
     return !f.language || f.language===lang;
   });
-  const atStage=(t:Term)=>f.stage==="all" && (!active||t.stage!=="research") || (f.stage==="recorded" ? t.recorded : t.stage===f.stage);
+  const atStage=(t:Term)=>f.stage==="all" ? !active||t.stage!=="research" : f.stage==="recorded" ? t.recorded : t.stage===f.stage;
   // Count unique terms, not placements. A term may have more than one status.
   const terms=links?searched.filter(t=>{
     const states=statesFor(t);

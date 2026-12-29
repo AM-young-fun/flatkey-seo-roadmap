@@ -33,43 +33,74 @@ const reasons: Record<string, string> = {
 };
 type Entry = {
   host: string; name: string; status: string; submitted: boolean | null;
-  href: string | null; date: string | null; notes: string[];
+  href: string | null; date: string | null; notes: string[]; home: boolean;
 };
 
-function entries(domain: string, site?: Site, review?: SiteDashboard) {
+const cycleClock = new Intl.DateTimeFormat("sv-SE", {
+  timeZone:"Asia/Shanghai", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit",
+});
+const cycleStatus = {
+  fresh:"待核实",hold:"暂缓","free-ready":"待核对表单","paid-review":"待审核报价",
+  "status-only":"待核实",uncertain:"结果待核",submitted:"已提交",
+  "confirmation-pending":"待确认",existing:"已有条目",rejected:"未通过",live:"已上线",
+};
+const cycleReason:Record<string,string> = {
+  "adult-content-policy":"需核实内容政策","adult-content-policy-and-history":"需核实内容政策和历史记录",
+  "verification-required-and-public-history-unknown":"需验证并核对历史记录",
+  "listing-license-and-final-form":"需核实授权和表单","account-required-and-license-eligibility-unverified":"需核实账号和授权资格",
+  "badge-required-and-paid-value-unknown":"要求徽章，付费价值待核","account-required":"需验证账号",
+  "verification-required":"需核实收录条件","confirmation-email-reply-required":"需回复确认邮件",
+};
+
+function entries(domain: string, site?: Site, review?: SiteDashboard, cycle?: ColdLibraryReport["cycle"]) {
   const home = "https://" + domain + "/";
   const items = new Map<string, Entry>();
   const historical = new Set(review?.history?.map(row => row.publisher));
   for (const row of review?.rows ?? []) {
     if (row.target && row.target !== home) continue;
-    const href = listingHref(row.publisher, row.listing);
+    const href = row.status==="live" && row.target===home && row.bound ? listingHref(row.publisher,row.listing) : null;
     const status = row.status === "live" && !href ? "待核实" :
       ({candidate:"候选", contacted:"已联系", paused:"暂停"} as Record<string,string>)[row.status] ?? stages[row.status] ?? "待核实";
-    const submitted = row.submissionStatus === "OK" || row.status === "submitted" ? true : null;
-    items.set(row.publisher, {host:row.publisher, name:row.publisher, status, submitted, href,
+    const submitted = row.submissionStatus === "OK" || row.status === "submitted" || !!href ? true : null;
+    items.set(row.publisher, {host:row.publisher, name:row.publisher, status, submitted, href, home:row.target===home,
       date:row.placementDate ?? null, notes:[row.target === home && row.bound ? "已核实绑定" : "目标页绑定待核"]});
   }
   for (const row of site?.rows ?? []) {
     const current = items.get(row.host);
     if (current) {
       current.name = row.name;
-      if (!historical.has(row.host) && row.submitted === true) current.submitted = true;
+      if (!current.home && !historical.has(row.host) && row.submitted === true) current.submitted = true;
       continue;
     }
     if (historical.has(row.host)) continue;
-    const href = listingHref(row.host, row.listingUrl);
-    const status = href ? "历史已上线" : row.listingUrl || row.stage === "live" ? "待核实" : stages[row.stage] ?? "待核实";
+    const listing = listingHref(row.host, row.listingUrl);
+    const status = row.listingUrl && !listing ? "待核实" : row.stage==="live" ? "待核实" : stages[row.stage] ?? "待核实";
     const notes = [...new Set([row.reason, ...row.holds].map(key => reasons[key]).filter(Boolean))];
-    if (row.listingUrl && !href) notes.push("链接待核");
-    if (href && row.reason === "independent-listing") notes.push("独立核实");
-    items.set(row.host, {host:row.host,name:row.name,status,submitted:row.submitted,href,date:row.observedAt,notes});
+    if (row.listingUrl && !listing) notes.push("链接待核");
+    if (listing && row.reason === "independent-listing") notes.push("独立核实");
+    items.set(row.host, {host:row.host,name:row.name,status,submitted:row.submitted,href:null,home:false,date:row.observedAt,notes});
   }
-  return [...items.values()];
+  const latest:Entry[]=[];
+  for (const row of cycle?.rows ?? []) {
+    if(row.site!==domain || row.historyOnly || row.target!==home) continue;
+    const prior=items.get(row.publisher);
+    const href=row.status==="live" && row.reservation && row.evidenceHash ? listingHref(row.publisher,row.listing) : null;
+    if(prior?.home && (prior.href || prior.submitted && !row.reservation))continue;
+    const status=row.status==="live"&&!href?"待核实":cycleStatus[row.status];
+    const submitted=href || row.status==="submitted" ? true : prior?.home ? prior.submitted : null;
+    const notes=row.reasons.map(reason=>cycleReason[reason]??reasons[reason]??"待核实");
+    latest.push({host:row.publisher,name:prior?.name??row.publisher,home:true,status,submitted,href,
+      date:row.observedAt,notes:[...new Set(notes)]});
+    items.delete(row.publisher);
+  }
+  return [...latest.sort((a,b)=>Number(!!b.date)-Number(!!a.date)),...items.values()];
 }
 
 const filters = [
   { value: "all", label: "全部目录", matches: (_row: Entry) => true },
-  { value: "submitted", label: "有提交记录", matches: (row: Entry) => row.submitted === true },
+  { value: "unknown", label: "目标待核", matches: (row: Entry) => !row.home },
+  { value: "submitted", label: "有提交记录", matches: (row: Entry) => row.home && row.submitted === true },
+  { value: "hold", label: "暂缓", matches: (row: Entry) => row.status === "暂缓" },
   { value: "live", label: "已上线", matches: (row: Entry) => !!row.href },
   { value: "existing", label: "已有条目", matches: (row: Entry) => row.status === "已有条目" },
   { value: "excluded", label: "已排除", matches: (row: Entry) => ["无效", "不适用", "已排除"].includes(row.status) },
@@ -80,7 +111,7 @@ function listingHref(host: string, listingUrl: string | null) {
   try {
     const url = new URL(listingUrl);
     if (url.protocol !== "https:" || url.username || url.password || url.port || url.search || url.hash ||
-        url.pathname === "/" || url.hostname.replace(/^www\./, "") !== host) return null;
+        url.pathname === "/" || (url.hostname === "github.com" ? "github.com/"+url.pathname.split("/").slice(1,3).join("/").toLowerCase() : url.hostname.replace(/^www\./, "")) !== host) return null;
     return url.href;
   } catch { return null; }
 }
@@ -90,19 +121,19 @@ function DirectoryRow({ row }: { row: Entry }) {
     <th scope="row"><bdi>{row.name}</bdi>{row.name !== row.host && <small>{row.host}</small>}</th>
     <td><strong data-live={!!row.href}>{row.status}</strong>
       {row.submitted && row.status !== "已提交" && <small>有提交记录</small>}
-      {row.submitted === null && row.status !== "待核实" && <small>提交待核</small>}
+      {!row.home && <small>目标页待核</small>}
     </td>
     <td>{row.href && <SeoAnchor href={row.href} target="_blank" rel="noopener noreferrer nofollow" className={s.listing}
       aria-label={`查看 ${row.name} 的上线页（新窗口）`}>查看上线页 <ArrowUpRight size={14} aria-hidden /></SeoAnchor>}
       <details><summary>详情</summary>
         <small>{row.notes.join(" · ")}</small>
-        <small>{row.date ? <time dateTime={row.date}>{row.date}</time> : "日期待核"}</small>
+        <small>{row.date ? <time dateTime={row.date}>{row.date.includes("T") && Number.isFinite(Date.parse(row.date)) ? cycleClock.format(new Date(row.date))+" 北京时间" : row.date}</time> : "日期待核"}</small>
       </details>
     </td>
   </tr>;
 }
 
-function Directory({ domain, rows }: { domain: string; rows: Entry[] }) {
+function Directory({ domain, rows, cutoff }: { domain: string; rows: Entry[]; cutoff?:string }) {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -112,9 +143,16 @@ function Directory({ domain, rows }: { domain: string; rows: Entry[] }) {
   const matches = rows.filter(row => selected.matches(row)
     && (row.name.toLowerCase().includes(term) || row.host.toLowerCase().includes(term)));
   const pagination = seoTablePage(matches, page);
+  const home = rows.filter(row=>row.home);
+  const submitted = home.filter(row=>row.submitted===true).length;
+  const live = home.filter(row=>row.href).length;
+  const unknown = rows.length-home.length;
+  const filtered = filter !== "all" || !!term;
   return <section aria-labelledby="directory-heading" className={s.panel}>
     <div className={s.toolbar}>
-      <h2 id="directory-heading" tabIndex={-1} ref={heading}><code>https://{domain}/</code> <span role="status">{filter !== "all" || term ? "匹配 " : ""}{count(matches.length)} 条</span></h2>
+      <h2 id="directory-heading" tabIndex={-1} ref={heading}><code>https://{domain}/</code> <span role="status">{filtered ? "匹配 " : "首页 "}{count(filtered ? matches.length : home.length)} 条</span>
+        {(cutoff || submitted || live) ? <small>{cutoff && "截至 "+cutoff+" · "}已提交 {submitted} · 已上线 {live}</small> : null}
+        {unknown>0&&<small>目标待核 {unknown} 条</small>}</h2>
       <div className={s.controls}>
         <label><Search size={16} aria-hidden />
           <input type="search" aria-label="搜索目录名称或域名" placeholder="搜索目录名称或域名" value={query}
@@ -144,8 +182,11 @@ function SiteView({ report, requestedSite, planWeek, reviews }: { report?: ColdL
   const lists = new Map(sites.map(domain => {
     const site = report?.sites.find(item => item.site === domain);
     const review = reviews?.find(item => item.site === domain);
-    const rows = entries(domain, site, review);
-    return [domain, { rows, total: rows.length || (site?.counts.directories ?? null) }];
+    const rows = entries(domain, site, review, report?.cycle);
+    const total = rows.filter(row=>row.home).length;
+    const updated = report?.cycle?.rows.some(row=>row.site===domain && !row.historyOnly && ["submitted","live"].includes(row.status));
+    const cutoff = updated ? undefined : review?.cutoff;
+    return [domain, { rows, cutoff, total: rows.length || review ? total : site?.counts.directories ?? null }];
   }));
   const selected = lists.get(requestedSite);
   return <>
@@ -161,7 +202,7 @@ function SiteView({ report, requestedSite, planWeek, reviews }: { report?: ColdL
     </nav>
     {!selected ? <div className={s.empty} role="alert">目录库没有这个站点，请从上方选择。</div> :
       selected.total === null ? <div className={s.empty} role="status">本站暂无目录清单，提交和上线情况待核实。</div> :
-      <Directory key={requestedSite} domain={requestedSite} rows={selected.rows} />}
+      <Directory key={requestedSite} domain={requestedSite} rows={selected.rows} cutoff={selected.cutoff} />}
   </>;
 }
 

@@ -110,9 +110,13 @@ test("the overview loads completed primary and supplemental ledgers, verifying q
 });
 
 test("the dashboard shows one deduplicated ranking with measured and dated index rows and precise source labels",()=>{
-  let current, pageRequest;
+  let current, pageRequest, query="", stateIndex=0;
   const load=Module._load;
   Module._load=function(name,parent,...args){
+    if(name==="react" && parent?.filename.endsWith("OverviewRankings.tsx")){
+      const React=load.call(this,name,parent,...args);
+      return {...React,useState:initial=>React.useState(initial==="" && query && ++stateIndex===2?query:initial)};
+    }
     if(name==="./useSeoAnalytics")return {useOverviewRead:url=>({data:url?.includes("rankEnd=")?(pageRequest=url,{
       metrics:{range:{start:"2026-12-16",end:"2026-12-22"},gaDays:7,gscDays:7,
         items:[{url:"https://flatkey.ai/blog/sample",sessions:39,clicks:12,impressions:130}]},
@@ -187,10 +191,17 @@ test("the dashboard shows one deduplicated ranking with measured and dated index
       rankings:[{...hit,keyword:"pricing",rank:2,updated:"12.22"},{...hit,keyword:"pricing",country:"ES",rank:4,updated:"12.23"}],
       metrics:{organicKeywords:1,top3OrganicKeywords:1}};
     const both=renderToStaticMarkup(React.createElement(OverviewRankings,{week,signals:{ahrefs}}));
-    assert.match(both,/Ahrefs · 2026-12-28 · 2 条市场记录/);
+    assert.doesNotMatch(both,/Ahrefs · 2026-12-28 · 2 条市场记录/);
     assert.doesNotMatch(both,/排名来源|统计口径说明|全榜/);
     assert.equal(both.match(/<bdi>pricing<\/bdi>/g).length,2);
     assert.match(both,/前 100 名<\/span><strong>3<\/strong>/);
+    query="pricing";
+    const search=renderToStaticMarkup(React.createElement(OverviewRankings,{week,signals:{ahrefs}}));
+    assert.match(search,/前 100 名<\/span><strong>1<\/strong>/);
+    assert.match(search,/1 个词 · 共 2 条/);
+    assert.match(search,/2026-12-15 · 0 个词/);
+    assert.doesNotMatch(search,/较上期|新进|2 条市场记录/);
+    query="";
     current={periods:[]};
     const only=renderToStaticMarkup(React.createElement(OverviewRankings,{week,signals:{ahrefs}}));
     assert.match(only,/前 100 名<\/span><strong>1<\/strong>/);

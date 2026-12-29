@@ -35,7 +35,7 @@ const date=(d:string)=>d.slice(5).replace("-",".");
 const shortDate=(from:string, to:string)=>date(from)+" – "+date(to);
 const percent=(a:number,b:number)=>a?(b>a?"+":"")+Math.round((b-a)*100/a)+"%":"—";
 const linkOptions={all:"全部外链状态",any:"本页有记录",none:"本页无记录",other:"同词其他页面",...Object.fromEntries(Object.entries(backlinkStages).filter(([key])=>key!=="all"))};
-const scopeTitle=(v:string)=>v==="all"?"全部市场":v==="history"?"其他市场与待核":"美国、西班牙、巴西";
+const scopeTitle=(v:string)=>v==="all"?"全部市场":v==="history"?"其他市场与待核":"美国、西班牙、巴西、日本";
 const queryKeys=["site","collection","mode","channel","planWeek","links","scope","stage","q","exact","page","lang","filter","sort","group","entry",...keys];
 const reset=Object.fromEntries(queryKeys.filter(k=>!["site","collection","planWeek"].includes(k)).map(k=>[k,""]));
 const collections={assigned:loopLabels.words,observed:"按国家查看原词",global:"全球搜索原词",candidates:"研究候选词",overdue:"延期记录",history:"历史原词"};
@@ -230,7 +230,7 @@ function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Chan
       <button className={s.textLink} onClick={()=>change({...reset,mode:"research",scope:"all",q:r.text,exact:"1"})}>跨市场搜索同一原词 <ChevronRight size={13}/></button>
       <Link href={"/competitors?"+competitorQuery({site:data.site,country:r.country,q:r.text,
         planWeek:r.planRecord?.week||week,record:r.planRecord?.id})}>{loopLabels.competitors} ↗</Link>
-      {r.planRecord&&<Link prefetch={false} href={planHref(r.planRecord.week,{stage:"all",record:r.planRecord.id})}>{loopLabels.plan} ↗</Link>}
+      {r.planRecord&&<Link prefetch={false} href={planHref(r.planRecord.week,{stage:r.stage==="research"?"research":"all",record:r.planRecord.id})}>{loopLabels.plan} ↗</Link>}
     </div>
     <KeywordPerformance r={r} data={data}/>
     <h3>独立自然排名</h3>
@@ -440,7 +440,7 @@ function Body({initial,week}:{initial:string;week:string}){
                 </div>
               </div>
               {extra&&<div className={s.extras}><div className={s.filters}>
-                {assigned&&primary&&<DirectorySelect label="内容任务类型" value={p.get("channel")||""} onChange={channel=>change({channel,stage:"",entry:"",page:""})}
+                {assigned&&primary&&<DirectorySelect label="内容任务类型" value={p.get("channel")||""} onChange={channel=>change({channel,stage:data.stage==="research"?"research":"",entry:"",page:""})}
                   options={[{value:"",label:"全部类型"},...channels.map(value=>({value,label:loopLabels[value]}))]}/>}
                 <DirectorySelect value={filter} label="关键词表现" onChange={value=>change({filter:value})}
                   options={[{value:"all",label:"全部表现"},...Object.entries({...labels,...(candidates?{priority:"选题优先级"}:{})}).map(([value,text])=>({value,label:text+" "+fmt(data.counts[value as keyof typeof labels])}))]}/>
@@ -459,7 +459,9 @@ function Body({initial,week}:{initial:string;week:string}){
               </>}
 
               {waiting?<div className={s.loader} role="status">正在读取原词和最近四周的表现…</div>:<>
-              {data.total===0?<div className={s.loader}>没有符合条件的原词。<button className={s.textLink} onClick={()=>change(reset)}>重置筛选</button></div>:
+              {data.total===0&&assigned&&data.stage!=="research"&&!q&&!path.length&&!p.get("filter")&&!p.get("links")&&!p.get("lang")&&data.stage!=="made"?
+                <div className={s.loader} role="status">本周没有可执行的工单。 <Link href={planHref(data.planWeek,{stage:"research"})}>查看待核实调研</Link></div>:
+                data.total===0?<div className={s.loader}>没有符合条件的原词。<button className={s.textLink} onClick={()=>change(reset)}>重置筛选</button></div>:
                 data.view==="terms"?<RawTable rows={data.rows} open={open} primary={primary} research={!assigned&&data.collection!=="overdue"}/>:<GroupTable rows={data.groups} view={data.view} open={drill}/>}
               <div className={s.footer}>
                 <span role="status">{fmt(data.total)} {data.view==="terms"?"条原词":"组"}</span>

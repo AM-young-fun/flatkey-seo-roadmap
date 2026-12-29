@@ -62,10 +62,10 @@ async function view({ site, report = sample(), result, filter = "all", search = 
 test("the read-only homepage list shows submission state and safe listing links without evaluations", async () => {
   const html = await view();
   assert.match(html, /<header>cold-library<\/header>.*<h1>冷启动目录库<\/h1>/);
-  assert.match(html, /https:\/\/flatkey.ai\/.*目录名称.*提交状态.*Sample 0.*历史已上线.*有提交记录/);
+  assert.match(html, /https:\/\/flatkey.ai\/.*目录名称.*提交状态.*Sample 0.*待核实.*有提交记录/);
   assert.match(html, /独立核实/);
   assert.match(html, /Sample 3.*审核中.*有提交记录/);
-  assert.match(html, /<a [^>]*href="https:\/\/www.entry-0.example\/item"[^>]*rel="[^"]*nofollow[^"]*"/);
+  assert.doesNotMatch(html, /href="https:\/\/www.entry-0.example\/item"/);
   assert.doesNotMatch(html, /<form|type="submit"|同会话|历史报价|价格判断|价值评估|SubmitDirs|[a-f0-9]{64}|\/api\/seo\//);
 });
 
@@ -107,9 +107,9 @@ test("site totals remain unchanged across search, filter, no matches and paginat
   const match = await view({ search: " ENTRY-12.EXAMPLE ", filter: "all" });
   assert.match(match, /匹配 1 条.*Sample 12.*要求互换资源/);
   assert.doesNotMatch(match, /Sample 0|上一页|下一页/);
-  assert.match(await view({ filter: "submitted" }), /匹配 2 条.*Sample 0.*Sample 3/);
+  assert.match(await view({ filter: "submitted" }), /匹配 0 条/);
   assert.match(await view({ filter: "existing" }), /匹配 1 条.*Sample 1</);
-  assert.match(await view({ filter: "live" }), /匹配 2 条.*Sample 0.*Sample 2/);
+  assert.match(await view({ filter: "live" }), /匹配 0 条/);
   assert.match(await view({ search: "absent" }), /没有符合条件的目录。.*清除筛选/);
 });
 
@@ -184,6 +184,7 @@ test("a verified peer review works without the legacy inventory and keeps absent
   const result = {data:{record:null, reviews:[review]}};
   const html = await view({site:domain, result});
   assert.match(html, /https:\/\/rackrate.org\/.*devhunt\.org.*已上线.*已核实绑定/);
+  assert.match(html, /href="https:\/\/devhunt.org\/tool\/rackrate"/);
   assert.doesNotMatch(html, /同会话|历史报价|USD 19\.99|价值评估|注册事件|购买次数/);
   const other = await view({site:"modelfit.cc", result});
   assert.doesNotMatch(other, /devhunt\.org|USD 19\.99|已核实绑定 1 条/);
@@ -191,4 +192,30 @@ test("a verified peer review works without the legacy inventory and keeps absent
   assert.match(combined, /devhunt\.org.*Archive/);
   review.periods[0] = {...period, total:40, sessions:1, share:0.025, state:"observed"};
   assert.doesNotMatch(await view({site:domain, result}), /占全站会话|2\.50%/);
+});
+
+test("new homepage queue rows remain separate from unknown and historical targets",async()=>{
+  const domain="flatkey.ai";
+  const home="https://"+domain+"/";
+  const reviewed={site:domain,cutoff:"2026-12-24",rows:[
+    {publisher:"ready.org",target:home,status:"submitted",submissionStatus:"OK"},
+    {publisher:"live.org",target:home,status:"live",listing:"https://live.org/item",bound:true},
+    {publisher:"unverified.org",target:home,status:"live",listing:"https://unverified.org/item",bound:false},
+    {publisher:"unknown.org",target:null,status:"submitted",submissionStatus:"OK"},
+  ],history:[{publisher:"legacy.org",target:home+"gateway"}]};
+  const cycle={rows:[{site:domain,publisher:"fresh.org",target:home,status:"hold",reasons:["account-required"],
+    observedAt:"2026-12-29T07:17:18.479Z",reservation:null,listing:null},
+    {site:domain,publisher:"legacy.org",target:home+"gateway",status:"live",historyOnly:true,reasons:[]}]};
+  const result={data:{record:{report:{...sample(),cycle}},reviews:[reviewed]}};
+  const html=await view({result});
+  assert.match(html,/截至 2026-12-24 · 已提交 2 · 已上线 1/);
+  assert.match(html,/首页 4 条.*目标待核 14 条/);
+  assert.match(html,/fresh.org.*暂缓.*需验证账号.*2026-12-29 15:17 北京时间/);
+  assert.doesNotMatch(html,/legacy.org|href="https:\/\/unverified.org/);
+  assert.match(await view({result,filter:"submitted"}),/匹配 2 条/);
+  assert.match(await view({result,filter:"live"}),/匹配 1 条/);
+  cycle.rows[0]={...cycle.rows[0],status:"live",reservation:"a".repeat(64),evidenceHash:"b".repeat(64),listing:"https://fresh.org/item"};
+  const updated=await view({result});
+  assert.match(updated,/已提交 3 · 已上线 2/);
+  assert.doesNotMatch(updated,/截至 2026-12-24/);
 });
