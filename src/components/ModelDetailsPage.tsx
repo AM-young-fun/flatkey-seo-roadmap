@@ -101,6 +101,8 @@ function qualityCoverage(pages: ModelDetail[]) {
 }
 const qualityIssues: Record<string, string> = {
   fallback_page: "返回模型目录", endpoint_unverified: "核对调用接口",
+  series_fallback: "原型号页显示同系列替代型号", missing_model: "核对页面模型标识",
+  wrong_canonical: "修复规范地址", wrong_locale: "核对语言与替代链接",
   wrong_example_model: "核对示例型号", missing_h1: "补充页面标题",
   internal_test_in_copy: "移除内部测试记录", upstream_version_in_copy: "移除上游版本信息",
   canonical_mismatch: "修复规范地址", hreflang_mismatch: "修复语言链接",
