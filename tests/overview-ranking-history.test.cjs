@@ -187,12 +187,15 @@ test("the dashboard shows one deduplicated ranking with measured and dated index
       rankings:[{...hit,keyword:"pricing",rank:2,updated:"12.22"},{...hit,keyword:"pricing",country:"ES",rank:4,updated:"12.23"}],
       metrics:{organicKeywords:1,top3OrganicKeywords:1}};
     const both=renderToStaticMarkup(React.createElement(OverviewRankings,{week,signals:{ahrefs}}));
-    assert.match(both,/Ahrefs · 2026-12-29 · 1 词/);
+    assert.match(both,/Ahrefs · 1 词/);
     assert.match(both,/前 100 名<\/span><strong>3<\/strong>/);
     current={periods:[]};
     const only=renderToStaticMarkup(React.createElement(OverviewRankings,{week,signals:{ahrefs}}));
     assert.match(only,/前 100 名<\/span><strong>1<\/strong>/);
     assert.match(only,/来源与覆盖范围 · 2 条市场记录/);
+    assert.match(only,/2026-12-28 · 洛杉矶时间/);
+    assert.match(only,/<time dateTime="2026-12-29T06:19:46Z">22:19<\/time>/);
+    assert.doesNotMatch(only,/2026-12-29 记录/);
     assert.doesNotMatch(only,/DataForSEO|较上期|<line /);
     const readAhrefs = latestEnd => {
       pageRequest = undefined;

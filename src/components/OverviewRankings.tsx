@@ -242,11 +242,14 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
   const shown = ordered.slice(index*perPage,(index+1)*perPage);
   const low=active===latest&&(!week||period.periodKey>=week.start)&&signals?.ctr?.items.length?signals:null;
   const show=low&&focus!==null;
+  const rankSource = isAhrefs && ahrefs
+    ? "Ahrefs · "+observationDay(ahrefs.observedAt)+" · 洛杉矶时间"
+    : "DataForSEO · "+[period.serp&&"桌面",period.mobile&&"移动",period.database&&"域名反查"].filter(Boolean).join(" / ");
   return <>
     <div className={s.heading}>
       <h2>关键词排名</h2>
       {show&&<button type="button" className={m.low} onClick={()=>setFocus(null)}>返回排名</button>}
-      <span className={s.sub}>{show?"GSC · 搜索表现":isAhrefs?"Ahrefs · "+ahrefs?.day+" 记录":"DataForSEO · "+[period.serp&&"桌面",period.mobile&&"移动",period.database&&"域名反查"].filter(Boolean).join(" / ")}</span>
+      <span className={s.sub}>{show?"GSC · 搜索表现":rankSource}</span>
     </div>
     {show?<CtrCases data={low} focus={focus}/>:<>
     {!term&&brand!=="brand"&&primary!==null&&<button className={s.rankKpi} type="button" disabled={primary===null} aria-pressed={primaryActive}
@@ -270,7 +273,7 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
         <button type="button" aria-pressed={!byRange} onClick={()=>{if(byRange)choose(false,cumulative.length-1);}}>累计排名</button>
         <button type="button" aria-pressed={byRange} onClick={()=>{if(!byRange)choose(true,2);}}>优化区间</button>
       </div>
-      <span>{!isAhrefs&&period.periodKey+" 期"}{week&&period.periodKey<week.start?" · 所选周无数据，仅历史数据":""}{!complete(period)?" · 覆盖不完整":""}{comparable && " · 对比 "+short(previous.periodKey)+" 期"}</span>
+      {(!isAhrefs||signals?.referenceAhrefs)&&<span>{isAhrefs?"仅历史数据":period.periodKey+" 期"}{!isAhrefs&&week&&period.periodKey<week.start?" · 所选周无数据，仅历史数据":""}{!complete(period)?" · 覆盖不完整":""}{comparable && " · 对比 "+short(previous.periodKey)+" 期"}</span>}
       {active!==latest && <button type="button" onClick={()=>{setKey("");setPage(0);}}>回到最新一期</button>}
     </div>
     <div className={s.tabs} data-ranges={byRange} role="group" aria-label={byRange?"分区间词数":"累计词数"}>
@@ -300,7 +303,7 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
       {snapshot!.ranked.length>0&&" · "+pct(all.length/snapshot!.ranked.length)}
     </p>}
     {isAhrefs&&ahrefs&&<details className={s.coverage}><summary>来源与覆盖范围 · {ahrefs.rankings?.length} 条市场记录</summary>
-      {observationStamp(ahrefs.observedAt)} · 洛杉矶时间 · {Array.from(new Set(ahrefs.rankings?.map(r=>r.country))).join(" / ")}
+      <time dateTime={ahrefs.observedAt}>{observationStamp(ahrefs.observedAt).slice(11)}</time> · {Array.from(new Set(ahrefs.rankings?.map(r=>r.country))).join(" / ")}
     </details>}
     {!isAhrefs&&snapshot && <Coverage period={period} snapshot={snapshot} showMovement={comparable&&!term && brand==="all" && min===1 && max===100}/>}
     {!isAhrefs&&data.indexUnavailable && <p className={s.rankCaution}>域名反查暂时无法读取，当前仅显示实测结果。</p>}
@@ -345,7 +348,7 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
       <button type="button" disabled={index+1>=pages} onClick={()=>setPage(index+1)}>下一页</button>
     </div>}
     <details className={s.note}><summary>统计口径说明</summary>
-      <p>{isAhrefs?"Ahrefs · "+ahrefs?.day+" · 同一关键词取各市场最佳排名。":"同一期 Google 实测优先，域名反查补充。仅对比口径一致的相邻期次。"} 页面表现按洛杉矶时间统计。</p>
+      <p>{isAhrefs?"Ahrefs · 同一关键词取各市场最佳排名。":"同一期 Google 实测优先，域名反查补充。仅对比口径一致的相邻期次。"} 页面表现按洛杉矶时间统计。</p>
     </details></>}
   </>;
 }
@@ -367,7 +370,7 @@ export function OverviewRankings({latestEnd,signals,week}:RankProps) {
   return <section className={s.panel} data-rankings>
     {hasAhrefs&&usable&&<div className={s.rankSources} role="group" aria-label="排名来源">
       <button type="button" aria-pressed={!showAhrefs} onClick={()=>setUseAhrefs(false)}>DataForSEO</button>
-      <button type="button" aria-pressed={showAhrefs} onClick={()=>setUseAhrefs(true)}>Ahrefs · {ahrefs?.day} · {ahrefs?.metrics.organicKeywords} 词</button>
+      <button type="button" aria-pressed={showAhrefs} onClick={()=>setUseAhrefs(true)}>Ahrefs · {ahrefs?.metrics.organicKeywords} 词</button>
     </div>}
     {!selectedData&&<div className={s.heading}><h2>关键词排名</h2></div>}
     {selectedData?<Results key={showAhrefs?"ahrefs":"dataforseo"} data={selectedData} week={week} latestEnd={latestEnd} signals={signals}/>:

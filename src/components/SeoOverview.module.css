@@ -42,7 +42,8 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-.native header { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 14px; }
+.native header { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; }
+.native header > [role="group"] { margin-inline-start:auto; }
 .native header span, .native small, .native .sourceRow { color:var(--muted); }
 .native header span:last-child { margin-inline-start:auto; }
 .native h2 { margin:0; }
