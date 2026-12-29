@@ -262,7 +262,7 @@ function Schedule({data}:{data:OverviewReport}) {
   const work = (channel:string)=>"/work?"+new URLSearchParams({planWeek:p.start,stage:"all",channel});
   const items = [
     ["常规博客",q.regular,"已上线 / 排期",plan("regular")],
-    ["热点博客",q.trending,"含模型专题",plan("trending")],
+    ["热点博客",q.trending,"已上线 / 已排期，含模型选题",plan("trending")],
     ["模型详情",q.models,"已验收 / 任务","/model-details"],
     ["紧急热点",q.rapid,"已上线 / 排期",plan("rapid_hotspot")],
     ["文章优化",q.refresh,"原页更新 / 排期",plan("refresh")],
@@ -273,12 +273,12 @@ function Schedule({data}:{data:OverviewReport}) {
   const checks = [["多语交付",q.delivery],["增长复查",q.growth],["热点验收",q.hotfix]] as const;
   return <section className={s.channels}>
     <div className={s.heading}>
-      <h2>周进度 <small>已完成 / 总数</small></h2>
+      <h2>周进度</h2>
       <Link className={s.more} href={planHref(p.start)}>查看排期 <ArrowRight size={14} aria-hidden="true"/></Link>
     </div>
     {data.writing && <div className={s.writing}>
-      <Link href={planHref(p.start)}>合格新稿 <strong>{fmt(data.writing.readyNew)}</strong> / {fmt(data.writing.newTarget)}</Link>
-      <Link href={plan("refresh")}>合格改写稿 <strong>{fmt(data.writing.readyRefresh)}</strong> / {fmt(data.writing.refreshTarget)}</Link>
+      <Link href={planHref(p.start,{writing:"new"})}>合格新稿 <strong>{fmt(data.writing.readyNew)}</strong> / {fmt(data.writing.newTarget)}</Link>
+      <Link href={planHref(p.start,{writing:"refresh"})}>合格改写稿 <strong>{fmt(data.writing.readyRefresh)}</strong> / {fmt(data.writing.refreshTarget)}</Link>
       <Link href={planHref(p.start,{stage:"research"})}>待核验调研 <strong>{fmt(data.writing.research)}</strong></Link>
       <span>合格任务 / 产能{!!data.writing.burst && " · "+l.burst+" +"+data.writing.burst}</span>
     </div>}
@@ -291,8 +291,8 @@ function Schedule({data}:{data:OverviewReport}) {
       {checks.map(([name,item])=>item.total>0 && <span key={name}>{name} {item.done}/{item.total}</span>)}
       {q.ctr && <span>点击率优化（{md(q.ctr.day)}）{q.ctr.done}/{q.ctr.total}</span>}
       {q.checkedAt && <details><summary>日期与来源说明</summary>
-        <span>博客核验 {new Intl.DateTimeFormat("zh-CN",{timeZone:"America/Los_Angeles",year:"numeric",month:"2-digit",day:"2-digit",
-          hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(q.checkedAt))} 洛杉矶时间</span>
+        <span>博客核验 {new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",year:"numeric",month:"2-digit",day:"2-digit",
+          hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(q.checkedAt))} 北京时间</span>
       </details>}
       {!!q.deferredBlogs?.total && <span>GPU 暂缓 {fmt(q.deferredBlogs.total)} · 已核实上线 {q.deferredBlogs.done==null?"待核":fmt(q.deferredBlogs.done)}</span>}
     </div>

@@ -7,7 +7,7 @@ import {editorialLabels as copy} from "./editorial-labels";
 import {pendingNewPage,userCancelled} from "./flatkey-target";
 import {retiredBinding} from "../../scripts/lib/backlink-destination.cjs";
 import {rank as topicRank} from "../../scripts/lib/flatkey-editorial-mix.cjs";
-import {editorialReady,executionMap,managed,type FlatkeyWeek} from "../../scripts/lib/flatkey-weekly.cjs";
+import {allowedToday,editorialReady,executionMap,managed,type FlatkeyWeek} from "../../scripts/lib/flatkey-weekly.cjs";
 import type { ReviewSnapshot } from "./flatkey-editorial";
 import { channels, followUpOutcomes, isArticleQuote, legacyOutcome, stages, stoppedContact, visitLabels,
   type Backlink } from "./backlink-types";
@@ -28,6 +28,8 @@ export type DirectoryRow = Association & {
   historicalTarget?: boolean; plannedTarget?: boolean; cancelledTarget?:boolean; executionWeek?: string;
   queryLanguage?: string; archived?: boolean; verification?: boolean; publishedUrl?: string; associations?: Association[];
   taskChannel?:TaskChannel|null; marker?:Marker; editorial?:boolean; articleType?:string; model?:string;
+  writing?:{kind:"new"|"refresh";today:boolean};
+  gaps?:("query"|"language"|"target"|"cms"|"owned"|"proof")[];
   statusCode?: Status; statusGroup?: BacklinkGroup; statusReason?: string;
   flow?:FlowDisplay;
   reviewedPrice?:{choice:"approve"|"clarify"|"decline";quote:string;receivedAt:string};
@@ -195,9 +197,25 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
       const action=o.lane==="refresh"?copy.rewrite:loopCopy[marker.channel];
       const taskId=o.taskId||slot.taskId;
       const ordinary=taskId&&rows.find(r=>r.id===taskId);
-      const scheduled=editorialReady(slot,taskId?tasks.get(taskId):undefined,now);
+      const task=taskId?tasks.get(taskId):undefined;
+      const scheduled=editorialReady(slot,task,now);
+      const gaps:NonNullable<DirectoryRow["gaps"]>=[];
+      if(o.state==="research"||o.state==="blocked"){
+        if(!o.keyword?.trim())gaps.push("query");
+        if(!o.queryLanguage||o.queryLanguage==="unknown")gaps.push("language");
+        if(!o.pageUrl)gaps.push("target");
+        if(o.lane==="refresh"&&(!o.intake?.originalCmsId||!o.intake.currentVersion))gaps.push("cms");
+        if(o.lane==="regular"&&!o.topicBinding&&!task?.topicId)gaps.push("owned");
+        if(!o.intake)gaps.push("proof");
+      }
+      const writing=scheduled && !marker.expired && o.state!=="held" && slot.kind!=="tool" &&
+        planWeek===w.start && w.agendaVersion && w.dates.includes(slot.date) && slot.date>=w.start && slot.date<=w.end
+        ? {kind:slot.kind,today:!!task && task.status==="ready" && allowedToday(task,snapshot.flatkeyWeeks,now)} : undefined;
+      const details={...(writing?{writing}:{}),...(gaps.length?{gaps}:{}),
+        ...(o.reason && !scheduled?{statusReason:o.reason}:{})};
       priority.set(o.taskId||o.id,slot.gpuDeferred?4:topicRank(o));
       if(ordinary){
+        Object.assign(ordinary,details);
         ordinary.articleType=articleType;ordinary.action=action;ordinary.marker=marker;
         if(!scheduled){
           ordinary.plannedTarget=false;
@@ -214,7 +232,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
       rows.push({id:o.taskId||o.id,name:o.title,country:o.country,keyword,keywords:keyword?[keyword]:[],
         topic:o.model||labels.topic,business:labels.category,intent:articleType,articleType,model:o.model,action,
         status,done:false,date:o.date,original:o.originalDate||o.date,carried:!!o.carriedFrom,href:"",url:o.pageUrl,
-        marker,archived:marker.expired,editorial:true,plannedTarget:scheduled&&o.lane!=="refresh",
+        ...details,marker,archived:marker.expired,editorial:true,plannedTarget:scheduled&&o.lane!=="refresh",
         executionWeek:scheduled?w.start:undefined,locale:slot.language,queryLanguage:o.queryLanguage});
       dates.push(o.date);
     }
@@ -229,6 +247,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
       row.archived=false;
       row.plannedTarget=false;
       row.taskChannel=null;
+      delete row.writing;
       continue;
     }
     if(assignment){
@@ -245,6 +264,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
       if(task.kind==="review" && task.loopWork?.group==="models")row.taskChannel="models";
       if(effective?.get(task.id)?.kind==="tool" && task.kind==="landing")row.taskChannel="tool";
     }
+    if(row.done||row.archived||row.verification||row.taskChannel==="tool"||row.taskChannel==="models")delete row.writing;
   }
   rows.sort((a,b)=>Number(!!b.editorial)-Number(!!a.editorial)|| (a.editorial?a.date.localeCompare(b.date)||(priority.get(a.id)??2)-(priority.get(b.id)??2)||a.country.localeCompare(b.country):0));
   const schedule=selected&&{start:selected.start,end:selected.end,dates:selected.dates,slots:selected.slots,

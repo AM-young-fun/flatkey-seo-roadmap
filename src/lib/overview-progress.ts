@@ -26,6 +26,13 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
   const inside = (day?:string|null) => !!day && day>=range.start && day<=range.end;
   const today = seoToday(now);
   const week = snapshot?.flatkeyWeeks?.find(w=>w.start===range.start);
+  // The panel can carry a previous week's CMS receipt. Its refresh day
+  // cannot certify delivery in a different business week.
+  const checkedAt = knowledge?.blogReadback?.checkedAt;
+  const checked = checkedAt ? new Date(checkedAt) : null;
+  const sourceDay = knowledge?.sourceDay;
+  const verified = checkedAt && checked && checked<=now && inside(seoToday(checked)) &&
+    sourceDay && inside(sourceDay) && sourceDay<=today ? {checkedAt,sourceDay} : null;
   const pending = snapshot && pendingBlogReadbacks(knowledge?.blogReadback,snapshot,range);
   const live = new Set(pending?.rows.filter(r=>r.state!=="recheck").map(r=>r.orderId));
   const tasks = new Map(snapshot?.tasks?.map(t=>[t.id,t]));
@@ -86,7 +93,7 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
     if(counted)count.done++;
   }
   const blog = (item:ReturnType<typeof zero>):Progress => !week?.agendaVersion ? empty() :
-    {total:item.total,done:range.start>today || (!knowledge?.blogReadback && !item.done && item.total) ? null : item.done};
+    {total:item.total,done:range.start>today || (!verified && !item.done && item.total) ? null : item.done};
   const checks = {models:zero(),delivery:zero(),growth:zero(),hotfix:zero()};
   for(const task of tasks.values()) {
     if(task.siteDomain!=="flatkey.ai" || task.deletedAt || userCancelled(task) || task.kind!=="review" ||
@@ -108,29 +115,29 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
   }
   const progress = {regular:blog(blogs.regular),trending:blog(blogs.trending),rapid:blog(blogs.rapid),
     refresh:blog(blogs.refresh),deferredBlogs:blog(deferredBlogs)};
-  return {assignments,deferred,week,checks,tools,blogs,blog,progress};
+  return {assignments,deferred,week,checks,tools,blogs,blog,progress,verified};
 }
 
 // The collector sees only progress and existing identifiers from the same calculation as the UI.
 export function weeklyProgressReport(range:DateRange,snapshot:Snapshot,knowledge:PlatformPanel|null,now:Date) {
-  const {assignments,deferred,week,progress}=weeklyAssignments(range,snapshot,knowledge,now);
+  const {assignments,deferred,week,progress,verified}=weeklyAssignments(range,snapshot,knowledge,now);
   const future=range.start>seoToday(now);
   const rows=[assignments,deferred].flatMap(group=>Array.from(group).flatMap(([id,item])=>{
     if(item.channel==="models" || item.channel==="tool")return [];
-    const done=future || (!item.done && !knowledge?.blogReadback) ? null : item.done;
+    const done=future || (!item.done && !verified) ? null : item.done;
     return [{id,channel:item.channel,deferred:group===deferred,done}];
   }));
   return {schema:"seo-week-progress-v1",storage:"database",start:range.start,end:range.end,
     planIds:week?.planIds??[],agendaVersion:week?.agendaVersion??null,
-    checkedAt:future?null:knowledge?.blogReadback?.checkedAt??null,
-    sourceDay:future?null:knowledge?.sourceDay??null,
+    checkedAt:verified?.checkedAt??null,
+    sourceDay:verified?.sourceDay??null,
     ...progress,rows,write:false,claimAllowed:false,releaseAllowed:false};
 
 }
 
 export function overviewProgress(range:DateRange, snapshot:Snapshot|undefined, knowledge:PlatformPanel|null,
   retirements:PlatformPanel|null, links:number|null, now=new Date()) {
-  const {week,checks,tools,progress}=weeklyAssignments(range,snapshot,knowledge,now);
+  const {week,checks,tools,progress,verified}=weeklyAssignments(range,snapshot,knowledge,now);
   const inside = (day?:string|null) => !!day && day>=range.start && day<=range.end;
   const today=seoToday(now);
   const inventory = retirements && inside(retirements.sourceDay) && retirements.status!=="absent" &&
@@ -149,6 +156,6 @@ export function overviewProgress(range:DateRange, snapshot:Snapshot|undefined, k
     retirement:inventory ? {done:inventory.filter(r=>r.state==="effective").length,total:inventory.length} : empty(),
     retirementDay:checked ? seoToday(new Date(checked)) : null,
     ctr:ctr && inside(ctr.day) ? {done:ctr.delivered,total:ctr.target,day:ctr.day} : null,
-    checkedAt:week?.agendaVersion && inside(knowledge?.sourceDay) ? knowledge?.blogReadback?.checkedAt : undefined,
+    checkedAt:week?.agendaVersion ? verified?.checkedAt : undefined,
   };
 }

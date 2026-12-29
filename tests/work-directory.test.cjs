@@ -222,6 +222,46 @@ test("human-only endpoint isolates reads, tolerates unavailable topic metadata a
 });
 
 const {directoryView} = require("../src/lib/directory-view.ts");
+test("writing links select only eligible blog orders, with today's execution gate and a separate week view",()=>{
+  const {buildWeeks}=require("../scripts/lib/flatkey-weekly.cjs");
+  const intake=require("./editorial-evidence.cjs");
+  const start="2026-12-25",today="2026-12-29",clock=new Date(today+"T12:00:00+08:00");
+  const make=(id,date,lane,kind,index)=>{
+    const t={...task,id,kind,country:"US",language:"en",wordLanguage:"en",status:"ready",
+      title:"Article "+id,keyword:"search "+id,pageUrl:"https://flatkey.ai/blog/"+id,
+      dueAt:date+"T10:15:00+08:00",source:"automation",keywordId:"key-"+id,weekStart:"2026-12-28"};
+    const order={id:"order-"+id,taskId:id,date,lane,index,country:"US",state:"assigned",type:"tutorial",
+      title:t.title,pageUrl:t.pageUrl,keyword:t.keyword,queryLanguage:"en",sourceHash:"a".repeat(64)};
+    order.intake=intake(order,"2026-12-25");
+    return {t,order};
+  };
+  const entries=[make("first",today,"regular","blog",0),make("later","2026-12-30","regular","blog",0),
+    make("rewrite",today,"refresh","optimization",3)];
+  const tasks=entries.map(e=>e.t);
+  const research={...entries[0].order,id:"research",state:"research",taskId:undefined,country:"BR",
+    keyword:undefined,queryLanguage:undefined,pageUrl:undefined,intake:undefined};
+  const plans=[{id:"week",status:"scheduled",version:1,weekStart:"2026-12-28",taskIds:tasks.map(t=>t.id),
+    targets:{cadence:"growth",executionRange:{start,end:"2026-12-31"}}}];
+  const agendas=[{start,version:1,orders:[...entries.map(e=>e.order),research]}];
+  const directory=now=>{
+    const flatkeyWeeks=buildWeeks({tasks,plans,agendas,now});
+    const data=workDirectory(snapshot(tasks,{plans,flatkeyWeeks}),new Map(),start,now);
+    data.rows.push({...data.rows.find(r=>r.id==="first"),id:"tool",taskChannel:"tool"});
+    return data;
+  };
+  const data=directory(clock);
+  const select=(query,source=data)=>directoryView(source,new URLSearchParams("view=plan&planWeek="+start+"&"+query)).rows.map(r=>r.id);
+  assert.deepEqual(select("writing=new"),["first"]);
+  assert.deepEqual(select("writing=refresh"),["rewrite"]);
+  assert.deepEqual(select("writing=new&when=week"),["first","later"]);
+  assert.deepEqual(select("stage=research"),["research"]);
+  assert.deepEqual(select("writing=new",directory(new Date(today+"T10:14:00+08:00"))),[]);
+  assert.deepEqual(select("writing=new",{...data,schedule:undefined}),[]);
+  assert.deepEqual(select("writing=new&when=week",{...data,rows:data.rows.map(r=>({...r,done:true}))}),[]);
+  assert.ok(data.rows.find(r=>r.id==="research").gaps.includes("query"));
+  assert.equal(data.schedule.summary.readyNew,2);
+  assert.equal(data.schedule.summary.readyRefresh,1);
+});
 test("the week research target cannot fall back to all pending work or include expired and cancelled orders",()=>{
   const data=read([task],"2026-12-18");
   const source=data.rows[0];
