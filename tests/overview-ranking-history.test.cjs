@@ -240,6 +240,9 @@ test("the dashboard shows one deduplicated ranking with measured and dated index
       renderToStaticMarkup(React.createElement(OverviewRankings,{week,signals:{ahrefs},latestEnd}));
       return pageRequest;
     };
+    const pending=renderToStaticMarkup(React.createElement(OverviewRankings,{week,signals:{ahrefs},latestEnd:null}));
+    assert.match(pending,/排名页数据待核/);
+    assert.doesNotMatch(pending,/正在读取排名页数据/);
     assert.match(readAhrefs("2026-12-27"),/rankEnd=2026-12-27$/);
     assert.match(readAhrefs("2026-12-30"),/rankEnd=2026-12-28$/);
     assert.equal(readAhrefs(null),undefined);

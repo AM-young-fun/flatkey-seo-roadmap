@@ -109,13 +109,13 @@ function useRankingPages(period:RankingPeriod,latestEnd?:string|null) {
   const metrics=data?.metrics?.range.end===end?data.metrics:null;
   const pages=useMemo(()=>new Map(metrics?.items.map(item=>[item.url,item])),[metrics]);
   const paths=useMemo(()=>new Map(metrics?data?.paths?.map(item=>[item.path,item]):[]),[metrics,data?.paths]);
-  return {metrics,pages,paths,error,retry};
+  return {metrics,pages,paths,error,retry,requested:!!end};
 }
 
 function PageTotals({selected,performance}:{selected:CombinedRow[];performance:ReturnType<typeof useRankingPages>}) {
   const {metrics,pages,error,retry}=performance;
   if(error) return <p role="alert">页面指标读取失败。<button type="button" onClick={retry}>重试</button></p>;
-  if(!metrics) return <p className={s.note}>正在读取排名页数据…</p>;
+  if(!metrics) return <p className={s.note}>{performance.requested?"正在读取排名页数据…":"排名页数据待核"}</p>;
   const urls=[...new Set(selected.map(r=>r.url))];
   function sum(key:"sessions"|"clicks"|"impressions"){
     const values=urls.flatMap(url=>pages.get(url)?.[key]??[]);
