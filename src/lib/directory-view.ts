@@ -91,6 +91,12 @@ export function matchesChannel(row:DirectoryRow,channel:string){
 
 export function directoryView(data:DirectoryData, params:URLSearchParams) {
   const work=data.view==="work";
+  const kind=params.get("writing");
+  const writing=work&&params.get("view")==="plan"&&(kind==="new"||kind==="refresh")?kind:null;
+  const current=data.planWeek===data.current;
+  const today=!!writing&&current&&params.get("when")!=="week";
+  const available=!!data.schedule && data.schedule.start===data.planWeek &&
+    (writing==="refresh"?data.schedule.summary.readyRefresh:data.schedule.summary.readyNew)!=null;
   const query=(params.get("search")||"").trim().toLowerCase();
   const status=params.get("stage");
   const labels:Record<string,string>=work?stageLabels(true):{...backlinkStages,...flowTabs};
@@ -103,7 +109,7 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     }
   }
   const onlyResearch = research.size>0 && !data.schedule?.summary.readyNew && !data.schedule?.summary.readyRefresh;
-  const active=status&&Object.hasOwn(labels,status)?status:work&&data.schedule&&data.planWeek!=="all"?
+  const active=writing?"all":status&&Object.hasOwn(labels,status)?status:work&&data.schedule&&data.planWeek!=="all"?
     (onlyResearch?"research":"pending"):"all";
   const term=work?null:params.get("term");
   const target=work?null:params.get("target");
@@ -121,6 +127,9 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   let total=0;
   const channel=params.get("channel");
   for(const row of data.rows) {
+    if(writing&&(!available||row.writing?.kind!==writing||today&&!row.writing.today||
+      row.done||row.archived||row.verification||row.taskChannel==="tool"||row.taskChannel==="models"||
+      research.has(row.id)||row.status===editorialLabels.research))continue;
     if(work && channel && !matchesChannel(row,channel))continue;
     const destination=work?"":exactTarget(row)||"unknown";
     if(target && destination!==target)continue;
@@ -183,5 +192,5 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   rows.sort((a,b)=>priority(a)-priority(b)||rank(a)-rank(b) ||
     (rank(a)===0?a.date.localeCompare(b.date):b.date.localeCompare(a.date)) ||
     a.name.localeCompare(b.name,"zh-CN"));
-  return {path,active,counts,tree,rows,total};
+  return {path,active,counts,tree,rows,total,writing,today,available,current};
 }

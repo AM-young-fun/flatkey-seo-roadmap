@@ -23,6 +23,23 @@ const unknownSites:SitePreview[] = [
     [{site:s.domain,ga4Timezone:s.ga4TimeZone,rows:[]}] : []),
 ];
 
+type Evidence=NonNullable<ReturnType<typeof nativePreviewReadback>["evidence"]>;
+function SourceHashes({proof,digest}:{proof:NonNullable<Evidence["sites"]>[number];digest:string}) {
+  const sources=new Map<string,string[]>();
+  [proof.totalSessions,proof.organicSessions,proof.search].forEach((item,i)=>{
+    if(!item?.source)return;
+    const names=sources.get(item.source)??[];
+    names.push(i===2?"Search Console":labels[i]);
+    sources.set(item.source,names);
+  });
+  return <details>
+    <summary>来源哈希 · SHA-256</summary>
+    <dl><div><dt>版本摘要</dt><dd>{digest}</dd></div>
+      {Array.from(sources,([hash,names])=><div key={hash}><dt>{names.join(" / ")}</dt><dd>{hash}</dd></div>)}
+    </dl>
+  </details>;
+}
+
 function SiteRow({site,week,active,choose}:{site:SitePreview;week?:string;active:boolean;choose:(el:HTMLButtonElement)=>void}) {
   const { rows, search } = site;
   const total = rows.find(r=>r.metric==="totalSessions");
@@ -46,7 +63,7 @@ function SiteRow({site,week,active,choose}:{site:SitePreview;week?:string;active
 }
 
 export function NativeSessions({week}:{week?:string}) {
-  const { data,error,retry,pending } = useOverviewRead<{preview:Preview|null;evidence?:ReturnType<typeof nativePreviewReadback>["evidence"]}>("/api/seo/overview-progress?view=native-preview");
+  const { data,error,retry,pending } = useOverviewRead<{preview:Preview|null;evidence?:Evidence|null}>("/api/seo/overview-progress?view=native-preview");
   const [selected,setSelected] = useState<string|null>(null);
   const source = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement|null>(null);
@@ -91,18 +108,14 @@ export function NativeSessions({week}:{week?:string}) {
             <p>GA4 · {current.rows.length}/2 · Search Console · {current.search?1:0}/1</p>
             {current.rows.length===2 && current.rows.every(r=>r.quality!=="empty") && <p>GA4 原生报告已核实，无抽样，覆盖率 100%</p>}
             {[...new Set([...current.rows.map(r=>r.observedAt),...(current.search?[current.search.observedAt]:[])])].map(at=>
-              <p key={at}>{stamp(at)} · {current.rows.filter(r=>r.observedAt===at).map(row=>
+              <p key={at}>{stamp(at)} · {[...current.rows.filter(r=>r.observedAt===at).map(row=>
                 (row.metric==="totalSessions"?labels[0]:labels[1])+" · "+quality[row.quality]+
-                (row.quality!=="empty" && (current.rows.length<2||current.rows.some(r=>r.quality==="empty"))?" · 未采样，报告覆盖率 100%":"")).join(" / ")}
-                {current.search?.observedAt===at && <> · Search Console 网页搜索 · {current.search.status==="partial"?"部分数据":"已观测"}</>}
+                (row.quality!=="empty" && (current.rows.length<2||current.rows.some(r=>r.quality==="empty"))?" · 未采样，报告覆盖率 100%":"")),
+                ...(current.search?.observedAt===at?["Search Console 网页搜索 · "+(current.search.status==="partial"?"部分数据":"已观测")]:[])].join(" / ")}
               </p>)}
             {!current.search && <p>Search Console · 数据未知</p>}
-            {data?.evidence && <p>第 {data.evidence.revision} 版 · {data.evidence.digest}</p>}
-            {proof && <dl>
-              {[proof.totalSessions,proof.organicSessions,proof.search].map((item,i)=>item && <div key={i}>
-                <dt>{i===2?"Search Console":labels[i]}</dt><dd>{item.source}</dd>
-              </div>)}
-            </dl>}
+            {data?.evidence && <p>第 {data.evidence.revision} 版</p>}
+            {proof && data?.evidence && <SourceHashes proof={proof} digest={data.evidence.digest}/>}
             <button type="button" onClick={()=>{setSelected(null);trigger.current?.focus({preventScroll:true});}}>关闭</button>
           </div></td>
         </tr>

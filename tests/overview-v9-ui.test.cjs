@@ -87,6 +87,15 @@ test("the native card displays four independent sites and keeps absent, empty an
   assert.match(empty,/没有数据/);
   assert.equal(empty.match(/<time /g).length,2);
   assert.doesNotMatch(empty,/GA4 原生报告已核实/);
+  const source="a".repeat(64),digest="f".repeat(64);
+  const proof={site:"flatkey.ai",totalSessions:{source},organicSessions:{source},search:{source}};
+  overviewReads.set(url,{data:{preview,evidence:{revision:1,digest,sites:[proof]}}});
+  const details=view();
+  assert.equal(details.split(source).length,2);
+  assert.match(details,/全站会话数 \/ 自然搜索会话数 \/ Search Console/);
+  assert.match(details,/<details><summary>来源哈希 · SHA-256<\/summary>/);
+  assert.doesNotMatch(details,/ ·  · /);
+  assert.match(details,new RegExp(digest));
 });
 const { SeoWorkWorkspace } = require("../src/components/SeoWorkWorkspace.tsx");
 const { PageHeader } = require("../src/components/PageHeader.tsx");

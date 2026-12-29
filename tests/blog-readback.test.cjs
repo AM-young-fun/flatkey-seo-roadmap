@@ -80,7 +80,7 @@ function reviewedSlot(s) {
 test("weekly progress counts the original order once with CMS evidence, a platform binding, or both",()=>{
  const week={...withTask.flatkeyWeeks[0],agendaVersion:1,toolCap:2};
  const progress=(changes={},blogReadback=report)=>overviewProgress(w,{...withTask,flatkeyWeeks:[week],...changes},
-   {blogReadback},null,0,new Date(v));
+   {blogReadback,sourceDay:"2026-12-23"},null,0,new Date(report.checkedAt));
  assert.deepEqual(progress().refresh,{done:1,total:1});
  assert.deepEqual(progress({publications:[publication,publication]}).refresh,{done:1,total:1});
  assert.deepEqual(progress({publications:[publication]},null).refresh,{done:1,total:1});
@@ -119,7 +119,7 @@ test("series and planned hotspots are blogs, model reviews and the current 410 i
    {...task,id:"d",dueAt:"2026-12-24T16:01:00Z"},{...task,id:"e",siteDomain:"other.ai"}];
  const panel={rows:[],sourceDay:w.end,productionChecks:[{path:"/blog/test",http:410,checkedAt:"2020-01-01T00:00:00Z"}]};
  const result=overviewProgress(w,{...snapshot,tasks,flatkeyWeeks:[{...w,slots,agendaVersion:2}]},
-   {blogReadback:report},panel,null,new Date("2026-12-24T03:00:00Z"));
+   {blogReadback:report,sourceDay:"2026-12-23"},panel,null,new Date("2026-12-24T03:00:00Z"));
  assert.deepEqual(result.models,{done:1,total:2});
  assert.deepEqual(result.trending,{done:0,total:2});
  assert.deepEqual(result.rapid,{done:0,total:1});
@@ -135,10 +135,10 @@ test("weekly progress counts deferred and in-scope work as disjoint sets and dis
  const published=slots.filter((s,i)=>i<15 || [18,19].includes(i));
  const knowledge={sourceDay:w.end,blogReadback:{...report,rows:published.map(s=>({...row,orderId:s.order.id,url:s.order.pageUrl}))}};
  const data={...snapshot,flatkeyWeeks:[{...w,slots,items:[],agendaVersion:3,planIds:["weekly-test"]}]};
- const result=overviewProgress(w,data,knowledge,null,0,new Date(v));
+ const result=overviewProgress(w,data,knowledge,null,0,new Date("2026-12-24T14:00:00Z"));
  assert.deepEqual(result.refresh,{done:15,total:18});
  assert.deepEqual(result.deferredBlogs,{done:2,total:6});
- const summary=weeklyProgressReport(w,data,knowledge,new Date(v));
+ const summary=weeklyProgressReport(w,data,knowledge,new Date("2026-12-24T14:00:00Z"));
  assert.equal(summary.rows.filter(r=>r.done).length,17);
  assert.equal(summary.rows.filter(r=>r.done&&!r.deferred).length,15);
  assert.equal(summary.rows.filter(r=>!r.done&&!r.deferred).length,3);
@@ -154,4 +154,25 @@ test("weekly progress counts deferred and in-scope work as disjoint sets and dis
  const next=weeklyProgressReport(w,data,knowledge,new Date("2026-12-17T02:00:00Z"));
  assert.ok(next.rows.every(r=>r.done===null));
  assert.equal(next.deferredBlogs.done,null);
+});
+
+test("prior-week checks carried by a newer panel cannot prove current-week delivery",()=>{
+ const {weeklyProgressReport}=require("../src/lib/overview-progress.ts");
+ const range={start:"2026-12-25",end:"2026-12-31"};
+ const planned=reviewedSlot({...slot,date:"2026-12-28",order:{...slot.order,date:"2026-12-28",lane:"refresh"}});
+ const data={...snapshot,flatkeyWeeks:[{...range,slots:[planned],agendaVersion:1,planIds:["test"]}]};
+ const now=new Date("2026-12-29T04:12:34Z");
+ const panel={sourceDay:"2026-12-26",blogReadback:{...report,checkedAt:"2026-12-24T08:49:55.702Z"}};
+ const read=(checkedAt,sourceDay=panel.sourceDay)=>weeklyProgressReport(range,data,{sourceDay,blogReadback:{...report,checkedAt}},now);
+ const stale=read(panel.blogReadback.checkedAt);
+ assert.equal(stale.checkedAt,null);
+ assert.equal(stale.sourceDay,null);
+ assert.deepEqual(stale.refresh,{done:null,total:1});
+ assert.equal(stale.rows[0].done,null);
+ assert.equal(overviewProgress(range,data,panel,null,0,now).checkedAt,undefined);
+ assert.equal(read("2026-12-24T15:59:59Z").checkedAt,null);
+ assert.equal(read("2026-12-24T16:00:00Z").refresh.done,0);
+ assert.equal(read("2026-12-26T02:00:00Z","2026-12-24").checkedAt,null);
+ assert.equal(read("2026-12-30T02:00:00Z").checkedAt,null);
+ assert.equal(read("2026-12-26T02:00:00Z","2026-12-30").checkedAt,null);
 });

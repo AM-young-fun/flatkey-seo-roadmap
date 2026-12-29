@@ -27,8 +27,12 @@ import { seoToday,workWeekDateRange } from "@/lib/seo-date-range";
 
 type View=DirectoryData["view"];
 const pageSize=25;
+const gapLabels={
+  query:"核实原始搜索词",language:"确认搜索词语言",target:"确认目标页面",
+  proof:"核对本工单证据",cms:"核实原始 CMS ID 与版本",owned:"核实自有 TopicMap 记录",
+};
 const clearFrom=(depth:number)=>({term:"",target:"",...Object.fromEntries(Array.from({length:5-depth},(_,i)=>["dir"+(i+depth),""]))});
-const reset={...clearFrom(0),stage:"",search:"",channel:"",record:""};
+const reset={...clearFrom(0),stage:"",search:"",channel:"",record:"",writing:"",when:""};
 function navigateDirectory(delta:Record<string,string>,replace=false,scope?:DirectoryData) {
   const url=directoryUrl(location.href,delta,scope);
   if(url.href!==location.href){
@@ -80,18 +84,26 @@ function LinkProgress({r}:{r:DirectoryRow}){
 }
 
 type ReviewProps={busy:boolean;version:number;save:(change:Record<string,unknown>)=>Promise<void>};
+function NextStep({row}:{row:DirectoryRow}){
+  if(row.done||row.archived||(!row.gaps?.length&&!row.statusReason))return null;
+  return <p className={d.next}>下一步 · {row.gaps?.map(key=>gapLabels[key]).join(" · ")}
+    {row.statusReason&&<span>{row.gaps?.length?" · ":""}{row.statusReason}</span>}
+  </p>;
+}
+
 function Detail({r,work,selectTerm,week,review}:{r:DirectoryRow;work:boolean;selectTerm:SelectTerm;week:string;review?:ReviewProps}){
   const peers=competitorQuery({site:"flatkey.ai",country:r.country,q:r.keyword||"",
     planWeek:r.executionWeek||week,record:work?r.id:undefined});
   const links=[["来源页面",r.source],[!r.done?"历史链接":"已验收链接",r.publishedUrl],["目标页面",r.url]] as const;
   return <div className={s.more}>
     <h2 dir="auto">{r.name}</h2>
-    <div className={s.byline}>{market(r.country)} · {r.business} · {r.action}</div>
-    {work?<><div className={s.info}>{r.status} · {r.topic} › {r.intent}</div>
+    <div className={s.byline}>{market(r.country)} · {r.business}{!work&&" · "+r.action}</div>
+    {work?<><div className={s.info}>{r.status} · {r.topic}{r.intent!==r.topic&&" › "+r.intent}</div>
       <TaskBadge row={r} detail/>
+      <NextStep row={r}/>
       {r.editorial&&!r.keyword&&<p>{copy.notQuery}</p>}
       {r.verification&&<p>复核任务单独统计，不占新稿或重写名额。</p>}
-      <p>原词语言 {r.queryLanguage||"待核"} · 页面语言 {r.locale||"待核"}</p>
+      <p>原词语言 {r.queryLanguage&&r.queryLanguage!=="unknown"?r.queryLanguage:"待核"} · 页面语言 {r.locale||"待核"}</p>
       {r.original&&<p>原定日期 {r.original}{r.carried?" · 顺延至 "+r.date:""}</p>}</>:<LinkProgress r={r}/>}
     {!work&&r.flow&&review&&<PriceReview key={JSON.stringify([review.version,r.id,r.replyDetails?.receivedAt,r.flow.price])} id={r.id} flow={r.flow} reply={r.replyDetails} {...review}/>}
     <h3>关联原词</h3>
@@ -136,12 +148,13 @@ function Rows({work,rows,open,selectTerm}:{
         <td><button className={d.name} dir="auto" onClick={event=>{event.stopPropagation();open(r)}}>{r.name}</button>
           {work&&<TaskBadge row={r}/>}
           {(!work||r.articleType)&&<small>{work?r.articleType:market(r.country)+" · "+r.business}</small>}
+          {work&&<NextStep row={r}/>}
           {!work&&r.carried&&<small>{l.carried} · {r.original}</small>}
           {!work&&src&&r.name!==new URL(src).hostname&&<small className={d.domain}>{new URL(src).hostname}</small>}</td>
         <td data-name="关键词">{work||!r.keyword?<span dir="auto">{r.keyword||"未绑定原词"}</span>:
           <button dir="auto" className={d.term} title="查看这个原词的全部外链"
             onClick={e=>{e.stopPropagation();selectTerm(r.country,r.keyword)}}>{r.keyword}</button>}
-          {work?<small>{r.queryLanguage?"原词 "+r.queryLanguage:"原词语种待核"}{r.locale&&r.locale!=="待核"&&" · 页面 "+r.locale} · {r.intent}</small>:r.keywords.length>1&&<small>另有 {r.keywords.length-1} 个原词</small>}</td>
+          {work?<small>{r.queryLanguage&&r.queryLanguage!=="unknown"?"原词 "+r.queryLanguage:"原词语种待核"}{r.locale&&r.locale!=="待核"&&" · 页面 "+r.locale}{r.intent!==r.articleType&&" · "+r.intent}</small>:r.keywords.length>1&&<small>另有 {r.keywords.length-1} 个原词</small>}</td>
         {work?<><td>{market(r.country)}<small>{r.business}</small></td>
           <td>{r.date||"未排期"}{r.carried&&<small>从 {r.original} 顺延</small>}</td>
           <td>{status}</td></>:<>
@@ -178,7 +191,7 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
   const dayLabel=(date:string)=>date.slice(5).replace("-",".")+" "+label(date);
   if(summary.newTarget!==undefined)return <details className={d.schedule}>
     <summary>
-      <b>{start===current?"当前周":"所选周"}排期</b>
+      <b>{l.plan}</b>
       <span>合格新稿 <strong>{fmt(summary.readyNew)}</strong> / {summary.newTarget}</span>
       <span>合格改写稿 <strong>{fmt(summary.readyRefresh)}</strong> / {fmt(summary.refreshTarget)}</span>
       <span>{copy.research} <strong>{fmt(summary.research)}</strong></span>
@@ -253,7 +266,7 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
   const work=data.view==="work";
   const update=(delta:Record<string,string>,replace=false)=>navigateDirectory(delta,replace,data);
   const selectTerm:SelectTerm=(country,term)=>update({...reset,dir0:country,term,index:""});
-  const {path,tree,counts,active,rows,total}=useMemo(()=>directoryView(data,new URLSearchParams(query)),[data,query]);
+  const {path,tree,counts,active,rows,total,writing,today,available,current}=useMemo(()=>directoryView(data,new URLSearchParams(query)),[data,query]);
   const pages=Math.max(1,Math.ceil(rows.length/pageSize));
   const page=Math.min(pages,Math.max(1,Math.floor(Number(p.get("index")))||1));
   const selected=directoryRecord(rows,p.get("record"),work);
@@ -277,8 +290,9 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
       </li>;
     })}</ul>;
   }
+  const resetFilters={...reset,...(writing?{writing,when:p.get("when")||""}:{})};
   const directory=<div className={s.tree}>
-    <div className={s.treeHead}><b>{work&&p.get("view")!=="plan"?"国家与工作":"国家与业务"}</b><button onClick={()=>update(reset)}>重置</button></div>
+    <div className={s.treeHead}><b>{work&&p.get("view")!=="plan"?"国家与工作":"国家与业务"}</b><button onClick={()=>update(resetFilters)}>重置</button></div>
     <button className={s.rootButton} aria-pressed={!path.length} onClick={()=>update(clearFrom(0))}>
       <span>{root}</span><small>{fmt(total)}</small>
     </button>
@@ -289,7 +303,12 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
   return <div className={s.layout}>
     <aside className={s.side} aria-label={label}>{directory}</aside>
     <section className={s.panel}>
-      {work?<StageTabs label="任务状态" choices={stages} active={active} counts={counts}
+      {writing?<div className={d.scope}>
+        {current&&<button type="button" aria-pressed={today} onClick={()=>update({...reset,writing})}>今日可执行</button>}
+        <button type="button" aria-pressed={!today} onClick={()=>update({...reset,writing,when:"week"})}>{current?"本周可写":"所选周"}</button>
+        <Link href={planHref(data.planWeek,{stage:"research"})}>查看待核实调研</Link>
+        <Link href={planHref(data.planWeek)}>查看排期</Link>
+      </div>:work?<StageTabs label="任务状态" choices={stages} active={active} counts={counts}
         change={stage=>update({stage})}/>:<BacklinkTabs active={active} counts={counts}
           change={stage=>update({stage:stage==="all"?"":stage})}/>}
       <div className={s.toolsRow}>
@@ -306,15 +325,19 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
         </div>
       </div>
       {work&&p.get("record")&&!selected&&<p role="status" className={s.warning}>当前周次和筛选条件下，无法唯一匹配这条原单。</p>}
-      {!rows.length?<div className={s.loader}>没有符合条件的记录。<button className={s.textLink} onClick={()=>update(reset)}>重置筛选</button></div>:
+      {!rows.length?<div className={s.loader} role="status">
+        {writing&&!available?"本周可写数据不可用":writing&&!path.length&&!p.get("search")&&!p.get("channel")
+          ? today?"今日无可执行的博客工单":"本周无可写的博客工单" : <>没有符合条件的记录。
+          <button className={s.textLink} onClick={()=>update(resetFilters)}>重置筛选</button></>}
+        </div>:
         <Rows work={work} open={r=>update({record:r.id})} selectTerm={selectTerm} rows={rows.slice((page-1)*pageSize,page*pageSize)}/>}
-      <div className={s.footer}><span>{fmt(rows.length)} 条记录</span>
+      {(!writing||available)&&<div className={s.footer}><span>{fmt(rows.length)} 条记录</span>
         {pages>1&&<div className={s.pager}>
           <button aria-label="上一页" disabled={page<=1} onClick={()=>update({index:String(page-1)})}><ChevronLeft size={16}/></button>
           {page} / {pages}
           <button aria-label="下一页" disabled={page>=pages} onClick={()=>update({index:String(page+1)})}><ChevronRight size={16}/></button>
         </div>}
-      </div>
+      </div>}
     </section>
     {drawer&&<Modal label={label} close={()=>show(false)}>{directory}</Modal>}
     {selected&&<Modal label={work?"任务详情":"外链详情"} wide close={()=>{
@@ -331,7 +354,9 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
   const search=useSearchParams();
   const work=view==="work";
   const selectedType=work?search.get("channel"):null;
-  const title=selectedType && Object.hasOwn(taskTypes,selectedType) ? taskTypes[selectedType as keyof typeof taskTypes] : null;
+  const writing=work&&library&&["new","refresh"].includes(search.get("writing")||"")?search.get("writing"):null;
+  const title=writing==="new"?"可写新稿":writing==="refresh"?"可改写稿件":
+    selectedType && Object.hasOwn(taskTypes,selectedType) ? taskTypes[selectedType as keyof typeof taskTypes] : null;
   const direct=["record","term","target","search","dir0"].some(k=>search.has(k));
   const week=search.get("planWeek")||planWeek||(!library&&(work||direct)?"all":workWeekDateRange(seoToday()).start);
   const [data,setData]=useState<WithOutreach<DirectoryData>|null>(null);
@@ -381,7 +406,8 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
           </div>
         </div>
         {data&&<DirectorySelect label="选择周次" value={week} icon={<CalendarDays size={16}/>} className={d.week}
-          onChange={value=>navigateDirectory({...reset,planWeek:value,...(selectedType?{channel:selectedType,stage:"all"}:{})})}
+          onChange={value=>navigateDirectory({...reset,planWeek:value,...(selectedType?{channel:selectedType,stage:"all"}:{}),
+            ...(writing&&value!=="all"&&value!=="past"?{writing}:{})})}
           options={[{value:"all",label:"全部周次"},...data.menu.map(value=>({value,label:
             value==="past"?firstWeek+" 以前":(value===data.current?"当前周 · ":"")+value+" ~ "+shiftDay(value,6)}))]}/>}
       </header>
@@ -394,8 +420,8 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
           {data.warnings.length>0&&<p className={s.warning}>{data.warnings.join(" · ")}</p>}
           {!work&&data.opportunities&&<div className={d.limit}><b>{data.opportunities.week} · 当前周</b> {data.opportunities.used} / {data.opportunities.limit} · {copy.limit}</div>}
           {!work&&<BacklinkStats outreach={data.outreach}/>}
-          {work&&data.schedule&&!search.get("channel")&&<Schedule plan={data.schedule} current={data.current}/>}
-          {work&&<ChannelPicker items={data.rows} value={search.get("channel")||""} onChange={channel=>navigateDirectory({...reset,channel,stage:"all"})}/>}
+          {work&&data.schedule&&!search.get("channel")&&!writing&&<Schedule plan={data.schedule} current={data.current}/>}
+          {work&&!writing&&<ChannelPicker items={data.rows} value={search.get("channel")||""} onChange={channel=>navigateDirectory({...reset,channel,stage:"all"})}/>}
           <Content data={data} query={search.toString()} review={!work&&data.ledgerVersion?{busy,save:savePrice,version:data.ledgerVersion}:undefined}/>
         </>}
     </div>

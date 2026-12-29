@@ -61,6 +61,9 @@
 .native a:hover, .native button:hover { text-decoration:underline; }
 .native tr[data-selected=true] { background:var(--fk-tint); }
 .native .sourceRow p { margin:5px 0 0; }
+.native .sourceRow summary { min-height:44px; line-height:44px; }
+.native .sourceRow button { min-height:44px; }
+.native .sourceRow dl { margin:0; }
 .native .sourceRow dd { margin:0; overflow-wrap:anywhere; }
 .native .sourceRow dt { color:var(--text); margin-top:8px; }
 .native .sourceRow[hidden] { display:none; }
