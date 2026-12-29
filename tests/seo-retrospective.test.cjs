@@ -141,41 +141,11 @@ test("MCP preview and confirmation bind the exact report and preserve each revis
   assert.equal((await call(lookup, read)).isError, true);
 });
 
-test("reader respects login, pinned periods, unlinked actions and partial availability", async t => {
-  const old = process.env.LOGIN_PWD;
-  t.after(() => {
-    if (old === undefined) delete process.env.LOGIN_PWD;
-    else process.env.LOGIN_PWD = old;
-    rows.length = 0; error = ""; cookie = undefined;
-  });
-  const before = calls;
-  delete process.env.LOGIN_PWD;
-  await assert.rejects(page(read), /redirect/);
-  process.env.LOGIN_PWD = "fixture";
-  await assert.rejects(page(read), /redirect/);
-  assert.equal(calls, before);
-  cookie = await getAuthToken();
-  assert.match(await page(), /暂无周报/);
-  for (const entry of [report, monthly]) {
-    const args = { report: entry, expectedRevision: 0 };
-    const preview = await storage.saveRetrospective(args);
-    await storage.saveRetrospective({ ...args, commit: true, confirmDigest: preview.digest });
+test("legacy report links return to the matching week without reading the archive",async()=>{
+  const before=calls;
+  for(const [params,location] of [[read,"/?planWeek="+read.start],[{period:"monthly"},"/"],
+    [{start:"bad"},"/"],[{start:"//example.com"},"/"],[{planWeek:["2026-12-25"]},"/"]]){
+    await assert.rejects(page(params),e=>e.location===location);
   }
-  const weekly = await page();
-  assert.match(weekly, /测试周报.*本期工作摘要.*决策与跟进.*继续跟踪.*工作记录/s);
-  assert.match(weekly, /href="\/work\/task%3Asample"/);
-  assert.doesNotMatch(weekly, /href="\/work\/(task%3Amissing|action-1)"/);
-  assert.match(weekly, /待关联任务.*任务详情暂不可用/s);
-  assert.match(weekly, /href="https:\/\/flatkey.ai\/blog\/example".*nofollow/);
-  assert.match(weekly, /截至.*2025-02-24.*北京时间/s);
-  assert.match(await page({ period: "monthly" }), /测试月报/);
-  assert.match(await page({ ...read, revision: "1" }), /测试周报/);
-  assert.doesNotMatch(await page({ ...read, revision: ["1"] }), /本期工作摘要/);
-  assert.doesNotMatch(await page({ ...read, start: "2025-02-14" }), /本期工作摘要/);
-  error = "tasks";
-  assert.match(await page(), /任务关联暂时无法核对.*测试周报/s);
-  error = "archive";
-  const failed = await page();
-  assert.match(failed, /暂时无法读取/);
-  assert.doesNotMatch(failed, /private database/);
+  assert.equal(calls,before);
 });

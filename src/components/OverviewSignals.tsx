@@ -1,6 +1,5 @@
-import { observationStamp } from "@/lib/reporting-clock";
-import { useState } from "react";
-import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { observationDay, observationStamp } from "@/lib/reporting-clock";
+import { ArrowRight } from "lucide-react";
 import type { OverviewSignals as Report } from "@/lib/overview-signals";
 import { SeoAnchor } from "./SeoAnchor";
 import Link from "./AppLink";
@@ -8,65 +7,25 @@ import s from "./LibraryOverview.module.css";
 import m from "./OverviewSignals.module.css";
 
 const number=(n:number)=>n.toLocaleString("zh-CN");
-const short=(day:string)=>day.slice(5).replace("-",".");
-const types={hot:"已核热点",lead:"行业线索",model:"模型动态",planned:"热点选题",series:"模型专题"};
-const states={verified:"已核验",pending:"待核实",done:"已上线",scheduled:"已建单",research:"调研中",
-  assigned:"已分配",drafting:"撰写中",review:"审校中",held:"暂缓",blocked:"受阻"};
-
-function Topics({data:r}:{data:Report}){
-  const groups=[
-    {name:"热点与线索",items:r.topics.filter(t=>t.kind==="hot"||t.kind==="lead")},
-    {name:"模型动态",items:r.topics.filter(t=>t.kind==="model")},
-    {name:"内容排期",items:r.topics.filter(t=>t.kind==="planned"||t.kind==="series")}
-  ];
-  const [tab,setTab]=useState(Math.max(0,groups.findIndex(g=>g.items.length)));
-  const rows=groups[tab].items;
-  const row=(t:Report["topics"][number],i:number)=>{
-    const external=t.kind==="lead";
-    const name=<><bdi>{t.title}</bdi>{external&&<ArrowUpRight size={14} aria-hidden="true"/>}</>;
-    return <li key={i}>
-      <time dateTime={t.displayDate ?? t.date}>{short(t.displayDate ?? t.date)}</time>
-      <div>{external?<SeoAnchor href={t.href} target="_blank" rel="noopener noreferrer">{name}</SeoAnchor>:
-        <Link href={t.href} prefetch={false}>{name}</Link>}
-        <small>{types[t.kind]}{external?" · "+new URL(t.href).hostname:""}{t.country?" · "+t.country:""}</small>
-      </div>
-      <span className={m.tag} data-live={t.kind==="hot"||t.status==="done"}>{external?"需求待核":states[t.status]}</span>
-    </li>;
-  };
-  return <section className={s.panel}>
-    <div className={s.heading}><h2>近期热门话题</h2>
-      <Link className={s.more} href="/opportunities?tab=hotspots">热点库 <ArrowRight size={14} aria-hidden="true"/></Link>
-    </div>
-    <div className={m.filters} role="group" aria-label="话题分类">{groups.map((g,i)=>
-      <button type="button" key={g.name} aria-pressed={tab===i} onClick={()=>setTab(i)}>{g.name} <b>{g.items.length}</b></button>)}</div>
-    <div className={m.feed}>{rows.length?<ul className={m.list}>{rows.slice(0,3).map(row)}</ul>:<p className={m.note}>本期暂无{groups[tab].name}记录。</p>}
-    {rows.length>3&&<details key={tab}><summary>其余 {rows.length-3} 条</summary><ul className={m.list}>{rows.slice(3).map(row)}</ul></details>}
-    </div>
-    <details className={m.note}><summary>日期与来源说明</summary>
-    <p>{short(r.start)} – {short(r.day)} · 所选周排期 · 事件按洛杉矶时间，公告保留原日期</p>
-    {tab===0&&<p className={m.note}>热点需同时核实官方来源和搜索需求。</p>}
-    {tab===1&&<p className={m.note}>日期为原目录巡检日。点击型号可查看原报告。</p>}
-    {tab===2&&<p className={m.note}>按原任务展示所选周选题。</p>}
-    </details>
-  </section>;
-}
-
-function Authority({report:r,previous}:{report:Report["ahrefs"];previous?:Report["previousMetrics"]}){
+function Authority({report:r,previous,reference}:{report:Report["ahrefs"];previous?:Report["previousMetrics"];reference:boolean}){
   const a=r?.metrics;
   return <section className={s.panel}>
     <div className={s.heading}><h2>网站指标</h2>
       <Link className={s.more} href="/backlinks">外链建设 <ArrowRight size={14} aria-hidden="true"/></Link></div>
-    {r&&a?<><details className={m.note}><summary>Ahrefs · 含子域名</summary>
+    {r&&a?<><details className={m.note}><summary>Ahrefs · {r.overviewObservedAt?observationDay(r.overviewObservedAt)+" · 洛杉矶时间":r.day+" 记录 · 观测日期未核实"}{reference?" · 仅历史数据":""}</summary>
+      含子域名 ·
       {r.overviewObservedAt?observationStamp(r.overviewObservedAt)+" 洛杉矶时间采集":r.observedAt?"记录于 "+observationStamp(r.observedAt)+" 洛杉矶时间，采集时间待核":"采集时间待核"}</details>
-      <dl className={m.metrics}>{([["域名评分 DR","dr"],["首页评分 UR","ur"],["当前外链","backlinks"],["引荐域名","referringDomains"]] as const)
+      <dl className={m.metrics}>{([["域名评分 DR","dr"],["首页评分 UR","ur"],["外链","backlinks"],["引荐域名","referringDomains"],["自然流量估算","organicTraffic"],["自然关键词","organicKeywords"],["前 3 名","top3OrganicKeywords"]] as const)
         .map(([label,key])=>{
           const delta=previous?Number((a[key]-previous[key]).toFixed(2)):null;
           return <div key={key}><dt>{label}</dt><dd>{number(a[key])}</dd>
-            <dd className={m.delta} data-trend={delta==null?"unknown":delta>0?"up":delta<0?"down":"flat"}>
-              {delta==null?"上周同期待核":delta===0?"与上周持平":"较上周 "+(delta>0?"+":"")+number(delta)}
-            </dd></div>;
-        })}</dl>
-    </>:<p className={m.note}>所选周暂无可核验的 Ahrefs 记录。</p>}
+            {delta!==null&&<dd className={m.delta} data-trend={delta>0?"up":delta<0?"down":"flat"}>
+              {delta===0?"与上周持平":"较上周 "+(delta>0?"+":"")+number(delta)}
+            </dd>}</div>;
+        })}
+        <div><dt>前 3 名占比</dt><dd>{a.organicKeywords?(a.top3OrganicKeywords*100/a.organicKeywords).toFixed(1)+"%":"待核"}</dd></div>
+      </dl>
+    </>:<p className={m.note}>无可用的 Ahrefs 观测数据</p>}
   </section>;
 }
 
@@ -100,7 +59,5 @@ export function CtrCases({data,focus}:{data:Report;focus?:number}){
   </div>;
 }
 export function OverviewSignals({data}:{data?:Report|null}){
-  if(!data)return <><section className={s.panel}><h2>近期热门话题</h2>
-    <p className={m.note}>所选周暂无可核验的话题记录。</p></section><Authority report={null}/></>;
-  return <><Topics data={data}/><Authority report={data.ahrefs} previous={data.previousMetrics}/></>;
+  return <Authority report={data?.ahrefs??data?.referenceAhrefs??null} previous={data?.previousMetrics} reference={!!data?.referenceAhrefs}/>;
 }

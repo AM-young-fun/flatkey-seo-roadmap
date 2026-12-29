@@ -10,7 +10,7 @@ const date = z.iso.date();
 const time = z.iso.datetime({ offset: true });
 const count = z.int().nonnegative();
 export const coldTargets = {
-  "flatkey.ai": ["/", "/models", "/tools", "/prompts", "/compute", "/blog"],
+  "flatkey.ai": ["/"],
   "rackrate.org": ["/"],
   "modelfit.cc": ["/"],
   "rougecue.org": ["/"],
@@ -209,19 +209,22 @@ function assess(row: Directory, report: ColdSiteReview, inventory?: SiteInventor
   } as const;
 }
 
-export function coldSiteCard(report: ColdSiteReview, inventory?: SiteInventory) {
+export function coldSiteCard(report: ColdSiteReview, inventory?: SiteInventory, homepageOnly=false) {
   report = coldSiteReviewSchema.parse(report);
   if (inventory && report.site !== inventory.site) throw Error("source_conflict");
-  const rows = report.rows.map(r => assess(r, report, inventory));
+  const home = "https://" + report.site + "/";
+  const rows = report.rows.filter(r => !homepageOnly || !r.target || r.target===home)
+    .map(r => assess(r, report, inventory));
   const periods = [7, 14, 28].flatMap(days => ["current", "previous"].map(period => {
     const end = shiftDay(report.cutoff, period === "current" ? 0 : -days);
     const p = report.periods.find(row => row.days === days && row.period === period);
     const verified = !!p?.complete && p.sameSession && p.total === p.rowSum && p.total !== null &&
       (p.sourceTotal == null || p.sourceTotal === p.total) && !!p.sourceSha256;
-    const sources = p?.rows.map(r => ({ publisher: r.publisher, target: r.target, landing: r.landing, source: r.source,
+    const sources = p?.rows.filter(r => !homepageOnly || r.target===home).map(r => ({ publisher: r.publisher, target: r.target, landing: r.landing, source: r.source,
       listing: r.listing, medium: r.medium, campaign: r.campaign })) ?? [];
     const grouped = new Map<string, z.infer<typeof session>[]>();
     if (verified) for (const r of p!.rows) {
+      if (homepageOnly && r.target!==home) continue;
       const matches = grouped.get(identity(r)) ?? [];
       matches.push(r);
       grouped.set(identity(r), matches);

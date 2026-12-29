@@ -161,25 +161,16 @@ function Directory({ site }: { site: Site }) {
   </section>;
 }
 
-function TargetPages({ config, site, review }: { config: NonNullable<typeof coldSiteInfo[keyof typeof coldSiteInfo]>;
-  site?: Site; review?: SiteDashboard }) {
-  const evidenceCount = site?.rows.filter(row => !!listingHref(row)).length ?? null;
-  const bindings = review?.rows.filter(row => row.bound);
+function Homepage({domain,site,review}:{domain:string;site?:Site;review?:SiteDashboard}) {
+  const target="https://"+domain+"/";
+  const bindings=review?.rows.filter(row=>row.bound&&row.target===target).length;
+  const evidence=site?.rows.filter(row=>!!listingHref(row)).length;
   return <section className={s.targets} aria-labelledby="target-pages-heading">
-    <div className={s.targetHeading}><h2 id="target-pages-heading">目标页冷启动进度</h2>
-      <span>{config.targetPages.length} 个目标页 · {bindings ? `已核实绑定 ${bindings.length} 条` :
-        evidenceCount === null ? "已上线证据待核" : `目录上线证据 ${evidenceCount} 条，目标页绑定待核`}</span></div>
-    <div className={s.targetGrid}>
-      {config.targetPages.map(target => {
-        const matches = bindings?.filter(row => row.target === "https://" + review?.site + target.path);
-        const state = matches?.length ? `已核实绑定 ${matches.length} 条` :
-          review || evidenceCount === null ? "待核" : evidenceCount ? "有目录证据，目标页待绑定" : "暂无上线证据";
-        return <article key={target.path} className={s.targetCard}>
-          <strong>{target.label}</strong><code>{target.path}</code>
-          <small>{target.intent}</small>
-          <span data-unknown={state === "待核"}>{state}</span>
-        </article>;
-      })}
+    <div className={s.targetHeading}>
+      <h2 id="target-pages-heading">冷启动首页</h2>
+      <code>{target}</code>
+      <span>{bindings ? "已核实绑定 "+bindings+" 条" : "首页绑定待核实"}
+        {!review&&evidence!=null&&" · 目录上线证据 "+evidence+" 条"}</span>
     </div>
   </section>;
 }
@@ -192,7 +183,7 @@ function SiteView({ report, site, requestedSite, planWeek, valuation, reviews, c
     ? coldSiteInfo[requestedSite as keyof typeof coldSiteInfo] : null;
   return <>
     <nav className={s.sites} aria-label="选择站点">
-      {Object.keys(coldSiteInfo).map(domain => {
+      {Object.keys(coldSiteInfo).filter(domain=>domain!=="jev-llm.com"&&domain!=="mochichatbot.com").map(domain => {
         const entry = report?.sites.find(candidate => candidate.site === domain);
         const current = reviews?.find(item => item.site === domain);
         const params = new URLSearchParams({ site: domain });
@@ -205,11 +196,11 @@ function SiteView({ report, site, requestedSite, planWeek, valuation, reviews, c
     </nav>
     {!config ? <div className={s.empty} role="alert">目录库没有这个站点，请从上方选择。</div> : <>
       <div className={s.policy}>
-        <h2>{config.label} <small>{requestedSite}</small></h2>
-        <p>{config.policy === "flatkey-complete" ? "Flatkey 保持完整冷启动计划。" : "优先免费目录。低价目录须先评估价值。"}
+        <h2>{config.label}</h2>
+        <p>{config.policy !== "flatkey-complete" && "优先免费目录。低价目录须先评估价值。"}
           不交换链接或徽章。</p>
       </div>
-      <TargetPages config={config} site={site} review={review} />
+      {config.allowPaid&&<Homepage domain={requestedSite} site={site} review={review} />}
       {review && <ColdSiteReviewPanel key={review.site} review={review}
         session={sessions?.find(item=>item.site===review.site)}
         controls={controls?.filter(item => item.site === review.site)}/>}

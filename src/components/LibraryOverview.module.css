@@ -48,13 +48,6 @@
   padding: var(--inset);
 }
 .panel { display: flex; flex-direction: column; }
-.archive { border:1px solid var(--line); background:white; border-radius:var(--fk-panel-radius); padding:var(--inset); margin:16px 0; }
-.archive > summary { color:var(--accent); font-weight:600; }
-.archive > section { margin-block:12px; }
-.periodTable { width:100%; border-collapse:collapse; table-layout:fixed; margin:10px 0; }
-.periodTable :is(th,td) { padding:8px 4px; border-bottom:1px solid var(--line); text-align:right; }
-.periodTable th:first-child { text-align:left; width:40%; }
-.archive p { overflow-wrap:anywhere; }
 .heading h3 { font-size: 14px; font-weight: 600; }
 .more { display: inline-flex; color: var(--accent); text-decoration: none; gap: 5px; }
 .more:hover { text-decoration: underline; }
@@ -245,7 +238,6 @@
 .history { margin:5px 0 15px; }
 .historyTitle,.scope { display:flex; align-items:center; flex-wrap:wrap; gap:5px 12px; color:var(--muted); font-size:12px; }
 .historyTitle b { font-size:14px; font-weight:600; color:var(--ink); margin-right:auto; }
-.historyTitle span::before { content:""; display:inline-block; vertical-align:middle; border-top:2px dashed var(--accent); width:18px; margin-right:5px; }
 .rankSources { display:flex; gap:2px; border-radius:8px; padding:3px; background:#f2f3f8; }
 .rankSources button { font-size:13px; line-height:1.5; color:var(--muted); padding:5px 11px; border-radius:6px; }
 .rankSources button[aria-pressed=true] { color:var(--accent); background:white; box-shadow:0 1px 3px #2c225b1a; font-weight:600; }
@@ -259,7 +251,7 @@
 .historyPlot button[aria-pressed=true]::before { content:""; position:absolute; left:50%; top:0; bottom:0; border-left:1px dashed #c1b2f7; }
 .dot { position:absolute; left:50%; width:9px; height:9px; transform:translate(-50%,-50%); background:white; border:2px solid currentColor; border-radius:50%; }
 .dot b { position:absolute; left:50%; bottom:10px; transform:translateX(-50%); line-height:1; padding:2px; background:white; }
-.historyPlot button:disabled .dot { border-color:transparent; }
+.historyPlot button:disabled .period { color:var(--muted); }
 .historyPlot button:is([aria-pressed=true],:enabled:hover,:focus-visible) .dot { background:currentColor; box-shadow:0 0 0 4px #6336de1c; }
 .period { position:absolute; top:calc(100% + 9px); left:50%; transform:translateX(-50%); white-space:nowrap; color:var(--muted); }
 .historyPlot button[aria-pressed=true] .period { color:var(--accent); font-weight:600; }
@@ -271,6 +263,17 @@
   .axis { margin-left:28px; }
 }
 
+.panel[data-rankings] .blank { min-height:64px; flex:none; }
+.panel[data-rankings] .rankSources button, .panel[data-rankings] .rankControls button { min-height:44px; }
+.panel[data-rankings] .table :is(td,th) { overflow-wrap:anywhere; }
+@container (max-width:440px) {
+  .panel[data-rankings] .table, .panel[data-rankings] tbody { display:block; }
+  .panel[data-rankings] thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .panel[data-rankings] tbody tr { display:grid; grid-template-columns:42px minmax(0,1fr); padding-block:10px; border-bottom:1px solid var(--line); }
+  .panel[data-rankings] tbody tr :is(td,th) { width:auto; border:none; padding:3px; }
+  .panel[data-rankings] tbody td:last-child { grid-column:2; display:flex; gap:6px; align-items:baseline; }
+  .panel[data-rankings] .table a { white-space:normal; }
+}
 .scope a { color:var(--accent); font-weight:500; }
 .rankSources { flex-wrap:wrap; max-width:100%; }
 @media(max-width:640px) {

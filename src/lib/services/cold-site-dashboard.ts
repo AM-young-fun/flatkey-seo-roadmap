@@ -10,7 +10,11 @@ import type { ColdLibraryReport } from "../cold-library";
 export function projectSiteReview(site: ColdSite, stored: { id: string; payload: unknown },
   inventory?: ColdLibraryReport["sites"][number], now = new Date()) {
   const report = parseSiteReview(site, stored, now);
-  const card = coldSiteCard(report, inventory);
+  const card = coldSiteCard(report, inventory, true);
+  const home = "https://" + site + "/";
+  const history = report.rows.filter(row=>row.target && row.target!==home).map(row=>({
+    publisher:row.publisher,target:row.target,status:row.status,listing:row.listing,placementDate:row.placementDate,
+  }));
   const rows = coldSiteRows([card], { site }).map(row => ({
     key: row.key, publisher: row.publisher, target: row.target, status: row.status,
     bound: row.status === "live" && !!row.placementProof && !!row.targetProof && !row.gaps.includes("target"),
@@ -28,7 +32,7 @@ export function projectSiteReview(site: ColdSite, stored: { id: string; payload:
   }));
   return { site, digest: workflowHash(report),
     cutoff: card.cutoff, state: card.state, inventoryComplete: card.inventoryComplete,
-    summary: card.summary, rows, periods };
+    summary: card.summary, rows, periods, history };
 }
 
 export type SiteDashboard = ReturnType<typeof projectSiteReview>;

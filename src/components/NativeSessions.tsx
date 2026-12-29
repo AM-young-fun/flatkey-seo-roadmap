@@ -56,13 +56,14 @@ function SiteRow({site,week,active,choose}:{site:SitePreview;week?:string;active
       {site.site} · 来源
     </button>
       {status && <small>{status}</small>}
+      {week && <Link href={"/clusters?"+new URLSearchParams({site:site.site,planWeek:week,tab:"sessions"})}>站点详情 ↗</Link>}
       {week && <Link href={"/clusters?"+new URLSearchParams({site:site.site,planWeek:week,tab:"issues"})}>异常问题 ↗</Link>}
     </th>
     {[...values,...web].map((value,i)=><td key={labels[i]} data-label={labels[i]}>{value}</td>)}
   </tr>;
 }
 
-export function NativeSessions({week}:{week?:string}) {
+export function NativeSessions({week,selector}:{week?:string;selector?:React.ReactNode}) {
   const { data,error,retry,pending } = useOverviewRead<{preview:Preview|null;evidence?:Evidence|null}>("/api/seo/overview-progress?view=native-preview");
   const [selected,setSelected] = useState<string|null>(null);
   const source = useRef<HTMLDivElement>(null);
@@ -73,14 +74,17 @@ export function NativeSessions({week}:{week?:string}) {
     source.current.scrollIntoView({block:"nearest"});
   },[selected]);
   const preview = data?.preview;
-  if (!preview && pending) return <p id="native-sessions" role="status">正在读取…</p>;
+  const currentWeek=week&&selector&&preview?.date&&preview.date<week;
+  const label=currentWeek?" · 仅历史数据":"";
+  if (!preview && pending) return <section className={styles.native}><header><h2>站点表现</h2>{selector}</header><p role="status">正在读取…</p></section>;
   const sites:SitePreview[] = preview?.sites ?? (preview ? [{site:"flatkey.ai",ga4Timezone:preview.timezone,rows:preview.rows??[],search:preview.search}] : unknownSites);
   const time = new Intl.DateTimeFormat("zh-CN",{ timeZone:"America/Los_Angeles", year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23" });
   const stamp = (value:string) => <time dateTime={value}>{time.format(new Date(value))}</time>;
   return <section className={styles.native} aria-labelledby="native-sessions" aria-busy={pending}>
     <header>
-      <h2 id="native-sessions">{sites.length===4?"四站初步指标":"GA4 初步数据"}</h2>
-      <span>{preview?.date??"待核"} · 洛杉矶时间</span>
+      <h2 id="native-sessions">{selector?"站点表现":sites.length===4?"四站初步指标":"GA4 初步数据"}</h2>
+      {selector}
+      <span>{preview?.date??"待核"} · 洛杉矶时间{label}</span>
       {preview?.pendingDate && <span>{preview.pendingDate} 待核</span>}
       <span>GA4 · Search Console 网页搜索</span>
     </header>
@@ -122,6 +126,9 @@ export function NativeSessions({week}:{week?:string}) {
       </Fragment>;
       })}</tbody>
     </table>
-
+    {selector&&week&&<div className={styles.monitor}>监测历史
+      {CLUSTER_SITES.filter(site=>site.domain==="jev-llm.com"||site.domain==="mochichatbot.com").map(site=>
+        <Link key={site.domain} href={"/clusters?"+new URLSearchParams({site:site.domain,planWeek:week,tab:"sessions"})}>{site.name} ↗</Link>)}
+    </div>}
   </section>;
 }

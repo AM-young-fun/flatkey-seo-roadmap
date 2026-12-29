@@ -113,7 +113,6 @@ function SessionAttribution({ session }: { session: SessionCard }) {
 export function ColdSiteReviewPanel({ review, controls, session }: {
   review: SiteDashboard; controls?: DashboardControls; session?: SessionCard;
 }) {
-  const [target, setTarget] = useState("");
   const [lane, setLane] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
@@ -121,8 +120,7 @@ export function ColdSiteReviewPanel({ review, controls, session }: {
   const current = controls?.find(group => group.site === review.site && group.cutoff === review.cutoff)
     ?.periods.find(p => p.days === 7 && p.period === "current");
   const showRowSessions = !current || current.sessions !== null;
-  const targets = [...new Set(rows.flatMap(row => row.target ? [row.target] : []))];
-  const filtered = rows.filter(row => (!target || row.target === target) && (!lane || row.lane === lane) &&
+  const filtered = rows.filter(row => (!lane || row.lane === lane) &&
     (!status || row.status === status || (status === "submitted" && row.submissionStatus === "OK")));
   const pagination = seoTablePage(filtered, page);
   return <section className={s.panel} aria-label={review.site + " 冷启动价值评估"}>
@@ -159,8 +157,6 @@ export function ColdSiteReviewPanel({ review, controls, session }: {
     <div className={s.toolbar + " " + s.directoryToolbar}>
       <h2>目录明细 <span role="status">匹配 {filtered.length} 条</span></h2>
       <div className={s.controls}>
-        <DirectorySelect label="目标页" value={target} options={[{value: "", label: "全部目标页"},
-          ...targets.map(value => ({value, label: value}))]} onChange={value => { setTarget(value); setPage(1); }}/>
         <DirectorySelect label="渠道类型" value={lane} options={[{value: "", label: "全部渠道"},
           ...Object.entries(lanes).map(([value, label]) => ({value, label}))]} onChange={value => { setLane(value); setPage(1); }}/>
         <DirectorySelect label="历史状态" value={status} options={[{value: "", label: "全部状态"},
@@ -186,5 +182,12 @@ export function ColdSiteReviewPanel({ review, controls, session }: {
       </tr>)}</tbody>
     </table>
     <SeoTablePagination pagination={pagination} onPage={setPage}/>
+    {!!review.history?.length&&<details className={s.reviewPeriod}>
+      <summary>历史内页记录 · {review.history.length}</summary>
+      {review.history.map(row=><p key={row.publisher+row.target}>
+        <PublisherLink href={row.listing}>{row.publisher}</PublisherLink> · {row.target} · {statuses[row.status]}
+        {row.placementDate&&" · "+row.placementDate}
+      </p>)}
+    </details>}
   </section>;
 }

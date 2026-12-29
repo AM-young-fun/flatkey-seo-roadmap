@@ -4,7 +4,7 @@ import Link from "@/components/AppLink";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { LoopBell } from "./LoopBell";
-import { CircleCheck, Menu, X, LayoutDashboard, Link2, LogOut, Library, Boxes, Archive, BookOpen, Network, FolderSearch, BookOpenCheck } from "lucide-react";
+import { CircleCheck, Menu, X, LayoutDashboard, Link2, LogOut, Library, Boxes, Archive, BookOpen, FolderSearch } from "lucide-react";
 import { usePreviewMode } from "./PreviewMode";
 import { dashboardStore } from "@/lib/dashboard-client";
 import { clientReadCache } from "@/lib/client-read-cache";
@@ -15,11 +15,9 @@ const workspaceLinks = [
   ["opportunities", "/library", "总词库", Library],
   ["backlinks", "/backlinks", "外链库", Link2],
   ["cold-library", "/cold-library", "冷启动库", FolderSearch],
-  ["clusters", "/clusters", "集群站点", Network],
   ["model-details", "/model-details", "模型详情", Boxes],
   ["retirements", "/retirements", "废弃页面", Archive],
   ["knowledge", "/knowledge", "SEO 研究与运营", BookOpen],
-  ["retrospectives", "/retrospectives", "复盘报告", BookOpenCheck],
 ] as const;
 export function PageHeader({ active, planWeek }: {
   planWeek?: string;
@@ -45,7 +43,7 @@ export function PageHeader({ active, planWeek }: {
   }, [menuOpen]);
   const activeWork = ["work", "optimization-effects", "traffic", "records", "deliveries", "runs", "manage", "pages", "optimizations", "issues", "approvals"].includes(active) ? "opportunities"
     : ["keywords", "rankings"].includes(active) ? "opportunities"
-    : active==="competitors" || active==="daily-seo-work-items" ? "knowledge" : active;
+    : active==="clusters" ? "overview" : active==="competitors" || active==="daily-seo-work-items" ? "knowledge" : active;
   useEffect(() => {
     const read = () => {
       setQuery(location.search);
@@ -77,7 +75,7 @@ export function PageHeader({ active, planWeek }: {
         {menuOpen ? <X size={21} aria-hidden="true" /> : <Menu size={21} aria-hidden="true" />}
       </button>
       <nav id="workspace-navigation" className={styles.nav} data-open={menuOpen} aria-label="主导航">
-        {workspaceLinks.map(([key, path, label, Icon]) => <Link key={key} href={["overview", "opportunities", "backlinks", "clusters"].includes(key) ? path + context : path}
+        {workspaceLinks.map(([key, path, label, Icon]) => <Link key={key} href={["overview", "opportunities", "backlinks"].includes(key) ? path + context : path}
           className={styles.navLink} aria-current={activeWork === key ? "page" : undefined}
           onClick={() => setMenuOpen(false)}>
           <Icon size={17} aria-hidden="true" /><span>{label}</span>
