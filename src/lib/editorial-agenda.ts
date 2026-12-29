@@ -52,7 +52,7 @@ const japanReservation=z.strictObject({
 });
 const japanApproval=z.strictObject({
   originalCountry:z.enum(["ES","BR","US"]),originalSourceHash:hash,originalTitle:raw,
-  originalType:schema.shape.type,originalModel:raw.optional(),title:raw,type:z.enum(["tutorial","glossary","use-case"]),
+  originalType:schema.shape.type,originalModel:raw.optional(),title:raw,type:z.enum(["tutorial","glossary","use-case","troubleshooting"]),
   checkedAt:time,reviewer:id,marketHash:hash,reviewHash:hash,evidenceHash:hash,duplicateCheckHash:hash,
   verdict:z.literal("pass"),independent:z.literal(true),factsVerified:z.literal(true),localIntentVerified:z.literal(true),
   targetVerified:z.literal(true),uniqueIntent:z.literal(true),bodyCount:z.literal(5),resultCount:z.literal(10),
@@ -67,6 +67,12 @@ export const agendaInput=z.discriminatedUnion("action",[
     agendaHash:hash,id,sourceHash:hash,proposal:japanReservation,approval:japanApproval}),
   z.strictObject({...base,action:z.literal("reserveJapanese"),planId:id,planVersion:z.int().positive(),
     agendaHash:hash,rows:z.array(jpTarget).min(1).max(2)}),
+  z.strictObject({...base,action:z.literal("recoverReviewedRefresh"),planId:id,planVersion:z.int().positive(),
+    agendaHash:hash,rows:z.array(z.strictObject({
+      id,sourceHash:hash,runId:id,reviewRun:id,review:pricingReview,intake,
+      approvalHash:hash,terminalHash:hash,writerReceiptHash:hash,scopeHash:hash,cmsReadbackHash:hash,
+      checkedAt:time
+    })).min(1).max(6)}),
   z.strictObject({...base,action:z.literal("bind"),planId:id,planVersion:z.int().positive(),
     id,sourceHash:hash,keyword:raw,pageUrl:page,queryLanguage:z.enum(["en","es","pt","ja","en-US","es-ES","pt-BR","ja-JP"]),
     topicBinding:z.strictObject({keywordId:id,topicId:id}).optional(),intake:intake.optional(),
@@ -139,11 +145,41 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
   const dates=agendaSlots(op.start,previous);
   const tasks=new Map(graph.tasks.map(t=>[t.id,t]));
   const live=new Set(graph.publications.filter(p=>p.siteDomain==="flatkey.ai"&&["published","verified"].includes(p.status)).map(p=>p.pageUrl));
-  if(op.action==="replace"||op.action==="rapid"||op.action==="bind"||op.action==="reserveJapanese"||op.action==="approveJapanese"){
+  if(op.action==="replace"||op.action==="rapid"||op.action==="bind"||op.action==="reserveJapanese"||op.action==="approveJapanese"||op.action==="recoverReviewedRefresh"){
     const plan=graph.plans.find(p=>p.id===op.planId);
     if(!plan||plan.version!==op.planVersion||!("executionRange" in plan.targets)||
       plan.targets.executionRange.start!==op.start||!["reviewed","scheduled"].includes(plan.status))conflict();
-    if(op.action==="approveJapanese"){
+    if(op.action==="recoverReviewedRefresh"){
+      if(!old||op.start!==week.start||!isSeoWorkday(now)||workflowHash(old)!==op.agendaHash||
+        op.requestId!=="manual-review-"+workflowHash({...op,requestId:""})||
+        new Set(op.rows.map(r=>r.id)).size!==op.rows.length)reject();
+      const occupied=existing.flatMap(a=>a.orders);
+      const runs=new Set(occupied.flatMap(o=>[o.runId,o.reviewRun]));
+      const reviews=new Set(occupied.map(o=>o.reviewHash));
+      for(const item of op.rows){
+        const row=result.orders.find(o=>o.id===item.id),review=item.review;
+        if(!row||row.date!==today||row.lane!=="refresh"||row.type!=="pricing"||row.model||
+          row.state!=="research"||row.taskId||row.runId||row.intake||row.story||row.carriedFrom||
+          row.draftHash||row.evidenceHash||row.reviewHash||row.reviewRun||row.reviewEvidenceHash||
+          row.reason||row.sourceHash!==item.sourceHash||!validPage(row)||
+          !dates.some(s=>s.country===row.country&&s.date===today&&s.lane==="refresh"&&s.index===row.index)||
+          occupied.filter(o=>o.id===row.id).length!==1||
+          runs.has(item.runId)||runs.has(item.reviewRun)||item.runId===item.reviewRun||
+          reviews.has(review.reviewHash)||seoToday(new Date(item.checkedAt))!==today||
+          seoToday(new Date(review.checkedAt))!==today||Date.parse(review.checkedAt)>Date.parse(item.checkedAt)||
+          Date.parse(item.checkedAt)>+now||+now-Date.parse(item.checkedAt)>3600000||
+          new Set([item.terminalHash,item.approvalHash,item.writerReceiptHash,item.scopeHash,item.cmsReadbackHash,
+            row.sourceHash,review.draftHash,review.evidenceHash,review.reviewHash,review.formatHash]).size!==10)reject();
+        checkPricingReview(review,row,now);
+        checkEligibility({...row,intake:item.intake},graph,now);
+        runs.add(item.runId);runs.add(item.reviewRun);reviews.add(review.reviewHash);
+        Object.assign(row,{state:"held",runId:item.runId,reviewRun:item.reviewRun,reviewScore:review.score,
+          draftHash:review.draftHash,evidenceHash:review.evidenceHash,reviewHash:review.reviewHash,
+          intake:item.intake,updatedAt:item.checkedAt,manualRecovery:{
+            approvalHash:item.approvalHash,terminalHash:item.terminalHash,writerReceiptHash:item.writerReceiptHash,
+            scopeHash:item.scopeHash,cmsReadbackHash:item.cmsReadbackHash,formatHash:review.formatHash}});
+      }
+    }else if(op.action==="approveJapanese"){
       const row=result.orders.find(o=>o.id===op.id),a=op.approval,p=op.proposal;
       if(!old||op.start!=="2026-12-25"||!isSeoWorkday(now)||workflowHash(old)!==op.agendaHash||
         op.requestId!=="jp-review-"+workflowHash({...op,requestId:""})||!row||row.date<today||

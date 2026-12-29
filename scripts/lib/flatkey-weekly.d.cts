@@ -11,6 +11,8 @@ export type EditorialEvidence={
 export function hasEditorialEvidence(order:Order,now:Date):boolean;
 export function editorialReady(slot:Slot,task:Task|undefined,now:Date):boolean;
 export type Order={
+ manualRecovery?:{approvalHash:string;terminalHash:string;writerReceiptHash:string;scopeHash:string;
+   cmsReadbackHash:string;formatHash:string};
  topicBinding?:{keywordId:string;topicId:string;planId:string;planVersion:number;version:number};
  intake?:EditorialEvidence;
  japanApproval?:{originalCountry:"US"|"BR"|"ES";originalSourceHash:string;originalTitle:string;
