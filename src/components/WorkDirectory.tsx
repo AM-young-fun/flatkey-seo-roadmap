@@ -28,8 +28,8 @@ import { seoToday,workWeekDateRange } from "@/lib/seo-date-range";
 type View=DirectoryData["view"];
 const pageSize=25;
 const gapLabels={
-  query:"核实原始搜索词",language:"确认搜索词语言",target:"确认目标页面",
-  proof:"核对本工单证据",cms:"核实原始 CMS ID 与版本",owned:"核实自有 TopicMap 记录",
+  query:"原始查询词",language:"查询词语言",target:"目标页面",
+  proof:"编辑证据",cms:"原始 CMS ID 与版本",owned:"自有 TopicMap 条目",
 };
 const clearFrom=(depth:number)=>({term:"",target:"",...Object.fromEntries(Array.from({length:5-depth},(_,i)=>["dir"+(i+depth),""]))});
 const reset={...clearFrom(0),stage:"",search:"",channel:"",record:"",writing:"",when:""};
@@ -86,9 +86,10 @@ function LinkProgress({r}:{r:DirectoryRow}){
 type ReviewProps={busy:boolean;version:number;save:(change:Record<string,unknown>)=>Promise<void>};
 function NextStep({row}:{row:DirectoryRow}){
   if(row.done||row.archived||(!row.gaps?.length&&!row.statusReason))return null;
-  return <p className={d.next}>下一步 · {row.gaps?.map(key=>gapLabels[key]).join(" · ")}
-    {row.statusReason&&<span>{row.gaps?.length?" · ":""}{row.statusReason}</span>}
-  </p>;
+  return <div className={d.next}>
+    {row.gaps?.length?<p>缺失证据 · {row.gaps.map(key=>gapLabels[key]).join("、")}</p>:null}
+    <p>下一步 · {row.statusReason||"核实"+gapLabels[row.gaps![0]]}</p>
+  </div>;
 }
 
 function Detail({r,work,selectTerm,week,review}:{r:DirectoryRow;work:boolean;selectTerm:SelectTerm;week:string;review?:ReviewProps}){
@@ -191,7 +192,7 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
   const dayLabel=(date:string)=>date.slice(5).replace("-",".")+" "+label(date);
   if(summary.newTarget!==undefined)return <details className={d.schedule}>
     <summary>
-      <b>{l.plan}</b>
+      <b>整周</b>
       <span>合格新稿 <strong>{fmt(summary.readyNew)}</strong> / {summary.newTarget}</span>
       <span>合格改写稿 <strong>{fmt(summary.readyRefresh)}</strong> / {fmt(summary.refreshTarget)}</span>
       <span>{copy.research} <strong>{fmt(summary.research)}</strong></span>
@@ -266,7 +267,8 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
   const work=data.view==="work";
   const update=(delta:Record<string,string>,replace=false)=>navigateDirectory(delta,replace,data);
   const selectTerm:SelectTerm=(country,term)=>update({...reset,dir0:country,term,index:""});
-  const {path,tree,counts,active,rows,total,writing,today,available,current}=useMemo(()=>directoryView(data,new URLSearchParams(query)),[data,query]);
+  const {path,tree,counts,active,rows,total,writing,today,available,current,channelItems}=useMemo(()=>directoryView(data,new URLSearchParams(query)),[data,query]);
+  const searchInput=useRef<HTMLInputElement>(null);
   const pages=Math.max(1,Math.ceil(rows.length/pageSize));
   const page=Math.min(pages,Math.max(1,Math.floor(Number(p.get("index")))||1));
   const selected=directoryRecord(rows,p.get("record"),work);
@@ -274,7 +276,7 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
   const label=work?"工作目录":"外链目录";
   const term=!work&&p.get("term");
   const target=!work&&p.get("target");
-  const stages=Object.fromEntries(Object.entries({...stageLabels(true),research:copy.research}).filter(([key])=>
+  const stages=Object.fromEntries(Object.entries({...stageLabels(true),all:l.all+"状态",research:copy.research}).filter(([key])=>
     ["all","pending","made",active].includes(key)||counts[key]>0));
   function folders(depth:number):React.ReactNode {
     const last=depth===tree.length-1;
@@ -300,7 +302,10 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
     {drawer&&<button className={s.apply} onClick={()=>show(false)}>查看 {fmt(rows.length)} 条记录</button>}
   </div>;
   const placeholder=work?"搜索任务或关键词":"搜索来源、关键词或目标页";
-  return <div className={s.layout}>
+  return <>
+    {work&&!writing&&<ChannelPicker items={channelItems} value={p.get("channel")||""}
+      onChange={channel=>update({channel,stage:active,record:""})}/>}
+    <div className={s.layout}>
     <aside className={s.side} aria-label={label}>{directory}</aside>
     <section className={s.panel}>
       {writing?<div className={d.scope}>
@@ -320,8 +325,13 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
           {!work&&!Object.hasOwn(flowTabs,active)&&<button className={d.chip} onClick={()=>update({stage:""})}>{stageLabels(false)[active]}<X size={12}/></button>}
         </div>
         <div className={s.filters}>
-          <label><Search size={16}/><input aria-label={placeholder} type="search" placeholder={placeholder} maxLength={500}
-            value={p.get("search")||""} onChange={event=>update({search:event.target.value},true)}/></label>
+          <label><Search size={16}/><input ref={searchInput} className={d.directorySearch} aria-label={placeholder} type="search" placeholder={placeholder} maxLength={500}
+            value={p.get("search")||""} onChange={event=>update({search:event.target.value},true)}/>
+            {p.get("search")&&<button type="button" className={d.clear} aria-label="清除搜索" onClick={()=>{
+              update({search:"",record:""},true);
+              searchInput.current?.focus();
+            }}><X size={16}/></button>}
+          </label>
         </div>
       </div>
       {work&&p.get("record")&&!selected&&<p role="status" className={s.warning}>当前周次和筛选条件下，无法唯一匹配这条原单。</p>}
@@ -331,7 +341,7 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
           <button className={s.textLink} onClick={()=>update(resetFilters)}>重置筛选</button></>}
         </div>:
         <Rows work={work} open={r=>update({record:r.id})} selectTerm={selectTerm} rows={rows.slice((page-1)*pageSize,page*pageSize)}/>}
-      {(!writing||available)&&<div className={s.footer}><span>{fmt(rows.length)} 条记录</span>
+      {(!writing||available)&&<div className={s.footer}><span role="status">{p.get("search")||path.length?"筛选结果 · ":""}{fmt(rows.length)} 条记录</span>
         {pages>1&&<div className={s.pager}>
           <button aria-label="上一页" disabled={page<=1} onClick={()=>update({index:String(page-1)})}><ChevronLeft size={16}/></button>
           {page} / {pages}
@@ -347,7 +357,8 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
     }}>
       <Detail r={selected} work={work} selectTerm={selectTerm} week={data.planWeek} review={review}/>
     </Modal>}
-  </div>;
+    </div>
+  </>;
 }
 
 export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?:string;library?:boolean}){
@@ -409,7 +420,8 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
           onChange={value=>navigateDirectory({...reset,planWeek:value,...(selectedType?{channel:selectedType,stage:"all"}:{}),
             ...(writing&&value!=="all"&&value!=="past"?{writing}:{})})}
           options={[{value:"all",label:"全部周次"},...data.menu.map(value=>({value,label:
-            value==="past"?firstWeek+" 以前":(value===data.current?"当前周 · ":"")+value+" ~ "+shiftDay(value,6)}))]}/>}
+            value==="past"?firstWeek+" 以前":(value===data.current?"当前周 · ":"")+value+" – "+
+              (value.slice(0,4)===shiftDay(value,6).slice(0,4)?shiftDay(value,6).slice(5):shiftDay(value,6))}))]}/>}
       </header>
       {!work&&notice&&<p role="status" className={s.sub}>{notice}</p>}
       {!work&&<div className={s.actions}><Link href="/backlinks?view=scope">选词与范围 ↗</Link>
@@ -421,7 +433,6 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
           {!work&&data.opportunities&&<div className={d.limit}><b>{data.opportunities.week} · 当前周</b> {data.opportunities.used} / {data.opportunities.limit} · {copy.limit}</div>}
           {!work&&<BacklinkStats outreach={data.outreach}/>}
           {work&&data.schedule&&!search.get("channel")&&!writing&&<Schedule plan={data.schedule} current={data.current}/>}
-          {work&&!writing&&<ChannelPicker items={data.rows} value={search.get("channel")||""} onChange={channel=>navigateDirectory({...reset,channel,stage:"all"})}/>}
           <Content data={data} query={search.toString()} review={!work&&data.ledgerVersion?{busy,save:savePrice,version:data.ledgerVersion}:undefined}/>
         </>}
     </div>

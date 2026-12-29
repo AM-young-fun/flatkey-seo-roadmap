@@ -78,7 +78,8 @@ export const taskTypes={
   regular:"常规博客",trending:"热点博客",models:"模型优化",rapid_hotspot:"紧急热点",refresh:"文章优化",tool:"新增工具",
 };
 export function taskChannel(row:DirectoryRow){
-  if(row.taskChannel!==undefined)return row.taskChannel;
+  // Research retains its original topic even when it has no execution channel.
+  if(row.taskChannel!==undefined && !(row.taskChannel===null && row.status===editorialLabels.research))return row.taskChannel;
   const kind=row.marker?.channel;
   if(kind==="planned_hotspot"||kind==="planned_model_series")return "trending";
   return kind==="unverified"?null:kind;
@@ -124,13 +125,14 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   const levels=new Map<number,Map<string, Level>>();
   const counts=Object.fromEntries(Object.keys(labels).map(key=>[key,0]));
   const rows:DirectoryRow[]=[];
+  const channelItems:DirectoryRow[]=[];
   let total=0;
   const channel=params.get("channel");
   for(const row of data.rows) {
     if(writing&&(!available||row.writing?.kind!==writing||today&&!row.writing.today||
       row.done||row.archived||row.verification||row.taskChannel==="tool"||row.taskChannel==="models"||
       research.has(row.id)||row.status===editorialLabels.research))continue;
-    if(work && channel && !matchesChannel(row,channel))continue;
+    const inChannel=!work||!channel||matchesChannel(row,channel);
     const destination=work?"":exactTarget(row)||"unknown";
     if(target && destination!==target)continue;
     const isResearch=work && (research.has(row.id) || row.status===editorialLabels.research) &&
@@ -139,7 +141,8 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     const detail=work?isResearch?"research":stageOf(row):linkStage(row);
     const stage=!work&&row.flow?row.flow.bucket||"":detail;
     const legacy=!work&&!Object.hasOwn(flowTabs,active);
-    const included=active==="all"||active===(legacy?detail:stage);
+    const inStage=active==="all"||active===(legacy?detail:stage);
+    const included=inChannel&&inStage;
     const match=!query||[row.name,row.action,row.id,row.url,row.publishedUrl,row.source,row.status,row.replySummary,row.replyDetails?.excerpt,row.replyDetails?.terms,row.articleType,row.statusReason,labels[stage],
       ...(work?[row.topic,row.intent]:[row.flow?.step,row.flow?.reason,row.flow?.price,row.flow?.next])].some(v=>v?.toLowerCase().includes(query));
     const seen=new Set<string>();
@@ -171,6 +174,8 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
       }
     }
     if(!selected)continue;
+    if(work&&inStage)channelItems.push(row);
+    if(!inChannel)continue;
     counts.all++;
     if(isResearch)counts.research??=0;
     if(stage)counts[stage]++;
@@ -192,5 +197,5 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   rows.sort((a,b)=>priority(a)-priority(b)||rank(a)-rank(b) ||
     (rank(a)===0?a.date.localeCompare(b.date):b.date.localeCompare(a.date)) ||
     a.name.localeCompare(b.name,"zh-CN"));
-  return {path,active,counts,tree,rows,total,writing,today,available,current};
+  return {path,active,counts,tree,rows,total,writing,today,available,current,channelItems};
 }

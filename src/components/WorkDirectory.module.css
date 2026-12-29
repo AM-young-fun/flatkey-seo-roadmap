@@ -1,4 +1,7 @@
 .week{width:min(304px,100%);max-width:100%}
+.clear{display:grid;place-items:center;min-width:44px;min-height:44px}
+.clear:focus-visible{outline:2px solid var(--violet)}
+input.directorySearch::-webkit-search-cancel-button{display:none}
 .rows{width:100%;border-spacing:0;table-layout:fixed;text-align:left;font-size:13px}
 .rows th{font-size:12px;background:#f7f7fb;color:#585873;font-weight:560}
 .rows :is(th,td){padding:13px 10px;overflow-wrap:anywhere}
@@ -33,6 +36,7 @@
 .rows[data-view=work] .name{display:block;overflow:visible;min-height:44px;line-height:1.5}
 .rows[data-view=work] .badge{min-height:44px}
 .next{font-size:12px;color:var(--muted);line-height:1.6;margin:6px 0 0;overflow-wrap:anywhere}
+.next p{margin:0}
 .scope{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;padding:10px 16px}
 .scope :is(a,button){color:var(--violet);font-size:13px;min-height:44px;display:inline-flex;align-items:center}
 .scope button[aria-pressed=true]{font-weight:650;box-shadow:inset 0 -2px currentColor}

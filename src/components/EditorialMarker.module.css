@@ -1,6 +1,6 @@
 .filter{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 15px}
 .filter button,.tag{--tone:#44526e;--wash:#f2f4f8;display:inline-flex;align-items:center;justify-content:center;gap:5px;text-decoration:none;white-space:nowrap;color:var(--tone);background:var(--wash);border-radius:7px;font:500 12px/1.5 var(--fk-font-sans),system-ui,sans-serif}
-.filter button{cursor:pointer;border:1px solid transparent;padding:6px 9px;font-size:13px}
+.filter button{cursor:pointer;border:1px solid transparent;padding:6px 9px;font-size:13px;min-height:44px}
 .filter button:hover,.filter button[aria-pressed=true]{border-color:var(--tone)}
 .filter button b{font-variant-numeric:tabular-nums}
 .tag{padding:3px 7px;margin:4px 6px 2px 0}

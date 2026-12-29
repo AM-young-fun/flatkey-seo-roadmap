@@ -5,6 +5,11 @@ import { countryCode, countryLabel } from "./keyword-topics";
 import { dashboardRange, latestClosedLa7DayRange, seoToday, shiftDay, validRange, workWeekDateRange, type DateRange } from "./seo-date-range";
 import type { TrafficSummaryPeriod } from "./seo-traffic-summary";
 
+// A zero-sized plan is known even if the publication audit is still missing.
+export function blogDeliveryValue(item:{done:number|null}, checkedAt?:string) {
+  return item.done===0 && !checkedAt ? null : item.done;
+}
+
 // Planning uses Beijing Fridays; traffic closes at LA midnight. An archive
 // week is an ordinary date range, independent of the planning board cutover.
 export function overviewPeriod(week?: string | null, now = new Date()) {

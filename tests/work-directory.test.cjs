@@ -255,6 +255,15 @@ test("writing links select only eligible blog orders, with today's execution gat
   assert.deepEqual(select("writing=refresh"),["rewrite"]);
   assert.deepEqual(select("writing=new&when=week"),["first","later"]);
   assert.deepEqual(select("stage=research"),["research"]);
+  const filtered=directoryView(data,new URLSearchParams("view=plan&stage=research&search=first"));
+  assert.deepEqual(filtered.channelItems.map(r=>r.id),["research"]);
+  assert.equal(filtered.counts.all,3);
+  assert.equal(filtered.counts.research,1);
+  const regular=directoryView(data,new URLSearchParams("view=plan&stage=research&search=first&channel=regular"));
+  assert.deepEqual(regular.rows.map(r=>r.id),["research"]);
+  assert.equal(regular.counts.pending,1);
+  assert.deepEqual(regular.channelItems.map(r=>r.id),["research"]);
+  assert.deepEqual(select("stage=research&channel=tool"),[]);
   assert.deepEqual(select("writing=new",directory(new Date(today+"T10:14:00+08:00"))),[]);
   assert.deepEqual(select("writing=new",{...data,schedule:undefined}),[]);
   assert.deepEqual(select("writing=new&when=week",{...data,rows:data.rows.map(r=>({...r,done:true}))}),[]);
