@@ -64,6 +64,10 @@ test("cold-library cycle is pinned to the original report and rejects altered, d
  for(const change of [{target:"https://flatkey.ai/gateway"},{status:"live"},
    {status:"submitted"},{listing:"https://directory.org/item"},{observedAt:body.asOf}])
    assert.equal(coldLibraryCycle.safeParse(cycle([{...row,...change}])).success,false);
+ const rejected={...row,status:"rejected",reservation:hash("reservation"),confirmedSubmission:true};
+ assert.equal(coldLibraryCycle.safeParse(cycle([rejected])).success,true);
+ assert.equal(coldLibraryCycle.safeParse(cycle([{...rejected,reasons:["submission-failed"]}])).success,false);
+ assert.equal(coldLibraryCycle.safeParse(cycle([{...row,confirmedSubmission:true}])).success,false);
  const live={...row,status:"live",reservation:hash("reservation"),listing:"https://directory.org/item"};
  const original=pin({...body,cycle:cycle([live])});
  const previous=advanceColdLibrary(null,{report:original,expectedRevision:0,expectedDigest:original.digest});

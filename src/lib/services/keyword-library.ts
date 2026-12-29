@@ -280,7 +280,7 @@ export function loadKeywordLibrary(local:boolean,site:LibrarySite="flatkey.ai",g
     saved={at:now,inputs:readInputs(local,site,global)};
     cache.set(key,saved);
   }
-  const scope=assigned && site==="flatkey.ai" && !saved.full ? "assigned" : "full";
+  const scope=assigned && site==="flatkey.ai" ? "assigned" : "full";
   if (saved[scope]) return saved[scope];
   const value=saved.inputs.then(({source,records,propertyDays,warnings})=>{
     const days=scope==="assigned"?assignedDays(propertyDays,source,records):propertyDays;

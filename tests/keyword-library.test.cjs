@@ -318,7 +318,7 @@ const published=(id,extra={})=>({id:"pub-"+id,taskId:id,keyword:id,kind:"source_
  country:"US",language:"en",pageUrl:"https://flatkey.ai/blog/"+id,contentVersion:"v1",
  status:"verified",publishedAt:"2024-06-01T00:00:00Z",verifiedAt:"2024-06-01T00:01:00Z",...extra});
 
-test("assigned and observed pages share one checked snapshot without reading site totals",async()=>{
+for (const first of ["assigned","full"]) test(`assigned and observed pages share a snapshot with ${first} first`,async()=>{
  const archive=days(),task=job("original",{dueAt:"2026-12-25T03:00:00Z"});
  const work={tasks:[task],publications:[published("delivered")]};
  const plans=[schedule("2026-12-25",[task.id])];
@@ -342,7 +342,10 @@ test("assigned and observed pages share one checked snapshot without reading sit
    "./platform-panels":{loadPanel:async()=>null},
    "./seo-workflow":{loadWorkflowSnapshot:async()=>{calls.workflow++;return work;}}
  });
- const [assigned,full]=await Promise.all([loadKeywordLibrary(false,"flatkey.ai",false,true),loadKeywordLibrary(false)]);
+ const assignedRead=()=>loadKeywordLibrary(false,"flatkey.ai",false,true);
+ const fullRead=()=>loadKeywordLibrary(false);
+ if(first==="full")await fullRead();
+ const [assigned,full]=await Promise.all([assignedRead(),fullRead()]);
  assert.deepEqual(calls,{days:1,traffic:0,workflow:1});
  assert.equal(assigned.terms.length,2);
  assert.equal(full.terms.length,3);
@@ -353,7 +356,8 @@ test("assigned and observed pages share one checked snapshot without reading sit
  for(const key of ["","&stage=made","&sort=position","&sort=clicks","&group=topic","&q=original","&entry="+original.id])
    assert.deepEqual(active(assigned,filters+key),active(full,filters+key));
  assert.equal(active(full,"collection=observed&q=search+only").rows[0].stats.clicks,560);
- assert.equal(await loadKeywordLibrary(false,"flatkey.ai",false,true),full);
+ assert.equal(await assignedRead(),assigned);
+ assert.equal(await fullRead(),full);
 });
 
 test("explicit cancellation suppresses a planned task without suppressing verified publication or inventory",()=>{

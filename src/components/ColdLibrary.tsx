@@ -87,7 +87,7 @@ function entries(domain: string, site?: Site, review?: SiteDashboard, cycle?: Co
     const href=row.status==="live" && row.reservation && row.evidenceHash ? listingHref(row.publisher,row.listing) : null;
     if(prior?.home && (prior.href || prior.submitted && !row.reservation))continue;
     const status=row.status==="live"&&!href?"待核实":cycleStatus[row.status];
-    const submitted=href || row.status==="submitted" ? true : prior?.home ? prior.submitted : null;
+    const submitted=href || row.status==="submitted" || row.confirmedSubmission ? true : prior?.home ? prior.submitted : null;
     const notes=row.reasons.map(reason=>cycleReason[reason]??reasons[reason]??"待核实");
     latest.push({host:row.publisher,name:prior?.name??row.publisher,home:true,status,submitted,href,
       date:row.observedAt,notes:[...new Set(notes)]});
@@ -186,7 +186,7 @@ function SiteView({ report, requestedSite, planWeek, reviews }: { report?: ColdL
     const rows = entries(domain, site, review, report?.cycle);
     const total = rows.filter(row=>row.home).length;
     const current = report?.cycle?.rows.filter(row=>row.site===domain && !row.historyOnly) ?? [];
-    const updated = current.some(row=>["submitted","live"].includes(row.status));
+    const updated = current.some(row=>row.confirmedSubmission || ["submitted","live"].includes(row.status));
     const updatedAt = current.length ? report?.cycle?.observedAt : undefined;
     const cutoff = updated ? undefined : review?.cutoff;
     return [domain, { rows, cutoff, updatedAt, total: rows.length || review ? total : site?.counts.directories ?? null }];

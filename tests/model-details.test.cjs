@@ -62,6 +62,20 @@ test("daily inventory and quality are locale-specific and never create publicati
   assert.equal(advanceSignal(stored,{report:next,expectedRevision:1},sameDay).revision,2);
   assert.throws(()=>advanceSignal(stored,{report:{...next,checks:[]},expectedRevision:1},sameDay),/source_conflict/);
   assert.throws(()=>advanceSignal(stored,{report:{...next,revisions:[]},expectedRevision:1},sameDay),/source_conflict/);
+  const action={model:"MiniMax-M4",taskId:"original-task",reportId:"original-report",actionId:"original-action"};
+  const check={...report.checks[0],issues:["missing_title"]};
+  const problem={...report,checks:[check],actions:[action],reviewed:[["MiniMax-M4",["de"]]],
+    findings:[{model:"MiniMax-M4",locale:"de",issues:["missing_title"]}]};
+  const prior=advanceSignal(null,{report:problem,expectedRevision:0},sameDay);
+  const revise=patch=>advanceSignal(prior,{expectedRevision:1,report:{...problem,
+    observedAt:"2026-12-15T07:45:00Z",source:"e".repeat(64),...patch}},sameDay);
+  const fixed={...check,issues:[],checkedAt:"2026-12-15T07:40:00Z",proof:"d".repeat(64)};
+  for(const patch of [{checks:[{...check,issues:[]}]},{checks:[{...fixed,checkedAt:check.checkedAt}]},
+    {checks:[{...fixed,proof:check.proof}]},{actions:[]},{actions:[{...action,taskId:"different"}]},{findings:[]},
+    {checks:[fixed],actions:[]},{checks:[],reviewed:[["MiniMax-M4",["de","en"]]],actions:[]}])
+    assert.throws(()=>revise(patch),/source_conflict/);
+  assert.equal(revise({checks:[fixed]}).report.checks[0].issues.length,0);
+  assert.equal(revise({checks:[check,{...fixed,locale:"de"}],reviewed:[],findings:[]}).revision,2);
   const html=renderToStaticMarkup(createElement(ModelDirectory,{data:{pages:modelEffects(rows,[],now),qualityAt:observedAt}}));
   assert.match(html,/页面检查通过/);
   assert.match(html,/待检查/);

@@ -4,7 +4,7 @@ import { observationDay } from "@/lib/reporting-clock";
 import {useMemo,useState} from "react";
 import {isOwnedBrandKeyword} from "@/lib/keyword-market-policy";
 import {countryLabel} from "@/lib/keyword-topics";
-import {bandMovement, combinedSnapshot, rankingDirectory, rankingIdentity, distinctRankingWords, orderRankings, rankingPath, type RankingOrder, type CombinedSnapshot, type CombinedRow} from "@/lib/combined-rankings";
+import {bandMovement, combinedSnapshot, rankingDirectory, rankingIdentity, distinctRankingWords, orderRankings, rankingPath, type RankingOrder, type CombinedRow} from "@/lib/combined-rankings";
 import type {OverviewPageMetrics} from "@/lib/services/overview-landing-pages";
 import type {OverviewConversions} from "@/lib/services/overview-conversions";
 import type {RankingTimeline,RankingPeriod} from "@/lib/ranking-history";
@@ -142,8 +142,12 @@ function Change({current,previous}:{current:number|null;previous:number|null}) {
   </span>;
 }
 
-function nonBrandTopTen(snapshot?:CombinedSnapshot|null) {
-  return snapshot?.ranked.filter(row=>row.rank<=10 && !isOwnedBrandKeyword(row.keyword)).length ?? null;
+function nonBrandTopTen(rows:CombinedRow[]) {
+  return distinctRankingWords(rows.filter(row=>row.rank<=10 && !isOwnedBrandKeyword(row.keyword))).length;
+}
+
+function inBand(rows:CombinedRow[],low:number,high:number) {
+  return distinctRankingWords(rows.filter(row=>row.rank>=low && row.rank<=high));
 }
 
 type RankProps={latestEnd?:string|null;signals?:OverviewSignals|null;week?:DateRange};
@@ -162,8 +166,6 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
     (brand==="all" || isOwnedBrandKeyword(row.keyword)===(brand==="brand")) &&
     (!term || row.keyword.toLowerCase().includes(term) || countryLabel(row.country).includes(term) ||
       row.country.toLowerCase()===term || (term.includes("/") || term.includes(".") ? row.url : new URL(row.url).pathname).toLowerCase().includes(term));
-  const filtered = (results:CombinedSnapshot|null) => !results || (brand==="brand" && results.brandUnavailable)
-    ? null : results.ranked.filter(matchesFilter);
   const {periods}=data;
   const ahrefs=signals?.ahrefs??signals?.referenceAhrefs;
   const isAhrefs=!!ahrefs&&periods.length===1&&periods[0].periodKey===ahrefs.day&&!periods[0].serp&&!periods[0].mobile&&!periods[0].database;
@@ -187,32 +189,35 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
   const performance = useRankingPages(period, pageEnd);
   const previous=periods[active-1];
   const comparable=!!previous&&!!combined[active-1]&&complete(period)&&complete(previous)&&!changed(period,previous);
-  const primary=nonBrandTopTen(snapshot);
   const topTen=cumulative.findIndex(([, ,limit])=>limit===10);
   const primaryActive=!byRange && band===topTen && brand==="other" && !term;
   const bands=byRange?ranges:cumulative;
   const [label,min,max]=bands[band];
   const supplementary = active===latest && !isAhrefs && ahrefs?.rankings?.length && (!week||ahrefs.day<=week.end) ? ahrefs : undefined;
-  const directory=useMemo(()=>rankingDirectory(period, (isAhrefs ? ahrefs : supplementary) ?? undefined),
-    [period,isAhrefs,ahrefs,supplementary]).filter(matchesFilter);
+  const rows=useMemo(()=>rankingDirectory(period, (isAhrefs ? ahrefs : supplementary) ?? undefined),
+    [period,isAhrefs,ahrefs,supplementary]);
+  const directory=rows.filter(matchesFilter);
+  const primary=nonBrandTopTen(rows);
   const series=combined.map((snapshot,i)=>{
-    if(!snapshot||!term)return filtered(snapshot);
-    return distinctRankingWords(rankingDirectory(periods[i],isAhrefs?ahrefs??undefined:undefined).filter(matchesFilter));
+    if(!snapshot || (brand==="brand" && snapshot.brandUnavailable))return null;
+    return rankingDirectory(periods[i],isAhrefs?ahrefs??undefined:undefined).filter(matchesFilter);
   });
-  const results = term ? distinctRankingWords(directory) : series[active];
-  const mixedSearch = !!term && !!supplementary;
-  const inBand=(rows:CombinedRow[]|null|undefined,low:number,high:number)=>
-    rows?.filter(row=>row.rank>=low && row.rank<=high) ?? null;
-  const matches=series.map(rows=>inBand(rows,min,max));
+  const results=brand==="brand" && snapshot?.brandUnavailable && !directory.length ? null : directory;
+  const mixed=!!supplementary;
+  const matches=series.map(rows=>rows?inBand(rows,min,max):null);
   const counts=matches.map(rows=>rows?.length ?? null);
-  const movements=bands.map(([,low,high])=>comparable && !mixedSearch ? bandMovement(series[active],series[active-1],low,high) : null);
+  const movements=bands.map(([,low,high])=>{
+    const current=series[active], previous=series[active-1];
+    return comparable && !mixed && current && previous
+      ? bandMovement(distinctRankingWords(current),distinctRankingWords(previous),low,high) : null;
+  });
   const movement=movements[band];
-  const all=inBand(results,min,max)??[];
-  const entrants=(matches[active]??[]).filter(row=>movement?.entered.has(row));
+  const all=results ? inBand(results,min,max) : [];
+  const entrants=Array.from(movement?.entered.keys()??[]);
   const incoming = new Map(entrants.map(row=>[rankingIdentity(row),row]));
   const newOnly=onlyNew && !!movement && entrants.length>0;
   const selected = newOnly ? entrants : directory.filter(row=>row.rank>=min && row.rank<=max);
-  const comparisons=comparable && !term && !byRange && previous ? (["serp","mobile"] as const).flatMap(id=>{
+  const comparisons=comparable && !mixed && !term && !byRange && previous ? (["serp","mobile"] as const).flatMap(id=>{
     const pair=period[id]?.paired?.[brand][max];
     return pair && previous[id] ? [{id,pair}] : [];
   }) : [];
@@ -223,9 +228,13 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
   const shown = ordered.slice(index*perPage,(index+1)*perPage);
   const low=active===latest&&(!week||period.periodKey>=week.start)&&signals?.ctr?.items.length?signals:null;
   const show=low&&focus!==null;
+  const capture=ahrefs && observationDay(ahrefs.observedAt);
+  const historic=!!week && period.periodKey<week.start;
+  const freshAhrefs=!!supplementary && !!week && supplementary.day>=week.start;
   const rankSource = isAhrefs && ahrefs
-    ? "Ahrefs · "+observationDay(ahrefs.observedAt)
-    : "DataForSEO · "+period.periodKey;
+    ? "Ahrefs · "+capture
+    : "DataForSEO · "+period.periodKey+(historic&&mixed?"（历史）":"")+
+      (mixed?" · Ahrefs · "+capture+(week&&!freshAhrefs?"（历史）":""):"");
   return <>
     <div className={s.heading}>
       <h2>关键词排名</h2>
@@ -237,7 +246,7 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
       onClick={()=>{setBrand("other");setQuery("");choose(false,topTen);}}>
       <span>非品牌词前 10 名</span>
       <strong>{primary===null?"—":format(primary)}</strong>
-      {comparable&&<small>较上期 <Change current={primary} previous={nonBrandTopTen(combined[active-1])}/></small>}
+      {comparable&&!mixed&&<small>较上期 <Change current={primary} previous={nonBrandTopTen(rankingDirectory(previous))}/></small>}
       {primary!==null && <span>{primaryActive?"已选中":"查看明细 →"}</span>}
     </button>}
     <div className={s.filters}>
@@ -254,18 +263,18 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
         <button type="button" aria-pressed={!byRange} onClick={()=>{if(byRange)choose(false,cumulative.length-1);}}>累计排名</button>
         <button type="button" aria-pressed={byRange} onClick={()=>{if(!byRange)choose(true,2);}}>优化区间</button>
       </div>
-      {(!isAhrefs||signals?.referenceAhrefs)&&<span>{isAhrefs?"仅历史数据":""}{!isAhrefs&&week&&period.periodKey<week.start?"所选周无数据，仅历史数据":""}{!complete(period)?" · 覆盖不完整":""}{comparable && !mixedSearch && " · 对比 "+short(previous.periodKey)+" 期"}</span>}
+      {(!isAhrefs||signals?.referenceAhrefs)&&<span>{isAhrefs?"仅历史数据":""}{!isAhrefs&&historic&&!freshAhrefs?"所选周无数据，仅历史数据":""}{!complete(period)?" · 覆盖不完整":""}{comparable && !mixed && " · 对比 "+short(previous.periodKey)+" 期"}</span>}
       {active!==latest && <button type="button" onClick={()=>{setKey("");setPage(0);}}>回到最新一期</button>}
     </div>
     <div className={s.tabs} data-ranges={byRange} role="group" aria-label={byRange?"分区间词数":"累计词数"}>
       {bands.map(([name,low,high],i)=>{
-        const count=inBand(results,low,high)?.length ?? null;
-        const prior=comparable&&!mixedSearch?inBand(series[active-1],low,high)?.length??null:null;
+        const count=results ? inBand(results,low,high).length : null;
+        const prior=comparable&&!mixed&&series[active-1]?inBand(series[active-1]!,low,high).length:null;
         const cardMove=movements[i];
         return <button type="button" key={name} aria-pressed={band===i} onClick={()=>choose(byRange,i)}>
           <span>{name}</span><strong>{count===null?"待核":format(count)}</strong>
           {prior!==null&&<small><Change current={count} previous={prior}/></small>}
-          {cardMove&&<small className={s.cardNew}>新进 {format(inBand(series[active],low,high)!.filter(row=>cardMove.entered.has(row)).length)}</small>}
+          {cardMove&&<small className={s.cardNew}>新进 {format(cardMove.entered.size)}</small>}
         </button>;
       })}
     </div>
@@ -277,7 +286,7 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
       {entrants.length>0&&<button type="button" aria-pressed={newOnly} onClick={()=>{setOnlyNew(!newOnly);setPage(0);}}>
         {newOnly?"显示全部":"只看新进"}</button>}
     </div>}
-    {!isAhrefs&&<Timeline data={data} label={(mixedSearch?"DataForSEO · ":"")+brandLabels[brand]+" · "+label} counts={counts} index={active}
+    {!isAhrefs&&<Timeline data={data} label={(mixed?"DataForSEO 历史 · ":"")+brandLabels[brand]+" · "+label} counts={counts} index={active}
       select={i=>{setKey(periods[i].periodKey);setOnlyNew(false);setPage(0);}}/>}
     {isAhrefs&&ahrefs&&!term&&brand==="all"&&!byRange&&<p className={s.note}>
       {label} · {format(all.length)} / {format(snapshot!.ranked.length)} 词
@@ -292,7 +301,7 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
     </div>)}
     {selected.some(row=>!supplementary||row.source!=="ahrefs") && <PageTotals selected={selected.filter(row=>!supplementary||row.source!=="ahrefs")} performance={performance}/> }
     {!snapshot ? <p className={s.blank}>本期暂无排名数据</p> :
-    !series[active] && !shown.length ? <p className={s.blank}>本期未采集自有品牌词。</p> :
+    !results && !shown.length ? <p className={s.blank}>本期未采集自有品牌词。</p> :
     shown.length ? <table className={s.table}>
       <thead><tr>{["排名","关键词 / 排名页","国家","来源 / 日期"].map(name=><th key={name} scope="col">{name}</th>)}</tr></thead>
       <tbody>{shown.map(row=>{

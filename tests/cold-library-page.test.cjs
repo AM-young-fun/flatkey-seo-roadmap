@@ -222,4 +222,8 @@ test("new homepage queue rows remain separate from unknown and historical target
   const rejected=await view({result});
   assert.match(rejected,/已提交 2 · 已上线 1/);
   assert.match(rejected,/ready.org.*未通过.*有提交记录/);
+  cycle.rows[0]={...cycle.rows[0],publisher:"new.org",confirmedSubmission:true};
+  assert.match(await view({result,filter:"submitted"}),/匹配 3 条.*new.org.*未通过.*有提交记录/);
+  cycle.rows[0].confirmedSubmission=false;
+  assert.match(await view({result,filter:"submitted"}),/匹配 2 条/);
 });

@@ -612,6 +612,44 @@ const modelQuality=z.strictObject({...base,channel:z.literal("model-quality"),
     r.checks.every(x=>observed(x.checkedAt))&&r.revisions.every(x=>observed(x.checkedAt));
 });
 export type ModelQuality=z.infer<typeof modelQuality>;
+function retainModelQuality(old:ModelQuality,next:ModelQuality) {
+  const key=(row:{model:string;locale:string})=>row.model+"/"+row.locale;
+  const checks=new Map(next.checks.map(row=>[key(row),row]));
+  const reviewed=new Set((next.reviewed??[]).flatMap(([model,locales])=>locales.map(locale=>model+"/"+locale)));
+  const findings=new Map((next.findings??[]).map(row=>[key(row),row.issues]));
+  for(const row of old.checks){
+    const replacement=checks.get(key(row));
+    if(!replacement)throw Error("source_conflict");
+    const elapsed=Date.parse(replacement.checkedAt)-Date.parse(row.checkedAt);
+    const changed=JSON.stringify(row.issues)!==JSON.stringify(replacement.issues);
+    if(elapsed<0 || (changed && (elapsed===0 || row.proof===replacement.proof)))throw Error("source_conflict");
+  }
+  for(const [model,locales] of old.reviewed??[]){
+    for(const locale of locales){
+      const path=model+"/"+locale;
+      if(!checks.has(path)&&!reviewed.has(path))throw Error("source_conflict");
+    }
+  }
+  for(const row of old.findings??[]){
+    const path=key(row);
+    const replacement=checks.get(path);
+    if(replacement && Date.parse(replacement.checkedAt)>Date.parse(old.observedAt))continue;
+    if(!row.issues.every(issue=>(replacement?.issues??findings.get(path))?.includes(issue)))throw Error("source_conflict");
+  }
+  const actions=new Map((next.actions??[]).map(action=>[action.model,action]));
+  for(const action of old.actions??[]){
+    const replacement=actions.get(action.model);
+    if(!replacement || replacement.taskId!==action.taskId || replacement.reportId!==action.reportId ||
+       replacement.actionId!==action.actionId)throw Error("source_conflict");
+  }
+  const revisions=new Map(next.revisions.map(v=>[v.model,v]));
+  for(const row of old.revisions){
+    const replacement=revisions.get(row.model);
+    if(!replacement || replacement.revision<row.revision || Date.parse(replacement.checkedAt)<Date.parse(row.checkedAt) ||
+       (replacement.revision===row.revision && (replacement.documentHash!==row.documentHash || row.withdrawn&&!replacement.withdrawn)))
+      throw Error("source_conflict");
+  }
+}
 export const signalSchema=z.discriminatedUnion("channel",[modelQuality,modelSearch,modelEvidence,ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior,nativePreview])
   .refine(r=>today(new Date(r.observedAt))===r.day);
 export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["model-quality","model-gsc","model-evidence","ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior","native-preview"])});
@@ -632,18 +670,7 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
       Date.parse(old.observedAt)>Date.parse(report.observedAt))throw Error("source_conflict");
     if(old.channel==="behavior"&&report.channel==="behavior")retainBehavior(old,report);
     if(old.channel==="module-traffic"&&report.channel==="module-traffic")retainTraffic(old,report);
-    if(old.channel==="model-quality"&&report.channel==="model-quality"){
-      const paths=new Set(report.checks.map(c=>c.model+"/"+c.locale));
-      for(const [id,ls] of report.reviewed??[])for(const l of ls)paths.add(id+"/"+l);
-      const revisions=new Map(report.revisions.map(v=>[v.model,v]));
-      if(old.checks.some(c=>!paths.has(c.model+"/"+c.locale))||
-         old.reviewed?.some(([id,ls])=>ls.some(l=>!paths.has(id+"/"+l)))||
-         old.revisions.some(v=>{
-           const next=revisions.get(v.model);
-           return !next||next.revision<v.revision||next.checkedAt<v.checkedAt||
-             (next.revision===v.revision&&(next.documentHash!==v.documentHash||v.withdrawn&&!next.withdrawn));
-         }))throw Error("source_conflict");
-    }
+    if(old.channel==="model-quality"&&report.channel==="model-quality")retainModelQuality(old,report);
     if(old.channel==="overview"&&report.channel==="overview")retainOverview(old,report);
     if(old.channel==="cold-start"&&report.channel==="cold-start"&&
        (old.collection===report.collection||Date.parse(old.observedAt)>=Date.parse(report.observedAt)))throw Error("source_conflict");
