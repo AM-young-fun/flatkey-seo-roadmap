@@ -92,8 +92,9 @@ test("site links retain week and the same read supports nullable inventory, part
   const report = sample();
   for (const entry of report.sites) {
     const html = await view({ report, site: entry.site });
-    assert.equal(html.match(/href="\/cold-library\?site=/g).length, 6);
-    assert.ok(html.includes('href="/cold-library?site=' + entry.site + '&amp;planWeek=2025-01-31" aria-current="page"'));
+    assert.equal(html.match(/href="\/cold-library\?site=/g).length, 4);
+    if(["jev-llm.com","mochichatbot.com"].includes(entry.site))assert.doesNotMatch(html,/冷启动首页/);
+    else assert.ok(html.includes('href="/cold-library?site=' + entry.site + '&amp;planWeek=2025-01-31" aria-current="page"'));
     if (entry.site === "flatkey.ai") assert.match(html, /Flatkey · SubmitDirs Pro/);
     else assert.doesNotMatch(html, /Flatkey · SubmitDirs Pro/);
     if (entry.counts.directories === null) {
@@ -161,7 +162,7 @@ test("loading, missing records and errors are distinct, with no raw error or sta
 
 test("unknown sites keep the picker but cannot silently show another site's rows or echo arbitrary text", async () => {
   const html = await view({ site: "unknown.example" });
-  assert.equal(html.match(/href="\/cold-library\?site=/g).length, 6);
+  assert.equal(html.match(/href="\/cold-library\?site=/g).length, 4);
   assert.match(html, /目录库没有这个站点/);
   assert.doesNotMatch(html, /Sample 0|unknown.example|<dd|<table/);
   const report = sample();
@@ -181,11 +182,11 @@ test("cold-start tabs and target pages come from the shared site registry", asyn
   assert.deepEqual(coldSiteInfo["rackrate.org"].targetPages.map(page => page.path), ["/"]);
   assert.deepEqual(coldSiteInfo["modelfit.cc"].targetPages.map(page => page.path), ["/"]);
   assert.deepEqual(coldSiteInfo["rougecue.org"].targetPages.map(page => page.path), ["/"]);
-  assert.deepEqual(coldSiteInfo["flatkey.ai"].targetPages.map(page => page.path), ["/", "/models", "/tools", "/prompts", "/gpus"]);
+  assert.deepEqual(coldSiteInfo["flatkey.ai"].targetPages.map(page => page.path), ["/"]);
   assert.equal(coldSiteInfo["flatkey.ai"].registrationScope, "flatkey-only");
   assert.equal(coldSiteInfo["rackrate.org"].registrationScope, "none");
   const rack = await view({ site: "rackrate.org" });
-  assert.match(rack, /目标页冷启动进度.*首页.*GPU 价格比较与选型入口/);
+  assert.match(rack, /冷启动首页.*https:\/\/rackrate.org\//);
   assert.doesNotMatch(rack, /SubmitDirs|Flatkey 冷启动价值评估/);
 });
 
@@ -202,7 +203,7 @@ test("a verified peer review works without the legacy inventory and keeps absent
   };
   const result = {data:{record:null, reviews:[review]}};
   const html = await view({site:domain, result});
-  assert.match(html, /目标页冷启动进度.*已核实绑定 1 条/);
+  assert.match(html, /冷启动首页.*已核实绑定 1 条/);
   assert.match(html, /devhunt\.org.*USD 19\.99.*历史报价/);
   assert.match(html, /占全站会话<\/dt><dd>待核/);
   assert.doesNotMatch(html, /0\.00%|SubmitDirs|Flatkey 冷启动价值评估|注册事件|购买次数/);

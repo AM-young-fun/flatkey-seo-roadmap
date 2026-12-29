@@ -16,6 +16,7 @@ type Row = {
 type Inputs=Parameters<typeof weeklyAssignments>;
 type Signals={
   tasks?:{index:number;id:string;week:string;status:string;version:number}[];
+  referenceAhrefs?:Extract<Signal,{channel:"ahrefs"}>|null;
   previousAhrefs?:Extract<Signal,{channel:"ahrefs"}>|null;
   ahrefs:Extract<Signal,{channel:"ahrefs"}>|null;
   ctr:Extract<Signal,{channel:"ctr"}>|null;
@@ -85,7 +86,10 @@ export function buildSignals(range:DateRange,snapshot:Inputs[1],panel:Inputs[2],
     Date.parse(prior.overviewObservedAt)<Date.parse(ahrefs.overviewObservedAt);
   const previousMetrics=comparable?prior.metrics:null;
   const historical="current" in range && range.start!==range.current;
-  return {start,day,asOf:asOf.toISOString(),topics:rows,missing:sources.missing,ahrefs,previousMetrics,
+  const reference=sources.referenceAhrefs;
+  const referenceAhrefs=!ahrefs && reference && reference.day<start &&
+    Date.parse(reference.observedAt)<=+asOf ? reference : null;
+  return {referenceAhrefs,start,day,asOf:asOf.toISOString(),topics:rows,missing:sources.missing,ahrefs,previousMetrics,
     ctr:historical?null:sources.ctr,tasks:historical?[]:sources.tasks??[]};
 }
 export type OverviewSignals=ReturnType<typeof buildSignals>;

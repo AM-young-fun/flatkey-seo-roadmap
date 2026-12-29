@@ -48,17 +48,11 @@
 .policy { margin: 18px 0 12px; }
 .policy h2 small { color: var(--soft); font-size: 13px; font-weight: 400; }
 .targets { margin: 16px 0; border: 1px solid var(--edge); border-radius: 14px; background: white; }
-.targetHeading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--edge); }
+.targetHeading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px 20px; flex-wrap:wrap; }
+.targetHeading code { color:var(--violet); overflow-wrap:anywhere; }
+.reviewPeriod p { overflow-wrap:anywhere; }
 .targetHeading h2 { margin: 0; font-size: 18px; }
 .targetHeading span { color: var(--soft); font-size: 12px; }
-.targetGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; padding: 12px 20px 18px; }
-.targetCard { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--edge); border-radius: 10px; min-width: 0; }
-.targetCard:has([data-unknown=false]) { background: #f4f0ff; border-color: #ddd2f9; }
-.targetCard strong { font-size: 15px; }
-.targetCard code { color: var(--violet); font-size: 12px; overflow-wrap: anywhere; }
-.targetCard small { color: var(--soft); line-height: 1.45; min-height: 34px; align-self: start; }
-.targetCard span { font-size: 12px; font-weight: 600; color: #007450; }
-.targetCard span[data-unknown=true] { color: var(--soft); }
 .panel > .reviewMetrics {
   background: #faf9fd;
   border-radius: 0;
@@ -178,7 +172,6 @@
   .sites, .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .metrics { row-gap: 16px; }
   .metrics div:nth-child(4) { border-left: 0; }
-  .targetGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .sessionPeriod summary[data-source=true] { grid-template-columns: repeat(3, minmax(0, 1fr)) 18px; }
   .sessionPeriod summary[data-source=true] .periodDates { grid-column: 1 / 4; }
   .sessionPeriod summary[data-source=true] svg { grid-column: 4; grid-row: 1; }
@@ -206,7 +199,6 @@
   .table tbody tr > :is(th, td):nth-child(n) { width: auto; padding: 0; border: 0; }
   .table td:last-child { grid-column: 1 / -1; }
   .targetHeading { align-items: flex-start; flex-direction: column; padding: 14px; }
-  .targetGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 14px; }
   .mobile { display: block; color: var(--soft); font-size: 12px; }
   .panel nav { padding: 12px; }
   .panel nav button { min-height: 44px; }
@@ -228,11 +220,6 @@
   .sessionValue span { font-size: 11px; }
   .sessionDetails { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; }
   .sessionNote { padding-inline: 12px; }
-  .targetGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .targetCard { padding: 10px; }
-  .targetCard small { min-height: 0; }
-  .targetCard:only-child { grid-column: 1 / -1; }
-  .targetCard:has([data-unknown=false]) { grid-column: 1 / -1; }
   .metrics div:nth-child(odd) { border-left: 0; }
   .metrics div:nth-child(even) { border-left: 1px solid var(--edge); }
   .metrics dd { font-size: 21px; }

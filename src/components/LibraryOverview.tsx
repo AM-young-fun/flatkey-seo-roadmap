@@ -4,7 +4,6 @@ import { useOverviewRead } from "./useSeoAnalytics";
 import { blogDeliveryValue } from "@/lib/library-overview";
 import { useState } from "react";
 import { Weeks } from "./OverviewWeeks";
-import { NativeSessions } from "./NativeSessions";
 import { BehaviorPanel } from "./BehaviorPanel";
 import { ModuleTraffic } from "./ModuleTraffic";
 import { BrowserTraffic, ObservationSwitch } from "./OverviewBrowser";
@@ -139,25 +138,6 @@ function LandingPages({pages,conversions}:{pages:OverviewLandingPages;conversion
       <p className={ot.note}>会话按官网着陆页统计。注册人数和注册率按 GA4 各入口域名的相同路径合并统计，不能归因到某个域名、页面按钮或关键词。不同路径的注册人数可能重叠。</p>
     </>}
   </div>;
-}
-
-function Ga4PeriodPair({pair}:{pair:NonNullable<OverviewReport["ga4PeriodPair"]>}) {
-  const metrics = ["totalSessions","organicSessions","totalRegistrations","organicRegistrations"] as const;
-  return <details className={s.archive}>
-    <summary>GA4 · 洛杉矶时间 · {rangeText(pair.current)} · {labels.organicSessions} {fmt(pair.current.organicSessions?.value)}</summary>
-    <table className={s.periodTable}>
-      <thead><tr><th scope="col">GA4</th><th scope="col">本期</th><th scope="col">{rangeText(pair.previous)}</th></tr></thead>
-      <tbody>{metrics.map(key=><tr key={key}>
-        <th scope="row">{labels[key]}</th><td>{fmt(pair.current[key]?.value)}</td><td>{fmt(pair.previous[key]?.value)}</td>
-      </tr>)}</tbody>
-    </table>
-    <details><summary>日期与来源说明</summary>
-      {[pair.current,pair.previous].map(period=><div key={period.start}>
-        <b>{period.start} 至 {period.end} · 洛杉矶时间</b>
-        {metrics.map(key=>period[key]&&<p key={key}>{labels[key]} · {period[key].observedAt} · {period[key].sourceSha256}</p>)}
-      </div>)}
-    </details>
-  </details>;
 }
 
 function Traffic({ data }: { data: OverviewReport }) {
@@ -313,9 +293,7 @@ function Summary({ data }: { data: OverviewReport }) {
       </Link>}
     </p>}
     <Schedule data={data}/>
-    {p.start===p.current && <NativeSessions week={p.start}/>}
-    <ClusterSummary week={p.start} primary={data}/>
-    {data.ga4PeriodPair && <Ga4PeriodPair pair={data.ga4PeriodPair}/>}
+    <ClusterSummary unified week={p.start} primary={data}/>
     <div className={m.signals}>
       <OverviewSignals key={p.start} data={data.signals}/>
     </div>
@@ -323,15 +301,7 @@ function Summary({ data }: { data: OverviewReport }) {
       <p role="status">截至 {data.latestClosed} 的数据尚在核对。下方渠道与入口分析保留上次已核实的时段。</p>}
     <ModuleTraffic windows={data.moduleTraffic} behavior={data.behavior}/>
     <BehaviorPanel report={data.behavior} preliminary={data.browserOverview ?? null}/>
-    {!data.moduleTraffic && data.moduleArchive?.windows && <details className={s.archive}>
-      <summary>归档趋势 · {data.moduleArchive.start} 至 {data.moduleArchive.end} · 洛杉矶时间</summary>
-      <ModuleTraffic windows={data.moduleArchive.windows} behavior={data.moduleArchive.behavior ?? undefined}/>
-      {data.moduleArchive.behavior && <BehaviorPanel report={data.moduleArchive.behavior}/>}
-      <details><summary>日期与来源说明</summary>
-        <time dateTime={data.moduleArchive.observedAt}>{data.moduleArchive.observedAt}</time>
-      </details>
-    </details>}
-    <div className={s.layout}><Traffic data={data} /><OverviewRankings signals={data.signals}/></div>
+    <div className={s.layout}><Traffic data={data} /><OverviewRankings signals={data.signals} week={p} latestEnd={p.closed}/></div>
 
   </>;
 }

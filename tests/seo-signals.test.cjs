@@ -122,6 +122,10 @@ test("archived weeks have their own topics and distinct comparable Ahrefs dates,
  assert.equal(r.start,range.start);assert.equal(r.day,range.end);
  assert.equal(r.topics[0].title,item.title);assert.equal(r.previousMetrics.dr,9);assert.equal(r.ctr,null);
  assert.equal(project({...a,day:"2026-12-25"},before).ahrefs,null);
+ const ref=buildSignals({...previous,start:"2026-12-25",end:"2026-12-31",current:"2026-12-25"},undefined,null,{...data,referenceAhrefs:a},later);
+ assert.equal(ref.ahrefs,null);
+ assert.equal(ref.referenceAhrefs.day,"2026-12-24");
+ assert.equal(ref.previousMetrics,null);
  for(const bad of [{...before,source:hash},{...before,overviewObservedAt:null},{...before,day:"2026-12-16"},
    {...before,overviewObservedAt:"2026-12-17T15:00:00Z"}])
    assert.equal(project(a,bad).previousMetrics,null);

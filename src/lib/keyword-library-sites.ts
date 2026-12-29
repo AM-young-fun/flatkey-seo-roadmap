@@ -9,21 +9,11 @@ export const librarySites = {
   "jev-llm.com": "JEV",
 } as const;
 
-/**
- * Shared read-only configuration for the cold-start tab. Keep this beside the
- * library site registry so a newly onboarded site gets one tab and one policy
- * source. Cold-start execution for cluster sites is homepage-only. Flatkey's
- * existing program may continue to bind additional target pages in its own
- * ledger.
- */
+// Each cold-start site has one canonical homepage.
 export const coldSiteInfo = {
   "flatkey.ai": {
     label: "Flatkey",
-    targetPages: [{ path: "/", label: "首页", intent: "产品定位与核心入口" },
-      { path: "/models", label: "模型目录", intent: "模型发现与详情入口" },
-      { path: "/tools", label: "工具目录", intent: "工具发现与使用入口" },
-      { path: "/prompts", label: "Prompt 目录", intent: "Prompt 搜索与使用入口" },
-      { path: "/gpus", label: "GPU 目录", intent: "GPU 选择与成本入口" }],
+    targetPages: [{ path: "/", label: "首页", intent: "产品定位与核心入口" }],
     policy: "flatkey-complete", allowFree: true, allowPaid: true, registrationScope: "flatkey-only",
   },
   "rackrate.org": {

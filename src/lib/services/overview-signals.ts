@@ -37,6 +37,9 @@ export async function overviewSources(day:string,start=shiftDay(day,-6),live=tru
       });
     })
   ]);
+  // A prior stored report has its own date. Never fill a missing current week.
+  const reference=!ahrefs&&live
+    ? await optional("Ahrefs 历史",()=>readSignal(shiftDay(start,-1),"ahrefs",3650)) : null;
   const report=ctr?.report.channel==="ctr"?ctr.report:null;
   // A sparse week may end several days after its last capture. Compare that
   // capture to the same weekday, even if later prior-week captures exist.
@@ -44,6 +47,6 @@ export async function overviewSources(day:string,start=shiftDay(day,-6),live=tru
     ahrefs ? optional("Ahrefs 上期",()=>readSignal(shiftDay(ahrefs.report.day,-7),"ahrefs",0)) : null,
     report ? optional("低点击任务",()=>ctrTasks(report)) : []
   ]);
-  return {previousAhrefs:prior?.report.channel==="ahrefs"?prior.report:null,ahrefs:ahrefs?.report.channel==="ahrefs"?ahrefs.report:null,ctr:report,tasks:tasks??[],
+  return {referenceAhrefs:reference?.report.channel==="ahrefs"?reference.report:null,previousAhrefs:prior?.report.channel==="ahrefs"?prior.report:null,ahrefs:ahrefs?.report.channel==="ahrefs"?ahrefs.report:null,ctr:report,tasks:tasks??[],
     topics:topics??[],loops:loops??[],missing};
 }

@@ -30,6 +30,8 @@
 .shortcuts a:hover { color: var(--ui-primary); }
 .shortcuts svg { color: var(--ui-primary); stroke-width: 1.75; }
 
+.monitor { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; color:var(--muted); }
+.monitor a { display:inline-flex; min-height:44px; align-items:center; }
 .native {
   background: var(--surface);
   border: 1px solid var(--border);

@@ -16,6 +16,7 @@ test("all six overview rows open the requested cluster site, week and metric", a
   }),editorial:{target:75,reserved:68,blocked:3,burst:1}};
   const peers = clusterWeek(period,[]);
   const sources = new Map([
+    ["/api/seo/overview-progress?view=native-preview",{preview:null}],
     ["/api/seo/library-overview?planWeek="+week,primary],
     ["/api/seo/cluster-week?planWeek="+week,peers],
   ]);
@@ -38,6 +39,12 @@ test("all six overview rows open the requested cluster site, week and metric", a
   } finally {Module._load=load;}
 
   const overview = render(React.createElement(ClusterSummary,{week,primary}));
+  const unified=render(React.createElement(ClusterSummary,{week,primary,unified:true}));
+  assert.match(unified,/站点表现.*单日观测.*周汇总/);
+  assert.doesNotMatch(unified,/六站 SEO 成果/);
+  for(const domain of ["flatkey.ai","rackrate.org","modelfit.cc","rougecue.org","jev-llm.com","mochichatbot.com"]){
+    assert.ok(unified.includes("site="+domain+"&amp;planWeek="+week+"&amp;tab=sessions"),domain);
+  }
   assert.doesNotMatch(overview,/查看全部|view=plan|\/library|\/work/);
   const links = [...overview.matchAll(/href="([^"]+)"/g)].map(m=>new URL(m[1].replaceAll("&amp;","&"),"https://test.invalid"));
   const sites = [{domain:"flatkey.ai",name:"Flatkey"},...peers.sites];

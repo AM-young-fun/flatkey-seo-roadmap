@@ -150,25 +150,50 @@ test("the dashboard shows one deduplicated ranking with measured and dated index
     current.periods[1].serp=null;
     assert.match(render(),/only indexed/);
     current.periods[1].database=null;
-    assert.match(render(),/本期暂无排名数据/);
+    assert.match(render(),/截至所选周无已保存的排名观测记录/);
     assert.doesNotMatch(render(),/only indexed|<strong>0<\/strong>/);
 
-    const snapshot=(ranks)=>({...serp,ranked:ranks.map(rank=>({...hit,rank,keyword:rank===1?"Flatkey":"GPU rental "+rank}))});
+    const snapshot=(ranks)=>({...serp,complete:true,outside:0,unconfirmed:0,ranked:ranks.map(rank=>({...hit,rank,keyword:rank===1?"Flatkey":"GPU rental "+rank}))});
     current.periods[1].serp=snapshot([1,3,4,10,11,20,21,50,51,100]);
     const missing=render();
-    assert.match(missing,/前 100 名<\/span><strong>10<\/strong><small><span>—/);
+    assert.match(missing,/前 100 名<\/span><strong>10<\/strong>/);
     assert.doesNotMatch(missing,/%\)<\/span>|两期可比/);
     current.periods[0].serp=snapshot([4,11,21,51]);
+    assert.doesNotMatch(render(),/-25\.0%|新进 3/);
+    current.periods[0].serp.outside=6;
     const text=render().replace(/<[^>]+>/g,"").replace(/\s+/g," ");
     for(const value of ["非品牌词前 10 名3较上期 +2 (+200.0%)","前 100 名10+6 (+150.0%)",
       "前 3 名2+2新进 2前 10 名4+3 (+300.0%)新进 3","前 20 名6+4 (+200.0%)","前 50 名8+5 (+166.7%)"]) {
       assert.ok(text.includes(value),value);
     }
     assert.doesNotMatch(text,/NaN|Infinity|两期可比/);
-    current.periods[1].serp=snapshot([]);
+    current.periods[1].serp={...snapshot([]),outside:10};
     assert.match(render(),/前 100 名<\/span><strong>0<\/strong><small><span>-4<span> \(-100\.0%\)/);
     current.periods.splice(1,0,{periodKey:"2026-12-08",serp:null});
-    assert.match(render(),/前 100 名<\/span><strong>0<\/strong><small><span>—/);
+    assert.match(render(),/前 100 名<\/span><strong>0<\/strong>/);
+    current.periods[2].serp=snapshot([1,3,4]);
+    current.periods.push({periodKey:"2026-12-29",serp:null,database:null});
+    const week={start:"2026-12-25",end:"2026-12-31"};
+    const fallback=renderToStaticMarkup(React.createElement(OverviewRankings,{week}));
+    assert.match(fallback,/2026-12-15 期 · 所选周无数据/);
+    assert.match(fallback,/前 100 名<\/span><strong>3<\/strong>/);
+    assert.match(fallback,/2026-12-29 · 暂无数据[^>]*><span>12.29 · 无数据/);
+    assert.doesNotMatch(fallback,/2026-12-29 · 暂无数据[^>]*><span style=/);
+    assert.ok(fallback.indexOf("前 3 名")<fallback.indexOf("前 100 名"));
+    assert.doesNotMatch(fallback,/<line /);
+    const old=renderToStaticMarkup(React.createElement(OverviewRankings,{week:{start:"2026-12-04",end:"2026-12-10"}}));
+    assert.doesNotMatch(old,/2026-12-15|2026-12-29/);
+    const ahrefs={day:"2026-12-29",observedAt:"2026-12-29T06:19:46Z",
+      rankings:[{...hit,keyword:"pricing",rank:2,updated:"12.22"},{...hit,keyword:"pricing",country:"ES",rank:4,updated:"12.23"}],
+      metrics:{organicKeywords:1,top3OrganicKeywords:1}};
+    const both=renderToStaticMarkup(React.createElement(OverviewRankings,{week,signals:{ahrefs}}));
+    assert.match(both,/Ahrefs · 2026-12-29 · 1 词/);
+    assert.match(both,/前 100 名<\/span><strong>3<\/strong>/);
+    current={periods:[]};
+    const only=renderToStaticMarkup(React.createElement(OverviewRankings,{week,signals:{ahrefs}}));
+    assert.match(only,/前 100 名<\/span><strong>1<\/strong>/);
+    assert.match(only,/来源与覆盖范围 · 2 条市场记录/);
+    assert.doesNotMatch(only,/DataForSEO|较上期|<line /);
   } finally {Module._load=load;}
 });
 

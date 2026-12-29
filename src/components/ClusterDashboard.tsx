@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useLayoutEffect, useRef } from "react";
 import type { BrowserOverviewView } from "@/lib/seo-signals";
+import { NativeSessions } from "./NativeSessions";
 import { ObservationSwitch } from "./OverviewBrowser";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, ChevronRight } from "lucide-react";
@@ -304,14 +305,22 @@ function Detail({site, week, tab, onSelect, editorial, bulletin}: {
   </section>;
 }
 
-export function ClusterSummary({week, expanded=false, initialSite="rackrate.org", tab="sessions", primary, onSelect}: {
-  week:string; expanded?:boolean; initialSite?:string; tab?:ClusterTab; primary?:OverviewReport; onSelect?:Select;
+export function ClusterSummary({week, unified=false, expanded=false, initialSite="rackrate.org", tab="sessions", primary, onSelect}: {
+  week:string; unified?:boolean; expanded?:boolean; initialSite?:string; tab?:ClusterTab; primary?:OverviewReport; onSelect?:Select;
 }) {
   const {data, error, retry, pending} = useOverviewRead<ClusterWeek>("/api/seo/cluster-week?planWeek=" + encodeURIComponent(week));
   const rows: Site[] = [...(data?.sites||[])].sort((a,b)=>Number(a.monitor)-Number(b.monitor));
   if (primary) rows.unshift(flatkeyRow(primary));
   const cutoff=data?.interval?.current.end;
   const [selectedDay,setSelectedDay]=useState<string|null>(null);
+  const [daily,setDaily]=useState(true);
+  const focusSwitch=useRef(false);
+  useLayoutEffect(()=>{
+    if(!focusSwitch.current)return;
+    focusSwitch.current=false;
+    document.querySelector<HTMLButtonElement>('[aria-label="站点统计范围"] button[aria-pressed="true"]')?.focus({preventScroll:true});
+  },[daily]);
+  const current=unified&&week===primary?.window.current;
   const browserCandidate=primary?.browserOverview ? browserForDisplay(primary.browserOverview,{start:primary.window?.trafficStart??week,end:primary.window?.trafficEnd??displayWeekEnd(week)}) : null;
   const browser=browserCandidate&&browserCandidate.cutoff===cutoff?browserCandidate:null;
   const fresh=!expanded&&selectedDay===cutoff?browser:null;
@@ -326,19 +335,22 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
   // Both requests settle independently. Never display a different site while the selected one loads.
   const focus = rows.find(site=>site.domain===initialSite) ??
     (initialSite==="flatkey.ai" ? undefined : data?.sites.find(site=>!site.monitor));
+  const selector=current&&<ObservationSwitch label="站点统计范围" current="单日观测" prior="周汇总" showCurrent={daily} onChange={value=>{focusSwitch.current=value!==daily;setDaily(value)}}/>;
+  if(current&&daily)return <NativeSessions week={week} selector={selector}/>;
   return <section className={s.section} aria-busy={pending}>
-    <header><h2>{title}</h2>
-      {fresh&&snapshots?<small>GA4 会话 {snapshots.filter(x=>x.sessions!==null).length}/6 · GSC {snapshots.filter(x=>x.clicks!==null).length}/6</small>:
-        cutoff && rows.length===6 && <small>{data?.interval?.current.end!==cutoff && cutoff+" · "}GA4 会话 {sessionsReady}/6 · GSC {searchReady}/6</small>}
+    <header><h2>{unified?"站点表现":title}</h2>
+      {selector}
+      {!unified&&fresh&&snapshots?<small>GA4 会话 {snapshots.filter(x=>x.sessions!==null).length}/6 · GSC {snapshots.filter(x=>x.clicks!==null).length}/6</small>:
+        !unified && cutoff && rows.length===6 && <small>{data?.interval?.current.end!==cutoff && cutoff+" · "}GA4 会话 {sessionsReady}/6 · GSC {searchReady}/6</small>}
     </header>
     {error && <p role="alert">{error} <button type="button" onClick={retry}>重新加载</button></p>}
     {!data && pending && <p role="status">正在读取各站流量…</p>}
     {(data||primary)&&<>
-      {!expanded&&browser&&<ObservationSwitch label="六站数据时间范围" showCurrent={!!fresh} onChange={value=>setSelectedDay(value?browser.cutoff:null)}
+      {!unified&&!expanded&&browser&&<ObservationSwitch label="六站数据时间范围" showCurrent={!!fresh} onChange={value=>setSelectedDay(value?browser.cutoff:null)}
         current={browser.cutoff.slice(5).replace("-",".")+" 当日快报"} prior="周汇总"/>}
       {fresh?<p className={s.note}>单日数据仍在更新，快报不计入周汇总。GA4 与 GSC 均按洛杉矶时间统计。</p>:
         data&&<p className={s.note}>{data.interval ? <>洛杉矶时间 · 本期 {data.interval.current.start} 至 {data.interval.current.end} 对比上周同期 {data.interval.previous.start} 至 {data.interval.previous.end}</> : "本周暂无完整统计日，已保留原排期。"}</p>}
-      <div className={expanded?s.cards:s.table} role="group" aria-label={title}>
+      <div className={expanded?s.cards:s.table} role="group" aria-label={unified?"站点表现":title}>
         {!expanded && <div className={s.labels}>{["站点",...trafficMetrics.map(id=>metricLabels[id]),tabLabels.plan,fresh?"数据状态":labels.error].map(label=><span key={label}>{label}</span>)}</div>}
         {rows.map(site=>expanded ?
           <button key={site.domain} type="button" className={s.selector}
@@ -349,7 +361,7 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
           <OverviewRow key={site.domain} latest={fresh} site={site} week={week} editorial={site.domain==="flatkey.ai" ? primary?.editorial : undefined}/>
         )}
       </div>
-      {!fresh&&!!preview.length && <details className={s.preview}>
+      {!unified&&!fresh&&!!preview.length && <details className={s.preview}>
         <summary>{cutoff} · GSC 当日快报（待核，周汇总仅采用已核数据）</summary>
         <table>
           <thead><tr><th scope="col">站点</th><th scope="col">点击</th><th scope="col">展示</th><th scope="col">平均位置</th></tr></thead>
@@ -378,7 +390,7 @@ export function ClusterDashboard({period}: {period:OverviewPeriod}) {
   };
   return <main className={overview.root}>
     <PageHeader active="clusters" planWeek={period.start}/>
-    <div className={overview.title}><h1>集群站点</h1><Weeks period={period} path="/clusters" site={site} tab={tab}/></div>
+    <div className={overview.title}><h1>站点详情</h1><Weeks period={period} path="/clusters" site={site} tab={tab}/></div>
     {error && <p role="alert">Flatkey · {error} <button type="button" onClick={retry}>重新加载</button></p>}
     {!primary && pending && site==="flatkey.ai" && <p role="status">Flatkey · {labels.loading}</p>}
     <ClusterSummary week={period.start} expanded initialSite={site} tab={tab} primary={primary??undefined} onSelect={select}/>

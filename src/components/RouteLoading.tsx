@@ -6,7 +6,7 @@ import { WorkspacePending } from "./WorkspaceFrame";
 import styles from "./SeoWorkspace.module.css";
 
 const routes = {
-  retrospectives: ["retrospectives", "复盘报告"],
+  retrospectives: ["overview", "总览"],
   deliveries: ["deliveries", "发布记录"], results: ["results", "消息与跟进"], backlinks: ["backlinks", "外链库"],
   library: ["opportunities", "总词库"], work: ["work", "工作任务"], opportunities: ["opportunities", "关键词目标"],
   "optimization-effects": ["optimization-effects", "优化效果"], automations: ["automations", "定时任务"],
@@ -17,7 +17,7 @@ const routes = {
   issues: ["work", "工作任务"], runs: ["automations", "定时任务"],
   records: ["overview", "总览"], traffic: ["overview", "总览"], reports: ["overview", "总览"],
   "model-details": ["model-details", "模型详情"],
-  clusters: ["clusters", "集群站点"], knowledge: ["knowledge", "SEO 研究与运营"], competitors: ["knowledge", "竞品分析"], retirements: ["retirements", "废弃页面"], optimizations: ["pages", "页面优化"],
+  clusters: ["clusters", "站点详情"], knowledge: ["knowledge", "SEO 研究与运营"], competitors: ["knowledge", "竞品分析"], retirements: ["retirements", "废弃页面"], optimizations: ["pages", "页面优化"],
   manage: ["manage", "数据管理"], keywords: ["keywords", "关键词库"], rankings: ["rankings", "排名记录"],
 } as const;
 

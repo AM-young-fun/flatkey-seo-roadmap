@@ -294,6 +294,13 @@ test("the read-only adapter isolates invalid snapshots and exposes only verified
   const stored = {id: "SEO_COLD_SITE_REVIEW_V1:"+site+":"+raw.cutoff, payload:{report:raw, digest:workflowHash(raw)}};
   const now = new Date("2026-12-29T00:00:00Z");
   const card = projectSiteReview(site, stored, undefined, now);
+  const flat=report("flatkey.ai",[{...placement,target:"https://flatkey.ai/"},live]);
+  const legacy=projectSiteReview("flatkey.ai",{id:"SEO_COLD_SITE_REVIEW_V1:flatkey.ai:"+flat.cutoff,
+    payload:{report:flat,digest:workflowHash(flat)}},undefined,now);
+  assert.deepEqual(legacy.summary.knownTargets,["https://flatkey.ai/"]);
+  assert.equal(legacy.summary.targetPages,1);
+  assert.equal(legacy.rows.length,1);
+  assert.equal(legacy.history[0].target,target);
   assert.equal(card.rows[0].bound, true);
   assert.equal(card.rows[0].share, null);
   assert.ok(card.periods.every(p => p.sessions === null && p.share === null));
