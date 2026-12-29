@@ -95,11 +95,14 @@ function NextStep({row}:{row:DirectoryRow}){
 function Detail({r,work,selectTerm,week,review}:{r:DirectoryRow;work:boolean;selectTerm:SelectTerm;week:string;review?:ReviewProps}){
   const peers=competitorQuery({site:"flatkey.ai",country:r.country,q:r.keyword||"",
     planWeek:r.executionWeek||week,record:work?r.id:undefined});
+  const primary=r.associations?.[0]??r;
+  const related=work ? r.keywords.map(keyword=>({country:r.country,keyword})) :
+    r.associations?.filter(a=>a.keyword)??r.keywords.map(keyword=>({country:r.country,keyword}));
   const links=[["来源页面",r.source],["被引用排名页",r.sourceEvidence?.rankedPage],
     ["渠道规则",r.sourceEvidence?.policy],[!r.done?"历史链接":"已验收链接",r.publishedUrl],["目标页面",r.url]] as const;
   return <div className={s.more}>
     <h2 dir="auto">{r.name}</h2>
-    <div className={s.byline}>{market(r.country)} · {r.business}{!work&&" · "+r.action}</div>
+    <div className={s.byline}>{market(primary.country)} · {primary.business}{!work&&" · "+r.action}</div>
     {work?<><div className={s.info}>{r.status} · {r.topic}{r.intent!==r.topic&&" › "+r.intent}</div>
       <TaskBadge row={r} detail/>
       <NextStep row={r}/>
@@ -110,10 +113,10 @@ function Detail({r,work,selectTerm,week,review}:{r:DirectoryRow;work:boolean;sel
     {!work&&r.sourceEvidence?.period&&<p>{r.sourceEvidence.period} · 自然排名第 {r.sourceEvidence.position} 位</p>}
     {!work&&r.flow&&review&&<PriceReview key={JSON.stringify([review.version,r.id,r.replyDetails?.receivedAt,r.flow.price])} id={r.id} flow={r.flow} reply={r.replyDetails} {...review}/>}
     <h3>关联原词</h3>
-    {r.keywords.length?r.keywords.map(k=><div key={k} className={d.related}>
-      {work?<Link href={keywordHref(r.country,k,r.executionWeek)} dir="auto" prefetch={false}>{k} <ArrowUpRight size={13}/></Link>:
-        <><button dir="auto" title="查看这个原词的全部外链" onClick={()=>selectTerm(r.country,k)}>{k}</button>
-          <Link href={keywordHref(r.country,k)} prefetch={false}>查词库 <ArrowUpRight size={13}/></Link></>}
+    {related.length?related.map(({country,keyword},index)=><div key={index} className={d.related}>
+      {work?<Link href={keywordHref(country,keyword,r.executionWeek)} dir="auto" prefetch={false}>{keyword} <ArrowUpRight size={13}/></Link>:
+        <><button dir="auto" title="查看这个原词的全部外链" onClick={()=>selectTerm(country,keyword)}>{keyword}</button>
+          <Link href={keywordHref(country,keyword)} prefetch={false}>查词库 <ArrowUpRight size={13}/></Link></>}
     </div>):<p>未绑定原词</p>}
     {!work&&r.associations?.filter(a=>a.targetUrl).map(a=><div className={s.binding} key={JSON.stringify(a)}>
       <small>{market(a.country)} · {a.keyword}</small>
@@ -146,7 +149,7 @@ function Rows({work,rows,open,selectTerm}:{
   return <table className={d.rows} data-view={work?"work":"backlinks"}>
     <thead><tr>{headers.map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
     <tbody>{rows.map(r=>{
-      const src=r.publishedUrl||r.source;
+      const src=r.matchedAssociation?.sourceUrl||r.publishedUrl||r.source;
       const shown=!work&&r.flow?.bucket?flowTabs[r.flow.bucket]:r.status;
       const status=<button className={s.status+" "+d.badge} data-stage={work?stageOf(r):undefined}
         data-group={r.flow?.bucket==="returned"?"exception":r.flow?.bucket==="quote"?"verify":r.statusGroup}
@@ -175,7 +178,7 @@ function Rows({work,rows,open,selectTerm}:{
             onClick={e=>{e.stopPropagation();open(r)}}>{replyLabel(r)}</button>
             {r.replyDate&&<small>{r.replyDate}</small>}
             {r.replySummary&&<small>{r.replySummary}</small>}</td>
-          <td data-name="目标页面"><Target url={r.url}/>{r.historicalTarget&&<small>历史目标页 · 暂停新增</small>}{r.targetHidden&&<small>参数已隐藏 · 目标页待核</small>}</td>
+          <td data-name="目标页面"><Target url={r.matchedAssociation?.targetUrl??r.url}/>{!r.matchedAssociation&&r.historicalTarget&&<small>历史目标页 · 暂停新增</small>}{!r.matchedAssociation&&r.targetHidden&&<small>参数已隐藏 · 目标页待核</small>}</td>
         </>}
       </tr>;
     })}</tbody>

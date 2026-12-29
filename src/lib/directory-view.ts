@@ -149,12 +149,13 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     const seen=new Set<string>();
     let selected=false, counted=false;
     const associations=row.associations?.length?row.associations:[row];
-    let matched:Pick<DirectoryRow,"business"|"country"|"keyword">|undefined;
+    let matched:NonNullable<DirectoryRow["matchedAssociation"]>|undefined;
     for(const a of associations) {
       const destination=work?"":exactTarget(a.targetUrl?{url:a.targetUrl}:row)||"unknown";
       if(target && destination!==target)continue;
       if(term && a.keyword!==term)continue;
-      if (!match && ![a.country,market(a.country),a.business,a.keyword].some(v=>v.toLowerCase().includes(query))) continue;
+      if (!match && ![a.country,market(a.country),a.business,a.keyword,a.targetUrl,a.sourceUrl,a.rankedPage]
+        .some(v=>v?.toLowerCase().includes(query))) continue;
       if(included&&!counted){total++;counted=true;}
       const keys=library?[a.country,a.business,row.topic,row.intent]:work?[a.country,row.action,a.business,row.topic,row.intent]:[a.country,a.business,named(a.keyword),destination];
       let fits=true;
@@ -173,7 +174,7 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
       }
       if(fits){
         selected=true;
-        matched??={business:a.business,country:a.country,keyword:a.keyword};
+        matched??=a;
       }
     }
     if(!selected)continue;
@@ -183,7 +184,8 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     if(isResearch)counts.research??=0;
     if(stage)counts[stage]++;
     if(detail!==stage&&!Object.hasOwn(flowTabs,detail))counts[detail]++;
-    if(included)rows.push(!work&&matched?{...row,...matched}:row);
+    if(included)rows.push(!work&&matched?{...row,business:matched.business,country:matched.country,
+      keyword:matched.keyword,...(matched.targetUrl?{matchedAssociation:matched}:{})}:row);
   }
   const tree=Array.from({length:depth},(_,i)=>{
     const group=levels.get(i)??new Map<string,Level>();

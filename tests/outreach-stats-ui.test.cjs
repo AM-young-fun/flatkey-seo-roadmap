@@ -135,3 +135,44 @@ test("a missing cohort or missing source is visually distinct from a measured ze
   assert.match(passed, /已达标/);
   assert.doesNotMatch(passed, /secret|@|https:\/\//i);
 });
+
+test("one publisher displays both citations and opens the correct market and target after filtering", () => {
+  const { backlinkDirectory } = require("../src/lib/work-directory.ts");
+  const item = seed().items[0];
+  const other = {market:"BR", keyword:"preço da api", targetUrl:"https://flatkey.ai/pt/blog/preco-api",
+    sourceUrl:"https://pub0.example/pt", rankedPage:"https://example.org/br"};
+  item.rivalUrl = "https://example.org/us";
+  item.discoveryBindings = [{...item,rankedPage:item.rivalUrl},other];
+  const report = backlinkDirectory([item],"2026-12-25",now);
+  const show = params => {
+    const scoped = params.planWeek ? backlinkDirectory([item],params.planWeek,now) : report;
+    data = {...scoped, outreach:outreachStats({items:[item]},now)};
+    query = new URLSearchParams({planWeek:report.planWeek,...params}).toString();
+    return render(WorkDirectory,{view:"backlinks"});
+  };
+  const all = show({});
+  assert.match(all,/另有 1 个原词/);
+  assert.match(all,/1 条记录/);
+  const selected = show({dir0:"BR",term:other.keyword,target:other.targetUrl});
+  assert.match(selected,/preço da api/);
+  assert.match(selected,/href="https:\/\/flatkey.ai\/pt\/blog\/preco-api"/);
+  assert.match(selected,/href="https:\/\/pub0.example\/pt"/);
+  assert.doesNotMatch(selected,/href="https:\/\/flatkey.ai\/models\/model-1"/);
+  const detail = show({record:item.id,term:other.keyword});
+  assert.match(detail,/q=API.*country=US/);
+  assert.match(detail,/q=pre%C3%A7o\+da\+api.*country=BR/);
+  assert.match(detail,/https:\/\/example.org\/br/);
+  assert.doesNotMatch(detail,/secret0|@example.org/);
+  assert.match(show({dir0:"BR",target:item.targetUrl}),/没有符合条件的记录/);
+  assert.match(show({search:"preco-api"}),/preço da api/);
+  const secondCitation = {...other,sourceUrl:"https://pub0.example/other",rankedPage:"https://example.org/other"};
+  item.discoveryBindings.push(secondCitation);
+  const multiple = backlinkDirectory([item],"2026-12-25",now);
+  const {directoryView} = require("../src/lib/directory-view.ts");
+  const filtered = directoryView(multiple,new URLSearchParams({search:"pub0.example/other"}));
+  assert.equal(filtered.total,1);
+  assert.equal(filtered.rows[0].matchedAssociation.sourceUrl,secondCitation.sourceUrl);
+  assert.equal(filtered.rows[0].keywords.length,2);
+  assert.match(show({planWeek:"2026-12-18"}),/0 条记录/);
+  assert.match(show({planWeek:"2026-12-25",dir0:"US",term:"API",target:item.targetUrl}),/1 条记录/);
+});

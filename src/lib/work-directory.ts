@@ -28,6 +28,7 @@ export type DirectoryRow = Association & {
   sourceEvidence?: {rankedPage?:string;period?:string;position?:number;policy?:string;origin?:string};
   historicalTarget?: boolean; plannedTarget?: boolean; cancelledTarget?:boolean; executionWeek?: string;
   queryLanguage?: string; archived?: boolean; verification?: boolean; publishedUrl?: string; associations?: Association[];
+  matchedAssociation?: Association;
   taskChannel?:TaskChannel|null; marker?:Marker; editorial?:boolean; articleType?:string; model?:string;
   writing?:{kind:"new"|"refresh";today:boolean};
   gaps?:("query"|"language"|"target"|"cms"|"owned"|"proof")[];
@@ -409,13 +410,16 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
     dates.push(...events,original,...(evidence.replyDate?[evidence.replyDate]:[]),...(due&&open?[due]:[]));
     if(planWeek==="past"&&(!original||original>window.end))continue;
     if(planWeek!=="all"&&planWeek!=="past"&&!follow&&!carry&&!touched&&(!original||original<planWeek||original>window.end))continue;
-    const keywords = [...new Set([t.keyword, ...(t.relatedKeywords || [])].filter(k => k?.trim()))];
-    const associations = (keywords.length ? keywords : [""]).map(k => linkAssociation(t, k));
+    const originalKeywords = [...new Set([t.keyword, ...(t.relatedKeywords || [])].filter(k => k?.trim()))];
+    const associations = (originalKeywords.length ? originalKeywords : [""]).map(k => linkAssociation(t, k));
     for(const b of t.discoveryBindings??[]){
-      if(b.market===t.market&&b.targetUrl===t.targetUrl&&b.keyword===t.keyword)continue;
-      associations.push({...linkAssociation({...t,market:b.market,targetUrl:b.targetUrl},b.keyword),
+      if(b.market===t.market&&b.targetUrl===t.targetUrl&&b.keyword===t.keyword&&
+        b.sourceUrl===t.sourceUrl&&b.rankedPage===(t.competitor?.url??t.rivalUrl))continue;
+      const association = linkAssociation({...t,market:b.market,targetUrl:b.targetUrl,category:"other"},b.keyword);
+      associations.push({...association,
         targetUrl:publicUrl(b.targetUrl),sourceUrl:publicUrl(b.sourceUrl),rankedPage:publicUrl(b.rankedPage)});
     }
+    const keywords = [...new Set(associations.map(a=>a.keyword).filter(Boolean))];
     const primary = associations[0];
     const labels = classify(primary.keyword, undefined, primary.business);
     const done = flow.bucket === "live";
