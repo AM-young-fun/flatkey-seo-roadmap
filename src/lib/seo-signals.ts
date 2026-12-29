@@ -575,9 +575,46 @@ function retainNativeSites(previous: NativeSitePreview[], next: NativeSitePrevie
   return added>0;
 }
 export type NativePreview=z.infer<typeof nativePreview>;
-export const signalSchema=z.discriminatedUnion("channel",[modelSearch,modelEvidence,ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior,nativePreview])
+// Daily public-page checks are independent of editorial approval and publication.
+const modelLocale=z.enum(["en","zh","es","fr","pt","ru","ja","vi","de","id"]);
+const modelSlug=z.string().max(200).regex(/^[A-Za-z0-9_-][A-Za-z0-9_.~-]*$/)
+  .refine(x=>x!=="prompts"&&!x.includes(".."));
+const modelQuality=z.strictObject({...base,channel:z.literal("model-quality"),
+  actions:z.array(z.strictObject({model:modelSlug,taskId:text,reportId:text,actionId:text})).max(2000).optional(),
+  inventory:z.array(z.tuple([modelSlug,z.array(modelLocale).min(1).max(10)])).min(1).max(2000),
+  reviewed:z.array(z.tuple([modelSlug,z.array(modelLocale).min(1).max(10)])).max(2000).optional(),
+  findings:z.array(z.strictObject({model:modelSlug,locale:modelLocale,
+    issues:z.array(z.string().regex(/^[a-z_]{1,64}$/)).min(1).max(32)})).max(2000).optional(),
+  checks:z.array(z.strictObject({
+    model:modelSlug,locale:modelLocale,checkedAt:z.iso.datetime(),proof:hash,
+    issues:z.array(z.string().regex(/^[a-z_]{1,64}$/)).max(32),
+  })).max(2000),
+  revisions:z.array(z.strictObject({
+    model:modelSlug,revision:count,documentHash:hash,checkedAt:z.iso.datetime(),
+    withdrawn:z.boolean(),
+  })).max(2000),
+}).refine(r=>{
+  const ids=new Set(r.inventory.map(([id])=>id));
+  if(new Set((r.actions??[]).map(x=>x.model)).size!==(r.actions?.length??0)||
+    new Set((r.actions??[]).map(x=>x.taskId)).size!==(r.actions?.length??0)||
+    r.actions?.some(x=>!r.checks.some(c=>c.model===x.model)))return false;
+  const inventory=new Map(r.inventory);
+  const reviewed=new Map(r.reviewed??[]);
+  const inspected=new Set(r.checks.map(x=>x.model+"/"+x.locale));
+  if(reviewed.size!==(r.reviewed?.length??0)||[...reviewed].some(([id,ls])=>
+    new Set(ls).size!==ls.length||ls.some(l=>!inventory.get(id)?.includes(l)||inspected.has(id+"/"+l))))return false;
+  if(new Set((r.findings??[]).map(x=>x.model+"/"+x.locale)).size!==(r.findings?.length??0)||
+    r.findings?.some(x=>!reviewed.get(x.model)?.includes(x.locale)))return false;
+  const observed=(at:string)=>today(new Date(at))===r.day&&Date.parse(at)<=Date.parse(r.observedAt);
+  return ids.size===r.inventory.length&&r.inventory.every(([,ls])=>new Set(ls).size===ls.length)&&
+    new Set(r.checks.map(x=>x.model+"/"+x.locale)).size===r.checks.length&&
+    new Set(r.revisions.map(x=>x.model)).size===r.revisions.length&&
+    r.checks.every(x=>observed(x.checkedAt))&&r.revisions.every(x=>observed(x.checkedAt));
+});
+export type ModelQuality=z.infer<typeof modelQuality>;
+export const signalSchema=z.discriminatedUnion("channel",[modelQuality,modelSearch,modelEvidence,ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior,nativePreview])
   .refine(r=>today(new Date(r.observedAt))===r.day);
-export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["model-gsc","model-evidence","ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior","native-preview"])});
+export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["model-quality","model-gsc","model-evidence","ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior","native-preview"])});
 export const saveSignalArgs=z.strictObject({expectedRevision:count,report:signalSchema});
 export type Signal=z.infer<typeof signalSchema>;
 export type SignalRecord={revision:number;digest:string;report:Signal};
@@ -595,6 +632,18 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
       Date.parse(old.observedAt)>Date.parse(report.observedAt))throw Error("source_conflict");
     if(old.channel==="behavior"&&report.channel==="behavior")retainBehavior(old,report);
     if(old.channel==="module-traffic"&&report.channel==="module-traffic")retainTraffic(old,report);
+    if(old.channel==="model-quality"&&report.channel==="model-quality"){
+      const paths=new Set(report.checks.map(c=>c.model+"/"+c.locale));
+      for(const [id,ls] of report.reviewed??[])for(const l of ls)paths.add(id+"/"+l);
+      const revisions=new Map(report.revisions.map(v=>[v.model,v]));
+      if(old.checks.some(c=>!paths.has(c.model+"/"+c.locale))||
+         old.reviewed?.some(([id,ls])=>ls.some(l=>!paths.has(id+"/"+l)))||
+         old.revisions.some(v=>{
+           const next=revisions.get(v.model);
+           return !next||next.revision<v.revision||next.checkedAt<v.checkedAt||
+             (next.revision===v.revision&&(next.documentHash!==v.documentHash||v.withdrawn&&!next.withdrawn));
+         }))throw Error("source_conflict");
+    }
     if(old.channel==="overview"&&report.channel==="overview")retainOverview(old,report);
     if(old.channel==="cold-start"&&report.channel==="cold-start"&&
        (old.collection===report.collection||Date.parse(old.observedAt)>=Date.parse(report.observedAt)))throw Error("source_conflict");
