@@ -157,7 +157,7 @@ function Rows({work,rows,open,selectTerm}:{
             onClick={e=>{e.stopPropagation();selectTerm(r.country,r.keyword)}}>{r.keyword}</button>}
           {work?<small>{r.queryLanguage&&r.queryLanguage!=="unknown"?"原词 "+r.queryLanguage:"原词语种待核"}{r.locale&&r.locale!=="待核"&&" · 页面 "+r.locale}{r.intent!==r.articleType&&" · "+r.intent}</small>:r.keywords.length>1&&<small>另有 {r.keywords.length-1} 个原词</small>}</td>
         {work?<><td>{market(r.country)}<small>{r.business}</small></td>
-          <td>{r.date||"未排期"}{r.carried&&<small>从 {r.original} 顺延</small>}</td>
+          <td>{r.status===copy.research?"—":r.date||"未排期"}{r.carried&&<small>从 {r.original} 顺延</small>}</td>
           <td>{status}</td></>:<>
           <td>{status}
             {r.flow&&<small>{r.flow.failure?r.flow.step+" · ":""}{r.flow.reason}{r.flow.price?" · "+r.flow.price:""}</small>}
@@ -179,13 +179,14 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
   const toolResearch=plan.tools.filter(tool=>tool.research).length;
   const fourMarkets=slots.some(s=>s.country==="JP"&&s.lane==="regular");
   const targets=[["US","英语"],["ES","西语"],["BR","葡语"],["JP","日语"]].slice(0,fourMarkets?4:3);
-  const recordHref=(id:string)=>planHref(start,{stage:"all",record:id});
+  const scheduled = new Set(plan.scheduledIds);
+  const recordHref=(id:string, research=false)=>planHref(start,{stage:research?"research":"all",record:id});
   const reason = (slot:typeof slots[number]) => {
     const order=slot.order;
     if (!order) return null;
     if (order.state==="research") return order.reason || copy.research;
     if (order.state==="held") return order.reason || l.held;
-    if (order.state==="blocked") return order.reason || copy.recheck;
+    if (order.state==="blocked" || !scheduled.has(order.taskId || slot.taskId || order.id)) return order.reason || copy.recheck;
     return null;
   };
   const label=(date:string)=>["周日","周一","周二","周三","周四","周五","周六"][new Date(date).getUTCDay()];
@@ -195,9 +196,9 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
       <b>整周</b>
       <span>合格新稿 <strong>{fmt(summary.readyNew)}</strong> / {summary.newTarget}</span>
       <span>合格改写稿 <strong>{fmt(summary.readyRefresh)}</strong> / {fmt(summary.refreshTarget)}</span>
-      <span>{copy.research} <strong>{fmt(summary.research)}</strong></span>
-      <span>{l.rapid_hotspot} <strong>{fmt(summary.rapidEvents)}</strong> / 3{!!summary.burst && <> · {l.burst} +{summary.burst}</>}</span>
-      <span>新工具 <strong>{summary.tool}</strong> / {toolCap}{toolResearch>0&&<> · {l.research} {toolResearch}</>}</span>
+      <Link href={planHref(start,{stage:"research"})}>{copy.research} <strong>{fmt(summary.research)}</strong></Link>
+      <span>{l.rapid_hotspot} <strong>{slots.filter(s=>s.order?.story?.kind==="rapid_hotspot" && scheduled.has(s.order.taskId||s.order.id)).length}</strong></span>
+      <span>新工具 <strong>{plan.tools.length-toolResearch}</strong> / {toolCap}{toolResearch>0&&<> · {l.research} {toolResearch}</>}</span>
       <span className={d.expand}>每日排期与发布要求 <ChevronRight size={15}/></span>
     </summary>
     <div>
@@ -205,7 +206,6 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
       <p>{l.historyNote} {fourMarkets?copy.daily:copy.legacyDaily} {copy.releaseScope}</p><p>{l.sameDayNote}</p>
       <p>全站每周最多新增 2 个独立工具。每个项目工作日各轮合计最多制作 1 个工具的 1 种语言页面，其他语种分批完成。多语种研究和监测照常进行。</p>
       </details>
-      {summary.topics&&<p>Token {summary.topics.Token} · API {summary.topics.API} · GPU {summary.topics.GPU} · 其他 {summary.topics.Other}</p>}
       <table className={d.calendar} aria-label={fourMarkets?"四语每日制稿排期":"三语每日制稿排期"}>
         <thead><tr><th>工作日</th>{targets.map(([code,name])=><th key={code}>{name}</th>)}</tr></thead>
         <tbody>{dates.map(date=><tr key={date}><th scope="row">{dayLabel(date)}</th>
@@ -213,20 +213,22 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
             {slots.filter(i=>i.country===country&&i.date===date).map(i=>{
               const id=i.order?.taskId||i.taskId||i.order?.id;
               if(id&&plan.cancelledIds?.includes(id))return <span key={i.index}>用户已取消</span>;
+              if (!id || !scheduled.has(id)) return null;
               const kind=i.gpuDeferred?"GPU · 暂缓":i.order?l[channel(i.order)]:i.lane==="regular"?"常规":i.lane==="extra"?"热点 "+i.index:"重写 "+((i.index||0)-2);
               return id?<Link key={i.index} data-lane={i.order?channel(i.order):i.lane} prefetch={false} href={recordHref(id)}
                 title={i.order?.title} aria-label={[dayLabel(date),language,kind,reason(i),i.order?.title].filter(Boolean).join(" ")}>
                 {kind}{reason(i)&&<> · {i.order?.state==="research"?copy.research:i.order?.state==="held"?l.held:copy.recheck}</>} <ArrowUpRight size={11}/></Link>:<span key={i.index}>{kind} 待补</span>;
             })}
+            {!slots.some(i=>i.country===country&&i.date===date&&scheduled.has(i.order?.taskId||i.taskId||i.order?.id||"")) && "—"}
           </td>)}</tr>)}</tbody>
       </table>
       {!!summary.superseded && <p>{copy.cancelled} {summary.superseded}</p>}
       {slots.some(slot=>reason(slot)) && <details><summary>{copy.research} · {l.held} · {copy.recheck}</summary>
         {slots.filter(slot=>reason(slot)).map(slot=><p key={slot.order!.id}>
-          <Link href={recordHref(slot.order!.taskId||slot.order!.id)}>{slot.order!.title}</Link> · {reason(slot)}
+          {slot.order!.state==="research" ? <Link href={recordHref(slot.order!.taskId||slot.order!.id,true)}>{slot.order!.title}</Link> : slot.order!.title} · {reason(slot)}
         </p>)}
       </details>}
-      {plan.tools.map(tool=><p key={tool.id}><strong>新工具</strong>{tool.research&&<> · {l.research}</>} · {dayLabel(tool.date)} · <Link prefetch={false}
+      {plan.tools.filter(tool=>!tool.research).map(tool=><p key={tool.id}><strong>新工具</strong>{tool.research&&<> · {l.research}</>} · {dayLabel(tool.date)} · <Link prefetch={false}
         href={recordHref(tool.id)}><bdi>{tool.keyword}</bdi> <ArrowUpRight size={12}/></Link></p>)}
     </div>
   </details>;
@@ -292,7 +294,7 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
       </li>;
     })}</ul>;
   }
-  const resetFilters={...reset,...(writing?{writing,when:p.get("when")||""}:{})};
+  const resetFilters={...reset,...(active==="research"?{stage:"research"}:{}),...(writing?{writing,when:p.get("when")||""}:{})};
   const directory=<div className={s.tree}>
     <div className={s.treeHead}><b>{work&&p.get("view")!=="plan"?"国家与工作":"国家与业务"}</b><button onClick={()=>update(resetFilters)}>重置</button></div>
     <button className={s.rootButton} aria-pressed={!path.length} onClick={()=>update(clearFrom(0))}>
@@ -336,7 +338,9 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
       </div>
       {work&&p.get("record")&&!selected&&<p role="status" className={s.warning}>当前周次和筛选条件下，无法唯一匹配这条原单。</p>}
       {!rows.length?<div className={s.loader} role="status">
-        {writing&&!available?"本周可写数据不可用":writing&&!path.length&&!p.get("search")&&!p.get("channel")
+        {work&&!writing&&active!=="research"&&data.schedule&&!path.length&&!p.get("search")&&active!=="made"&&active!=="archived"&&active!=="check"?
+          <>本周无可执行的工单。 <Link href={planHref(data.planWeek,{stage:"research"})}>查看待核实调研</Link></>:
+        writing&&!available?"本周可写数据不可用":writing&&!path.length&&!p.get("search")&&!p.get("channel")
           ? today?"今日无可执行的博客工单":"本周无可写的博客工单" : <>没有符合条件的记录。
           <button className={s.textLink} onClick={()=>update(resetFilters)}>重置筛选</button></>}
         </div>:
@@ -417,7 +421,7 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
           </div>
         </div>
         {data&&<DirectorySelect label="选择周次" value={week} icon={<CalendarDays size={16}/>} className={d.week}
-          onChange={value=>navigateDirectory({...reset,planWeek:value,...(selectedType?{channel:selectedType,stage:"all"}:{}),
+          onChange={value=>navigateDirectory({...reset,planWeek:value,...(selectedType?{channel:selectedType,stage:search.get("stage")==="research"?"research":"all"}:{}),
             ...(writing&&value!=="all"&&value!=="past"?{writing}:{})})}
           options={[{value:"all",label:"全部周次"},...data.menu.map(value=>({value,label:
             value==="past"?firstWeek+" 以前":(value===data.current?"当前周 · ":"")+value+" – "+

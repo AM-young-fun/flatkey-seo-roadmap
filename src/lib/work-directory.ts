@@ -44,7 +44,7 @@ export type DirectoryData = {
   ledgerVersion?:number;
   schedule?:Pick<FlatkeyWeek,"start"|"end"|"dates"|"toolCap"|"summary"|"slots">&{
     tools:{id:string;date:string;keyword:string;research?:boolean}[];
-    cancelledIds?:string[];
+    scheduledIds?:string[]; cancelledIds?:string[];
   };
 };
 
@@ -200,7 +200,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
       const task=taskId?tasks.get(taskId):undefined;
       const scheduled=editorialReady(slot,task,now);
       const gaps:NonNullable<DirectoryRow["gaps"]>=[];
-      if(o.state==="research"||o.state==="blocked"){
+      if(!scheduled){
         if(!o.keyword?.trim())gaps.push("query");
         if(!o.queryLanguage||o.queryLanguage==="unknown")gaps.push("language");
         if(!o.pageUrl)gaps.push("target");
@@ -220,7 +220,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
         if(!scheduled){
           ordinary.plannedTarget=false;
           delete ordinary.executionWeek;
-          if(!ordinary.done)ordinary.status=slot.gpuDeferred?"GPU · 暂缓":o.state==="research"?copy.research:copy.recheck;
+          if(!ordinary.done)ordinary.status=slot.gpuDeferred?"GPU · 暂缓":o.state==="held"?"AI 已通过 · 待确认":o.state==="research"?copy.research:copy.recheck;
         }
         continue;
       }
@@ -268,6 +268,12 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
   }
   rows.sort((a,b)=>Number(!!b.editorial)-Number(!!a.editorial)|| (a.editorial?a.date.localeCompare(b.date)||(priority.get(a.id)??2)-(priority.get(b.id)??2)||a.country.localeCompare(b.country):0));
   const schedule=selected&&{start:selected.start,end:selected.end,dates:selected.dates,slots:selected.slots,
+    scheduledIds: selected.slots.flatMap(slot => {
+      const id=slot.order?.taskId||slot.taskId||slot.order?.id;
+      if(!id || cancelled.has(id) || slot.gpuDeferred || !slot.order) return [];
+      const assignment=weekly?.get(slot.order.id);
+      return assignment || editorialReady(slot,tasks.get(id),now) ? [id] : [];
+    }),
     cancelledIds:selected.slots.flatMap(slot=>{
       const id=slot.order?.taskId||slot.taskId||slot.order?.id;
       return id&&cancelled.has(id)?[id]:[];

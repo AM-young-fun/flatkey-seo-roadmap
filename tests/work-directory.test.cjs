@@ -255,9 +255,11 @@ test("writing links select only eligible blog orders, with today's execution gat
   assert.deepEqual(select("writing=refresh"),["rewrite"]);
   assert.deepEqual(select("writing=new&when=week"),["first","later"]);
   assert.deepEqual(select("stage=research"),["research"]);
+  assert.deepEqual(select("stage=all&channel=regular"),["first","later"]);
+  assert.deepEqual(select("stage=all&channel=regular&search=research"),[]);
   const filtered=directoryView(data,new URLSearchParams("view=plan&stage=research&search=first"));
   assert.deepEqual(filtered.channelItems.map(r=>r.id),["research"]);
-  assert.equal(filtered.counts.all,3);
+  assert.equal(filtered.counts.all,2);
   assert.equal(filtered.counts.research,1);
   const regular=directoryView(data,new URLSearchParams("view=plan&stage=research&search=first&channel=regular"));
   assert.deepEqual(regular.rows.map(r=>r.id),["research"]);
@@ -282,7 +284,7 @@ test("the week research target cannot fall back to all pending work or include e
   assert.equal(result.active,"research");
   assert.deepEqual(result.rows.map(row=>row.id),["research"]);
   assert.equal(result.counts.research,1);
-  assert.equal(result.counts.all,5);
+  assert.equal(result.counts.all,2);
   assert.ok(!directoryView(scoped,new URLSearchParams("stage=pending")).rows.some(row=>row.id==="research"));
   assert.equal(directoryView(scoped,new URLSearchParams("stage=check")).counts.research,1);
 });
@@ -507,7 +509,7 @@ test("current editorial week keeps today and upcoming work above past work and r
     type:"comparison",comparison:"technical",index:3}}));
   const week = {start:"2026-12-18",end:"2026-12-24",dates:days,items:[],slots,summary:{},toolCap:2};
   const data = workDirectory(snapshot([],{flatkeyWeeks:[week]}),new Map(),week.start,new Date("2026-12-21T16:30:00Z"));
-  const result=directoryView(data,new URLSearchParams());
+  const result=directoryView(data,new URLSearchParams("stage=research"));
   assert.equal(data.today,days[1]);
   assert.deepEqual(result.rows.map(r=>r.date),[days[1],days[2],days[3],days[0]]);
   assert.ok(result.rows.every(r=>r.articleType===require("../src/lib/editorial-labels.ts").editorialLabels.comparison));

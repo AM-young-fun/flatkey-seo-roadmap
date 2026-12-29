@@ -271,10 +271,10 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
     const complete=made?.stage==="made"&&included(made);
     const match=projected&&included(projected);
     if(complete)totals.made++;
-    if(match||complete)totals.all++;
+    if((match&&projected.stage!=="research")||complete)totals.all++;
     if(match&&projected.stage==="pending")totals.pending++;
     if(match&&projected.stage==="research")totals.research++;
-    const row=made && (f.stage==="made" || f.stage==="all"&&!match&&complete)?made:projected;
+    const row=made && (f.stage==="made" || f.stage==="all"&&complete&&(!match||projected.stage==="research"))?made:projected;
     if(row)activeRows.push(row);
     const planned=new Set(term.source.evidence.flatMap(p=>p.week?[p.week]:[]));
     for(const week of planned){
@@ -298,11 +298,12 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
   const langCounts = new Map<string,number>();
   const searched = scoped.filter(r=>{
     if (!inSearch(r)) return false;
+    if(active && (f.stage==="research")!==(r.stage==="research"))return false;
     const lang=r.language||"?";
     langCounts.set(lang,(langCounts.get(lang)||0)+1);
     return !f.language || f.language===lang;
   });
-  const atStage=(t:Term)=>f.stage==="all" || (f.stage==="recorded" ? t.recorded : t.stage===f.stage);
+  const atStage=(t:Term)=>f.stage==="all" && (!active||t.stage!=="research") || (f.stage==="recorded" ? t.recorded : t.stage===f.stage);
   // Count unique terms, not placements. A term may have more than one status.
   const terms=links?searched.filter(t=>{
     const states=statesFor(t);
@@ -358,8 +359,8 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
   }
   const {end,start,dates,missing,observed,catalogAt,warnings,local}=data;
   return {
-    site:data.site,traffic:data.traffic,collection,end,start,dates,missing,observed,catalogAt,warnings,local,plan:scoped.filter(t=>t.recorded).length,
-    universe:universe.length,scopeTotal:scoped.length,selected,matched:filtered.length,counts,stage:f.stage,stageCounts,
+    site:data.site,traffic:data.traffic,collection,end,start,dates,missing,observed,catalogAt,warnings,local,plan:scoped.filter(t=>t.recorded&&(!active||atStage(t))).length,
+    universe:active?universe.filter(atStage).length:universe.length,scopeTotal:active?scoped.filter(atStage).length:scoped.length,selected,matched:filtered.length,counts,stage:f.stage,stageCounts,
     currentWeek,planWeek,weeks,linkFilter,linkCounts,linksAvailable:!!links,
     languages:[...langCounts.entries()].sort((a,b)=>b[1]-a[1]),
     tree:tree(terms.filter(atStage),f.path),hot:preview.map(visibleSeries),hotCount:hot.length,

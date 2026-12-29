@@ -131,3 +131,18 @@
 .preview table { width:100%; max-width:620px; border-collapse:collapse; text-align:right; font-variant-numeric:tabular-nums; }
 .preview :is(th,td) { border-bottom:1px solid var(--line); padding:6px 3px; }
 .preview th:first-child { text-align:left; overflow-wrap:anywhere; }
+.section[data-weekly] { margin:16px 0; border-radius:var(--fk-panel-radius); padding:18px var(--inset); }
+.section[data-weekly] h2 { margin:0; }
+.section[data-weekly] .table { margin:12px 0 0; }
+.section[data-weekly] .line, .section[data-weekly] .labels { padding:10px 12px; }
+.section[data-weekly] .line { font-size:14px; }
+.section[data-weekly] .identity { position:relative; padding-right:18px; }
+.section[data-weekly] .identity::after { display:none; }
+.section[data-weekly] .identity svg { right:0; }
+.section[data-weekly] .cell { min-height:44px; }
+@media(max-width:850px) {
+  .section[data-weekly] .line { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 14px; padding:12px 0; }
+  .section[data-weekly] .identity { grid-column:1/-1; min-height:44px; }
+  .section[data-weekly] .cell { min-width:0; }
+}
+@media(max-width:600px) { .section[data-weekly] { padding:14px; } }

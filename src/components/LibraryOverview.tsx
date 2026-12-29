@@ -261,7 +261,7 @@ function Schedule({data}:{data:OverviewReport}) {
       <Link href={planHref(p.start,{writing:"new"})}>合格新稿 <strong>{fmt(data.writing.readyNew)}</strong> / {fmt(data.writing.newTarget)}</Link>
       <Link href={planHref(p.start,{writing:"refresh"})}>合格改写稿 <strong>{fmt(data.writing.readyRefresh)}</strong> / {fmt(data.writing.refreshTarget)}</Link>
       <Link href={planHref(p.start,{stage:"research"})}>待核验调研 <strong>{fmt(data.writing.research)}</strong></Link>
-      <span>合格任务 / 产能{!!data.writing.burst && " · "+l.burst+" +"+data.writing.burst}</span>
+      {!!data.writing.burst && <span>{l.burst} +{data.writing.burst}</span>}
     </div>}
     <div className={s.lanes}>{items.map(([label,item,detail,href,blog])=>
       <Link key={label} prefetch={false} href={href} title={detail}>
@@ -292,16 +292,16 @@ function Summary({ data }: { data: OverviewReport }) {
         查看上一完整统计周 {rangeText(prior.range)} <ArrowRight size={14} aria-hidden="true"/>
       </Link>}
     </p>}
-    <Schedule data={data}/>
-    <ClusterSummary unified week={p.start} primary={data}/>
     <div className={m.signals}>
       <OverviewSignals key={p.start} data={data.signals}/>
     </div>
+    <div className={s.layout}><Traffic data={data} /><OverviewRankings key={p.start} signals={data.signals} week={p} latestEnd={p.closed}/></div>
+    <ClusterSummary unified week={p.start} primary={data}/>
+    <Schedule data={data}/>
     {data.latestClosed&&p.start===p.current&&data.moduleTraffic?.[0]&&data.moduleTraffic[0].end<data.latestClosed&&
       <p role="status">截至 {data.latestClosed} 的数据尚在核对。下方渠道与入口分析保留上次已核实的时段。</p>}
     <ModuleTraffic windows={data.moduleTraffic} behavior={data.behavior}/>
     <BehaviorPanel report={data.behavior} preliminary={data.browserOverview ?? null}/>
-    <div className={s.layout}><Traffic data={data} /><OverviewRankings signals={data.signals} week={p} latestEnd={p.closed}/></div>
 
   </>;
 }

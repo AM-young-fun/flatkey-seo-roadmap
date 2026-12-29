@@ -128,30 +128,29 @@ test("the dashboard shows one deduplicated ranking with measured and dated index
     const React=require("react");
     const render=()=>renderToStaticMarkup(React.createElement(OverviewRankings,{latestEnd:"2026-12-22"}));
     const serp=measuredSnapshot(periodKey,[evidence,{...miss,keyword:"checked miss"}],now);
-    const database={...serp,basis:"index",ranked:[{...hit,keyword:"only indexed",rank:1}]};
+    const database={...serp,basis:"index",ranked:[{...hit,keyword:"indexed rental",rank:1}]};
     current={periods:[{periodKey:earlier,serp:null,database:null},{periodKey,serp,database}]};
     const html=render();
     assert.match(html,/Google 桌面端/);
     assert.doesNotMatch(html,/aria-label="DataForSEO 排名来源"/);
-    assert.match(html,/全榜 2 词 · Google 实测 1 · 反查补充 1/);
+    assert.doesNotMatch(html,/全榜|统计口径说明|排名来源/);
     assert.match(html,/所选 1 个排名页/);
     assert.match(html,/自然搜索会话<\/dt><dd>39/);
     assert.match(html,/注册率 12.50%/);
     assert.match(html,/点击 12.*展示 130/);
-    assert.match(html,/Google 移动端/);
-    assert.match(html,/域名反查/);
+    assert.match(html,/DataForSEO · 2026-12-15/);
     assert.match(html,/role="combobox"[^>]*aria-label="品牌类型".*全部关键词/);
     assert.match(html,/role="combobox"[^>]*aria-label="明细排序".*综合表现/);
     assert.doesNotMatch(html,/<select\b/);
     assert.match(html,/GPU rental/);
     assert.match(html,/2026-12-15 · 2 个词/);
     assert.match(html,/2026-12-01 · 暂无数据/);
-    assert.match(html,/only indexed/);
+    assert.match(html,/indexed rental/);
     current.periods[1].serp=null;
-    assert.match(render(),/only indexed/);
+    assert.match(render(),/indexed rental/);
     current.periods[1].database=null;
     assert.match(render(),/截至所选周无已保存的排名观测记录/);
-    assert.doesNotMatch(render(),/only indexed|<strong>0<\/strong>/);
+    assert.doesNotMatch(render(),/indexed rental|<strong>0<\/strong>/);
 
     const snapshot=(ranks)=>({...serp,complete:true,outside:0,unconfirmed:0,ranked:ranks.map(rank=>({...hit,rank,keyword:rank===1?"Flatkey":"GPU rental "+rank}))});
     current.periods[1].serp=snapshot([1,3,4,10,11,20,21,50,51,100]);
@@ -160,6 +159,7 @@ test("the dashboard shows one deduplicated ranking with measured and dated index
     assert.doesNotMatch(missing,/%\)<\/span>|两期可比/);
     current.periods[0].serp=snapshot([4,11,21,51]);
     assert.doesNotMatch(render(),/-25\.0%|新进 3/);
+    assert.match(render(),/<line [^>]*stroke-dasharray="5 4"/);
     current.periods[0].serp.outside=6;
     const text=render().replace(/<[^>]+>/g,"").replace(/\s+/g," ");
     for(const value of ["非品牌词前 10 名3较上期 +2 (+200.0%)","前 100 名10+6 (+150.0%)",
@@ -175,7 +175,7 @@ test("the dashboard shows one deduplicated ranking with measured and dated index
     current.periods.push({periodKey:"2026-12-29",serp:null,database:null});
     const week={start:"2026-12-25",end:"2026-12-31"};
     const fallback=renderToStaticMarkup(React.createElement(OverviewRankings,{week}));
-    assert.match(fallback,/2026-12-15 期 · 所选周无数据/);
+    assert.match(fallback,/2026-12-15.*所选周无数据/);
     assert.match(fallback,/前 100 名<\/span><strong>3<\/strong>/);
     assert.match(fallback,/2026-12-29 · 暂无数据[^>]*><span>12.29 · 无数据/);
     assert.doesNotMatch(fallback,/2026-12-29 · 暂无数据[^>]*><span style=/);
@@ -187,14 +187,16 @@ test("the dashboard shows one deduplicated ranking with measured and dated index
       rankings:[{...hit,keyword:"pricing",rank:2,updated:"12.22"},{...hit,keyword:"pricing",country:"ES",rank:4,updated:"12.23"}],
       metrics:{organicKeywords:1,top3OrganicKeywords:1}};
     const both=renderToStaticMarkup(React.createElement(OverviewRankings,{week,signals:{ahrefs}}));
-    assert.match(both,/Ahrefs · 1 词/);
+    assert.match(both,/Ahrefs · 2026-12-28 · 2 条市场记录/);
+    assert.doesNotMatch(both,/排名来源|统计口径说明|全榜/);
+    assert.equal(both.match(/<bdi>pricing<\/bdi>/g).length,2);
     assert.match(both,/前 100 名<\/span><strong>3<\/strong>/);
     current={periods:[]};
     const only=renderToStaticMarkup(React.createElement(OverviewRankings,{week,signals:{ahrefs}}));
     assert.match(only,/前 100 名<\/span><strong>1<\/strong>/);
-    assert.match(only,/来源与覆盖范围 · 2 条市场记录/);
-    assert.match(only,/2026-12-28 · 洛杉矶时间/);
-    assert.match(only,/<time dateTime="2026-12-29T06:19:46Z">22:19<\/time>/);
+    assert.equal(only.match(/<bdi>pricing<\/bdi>/g).length,2);
+    assert.match(only,/Ahrefs · 2026-12-28/);
+    assert.doesNotMatch(only,/统计口径说明|全榜/);
     assert.doesNotMatch(only,/2026-12-29 记录/);
     assert.doesNotMatch(only,/DataForSEO|较上期|<line /);
     const readAhrefs = latestEnd => {

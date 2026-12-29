@@ -127,3 +127,13 @@ test("Ahrefs organic positions fill gaps once across markets and never override 
  assert.equal(result.measured,1);
  assert.equal(combinedSnapshot(period).ranked.length,2);
 });
+test("the directory preserves markets and URLs without changing the historical word series",()=>{
+  const {rankingDirectory}=require("../src/lib/combined-rankings.ts");
+  const first=row("GPU rental",12);
+  const second={...first,country:"JP",rank:4};
+  const third={...first,url:"https://flatkey.ai/ja/blog/gpu",rank:6};
+  const period={periodKey:"2026-12-15",serp:snapshot([first]),database:null,mobile:null};
+  const ahrefs={observedAt:"2026-12-29T06:19:46Z",rankings:[{...first,rank:2},second,third,third]};
+  assert.deepEqual(rankingDirectory(period,ahrefs).map(r=>[r.rank,r.country,r.source]),[[4,"JP","ahrefs"],[6,"US","ahrefs"],[12,"US","serp"]]);
+  assert.equal(combinedSnapshot(period).ranked.length,1);
+});
