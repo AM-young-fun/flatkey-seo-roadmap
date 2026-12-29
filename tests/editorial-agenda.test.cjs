@@ -440,11 +440,15 @@ test("Japanese research on approved flexible dates keeps every original position
   const claim={action:"claim",version:3,start,requestId:"claim-original",id:active.id,
     runId:"writer",keyword:active.keyword,queryLanguage:"ja",pageUrl:active.pageUrl,
     sourceHash:active.sourceHash,evidenceHash:"3".repeat(64),checkedAt:now.toISOString(),intake:{
-      ...intake(active),observed:now.toISOString(),sourceReceipt:approval.marketHash,duplicateCheckHash:"4".repeat(64)},
+      ...intake(active),observed:clock.toISOString(),sourceReceipt:approval.marketHash,duplicateCheckHash:"4".repeat(64)},
     localIntentVerified:true,factsVerified:true,targetVerified:true,uniqueIntent:true};
   assert.throws(()=>prepareAgenda(claim,[selected],graph,clock));
   const claimed=prepareAgenda(claim,[selected],graph,now);
   assert.equal(claimed.orders.find(o=>o.id===active.id).state,"drafting");
   assert.throws(()=>prepareAgenda({...claim,intake:{...claim.intake,sourceReceipt:"5".repeat(64)}},[selected],graph,now));
   assert.throws(()=>prepareAgenda(claim,[claimed],graph,now));
+  for(const observed of ["2026-11-25T00:00:00+08:00","2026-12-30T09:00:00+08:00"]){
+    assert.throws(()=>prepareAgenda({...claim,intake:{...claim.intake,observed}},[selected],graph,now));
+  }
+  assert.throws(()=>prepareAgenda({...claim,checkedAt:clock.toISOString()},[selected],graph,now));
 });

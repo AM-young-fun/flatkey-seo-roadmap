@@ -314,7 +314,8 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       if(!dates.some(s=>s.date===o.date&&s.country===o.country&&s.index===o.index&&s.lane===o.lane))reject();
       if(approvedJapan(o)){
         if(!op.intake||op.intake.sourceReceipt!==o.japanApproval!.marketHash||
-          seoToday(new Date(op.checkedAt))!==today||seoToday(new Date(op.intake.observed))!==today||
+          seoToday(new Date(op.checkedAt))!==today||Date.parse(op.intake.observed)>Date.parse(o.japanApproval!.checkedAt)||
+          Date.parse(op.intake.observed)<+now-28*86400000||
           Date.parse(op.checkedAt)<Date.parse(o.japanApproval!.checkedAt))reject();
       }else if((o.lane==="extra"||o.lane==="rapid")&&(!validateStory(o,now)||Date.parse(op.checkedAt)<Date.parse(o.story!.observedAt)))reject();
       if(existing.some(a=>a.orders.some(other=>other.reviewRun===op.runId)))reject();
