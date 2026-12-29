@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { CLUSTER_SITES } from "@/lib/seo-cluster-sites";
 import type { nativePreviewReadback } from "@/lib/native-preview";
 import type { NativePreview, NativeSitePreview } from "@/lib/seo-signals";
@@ -23,7 +23,7 @@ const unknownSites:SitePreview[] = [
     [{site:s.domain,ga4Timezone:s.ga4TimeZone,rows:[]}] : []),
 ];
 
-function SiteRow({site,week,active,choose}:{site:SitePreview;week?:string;active:boolean;choose:()=>void}) {
+function SiteRow({site,week,active,choose}:{site:SitePreview;week?:string;active:boolean;choose:(el:HTMLButtonElement)=>void}) {
   const { rows, search } = site;
   const total = rows.find(r=>r.metric==="totalSessions");
   const organic = rows.find(r=>r.metric==="organicSessions");
@@ -35,7 +35,9 @@ function SiteRow({site,week,active,choose}:{site:SitePreview;week?:string;active
     search?.status==="partial"?"GSC 部分数据":null,
   ].filter(Boolean).join(" · ");
   return <tr data-selected={active}>
-    <th scope="row"><button type="button" aria-pressed={active} onClick={choose}>{site.site}</button>
+    <th scope="row"><button type="button" aria-expanded={active} aria-controls={"source-"+site.site} onClick={event=>choose(event.currentTarget)}>
+      {site.site} · 来源
+    </button>
       {status && <small>{status}</small>}
       {week && <Link href={"/clusters?"+new URLSearchParams({site:site.site,planWeek:week,tab:"issues"})}>异常问题 ↗</Link>}
     </th>
@@ -45,12 +47,17 @@ function SiteRow({site,week,active,choose}:{site:SitePreview;week?:string;active
 
 export function NativeSessions({week}:{week?:string}) {
   const { data,error,retry,pending } = useOverviewRead<{preview:Preview|null;evidence?:ReturnType<typeof nativePreviewReadback>["evidence"]}>("/api/seo/overview-progress?view=native-preview");
-  const [selected,setSelected] = useState("flatkey.ai");
+  const [selected,setSelected] = useState<string|null>(null);
+  const source = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement|null>(null);
+  useLayoutEffect(()=>{
+    if (!selected || !source.current) return;
+    source.current.focus({preventScroll:true});
+    source.current.scrollIntoView({block:"nearest"});
+  },[selected]);
   const preview = data?.preview;
   if (!preview && pending) return <p id="native-sessions" role="status">正在读取…</p>;
   const sites:SitePreview[] = preview?.sites ?? (preview ? [{site:"flatkey.ai",ga4Timezone:preview.timezone,rows:preview.rows??[],search:preview.search}] : unknownSites);
-  const current = sites.find(s=>s.site===selected) ?? sites[0];
-  const proof = data?.evidence?.sites?.find(s=>s.site===current.site);
   const time = new Intl.DateTimeFormat("zh-CN",{ timeZone:"America/Los_Angeles", year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23" });
   const stamp = (value:string) => <time dateTime={value}>{time.format(new Date(value))}</time>;
   return <section className={styles.native} aria-labelledby="native-sessions" aria-busy={pending}>
@@ -62,28 +69,46 @@ export function NativeSessions({week}:{week?:string}) {
     </header>
     {error ? <p role="alert">无法加载初步数据 <button type="button" onClick={retry}>重新加载</button></p>
       : !preview && <p role="status">暂无已核实的站点观测数据</p>}
-    <table aria-label="GA4 与 Search Console">
+    <table aria-label="GA4 与 Search Console" onKeyDown={event=>{
+      if (event.key==="Escape" && selected) {
+        setSelected(null);
+        trigger.current?.focus({preventScroll:true});
+      }
+    }}>
       <thead><tr><th scope="col">站点</th>{labels.map(label=><th key={label} scope="col">{label}</th>)}</tr></thead>
-      <tbody>{sites.map(s=><SiteRow key={s.site} site={s} week={week} active={s.site===current.site} choose={()=>setSelected(s.site)}/>)}</tbody>
+      <tbody>{sites.map(current=>{
+        const proof = data?.evidence?.sites?.find(s=>s.site===current.site);
+        return <Fragment key={current.site}>
+        <SiteRow site={current} week={week} active={current.site===selected} choose={button=>{
+          trigger.current=button;
+          setSelected(current.site===selected?null:current.site);
+        }}/>
+        <tr className={styles.sourceRow} hidden={current.site!==selected}>
+          <td colSpan={7}><div ref={current.site===selected?source:undefined} tabIndex={-1} id={"source-"+current.site}
+            role="region" aria-label={"来源、覆盖与观测时间 · "+current.site}>
+            <strong>来源、覆盖与观测时间 · {current.site}</strong>
+            {current.ga4Timezone==="Asia/Shanghai" && <p>GA4 资源使用北京时间，按小时对齐洛杉矶日期</p>}
+            <p>GA4 · {current.rows.length}/2 · Search Console · {current.search?1:0}/1</p>
+            {current.rows.length===2 && current.rows.every(r=>r.quality!=="empty") && <p>GA4 原生报告已核实，无抽样，覆盖率 100%</p>}
+            {[...new Set([...current.rows.map(r=>r.observedAt),...(current.search?[current.search.observedAt]:[])])].map(at=>
+              <p key={at}>{stamp(at)} · {current.rows.filter(r=>r.observedAt===at).map(row=>
+                (row.metric==="totalSessions"?labels[0]:labels[1])+" · "+quality[row.quality]+
+                (row.quality!=="empty" && (current.rows.length<2||current.rows.some(r=>r.quality==="empty"))?" · 未采样，报告覆盖率 100%":"")).join(" / ")}
+                {current.search?.observedAt===at && <> · Search Console 网页搜索 · {current.search.status==="partial"?"部分数据":"已观测"}</>}
+              </p>)}
+            {!current.search && <p>Search Console · 数据未知</p>}
+            {data?.evidence && <p>第 {data.evidence.revision} 版 · {data.evidence.digest}</p>}
+            {proof && <dl>
+              {[proof.totalSessions,proof.organicSessions,proof.search].map((item,i)=>item && <div key={i}>
+                <dt>{i===2?"Search Console":labels[i]}</dt><dd>{item.source}</dd>
+              </div>)}
+            </dl>}
+            <button type="button" onClick={()=>{setSelected(null);trigger.current?.focus({preventScroll:true});}}>关闭</button>
+          </div></td>
+        </tr>
+      </Fragment>;
+      })}</tbody>
     </table>
-    <details>
-      <summary>来源、覆盖与观测时间 · {current.site}</summary>
-      {current.ga4Timezone==="Asia/Shanghai" && <p>GA4 资源使用北京时间，按小时对齐洛杉矶日期</p>}
-      <p>GA4 · {current.rows.length}/2 · Search Console · {current.search?1:0}/1</p>
-      {current.rows.length===2 && current.rows.every(r=>r.quality!=="empty") && <p>GA4 原生报告已核实，无抽样，覆盖率 100%</p>}
-      {[...new Set([...current.rows.map(r=>r.observedAt),...(current.search?[current.search.observedAt]:[])])].map(at=>
-        <p key={at}>{stamp(at)} · {current.rows.filter(r=>r.observedAt===at).map(row=>
-          (row.metric==="totalSessions"?labels[0]:labels[1])+" · "+quality[row.quality]+
-          (row.quality!=="empty" && (current.rows.length<2||current.rows.some(r=>r.quality==="empty"))?" · 未采样，报告覆盖率 100%":"")).join(" / ")}
-          {current.search?.observedAt===at && <> · Search Console 网页搜索 · {current.search.status==="partial"?"部分数据":"已观测"}</>}
-        </p>)}
-      {!current.search && <p>Search Console · 数据未知</p>}
-      {data?.evidence && <p>第 {data.evidence.revision} 版 · {data.evidence.digest}</p>}
-      {proof && <dl>
-        {[proof.totalSessions,proof.organicSessions,proof.search].map((item,i)=>item && <div key={i}>
-          <dt>{i===2?"Search Console":labels[i]}</dt><dd>{item.source}</dd>
-        </div>)}
-      </dl>}
-    </details>
+
   </section>;
 }

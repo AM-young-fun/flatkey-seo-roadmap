@@ -234,6 +234,8 @@ test("the week research target cannot fall back to all pending work or include e
   assert.deepEqual(result.rows.map(row=>row.id),["research"]);
   assert.equal(result.counts.research,1);
   assert.equal(result.counts.all,5);
+  assert.ok(!directoryView(scoped,new URLSearchParams("stage=pending")).rows.some(row=>row.id==="research"));
+  assert.equal(directoryView(scoped,new URLSearchParams("stage=check")).counts.research,1);
 });
 test("a legacy order link resolves one bound task only within the selected week",()=>{
   const {directoryRecord}=require("../src/lib/directory-view.ts");

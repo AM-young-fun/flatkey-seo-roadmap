@@ -320,7 +320,8 @@ function SiteTraffic({data,change}:{data:Result;change:Change}){
   const traffic=data.traffic;
   if(!traffic)return null;
   return <section className={s.traffic} aria-label="站点自然流量">
-    <div><strong>站点自然流量</strong><small>{traffic.start} 至 {traffic.end}</small>
+    <div><strong>站点自然流量</strong>
+      {traffic.start===data.start && traffic.end===data.end ? null : <small>{traffic.start} 至 {traffic.end}</small>}
       <small>GA4 按站点时区 · GSC 按洛杉矶时间</small></div>
     {(["sessions","clicks","impressions"] as const).map((key,i)=>{
       const rows=traffic.daily.filter(d=>d[key]!=null);
@@ -330,7 +331,7 @@ function SiteTraffic({data,change}:{data:Result;change:Change}){
         {!!missing.length&&<details><summary>已覆盖 {rows.length} / 28 天</summary>缺少 {missing.join("、")}</details>}</div>;
     })}
     <button className={s.control} onClick={()=>change({...reset,collection:data.site==="flatkey.ai"?"observed":"global",sort:"clicks"})}>全部搜索原词 <ArrowUpRight size={14}/></button>
-    <small>GA4 会话按全站统计，无法分配到单个搜索词。下表显示 GSC 数据，标注“单页”的数字仅来自点击最多的命中页。</small>
+    <details><summary>统计口径说明</summary>GA4 会话按全站统计，无法分配到单个搜索词。下表显示 GSC 数据，标注“单页”的数字仅来自点击最多的命中页。</details>
   </section>;
 }
 function Body({initial,week}:{initial:string;week:string}){
@@ -412,7 +413,8 @@ function Body({initial,week}:{initial:string;week:string}){
       <header className={s.heading}>
         <div><h1>{research?"搜索原词":"总词库"} {data?.local&&<small>本地快照</small>}</h1>
           <div className={s.sub}>{site&&<b>{librarySites[site]}</b>}
-            {data?.end&&data.start&&<span> · GSC · {!primary&&loopLabels.destination+" · "}{data.start} 至 {data.end}</span>}</div>
+            {currentData?.end&&currentData.start&&<span> · {currentData.traffic?.start===currentData.start && currentData.traffic.end===currentData.end
+              ? "GA4 · GSC" : "GSC"} · {!primary&&loopLabels.destination+" · "}{currentData.start} 至 {currentData.end}</span>}</div>
         </div>
         <div className={s.headingTools}>
           {!research&&<DirectorySelect label="词库目录" value={p.get("collection")||"assigned"}

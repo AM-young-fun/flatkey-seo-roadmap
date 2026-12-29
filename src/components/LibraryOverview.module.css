@@ -51,6 +51,10 @@
 .archive { border:1px solid var(--line); background:white; border-radius:var(--fk-panel-radius); padding:var(--inset); margin:16px 0; }
 .archive > summary { color:var(--accent); font-weight:600; }
 .archive > section { margin-block:12px; }
+.periodTable { width:100%; border-collapse:collapse; table-layout:fixed; margin:10px 0; }
+.periodTable :is(th,td) { padding:8px 4px; border-bottom:1px solid var(--line); text-align:right; }
+.periodTable th:first-child { text-align:left; width:40%; }
+.archive p { overflow-wrap:anywhere; }
 .heading h3 { font-size: 14px; font-weight: 600; }
 .more { display: inline-flex; color: var(--accent); text-decoration: none; gap: 5px; }
 .more:hover { text-decoration: underline; }

@@ -140,6 +140,25 @@ function LandingPages({pages,conversions}:{pages:OverviewLandingPages;conversion
   </div>;
 }
 
+function Ga4PeriodPair({pair}:{pair:NonNullable<OverviewReport["ga4PeriodPair"]>}) {
+  const metrics = ["totalSessions","organicSessions","totalRegistrations","organicRegistrations"] as const;
+  return <details className={s.archive}>
+    <summary>GA4 · 洛杉矶时间 · {rangeText(pair.current)} · {labels.organicSessions} {fmt(pair.current.organicSessions?.value)}</summary>
+    <table className={s.periodTable}>
+      <thead><tr><th scope="col">GA4</th><th scope="col">本期</th><th scope="col">{rangeText(pair.previous)}</th></tr></thead>
+      <tbody>{metrics.map(key=><tr key={key}>
+        <th scope="row">{labels[key]}</th><td>{fmt(pair.current[key]?.value)}</td><td>{fmt(pair.previous[key]?.value)}</td>
+      </tr>)}</tbody>
+    </table>
+    <details><summary>日期与来源说明</summary>
+      {[pair.current,pair.previous].map(period=><div key={period.start}>
+        <b>{period.start} 至 {period.end} · 洛杉矶时间</b>
+        {metrics.map(key=>period[key]&&<p key={key}>{labels[key]} · {period[key].observedAt} · {period[key].sourceSha256}</p>)}
+      </div>)}
+    </details>
+  </details>;
+}
+
 function Traffic({ data }: { data: OverviewReport }) {
   const p = data.window;
   const currentWeek = p.start === p.current;
@@ -294,6 +313,7 @@ function Summary({ data }: { data: OverviewReport }) {
     <Schedule data={data}/>
     {p.start===p.current && <NativeSessions week={p.start}/>}
     <ClusterSummary week={p.start} primary={data}/>
+    {data.ga4PeriodPair && <Ga4PeriodPair pair={data.ga4PeriodPair}/>}
     <div className={m.signals}>
       <OverviewSignals key={p.start} data={data.signals}/>
     </div>

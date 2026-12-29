@@ -16,6 +16,21 @@ test("each historical Friday has a distinct range, including across the planning
   assert.throws(() => overviewPeriod("../../secrets", now), /invalid_week/);
 });
 
+test("paired Friday reports retain their own dates and never fill the broader dashboard interval",()=>{
+  const window=overviewDisplayPeriod("2026-12-25",new Date("2026-12-29T03:10:00Z"));
+  const evidence=source();
+  const current={start:"2026-12-25",end:"2026-12-27",organicSessions:{value:456}};
+  const prior={start:"2026-12-18",end:"2026-12-20",organicSessions:{value:459}};
+  evidence.periods=[current,prior];
+  const report=buildOverview(window,evidence);
+  assert.deepEqual(report.ga4PeriodPair,{current,previous:prior});
+  assert.equal(report.metrics.organicSessions.current,null);
+  evidence.periods=[current];
+  assert.equal(buildOverview(window,evidence).ga4PeriodPair,undefined);
+  evidence.periods=[current,prior,prior];
+  assert.equal(buildOverview(window,evidence).ga4PeriodPair,undefined);
+});
+
 test("the next-week archive advances to the latest closed LA day while the live week stays isolated", () => {
   const fridayMorning = new Date("2026-12-25T02:45:00Z");
   const archived = overviewDisplayPeriod("2026-12-18", fridayMorning);

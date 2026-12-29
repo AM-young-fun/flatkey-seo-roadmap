@@ -62,6 +62,8 @@
 .filters input:focus-visible{outline:none}
 .panel[aria-busy=true] .stages span,.panel[aria-busy=true] .filters [aria-pressed] b{visibility:hidden}
 .side[inert]{opacity:.55}
+.traffic > details{grid-column:1/-1;color:var(--muted);font-size:12px}
+.traffic > details summary{cursor:pointer;color:var(--violet)}
 @media(max-width:760px){
  .filters input,.filters .control,.crumbs button,.pager button,.stages button,.drawer header button{min-height:44px}
 }

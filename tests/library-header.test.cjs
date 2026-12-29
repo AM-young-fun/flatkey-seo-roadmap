@@ -51,6 +51,23 @@ test("the dedicated schedule returns to the selected week and past never loops",
 });
 
 let pendingControls;
+test("matching traffic and keyword intervals share a single date label while differing scopes remain visible",async t=>{
+  const {buildLibrary}=require("../src/lib/keyword-library.ts");
+  const {libraryPage}=require("../src/lib/keyword-library-view.ts");
+  const data=buildLibrary([],{site:"flatkey.ai",targets:[],asOf:null});
+  const start="2026-11-30",end="2026-12-27";
+  let traffic={start,end,daily:[]};
+  libraryResult=p=>({...libraryPage(data,p),start,end,traffic});
+  t.after(()=>{libraryResult=undefined;});
+  const same=await render({});
+  assert.equal(same.match(/2026-11-30 至 2026-12-27/g)?.length,1);
+  assert.match(same,/GA4 · GSC/);
+  traffic={...traffic,start:"2026-11-24"};
+  const different=await render({});
+  assert.match(different,/GSC · 2026-11-30 至 2026-12-27/);
+  assert.match(different,/2026-11-24 至 2026-12-27/);
+});
+
 test("pending filters keep the search field mounted and hide the previous clickable rows",async t=>{
   const {buildLibrary}=require("../src/lib/keyword-library.ts");
   const {libraryPage}=require("../src/lib/keyword-library-view.ts");

@@ -64,7 +64,8 @@ test("the native card displays four independent sites and keeps absent, empty an
   overviewReads.set(url,{pending:true});
   assert.match(view(),/正在读取/);
   overviewReads.set(url,{data:{preview:null}});
-  assert.equal(view().match(/aria-pressed=/g).length,4);
+  assert.equal(view().match(/aria-expanded="false"/g).length,4);
+  assert.match(view(),/aria-controls="source-rackrate.org".*rackrate.org · 来源/);
   assert.match(view(),/GA4 · 0\/2 · Search Console · 0\/1/);
   assert.doesNotMatch(view(),/覆盖率 100%|>0<\/td>/);
   overviewReads.set(url,{error:"unavailable"});

@@ -41,7 +41,7 @@
   font-variant-numeric: tabular-nums;
 }
 .native header { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 14px; }
-.native header span, .native small, .native details { color:var(--muted); }
+.native header span, .native small, .native .sourceRow { color:var(--muted); }
 .native header span:last-child { margin-inline-start:auto; }
 .native h2 { margin:0; }
 .native table { width:100%; table-layout:fixed; border-collapse:collapse; margin:12px 0; }
@@ -53,21 +53,31 @@
 .native small { display:block; font-size:12px; }
 .native button, .native a, .native summary { color:var(--fk-interactive); cursor:pointer; }
 .native button { font:inherit; border:0; background:transparent; padding:0; min-height:30px; text-align:left; }
-.native button[aria-pressed=true] { font-weight:600; }
+.native button[aria-expanded=true] { font-weight:600; }
 .native a { text-decoration:none; margin-left:10px; font-size:12px; }
 .native p { margin:5px 0; }
 .native tr small + a { margin-left:0; }
 .native tr[data-selected=true] td { color:var(--ink); }
 .native a:hover, .native button:hover { text-decoration:underline; }
 .native tr[data-selected=true] { background:var(--fk-tint); }
-.native details p { margin:5px 0 0; }
-.native details dd { margin:0; overflow-wrap:anywhere; }
-.native details dt { color:var(--text); margin-top:8px; }
-.native summary { width:fit-content; padding:5px 0; }
+.native .sourceRow p { margin:5px 0 0; }
+.native .sourceRow dd { margin:0; overflow-wrap:anywhere; }
+.native .sourceRow dt { color:var(--text); margin-top:8px; }
+.native .sourceRow[hidden] { display:none; }
+.native .sourceRow td { text-align:left; font-size:13px; font-weight:400; padding:12px; }
+.native .sourceRow td > div { scroll-margin-block:calc(var(--fk-header-height) + 12px); }
+.native .sourceRow td > div:focus-visible { outline:2px solid var(--fk-interactive); outline-offset:4px; }
+.native .sourceRow dl { margin:0; }
+.native .sourceRow td strong { display:block; }
+.native .sourceRow td button { margin-top:6px; }
+
 @media(max-width:820px) {
   .native :is(table,tbody) { display:block; }
   .native thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
   .native tbody tr { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:10px; border-top:1px solid var(--border); }
+  .native .sourceRow { display:block; }
+  .native .sourceRow td { display:block; }
+  .native .sourceRow td::before { content:none; }
   .native tbody th:first-child { grid-column:1/-1; width:100%; padding:0; }
   .native td { text-align:left; padding:6px 4px 0 0; }
   .native tbody :is(th,td) { border:0; }
