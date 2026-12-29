@@ -52,6 +52,26 @@ const vendors=new Set(["openai.com","platform.openai.com","developers.openai.com
  "www.minimax.io","platform.minimax.io","www.minimaxi.com","huggingface.co","qwen.ai","qwenlm.github.io","mistral.ai","docs.mistral.ai","z.ai","docs.z.ai",
  "ai.meta.com","www.llama.com","kimi.com","platform.moonshot.ai","www.kimi.com","docs.moonshot.cn","docs.bigmodel.cn","blackforestlabs.ai","stability.ai"]);
 const peers=new Set(["openrouter.ai","www.together.ai","fal.ai","www.runpod.io"]);
+
+// The two December flex reviews may bind only to the original unclaimed
+// extra position. Keep the original source and market for replay.
+function approvedJapan(o) {
+  const j=o?.japanResearch, a=o?.japanApproval;
+  return !!j&&!!a&&["2026-12-30","2026-12-31"].includes(o.date)&&o.date===j.date&&
+    o.country==="JP"&&o.lane==="extra"&&[1,2].includes(o.index)&&!o.model&&!o.story&&!o.taskId&&
+    ["ES","BR","US"].includes(a.originalCountry)&&a.originalSourceHash===o.sourceHash&&
+    j.country==="JP"&&j.keyword===o.keyword&&j.queryLanguage==="ja"&&o.queryLanguage==="ja"&&
+    j.pageUrl===o.pageUrl&&o.pageUrl.startsWith("https://flatkey.ai/ja/blog/")&&
+    [a.marketHash,a.reviewHash,a.evidenceHash,a.duplicateCheckHash,j.sourceReceipt,j.queueHash]
+      .every(v=>/^[a-f0-9]{64}$/.test(v))&&
+    new Set([a.marketHash,a.reviewHash,a.evidenceHash,a.duplicateCheckHash,j.sourceReceipt,j.queueHash]).size===6&&
+    a.verdict==="pass"&&a.independent===true&&a.factsVerified===true&&a.localIntentVerified===true&&
+    a.targetVerified===true&&a.uniqueIntent===true&&a.bodyCount===5&&a.resultCount===10&&
+    Date.parse(j.checkedAt)<=Date.parse(a.checkedAt)&&Date.parse(a.checkedAt)<Date.parse(o.date+"T18:30:00+08:00")&&
+    o.type===a.type&&o.title===a.title&&a.originalTitle&&a.originalType&&a.reviewer&&
+    o.keyword!==o.title;
+}
+
 function validateStory(o,now){
   const s=o.story;
   if(!s||!["extra","rapid"].includes(o.lane)||!current(o,now)||o.lane==="rapid"&&s.kind!=="rapid_hotspot")return false;
@@ -115,4 +135,4 @@ function displayOrder(o,now){
     proofMissing:!o.story&&["extra","rapid"].includes(o.lane),
     expired:!!o.story&&!current(o,now),burst:o.lane==="rapid"};
 }
-module.exports={JP_FROM,locale,fixedSlots,rapidPolicy,sourceUrl,current,validateStory,rapidSlot,burstSlots,channel,displayOrder};
+module.exports={approvedJapan,JP_FROM,locale,fixedSlots,rapidPolicy,sourceUrl,current,validateStory,rapidSlot,burstSlots,channel,displayOrder};

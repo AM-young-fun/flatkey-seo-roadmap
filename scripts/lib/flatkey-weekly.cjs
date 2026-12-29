@@ -1,7 +1,7 @@
 "use strict";
 const { isSeoWorkday }=require("./seo-workday.cjs");
 const { FROM:toolFrom, toolUnit, toolNeedsResearch }=require("./flatkey-tool-day.cjs");
-const {burstSlots,current,validateStory,JP_FROM,locale:locales,fixedSlots}=require("./flatkey-signals.cjs");
+const {approvedJapan,burstSlots,current,validateStory,JP_FROM,locale:locales,fixedSlots}=require("./flatkey-signals.cjs");
 const {hasBlogYear}=require("./flatkey-blog-url.cjs");
 const {classify}=require("./flatkey-editorial-mix.cjs");
 const START="2026-12-18";
@@ -105,6 +105,19 @@ function latestPlans(plans) {
 function editorialSlots(start) {
   return workdays(start).filter(d=>d>=CUTOVER).flatMap(fixedSlots);
 }
+function agendaSlots(start,orders) {
+  const slots=editorialSlots(start);
+  for(const o of orders){
+    if(!approvedJapan(o))continue;
+    const s=slots.find(x=>x.date===o.date&&x.country===o.japanApproval.originalCountry&&
+      x.index===o.index&&x.lane==="extra");
+    if(!s||orders.some(other=>other!==o&&other.date===s.date&&other.country===s.country&&other.index===s.index)||
+      slots.some(x=>x.date===s.date&&x.country==="JP"))throw Error("japanese_slot_conflict");
+    s.country="JP";
+    s.language=locales.JP;
+  }
+  return slots;
+}
 function matchesTask(slot,task) {
   return !slot.lane||slot.kind==="refresh"||slot.lane===(task.capacityClass?.startsWith("authorized_")?"extra":"regular");
 }
@@ -113,7 +126,7 @@ function hasEditorialEvidence(order, now) {
   const evidence = order.intake;
   const locale = locales[order.country];
   if (!locale || !evidence || !order.keyword?.trim() || order.keyword !== order.keyword.trim() ||
-      order.keyword === order.title || order.country === "JP" && order.date < JP_FROM ||
+      order.keyword === order.title || order.country === "JP" && order.date < JP_FROM && !approvedJapan(order) ||
       ![locale,locale.slice(0,2)].includes(order.queryLanguage) ||
       evidence.country !== order.country || evidence.raw !== order.keyword ||
       evidence.language !== order.queryLanguage || evidence.target !== order.pageUrl ||
@@ -140,7 +153,7 @@ function editorialReady(slot, task, now) {
       slot.date !== o.date || slot.country !== o.country || slot.language !== locales[o.country] ||
       slot.lane !== o.lane || slot.index !== o.index || (slot.taskId ?? null) !== (o.taskId ?? null) ||
       slot.kind !== (o.lane === "refresh" ? "refresh" : "new")) return false;
-  if (["extra","rapid"].includes(o.lane) && !validateStory(o,now)) return false;
+  if (["extra","rapid"].includes(o.lane) && !approvedJapan(o) && !validateStory(o,now)) return false;
   if (o.taskId) {
     return o.state === "assigned" && task?.id === o.taskId && !task.deletedAt && !task.researchOnly &&
       ["ready","drafting","review_pending","approved"].includes(task.status) &&
@@ -154,8 +167,8 @@ function editorialReady(slot, task, now) {
 }
 
 function editorialProjection(week,agenda,entries,existing,now) {
-  const slots=editorialSlots(week.start);
   const records=agenda?.orders||[];
+  const slots=agendaSlots(week.start,records);
   const selected=new Map(records.filter(o=>o.taskId).map(o=>[o.taskId,o]));
   const ids=new Set(),pages=new Set(),terms=new Set();
   const items=week.items.filter(i=>i.week===week.start && i.original>=week.start);
@@ -382,4 +395,4 @@ function allowedToday(t,weeks,now=new Date()) {
     row.language===(row.kind==="tool"?t.language:localeFor(t))&&isSeoWorkday(now)&&
     now.getTime()>=Date.parse(row.date+"T10:15:00+08:00");
 }
-module.exports={hasEditorialEvidence,editorialReady,START,POLICY,EDITORIAL,CUTOVER,JP_FROM,editorialSlots,category,managed,localeFor,qualification,weekTemplate,buildWeeks,executionMap,allowedToday};
+module.exports={hasEditorialEvidence,editorialReady,START,POLICY,EDITORIAL,CUTOVER,JP_FROM,editorialSlots,agendaSlots,category,managed,localeFor,qualification,weekTemplate,buildWeeks,executionMap,allowedToday};
