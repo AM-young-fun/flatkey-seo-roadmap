@@ -96,7 +96,7 @@ test("rank data comes only from matching saved English/Spanish receipts and stay
   const { targets, warning } = await load();
   assert.equal(queries.length, 1);
   assert.match(queries[0].sql, /"SerpMonitorTask".*"SerpMonitorRun"/);
-  assert.match(queries[0].sql, /r\."periodKey" = .* t\.region IN \('US', 'ES'\)/);
+  assert.match(queries[0].sql, /r\."periodKey" = .* t\.region IN \('US', 'ES', 'BR'\)/);
   assert.ok(queries[0].values.includes("2026-12-01"));
   assert.ok(queries[0].values.some(v => v instanceof Date && v.toISOString() === "2026-12-03T08:00:00.000Z"));
   assert.doesNotMatch(warning, /未取得|读取失败/);

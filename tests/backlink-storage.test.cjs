@@ -543,6 +543,17 @@ test("automated intake previews exact rank and independent citation, commits onc
   assert.equal(again.book.items.length,1);
   assert.throws(()=>plan({...request,commit:true,expectedDigest:"0".repeat(64)}));
   assert.equal(plan({...request,sources:[{...source,market:"ES"}]}).result.sources.length,0);
+  const br={...target,core:false,market:"BR",language:"pt-BR",keyword:"preço da api",url:"https://flatkey.ai/pt/blog/preco-api"};
+  br.serp={...target.serp,pages:[{url:br.url,position:1},...pages.slice(1)]};
+  const brSource={...source,market:"BR",language:"pt-BR",keyword:br.keyword,targetUrl:br.url};
+  const input={...request,sources:[brSource]};
+  const brPlan=body=>evaluateIntake({items:[]},{period:scope.period,targets:[br]},0,body,now);
+  const brPreview=brPlan(input);
+  const brCommit=brPlan({...input,commit:true,expectedDigest:brPreview.result.digest});
+  assert.equal(brCommit.book.constructionBindings[0].keyword,br.keyword);
+  assert.equal(brCommit.book.items[0].market,"BR");
+  assert.equal(brCommit.book.items[0].stage,"candidate");
+  assert.equal(brCommit.book.items[0].opportunityWeeks,undefined);
   assert.equal((await send({...request,commit:true,expectedDigest:preview.result.digest})).status,200);
   assert.equal(row,null);
   assert.equal((await collection.GET(new Request(endpoint))).status,403);

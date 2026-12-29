@@ -13,10 +13,10 @@ const digest=z.string().regex(/^[a-f0-9]{64}$/);
 const page=z.url().max(2048).refine(url=>/^https?:\/\//.test(url)&&!/[?#@\s\\]/.test(url)&&
   !new URL(url).port&&/\.[a-z]{2,}$/i.test(new URL(url).hostname));
 const source=z.strictObject({
-  market:z.enum(["US","ES"]),keyword:z.string().min(1).max(250),targetUrl:page,sourceUrl:page,
+  market:z.enum(["US","ES","BR"]),keyword:z.string().min(1).max(250),targetUrl:page,sourceUrl:page,
   rankedPage:page,position:z.int().min(1).max(10),period:z.iso.date(),rankedAt:z.iso.datetime(),
   observedAt:z.iso.datetime(),readbackSha256:digest,reviewSha256:digest,policyUrl:page,
-  fit:z.string().trim().min(12).max(500),industry:z.enum(["tech","ai"]),language:z.enum(["en","es"]),
+  fit:z.string().trim().min(12).max(500),industry:z.enum(["tech","ai"]),language:z.enum(["en","es","pt-BR"]),
 });
 export const intakeInput=z.strictObject({
   day:z.iso.date(),version:z.int().nonnegative(),sources:z.array(source).max(25),
@@ -29,9 +29,17 @@ export function evaluateIntake(book:BacklinkBook,scope:BacklinkScopeData,version
   const input=intakeInput.parse(raw);
   if(input.day!==seoToday(now)||!isSeoWorkday(now)||scope.rankingReadFailed||!scope.period)
     throw new BacklinkError("建设范围或工作日待核。");
-  const tracked=captureRanks({...scope,targets:scope.targets.filter(t=>inFocus(t)&&!landingIssue(t,+now)&&t.landing?.inSitemap===true)},book.trackedRanks);
-  const added=tracked.filter(t=>!book.trackedRanks?.some(r=>r.market===t.market&&r.keyword===t.keyword&&r.url===t.url));
-  const words=scope.targets.filter(t=>inFocus(t)&&!landingIssue(t,+now)&&t.landing?.inSitemap===true);
+  const words=scope.targets.filter(t=>t.market!=="JP"&&inFocus(t)&&!landingIssue(t,+now)&&t.landing?.inSitemap===true);
+  const tracked=captureRanks({...scope,targets:words},book.trackedRanks);
+  const key=(t:{market:string;keyword:string;url:string})=>hash(["binding",t.market,t.keyword,t.url]);
+  const prior=new Set([...(book.trackedRanks??[]),...(book.constructionBindings??[])].map(key));
+  const added:NonNullable<BacklinkBook["constructionBindings"]>=[];
+  for(const t of words){
+    if(t.market==="JP"||prior.has(key(t))||!t.core&&!t.evidenceId)continue;
+    added.push({market:t.market,keyword:t.keyword,url:t.url,period:scope.period,registeredAt:now.toISOString(),
+      source:t.core?"approved-core":t.evidenceId!});
+    prior.add(key(t));
+  }
   const families=new Set(book.items.map(t=>sourceFamily(t.sourceUrl)));
   const entries:BacklinkSeed[]=[];
   const existing:string[]=[];
@@ -60,11 +68,11 @@ export function evaluateIntake(book:BacklinkBook,scope:BacklinkScopeData,version
     entries.push(entry);
     families.add(family);
   }
-  const updated=JSON.stringify(tracked)!==JSON.stringify(book.trackedRanks??[]);
+  const updated=added.length>0||JSON.stringify(tracked)!==JSON.stringify(book.trackedRanks??[]);
   const result={day:input.day,revision:version,period:scope.period,bindings:words.length,
-    keywords:added.map(t=>hash(["binding",t.market,t.keyword,t.url])),sources:entries.map(t=>t.id),existing,held,
+    keywords:added.map(key),sources:entries.map(t=>t.id),existing,held,
     rankUpdates:tracked.filter(t=>!book.trackedRanks?.some(r=>JSON.stringify(r)===JSON.stringify(t))).length,
-    registered:book.trackedRanks?.map(t=>hash(["binding",t.market,t.keyword,t.url]))??[],
+    registered:[...new Set([...(book.trackedRanks??[]),...(book.constructionBindings??[])].map(key))],
     registeredSources:book.items.filter(t=>t.discovery).map(t=>t.id),
     digest:hash([input.day,version,scope.period,words,tracked,input.sources,entries,existing,held]),
     write:false,sendAllowed:false,paymentAllowed:false,releaseAllowed:false,claimAllowed:false,admissionAllowed:false};
@@ -72,7 +80,7 @@ export function evaluateIntake(book:BacklinkBook,scope:BacklinkScopeData,version
   if(input.version!==version)throw new BacklinkError("台账已更新，请重新核对范围。",409);
   if(!input.commit)return {result:{...result,status:"preview"},book};
   if(input.expectedDigest!==result.digest)throw new BacklinkError("预览已过期。",409);
-  let next=updated?{...book,trackedRanks:tracked}:book;
+  let next=updated?{...book,trackedRanks:tracked,constructionBindings:[...(book.constructionBindings??[]),...added]}:book;
   for(const entry of entries){
     const {id,discovery,...values}=entry;
     const changed=changeBacklinkBook(next,{action:"create",values},now);

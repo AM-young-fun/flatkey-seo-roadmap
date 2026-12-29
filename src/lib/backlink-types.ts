@@ -74,6 +74,7 @@ export type Backlink = BacklinkSeed & {
   metrics?: { visits: number; signups: number; payers: number; date: string };
 };
 export type BacklinkBook = {
+  constructionBindings?: {market:"US"|"ES"|"BR";keyword:string;url:string;period:string;registeredAt:string;source:string}[];
   // Latest confirmed top-ten receipt per word and page. Never a current rank on its own.
   landingChecks?:Record<string,import("./backlink-scope").LandingCheck>;
   trackedRanks?:import("./backlink-scope").TrackedRank[];

@@ -19,7 +19,7 @@ export type SearchReceipt = {
   pages:{position:number;url:string;comparison?:LinkComparison}[];
 };
 export type TrackedRank = {
-  market:"US"|"ES"; keyword:string; url:string; position:number; period:string; checkedAt:string; evidenceId:string;
+  market:"US"|"ES"|"BR"; keyword:string; url:string; position:number; period:string; checkedAt:string; evidenceId:string;
 };
 export type LandingCheck = { checkedAt:string; status:number; canonical:boolean; indexable:boolean; language:boolean; inSitemap?:boolean };
 export function landingIssue(t:BacklinkTarget,now=Date.now()) {
@@ -110,7 +110,7 @@ function trackedKey(t:Pick<BacklinkTarget,"market"|"keyword"|"url">) {
 export function captureRanks(scope:BacklinkScopeData, saved:TrackedRank[] = []) {
   const ranks=new Map(saved.map(t=>[trackedKey(t),t]));
   for (const t of scope.targets) {
-    if (!inCoverage(t) || (t.market!=="US" && t.market!=="ES") || !isTopTen(t) || !t.position || !t.checkedAt ||
+    if (!inCoverage(t) || t.market==="JP" || !isTopTen(t) || !t.position || !t.checkedAt ||
         !t.evidenceId || !t.period || t.period!==scope.period) continue;
     const key=trackedKey(t);
     if ((ranks.get(key)?.checkedAt??"")>=t.checkedAt) continue;
