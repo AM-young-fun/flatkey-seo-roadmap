@@ -42,6 +42,7 @@ export type BacklinkWatch = {
 };
 
 export type BacklinkSeed = {
+  discovery?: {sourceSha256:string;reviewSha256:string;policyUrl:string;observedAt:string;fit:string;industry:"tech"|"ai"};
   relatedKeywords?:string[];
   competitor?:{keyword:string;position:number;url:string;period:string;checkedAt:string};
   id: string; name: string; category: keyof typeof categories; channel: keyof typeof channels;

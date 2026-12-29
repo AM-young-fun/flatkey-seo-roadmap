@@ -506,6 +506,47 @@ test("two publishers cannot concurrently reserve more than the monthly limit", a
   assert.equal(row.version, 4);
 });
 
+test("automated intake previews exact rank and independent citation, commits once and reads back without admission",async t=>{
+  t.mock.timers.enable({apis:["Date"],now:Date.parse("2026-12-29T03:15:00Z")});
+  process.env.NODE_ENV="production";
+  process.env.DATABASE_URL="test";
+  process.env.RANKING_IMPORT_SECRET="temporary-audit-test-token";
+  const headers={authorization:"Bearer "+process.env.RANKING_IMPORT_SECRET};
+  const endpoint=site+"/api/seo/backlinks/collection?view=intake";
+  const read=async()=>await (await collection.GET(new Request(endpoint,{headers}))).json();
+  const send=async body=>collection.POST(new Request(endpoint,{method:"POST",headers,body:JSON.stringify(body)}));
+  const scope=await read();
+  const now=new Date(),at=now.toISOString(),url="https://flatkey.ai/gateway",sourceUrl="https://publisher.org/tutorial";
+  const rankedPage="https://rival.org/product";
+  const {evaluateIntake}=require("../src/lib/backlink-intake.ts");
+  const pages=Array.from({length:10},(_,i)=>({url:i===0?url:i===1?rankedPage:"https://result.org/"+i,position:i+1}));
+  pages[1].comparison={checkedAt:at,sources:[{url:sourceUrl,kind:"independent",verified:true,rel:"editorial"}]};
+  const target={keyword:"ai gateway",market:"US",language:"en",url,position:1,checkedAt:at,period:scope.period,
+    evidenceId:"original",core:true,token:false,landing:{...fresh(),inSitemap:true},
+    serp:{period:scope.period,checkedAt:at,evidenceId:"original",pages}};
+  const source={market:target.market,keyword:target.keyword,targetUrl:url,sourceUrl,rankedPage,position:2,
+    period:scope.period,rankedAt:at,observedAt:at,readbackSha256:"a".repeat(64),reviewSha256:"b".repeat(64),
+    policyUrl:"https://publisher.org/policy",industry:"tech",language:"en",fit:"Independent tutorial about API routing"};
+  const request={day:scope.day,version:0,sources:[source]};
+  const plan=body=>evaluateIntake({items:[]},{period:scope.period,targets:[target]},0,body,now);
+  const preview=plan(request);
+  assert.equal(preview.result.status,"preview");
+  assert.equal(preview.result.keywords.length,1);
+  assert.equal(preview.result.sources.length,1);
+  assert.equal(preview.book.items.length,0);
+  const next=plan({...request,commit:true,expectedDigest:preview.result.digest});
+  assert.equal(next.book.items[0].stage,"candidate");
+  assert.equal(next.book.items[0].opportunityWeeks,undefined);
+  assert.equal(next.book.trackedRanks.length,1);
+  const again=evaluateIntake(next.book,{period:scope.period,targets:[target]},1,request,now);
+  assert.equal(again.result.write,false);
+  assert.equal(again.book.items.length,1);
+  assert.throws(()=>plan({...request,commit:true,expectedDigest:"0".repeat(64)}));
+  assert.equal(plan({...request,sources:[{...source,market:"ES"}]}).result.sources.length,0);
+  assert.equal((await send({...request,commit:true,expectedDigest:preview.result.digest})).status,200);
+  assert.equal(row,null);
+  assert.equal((await collection.GET(new Request(endpoint))).status,403);
+});
 test("an audit-only write round trips exact landing fields without retaining ranks, altering history or admitting an unlisted page",async()=>{
   process.env.NODE_ENV="production";
   process.env.DATABASE_URL="test";

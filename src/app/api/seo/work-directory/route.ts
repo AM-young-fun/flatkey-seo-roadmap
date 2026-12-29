@@ -6,6 +6,7 @@ import { loadPanel } from "@/lib/services/platform-panels";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
 import { loadSavedHotspotTopics } from "@/lib/services/growth-hotspots";
 import { backlinkDirectory, validDirectoryWeek, workDirectory } from "@/lib/work-directory";
+import {outreachStats} from "@/lib/outreach-stats";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -27,9 +28,13 @@ export async function GET(request: Request) {
       throw new WorkflowError("invalid_week", "请选择有效的周五日期。", 400);
 
     if (view === "backlinks") {
-      const book=await weeklyBacklinks(localPreview,now);
-      return Response.json({...backlinkDirectory(book.items,planWeek,now,book.landingChecks),
-        outreach:book.outreach,
+      const book=await weeklyBacklinks(localPreview);
+      const directory=backlinkDirectory(book.items,planWeek,now,book.landingChecks);
+      let outreach=null;
+      try { outreach=outreachStats(book,now,undefined,undefined,new Set(directory.rows.map(t=>t.id))); }
+      catch { directory.warnings.push("送达与回复凭据暂时无法核实。"); }
+      return Response.json({...directory,
+        outreach,
         ledgerVersion:book.ledgerVersion,
         opportunities:{week:opportunityWeek(now),used:countOpportunities(book,now),limit:2}}, {headers:workflowHeaders});
     }

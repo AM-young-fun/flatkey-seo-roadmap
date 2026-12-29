@@ -25,6 +25,7 @@ export type DirectoryRow = Association & {
   id: string; name: string; keywords: string[]; topic: string; intent: string;
   action: string; status: string; done: boolean; date: string; original: string;
   carried: boolean; href: string; source?: string; url?: string; targetHidden?: boolean; locale?: string;
+  sourceEvidence?: {rankedPage?:string;period?:string;position?:number;policy?:string;origin?:string};
   historicalTarget?: boolean; plannedTarget?: boolean; cancelledTarget?:boolean; executionWeek?: string;
   queryLanguage?: string; archived?: boolean; verification?: boolean; publishedUrl?: string; associations?: Association[];
   taskChannel?:TaskChannel|null; marker?:Marker; editorial?:boolean; articleType?:string; model?:string;
@@ -420,6 +421,10 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
       archived: ["closed", "rejected", "bounced"].includes(evidence.statusCode),
       date: (done && evidence.publishedDate) || (follow && due) || (carry && window.current) || original, original, carried: carry||!!(follow&&original&&original<planWeek),
       source: publicUrl(t.sourceUrl), url: publicUrl(t.targetUrl),
+      sourceEvidence: {
+        rankedPage:publicUrl(t.competitor?.url??t.rivalUrl), period:t.competitor?.period,position:t.competitor?.position,
+        policy:publicUrl(t.discovery?.policyUrl??t.profile?.evidenceUrl),origin:t.profile?.screening?.origin,
+      },
       ...(retiredBinding(primary.country,primary.keyword,t.targetUrl)?{historicalTarget:true}:{}),
       // A redacted query may represent a different page. Keep it out of exact matches.
       ...(t.targetUrl?.includes("?") ? {targetHidden:true} : {}),

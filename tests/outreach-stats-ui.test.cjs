@@ -102,10 +102,16 @@ test("both authenticated surfaces include the complete cohort with a single exis
       assert.equal(data.total, 0);
       assert.doesNotMatch(JSON.stringify(data), /secret|@|quote evidence/i);
     }
-    assert.deepEqual(data.outreach, outreachStats(seed(), now));
+    assert.deepEqual(data.outreach, outreachStats(get===directory?{items:[]}:seed(), now));
     query = "planWeek=2026-12-18&stage=live&view=all";
     const html = render(component, props);
     assert.match(html, /外链成效/);
+    if(get===directory){
+      assert.match(html,/共 0 家发布方/);
+      assert.match(html,/暂无送达凭证/);
+      assert.doesNotMatch(html,/选词与范围|管理台账|竞品分析|1 \/ 10 家/);
+      continue;
+    }
     assert.match(html, /共 10 家发布方/);
     assert.match(html, /人工回复率目标高于 10% · 未达标/);
     assert.match(html, /1 \/ 10 家/);

@@ -179,6 +179,7 @@ test("human-only endpoint isolates reads, tolerates unavailable topic metadata a
     "@/lib/work-directory": directory,
     "@/lib/services/platform-panels": {loadPanel: async()=>null},
     "@/lib/backlink-receipts": require("../src/lib/backlink-receipts.ts"),
+    "@/lib/outreach-stats": require("../src/lib/outreach-stats.ts"),
     "@/lib/services/seo-workflow": {loadWorkflowSnapshot:async opts => {assert.ok(opts.allHistory); reads.push("work"); return snapshot([task]);}},
     "@/lib/services/backlinks": {weeklyBacklinks:async () => {reads.push("backlinks"); return {items:[link]};}},
     "@/lib/services/growth-hotspots": {loadSavedHotspotTopics:async () => {

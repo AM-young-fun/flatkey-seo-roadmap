@@ -104,7 +104,8 @@ function paid(c: Counts, q: Quote) {
  * a commitment, or an estimate of missing payments. No private fields leave.
  */
 export function outreachStats(book: BacklinkBook, now: Date, scope?: BacklinkScopeData,
-  onPlacement?: (item: Backlink, group: Target, verified: boolean, live: boolean) => void) {
+  onPlacement?: (item: Backlink, group: Target, verified: boolean, live: boolean) => void,
+  included?: ReadonlySet<string>) {
   const asOf = now.toISOString();
   const overall = empty();
   const groups = { modelDetail: empty(), blogArticle: empty(), other: empty(), unbound: empty() };
@@ -120,7 +121,7 @@ export function outreachStats(book: BacklinkBook, now: Date, scope?: BacklinkSco
     const url = URL.canParse(item.sourceUrl) ? new URL(item.sourceUrl) : null;
     if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password ||
         !url.hostname.includes(".") || !independentSource(item.sourceUrl)) {
-      excludedSourceRows++;
+      if(!included||included.has(item.id)) excludedSourceRows++;
       continue;
     }
     const family = sourceFamily(item.sourceUrl);
@@ -140,8 +141,10 @@ export function outreachStats(book: BacklinkBook, now: Date, scope?: BacklinkSco
   }
 
   const seenPayments = new Set<string>();
-  for (const items of families.values()) {
-    const ambiguous = items.some(i => conflicts.has("intake:" + intakeKey(i)) ||
+  for (const family of families.values()) {
+    const items=included?family.filter(i=>included.has(i.id)):family;
+    if(!items.length)continue;
+    const ambiguous = family.some(i => conflicts.has("intake:" + intakeKey(i)) ||
       conflicts.has("id:" + i.id) || conflicts.has("thread:" + i.flow?.conversation));
     const destinations = new Set(items.map(i => i.targetUrl));
     const group = !ambiguous && destinations.size === 1 && items.every(i => target(i, scope) !== "unbound")
@@ -206,7 +209,7 @@ export function outreachStats(book: BacklinkBook, now: Date, scope?: BacklinkSco
       }
     }
   }
-  return { schema: "outreach-stats-v1" as const, asOf, sourceRows: book.items.length, excludedSourceRows,
+  return { schema: "outreach-stats-v1" as const, asOf, sourceRows: included?included.size:book.items.length, excludedSourceRows,
     overall: rates(overall), byTarget: {
       modelDetail: rates(groups.modelDetail), blogArticle: rates(groups.blogArticle),
       other: rates(groups.other), unbound: rates(groups.unbound),

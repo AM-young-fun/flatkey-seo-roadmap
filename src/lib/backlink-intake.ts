@@ -1,0 +1,82 @@
+import "server-only";
+import {createHash} from "node:crypto";
+import {z} from "zod";
+import {BacklinkError, changeBacklinkBook} from "./backlinks";
+import {captureRanks, competitorIssue, exactAdmissionTarget, inFocus, landingIssue, sourceFamily, targetCategory,
+  type BacklinkScopeData} from "./backlink-scope";
+import {publisher, type BacklinkBook, type BacklinkSeed} from "./backlink-types";
+import {seoToday} from "./seo-date-range";
+import {isSeoWorkday} from "./seo-workday";
+
+const hash=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const digest=z.string().regex(/^[a-f0-9]{64}$/);
+const page=z.url().max(2048).refine(url=>/^https?:\/\//.test(url)&&!/[?#@\s\\]/.test(url)&&
+  !new URL(url).port&&/\.[a-z]{2,}$/i.test(new URL(url).hostname));
+const source=z.strictObject({
+  market:z.enum(["US","ES"]),keyword:z.string().min(1).max(250),targetUrl:page,sourceUrl:page,
+  rankedPage:page,position:z.int().min(1).max(10),period:z.iso.date(),rankedAt:z.iso.datetime(),
+  observedAt:z.iso.datetime(),readbackSha256:digest,reviewSha256:digest,policyUrl:page,
+  fit:z.string().trim().min(12).max(500),industry:z.enum(["tech","ai"]),language:z.enum(["en","es"]),
+});
+export const intakeInput=z.strictObject({
+  day:z.iso.date(),version:z.int().nonnegative(),sources:z.array(source).max(25),
+  commit:z.literal(true).optional(),expectedDigest:digest.optional(),
+}).refine(v=>!!v.commit===!!v.expectedDigest);
+
+// Scope is derived from the platform's owned words and exact SERP receipts.
+// A source can only corroborate a stored independent citation, never create one.
+export function evaluateIntake(book:BacklinkBook,scope:BacklinkScopeData,version:number,raw:unknown,now:Date){
+  const input=intakeInput.parse(raw);
+  if(input.day!==seoToday(now)||!isSeoWorkday(now)||scope.rankingReadFailed||!scope.period)
+    throw new BacklinkError("建设范围或工作日待核。");
+  const tracked=captureRanks({...scope,targets:scope.targets.filter(t=>inFocus(t)&&!landingIssue(t,+now)&&t.landing?.inSitemap===true)},book.trackedRanks);
+  const added=tracked.filter(t=>!book.trackedRanks?.some(r=>r.market===t.market&&r.keyword===t.keyword&&r.url===t.url));
+  const words=scope.targets.filter(t=>inFocus(t)&&!landingIssue(t,+now)&&t.landing?.inSitemap===true);
+  const families=new Set(book.items.map(t=>sourceFamily(t.sourceUrl)));
+  const entries:BacklinkSeed[]=[];
+  const existing:string[]=[];
+  const held:string[]=[];
+  for(const s of input.sources){
+    const family=sourceFamily(s.sourceUrl);
+    const id="auto-"+hash(["publisher",family]);
+    if(families.has(family)){existing.push(id);continue;}
+    const t=words.find(t=>t.market===s.market&&t.keyword===s.keyword&&t.url===s.targetUrl);
+    const ranked=t?.serp?.pages.find(p=>p.url===s.rankedPage&&p.position===s.position);
+    const comparison=ranked?.comparison;
+    const sample=comparison?.sources.find(p=>p.url===s.sourceUrl);
+    if(!t||!ranked||!comparison||!sample||!sample.verified||sample.kind!=="independent"||t.serp?.pages.length!==10||
+      s.period!==scope.period||s.rankedAt!==t.serp?.checkedAt||s.language!==t.language||
+      s.observedAt!==(sample.observedAt??comparison.checkedAt)||Date.parse(s.observedAt)>+now||
+      seoToday(new Date(s.observedAt))!==input.day||sourceFamily(s.policyUrl)!==family||
+      /sponsored|both/i.test(sample.rel)){
+      held.push(id);continue;
+    }
+    const entry:BacklinkSeed={id,name:publisher(s.sourceUrl),market:s.market,keyword:s.keyword,targetUrl:s.targetUrl,
+      sourceUrl:s.sourceUrl,rivalUrl:s.rankedPage,channel:"research",category:targetCategory(t),contact:"",draft:"",pitch:"",
+      competitor:{keyword:s.keyword,period:s.period,position:s.position,url:s.rankedPage,checkedAt:s.rankedAt},
+      discovery:{sourceSha256:s.readbackSha256,reviewSha256:s.reviewSha256,policyUrl:s.policyUrl,
+        observedAt:s.observedAt,fit:s.fit,industry:s.industry}};
+    if(!exactAdmissionTarget(entry,scope)||competitorIssue(entry,t)){held.push(id);continue;}
+    entries.push(entry);
+    families.add(family);
+  }
+  const updated=JSON.stringify(tracked)!==JSON.stringify(book.trackedRanks??[]);
+  const result={day:input.day,revision:version,period:scope.period,bindings:words.length,
+    keywords:added.map(t=>hash(["binding",t.market,t.keyword,t.url])),sources:entries.map(t=>t.id),existing,held,
+    rankUpdates:tracked.filter(t=>!book.trackedRanks?.some(r=>JSON.stringify(r)===JSON.stringify(t))).length,
+    registered:book.trackedRanks?.map(t=>hash(["binding",t.market,t.keyword,t.url]))??[],
+    registeredSources:book.items.filter(t=>t.discovery).map(t=>t.id),
+    digest:hash([input.day,version,scope.period,words,tracked,input.sources,entries,existing,held]),
+    write:false,sendAllowed:false,paymentAllowed:false,releaseAllowed:false,claimAllowed:false,admissionAllowed:false};
+  if(!updated&&!entries.length)return {result:{...result,status:"verified"},book};
+  if(input.version!==version)throw new BacklinkError("台账已更新，请重新核对范围。",409);
+  if(!input.commit)return {result:{...result,status:"preview"},book};
+  if(input.expectedDigest!==result.digest)throw new BacklinkError("预览已过期。",409);
+  let next=updated?{...book,trackedRanks:tracked}:book;
+  for(const entry of entries){
+    const {id,discovery,...values}=entry;
+    const changed=changeBacklinkBook(next,{action:"create",values},now);
+    next={...changed,items:[{...changed.items[0],id,discovery},...changed.items.slice(1)]};
+  }
+  return {result:{...result,status:"verified",revision:version+1,write:true},book:next};
+}

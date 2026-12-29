@@ -95,7 +95,8 @@ function NextStep({row}:{row:DirectoryRow}){
 function Detail({r,work,selectTerm,week,review}:{r:DirectoryRow;work:boolean;selectTerm:SelectTerm;week:string;review?:ReviewProps}){
   const peers=competitorQuery({site:"flatkey.ai",country:r.country,q:r.keyword||"",
     planWeek:r.executionWeek||week,record:work?r.id:undefined});
-  const links=[["来源页面",r.source],[!r.done?"历史链接":"已验收链接",r.publishedUrl],["目标页面",r.url]] as const;
+  const links=[["来源页面",r.source],["被引用排名页",r.sourceEvidence?.rankedPage],
+    ["渠道规则",r.sourceEvidence?.policy],[!r.done?"历史链接":"已验收链接",r.publishedUrl],["目标页面",r.url]] as const;
   return <div className={s.more}>
     <h2 dir="auto">{r.name}</h2>
     <div className={s.byline}>{market(r.country)} · {r.business}{!work&&" · "+r.action}</div>
@@ -106,6 +107,7 @@ function Detail({r,work,selectTerm,week,review}:{r:DirectoryRow;work:boolean;sel
       {r.verification&&<p>复核任务单独统计，不占新稿或重写名额。</p>}
       <p>原词语言 {r.queryLanguage&&r.queryLanguage!=="unknown"?r.queryLanguage:"待核"} · 页面语言 {r.locale||"待核"}</p>
       {r.original&&<p>原定日期 {r.original}{r.carried?" · 顺延至 "+r.date:""}</p>}</>:<LinkProgress r={r}/>}
+    {!work&&r.sourceEvidence?.period&&<p>{r.sourceEvidence.period} · 自然排名第 {r.sourceEvidence.position} 位</p>}
     {!work&&r.flow&&review&&<PriceReview key={JSON.stringify([review.version,r.id,r.replyDetails?.receivedAt,r.flow.price])} id={r.id} flow={r.flow} reply={r.replyDetails} {...review}/>}
     <h3>关联原词</h3>
     {r.keywords.length?r.keywords.map(k=><div key={k} className={d.related}>
@@ -151,7 +153,8 @@ function Rows({work,rows,open,selectTerm}:{
           {(!work||r.articleType)&&<small>{work?r.articleType:market(r.country)+" · "+r.business}</small>}
           {work&&<NextStep row={r}/>}
           {!work&&r.carried&&<small>{l.carried} · {r.original}</small>}
-          {!work&&src&&r.name!==new URL(src).hostname&&<small className={d.domain}>{new URL(src).hostname}</small>}</td>
+          {!work&&src&&<small className={d.domain}><SeoAnchor href={src} target="_blank" rel="noopener noreferrer"
+            onClick={e=>e.stopPropagation()}>{new URL(src).hostname} <ArrowUpRight size={12}/></SeoAnchor></small>}</td>
         <td data-name="关键词">{work||!r.keyword?<span dir="auto">{r.keyword||"未绑定原词"}</span>:
           <button dir="auto" className={d.term} title="查看这个原词的全部外链"
             onClick={e=>{e.stopPropagation();selectTerm(r.country,r.keyword)}}>{r.keyword}</button>}
@@ -428,14 +431,10 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
               (value.slice(0,4)===shiftDay(value,6).slice(0,4)?shiftDay(value,6).slice(5):shiftDay(value,6))}))]}/>}
       </header>
       {!work&&notice&&<p role="status" className={s.sub}>{notice}</p>}
-      {!work&&<div className={s.actions}><Link href="/backlinks?view=scope">选词与范围 ↗</Link>
-        <Link href="/backlinks?view=all">管理台账 ↗</Link><Link href={"/competitors?"+competitorQuery({site:"flatkey.ai",
-        country:search.get("dir0")||"",q:search.get("term")||"",planWeek:week})}>{l.competitors} ↗</Link></div>}
       {error===url?<div className={s.warning} role="alert">读取失败，请重试。<button onClick={()=>{setError("");refresh(x=>x+1)}}>重试</button></div>:
         !ready?<div className={s.loader} role="status">正在读取…</div>:<>
           {data.warnings.length>0&&<p className={s.warning}>{data.warnings.join(" · ")}</p>}
-          {!work&&data.opportunities&&<div className={d.limit}><b>{data.opportunities.week} · 当前周</b> {data.opportunities.used} / {data.opportunities.limit} · {copy.limit}</div>}
-          {!work&&<BacklinkStats outreach={data.outreach}/>}
+          {!work&&<BacklinkStats outreach={data.outreach} rows={data.rows} week={week}/>}
           {work&&data.schedule&&!search.get("channel")&&!writing&&<Schedule plan={data.schedule} current={data.current}/>}
           <Content data={data} query={search.toString()} review={!work&&data.ledgerVersion?{busy,save:savePrice,version:data.ledgerVersion}:undefined}/>
         </>}
