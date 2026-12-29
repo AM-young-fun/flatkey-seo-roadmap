@@ -203,13 +203,13 @@ test("new homepage queue rows remain separate from unknown and historical target
     {publisher:"unverified.org",target:home,status:"live",listing:"https://unverified.org/item",bound:false},
     {publisher:"unknown.org",target:null,status:"submitted",submissionStatus:"OK"},
   ],history:[{publisher:"legacy.org",target:home+"gateway"}]};
-  const cycle={rows:[{site:domain,publisher:"fresh.org",target:home,status:"hold",reasons:["account-required"],
+  const cycle={observedAt:"2026-12-29T07:32:02.724Z",rows:[{site:domain,publisher:"fresh.org",target:home,status:"hold",reasons:["account-required"],
     observedAt:"2026-12-29T07:17:18.479Z",reservation:null,listing:null},
     {site:domain,publisher:"legacy.org",target:home+"gateway",status:"live",historyOnly:true,reasons:[]}]};
   const result={data:{record:{report:{...sample(),cycle}},reviews:[reviewed]}};
   const html=await view({result});
   assert.match(html,/截至 2026-12-24 · 已提交 2 · 已上线 1/);
-  assert.match(html,/首页 4 条.*目标待核 14 条/);
+  assert.match(html,/首页 4 条.*目录更新 .*2026-12-29.*目标待核 14 条/);
   assert.match(html,/fresh.org.*暂缓.*需验证账号.*2026-12-29 15:17 北京时间/);
   assert.doesNotMatch(html,/legacy.org|href="https:\/\/unverified.org/);
   assert.match(await view({result,filter:"submitted"}),/匹配 2 条/);
@@ -218,4 +218,8 @@ test("new homepage queue rows remain separate from unknown and historical target
   const updated=await view({result});
   assert.match(updated,/已提交 3 · 已上线 2/);
   assert.doesNotMatch(updated,/截至 2026-12-24/);
+  cycle.rows[0]={...cycle.rows[0],publisher:"ready.org",status:"rejected",listing:null};
+  const rejected=await view({result});
+  assert.match(rejected,/已提交 2 · 已上线 1/);
+  assert.match(rejected,/ready.org.*未通过.*有提交记录/);
 });

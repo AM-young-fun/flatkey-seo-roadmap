@@ -171,6 +171,8 @@ test("the dashboard shows one deduplicated ranking with measured and dated index
       assert.ok(text.includes(value),value);
     }
     assert.doesNotMatch(text,/NaN|Infinity|两期可比/);
+    assert.match(render(),/GPU rental 3<\/bdi>.*新进 · 上期未见/);
+    assert.doesNotMatch(render(),/GPU rental 4<\/bdi><span[^>]*>新进/);
     current.periods[1].serp={...snapshot([]),outside:10};
     assert.match(render(),/前 100 名<\/span><strong>0<\/strong><small><span>-4<span> \(-100\.0%\)/);
     current.periods.splice(1,0,{periodKey:"2026-12-08",serp:null});

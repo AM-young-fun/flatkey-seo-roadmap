@@ -4,7 +4,7 @@ import { observationDay } from "@/lib/reporting-clock";
 import {useMemo,useState} from "react";
 import {isOwnedBrandKeyword} from "@/lib/keyword-market-policy";
 import {countryLabel} from "@/lib/keyword-topics";
-import {bandMovement, combinedSnapshot, rankingDirectory, distinctRankingWords, orderRankings, rankingPath, type RankingOrder, type CombinedSnapshot, type CombinedRow} from "@/lib/combined-rankings";
+import {bandMovement, combinedSnapshot, rankingDirectory, rankingIdentity, distinctRankingWords, orderRankings, rankingPath, type RankingOrder, type CombinedSnapshot, type CombinedRow} from "@/lib/combined-rankings";
 import type {OverviewPageMetrics} from "@/lib/services/overview-landing-pages";
 import type {OverviewConversions} from "@/lib/services/overview-conversions";
 import type {RankingTimeline,RankingPeriod} from "@/lib/ranking-history";
@@ -209,6 +209,7 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
   const movement=movements[band];
   const all=inBand(results,min,max)??[];
   const entrants=(matches[active]??[]).filter(row=>movement?.entered.has(row));
+  const incoming = new Map(entrants.map(row=>[rankingIdentity(row),row]));
   const newOnly=onlyNew && !!movement && entrants.length>0;
   const selected = newOnly ? entrants : directory.filter(row=>row.rank>=min && row.rank<=max);
   const comparisons=comparable && !term && !byRange && previous ? (["serp","mobile"] as const).flatMap(id=>{
@@ -296,14 +297,16 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
       <thead><tr>{["排名","关键词 / 排名页","国家","来源 / 日期"].map(name=><th key={name} scope="col">{name}</th>)}</tr></thead>
       <tbody>{shown.map(row=>{
         const tag=matchingCtr(row,low?.ctr?.items);
+        const entrant=incoming.get(rankingIdentity(row));
+        const previousRank=entrant?.source===row.source && entrant.rank===row.rank ? movement?.entered.get(entrant) : undefined;
         const page=supplementary&&row.source==="ahrefs"?undefined:performance.pages.get(row.url);
         const path=supplementary&&row.source==="ahrefs"?undefined:rankingPath(row.url,performance.paths);
         return <tr key={JSON.stringify([row.keyword,row.country,row.url])}>
         <td><strong>#{row.rank}</strong></td>
         <th scope="row"><bdi>{row.keyword}</bdi>
           {tag>=0&&<button type="button" className={m.low} onClick={event=>{event.currentTarget.closest("section")?.scrollIntoView({block:"start"});setFocus(tag)}}>{low?.ctr?.items[tag].pairVerified?"前十低点击":"低点击待核"}</button>}
-          {movement?.entered.has(row)&&<span className={s.newRank}>
-            新进 · {movement.entered.get(row)!=null?"上期 #"+movement.entered.get(row):"上期未见"}
+          {previousRank!==undefined&&<span className={s.newRank}>
+            新进 · {previousRank!=null?"上期 #"+previousRank:"上期未见"}
           </span>}
           <SeoAnchor href={row.url} title={row.url} target="_blank" rel="noopener noreferrer">
             {new URL(row.url).pathname} ↗

@@ -26,12 +26,15 @@ export function distinctRankingWords(rows: CombinedRow[]) {
 export type AhrefsRows={observedAt:string;rankings?:Array<Omit<RankingRow,"checkedAt">&{updated:string}>};
 // The chart is a series of distinct terms. The directory retains every
 // independently observed market and page, with one winner per exact identity.
+export function rankingIdentity(row: RankingRow) {
+  return JSON.stringify([normalize(row.keyword),row.country.toUpperCase(),row.url]);
+}
+
 export function rankingDirectory(period: RankingPeriod, extra?:AhrefsRows) {
   const rows = new Map<string, CombinedRow>();
-  const identify = (row: RankingRow) => JSON.stringify([normalize(row.keyword),row.country.toUpperCase(),row.url]);
-  const rejected = new Set((period.database?.ranked??[]).filter(row=>row.superseded).map(identify));
+  const rejected = new Set((period.database?.ranked??[]).filter(row=>row.superseded).map(rankingIdentity));
   const append = (row: CombinedRow) => {
-    const key=identify(row);
+    const key=rankingIdentity(row);
     if(!normalize(row.keyword)||!row.country||!row.url||!row.checkedAt||!Number.isFinite(Date.parse(row.checkedAt))||
       !Number.isInteger(row.rank)||row.rank<1||row.rank>100||row.superseded||rejected.has(key))return;
     const old = rows.get(key);

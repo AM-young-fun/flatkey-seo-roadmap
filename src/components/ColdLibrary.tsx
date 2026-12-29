@@ -133,7 +133,7 @@ function DirectoryRow({ row }: { row: Entry }) {
   </tr>;
 }
 
-function Directory({ domain, rows, cutoff }: { domain: string; rows: Entry[]; cutoff?:string }) {
+function Directory({ domain, rows, cutoff, updatedAt }: { domain: string; rows: Entry[]; cutoff?:string; updatedAt?:string }) {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -151,6 +151,7 @@ function Directory({ domain, rows, cutoff }: { domain: string; rows: Entry[]; cu
   return <section aria-labelledby="directory-heading" className={s.panel}>
     <div className={s.toolbar}>
       <h2 id="directory-heading" tabIndex={-1} ref={heading}><code>https://{domain}/</code> <span role="status">{filtered ? "匹配 " : "首页 "}{count(filtered ? matches.length : home.length)} 条</span>
+        {updatedAt && <small>目录更新 <time dateTime={updatedAt}>{cycleClock.format(new Date(updatedAt)).slice(0,10)}</time></small>}
         {(cutoff || submitted || live) ? <small>{cutoff && "截至 "+cutoff+" · "}已提交 {submitted} · 已上线 {live}</small> : null}
         {unknown>0&&<small>目标待核 {unknown} 条</small>}</h2>
       <div className={s.controls}>
@@ -184,9 +185,11 @@ function SiteView({ report, requestedSite, planWeek, reviews }: { report?: ColdL
     const review = reviews?.find(item => item.site === domain);
     const rows = entries(domain, site, review, report?.cycle);
     const total = rows.filter(row=>row.home).length;
-    const updated = report?.cycle?.rows.some(row=>row.site===domain && !row.historyOnly && ["submitted","live"].includes(row.status));
+    const current = report?.cycle?.rows.filter(row=>row.site===domain && !row.historyOnly) ?? [];
+    const updated = current.some(row=>["submitted","live"].includes(row.status));
+    const updatedAt = current.length ? report?.cycle?.observedAt : undefined;
     const cutoff = updated ? undefined : review?.cutoff;
-    return [domain, { rows, cutoff, total: rows.length || review ? total : site?.counts.directories ?? null }];
+    return [domain, { rows, cutoff, updatedAt, total: rows.length || review ? total : site?.counts.directories ?? null }];
   }));
   const selected = lists.get(requestedSite);
   return <>
@@ -202,7 +205,7 @@ function SiteView({ report, requestedSite, planWeek, reviews }: { report?: ColdL
     </nav>
     {!selected ? <div className={s.empty} role="alert">目录库没有这个站点，请从上方选择。</div> :
       selected.total === null ? <div className={s.empty} role="status">本站暂无目录清单，提交和上线情况待核实。</div> :
-      <Directory key={requestedSite} domain={requestedSite} rows={selected.rows} cutoff={selected.cutoff} />}
+      <Directory key={requestedSite} domain={requestedSite} rows={selected.rows} cutoff={selected.cutoff} updatedAt={selected.updatedAt} />}
   </>;
 }
 
