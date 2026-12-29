@@ -149,7 +149,7 @@ function hasEditorialEvidence(order, now) {
 // An agenda slot retains its identity even when it has no executable assignment.
 function editorialReady(slot, task, now) {
   const o = slot.order;
-  if (!o || slot.gpuDeferred || o.researchOnly || slot.researchOnly || !hasEditorialEvidence(o, now) ||
+  if (!o || o.manualRecovery || slot.gpuDeferred || o.researchOnly || slot.researchOnly || !hasEditorialEvidence(o, now) ||
       slot.date !== o.date || slot.country !== o.country || slot.language !== locales[o.country] ||
       slot.lane !== o.lane || slot.index !== o.index || (slot.taskId ?? null) !== (o.taskId ?? null) ||
       slot.kind !== (o.lane === "refresh" ? "refresh" : "new")) return false;

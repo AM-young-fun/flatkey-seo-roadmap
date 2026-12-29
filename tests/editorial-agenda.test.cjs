@@ -434,6 +434,10 @@ test("Japanese research on approved flexible dates keeps every original position
     const op={...activate,...changes};
     return prepareAgenda({...op,requestId:"jp-review-"+workflowHash({...op,requestId:""})},[saved],graph,clock);
   };
+  const troubleshooting=confirm({approval:{...approval,type:"troubleshooting"}});
+  assert.equal(troubleshooting.orders.find(o=>o.id===originalSlot.id).type,"troubleshooting");
+  assert.throws(()=>confirm({approval:{...approval,type:"pricing"}}));
+  assert.throws(()=>confirm({approval:{...approval,type:"troubleshooting",bodyCount:4}}));
   const selected=confirm();
   const active=selected.orders.find(o=>o.id===originalSlot.id);
   assert.equal(active.country,"JP");
@@ -464,4 +468,39 @@ test("Japanese research on approved flexible dates keeps every original position
     assert.throws(()=>prepareAgenda({...claim,intake:{...claim.intake,observed}},[selected],graph,now));
   }
   assert.throws(()=>prepareAgenda({...claim,checkedAt:clock.toISOString()},[selected],graph,now));
+});
+
+test("manual review recovery preserves original pricing positions and never opens another writer",()=>{
+  const slot=editorialSlots(start).find(s=>s.date===date&&s.country==="US"&&s.lane==="refresh");
+  const hash=c=>c.repeat(64);
+  const original={id:"ed-refresh",date,country:"US",lane:"refresh",index:slot.index,sourceHash:hash("0"),
+    title:"Current costs",keyword:"api costs",queryLanguage:"en",pageUrl:"https://flatkey.ai/blog/current-costs",
+    type:"pricing",state:"research"};
+  const prior={start,version:1,orders:[original]},stamp=mon.toISOString();
+  const item={id:original.id,sourceHash:original.sourceHash,runId:"author",reviewRun:"reviewer",checkedAt:stamp,
+    approvalHash:hash("1"),terminalHash:hash("2"),writerReceiptHash:hash("3"),scopeHash:hash("4"),cmsReadbackHash:hash("5"),
+    intake:{country:"US",raw:original.keyword,language:"en",target:original.pageUrl,source:"GSC Web final",
+      observed:date,intent:"Compare costs",sourceReceipt:hash("6"),duplicateCheckHash:hash("7"),
+      pending:0,redirected:false,cmsMatches:1,inSitemap:true,originalCmsId:"cms-id",currentVersion:hash("8")},
+    review:{taskId:original.id,sourceHash:original.sourceHash,checkedAt:stamp,draftHash:hash("9"),evidenceHash:hash("a"),
+      formatHash:hash("b"),reviewHash:hash("c"),verdict:"pass",score:93,independent:true,
+      localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true}};
+  const invoke=(rows=[item],before=prior,at=mon)=>{
+    const op={action:"recoverReviewedRefresh",start,planId:plan.id,planVersion:plan.version,version:1,
+      agendaHash:workflowHash(prior),rows,requestId:""};
+    return prepareAgenda({...op,requestId:"manual-review-"+workflowHash(op)},[before],graph,at);
+  };
+  const saved=invoke();
+  assert.equal(saved.orders.length,1);
+  assert.equal(saved.orders[0].state,"held");
+  assert.equal(saved.orders[0].manualRecovery.terminalHash,item.terminalHash);
+  const projection=buildWeeks({...graph,agendas:[saved],now:mon})[0];
+  assert.equal(projection.summary.readyRefresh,0);
+  assert.equal(projection.releaseAllowed,false);
+  for(const patch of [{reviewRun:item.runId},{approvalHash:item.terminalHash},{sourceHash:hash("d")},
+    {review:{...item.review,score:89}},{intake:{...item.intake,pending:1}},{checkedAt:"2026-12-21T08:00:00+08:00"}])
+    assert.throws(()=>invoke([{...item,...patch}]));
+  assert.throws(()=>invoke([item,item]));
+  assert.throws(()=>invoke([item],saved));
+  assert.throws(()=>invoke([item],prior,new Date("2026-12-22T10:15:00+08:00")));
 });
