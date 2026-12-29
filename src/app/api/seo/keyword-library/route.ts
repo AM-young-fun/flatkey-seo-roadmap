@@ -27,8 +27,9 @@ export async function GET(request: Request) {
     const query=params.get("q")||"";
     const research=params.get("mode")==="research" && params.get("exact")==="1" && !!query && !params.has("collection");
     const withLinks=site==="flatkey.ai" && (params.get("mode")==="active" || research);
+    const assigned=params.get("mode")==="active" && (!params.has("collection") || params.get("collection")==="assigned");
     const [data,links,panel]=await Promise.all([
-      loadKeywordLibrary(localPreview,site,site!=="flatkey.ai" && params.get("collection")==="global"),
+      loadKeywordLibrary(localPreview,site,site!=="flatkey.ai" && params.get("collection")==="global",assigned),
       withLinks ? weeklyBacklinks(localPreview).then(book=>backlinkDirectory(book.items).rows).catch(()=>undefined) : undefined,
       research ? loadPanel("competitors",localPreview).catch(()=>undefined) : null,
     ]);

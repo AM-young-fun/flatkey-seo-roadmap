@@ -13,7 +13,7 @@
   gap: 8px 16px;
 }
 .heading, .toolbar { justify-content: space-between; }
-.heading { margin: 26px 0 20px; }
+.heading { margin: 20px 0 12px; }
 .heading span, .policy p, .note, .muted, .toolbar span, .vendor span, .metrics dt, .metrics small, .table small {
   color: var(--soft);
   font-size: 12px;
@@ -21,7 +21,7 @@
 }
 .sites {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   padding: 5px;
   border: 1px solid var(--edge);
@@ -141,7 +141,15 @@
 .vendor strong { display: flex; gap: 6px; align-items: center; margin-bottom: 2px; color: var(--ink); }
 .vendor strong[data-held=true] { color: #8c490a; }
 .vendor svg { flex-shrink: 0; }
-.toolbar { padding: 14px 20px; }
+.panel, .empty { margin-top: 12px; border-radius: var(--fk-panel-radius); }
+.toolbar { padding: 12px 18px; }
+.toolbar h2 { margin: 0; }
+.toolbar h2 small { display:block; color:var(--soft); font-size:12px; font-weight:400; margin-top:4px; }
+.toolbar code { font: inherit; }
+.table td:last-child { text-align: right; }
+.table td:last-child details { display: inline-block; vertical-align: middle; margin-left: 12px; }
+.table details[open] { text-align: left; }
+.table summary { min-height: 44px; align-content: center; color: var(--violet); }
 .toolbar h2 { scroll-margin-top: 16px; }
 .toolbar span[role=status] { margin-left: 6px; }
 .controls { gap: 8px; min-width: 0; max-width: 100%; }
@@ -153,10 +161,9 @@
 .panel nav button { min-height: 36px; }
 .table { width: 100%; table-layout: fixed; border-spacing: 0; text-align: left; font-size: 13px; }
 .table th, .table td { padding: 12px; vertical-align: middle; }
-.table :is(td, th):first-child { width: 28%; padding-left: 20px; }
-.table :is(td, th):nth-child(2) { width: 24%; }
-.table :is(td, th):nth-child(3) { width: 14%; }
-.table :is(td, th):nth-child(4) { width: 12%; }
+.table :is(td, th):first-child { width: 45%; padding-left: 20px; }
+.table :is(td, th):nth-child(2) { width: 28%; }
+.table thead th:last-child { text-align: right; }
 .table thead th { color: #575671; background: #f7f7fb; font-weight: 550; }
 .table tbody tr + tr > * { border-top: 1px solid #eeeef5; }
 .table small { display: block; margin-top: 3px; }
@@ -169,7 +176,7 @@
 .empty button { border-radius: 8px; border: 1px solid var(--edge); color: var(--violet); background: white; min-height: 44px; padding: 8px 15px; }
 .panel .empty { border: 0; }
 @media (max-width: 980px) {
-  .sites, .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .metrics { row-gap: 16px; }
   .metrics div:nth-child(4) { border-left: 0; }
   .sessionPeriod summary[data-source=true] { grid-template-columns: repeat(3, minmax(0, 1fr)) 18px; }
@@ -179,7 +186,7 @@
   .sessionDetails { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
-  .heading { margin: 18px 0 12px; gap: 5px; }
+  .heading { margin: 14px 0 10px; gap: 5px; }
   .vendor { grid-template-columns: 1fr; padding: 12px; }
   .sites a { padding-inline: 8px; }
   .toolbar { padding: 14px; }
@@ -197,7 +204,13 @@
     border-top: 1px solid var(--edge);
   }
   .table tbody tr > :is(th, td):nth-child(n) { width: auto; padding: 0; border: 0; }
-  .table td:last-child { grid-column: 1 / -1; }
+  .table td:last-child { grid-column: 1 / -1; text-align: left; }
+  .table td:last-child details { margin-left: 0; }
+  .table td:last-child a + details { margin-left: 12px; }
+  .table tbody tr { grid-template-columns: minmax(0,1fr) minmax(90px,35%); gap: 0 8px; padding: 12px; }
+  .toolbar { gap: 7px; }
+  .controls { display: grid; grid-template-columns: minmax(0,1fr) minmax(112px,38%); width: 100%; }
+  .controls input { width:100%; min-height:44px; font-size: 14px; }
   .targetHeading { align-items: flex-start; flex-direction: column; padding: 14px; }
   .mobile { display: block; color: var(--soft); font-size: 12px; }
   .panel nav { padding: 12px; }

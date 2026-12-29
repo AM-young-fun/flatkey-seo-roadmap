@@ -40,10 +40,11 @@ test("all six overview rows open the requested cluster site, week and metric", a
 
   const overview = render(React.createElement(ClusterSummary,{week,primary}));
   const unified=render(React.createElement(ClusterSummary,{week,primary,unified:true}));
-  assert.match(unified,/站点表现.*单日观测.*周汇总/);
+  assert.match(unified,/站点表现.*洛杉矶时间/);
+  assert.doesNotMatch(unified,/单日观测|周汇总|统计口径说明/);
   assert.doesNotMatch(unified,/六站 SEO 成果/);
   for(const domain of ["flatkey.ai","rackrate.org","modelfit.cc","rougecue.org","jev-llm.com","mochichatbot.com"]){
-    assert.ok(unified.includes("site="+domain+"&amp;planWeek="+week+"&amp;tab=sessions"),domain);
+    assert.ok(unified.includes("planWeek="+week+"&amp;site="+domain+"&amp;tab=sessions"),domain);
   }
   assert.doesNotMatch(overview,/查看全部|view=plan|\/library|\/work/);
   const links = [...overview.matchAll(/href="([^"]+)"/g)].map(m=>new URL(m[1].replaceAll("&amp;","&"),"https://test.invalid"));

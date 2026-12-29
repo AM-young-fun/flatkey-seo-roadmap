@@ -1,7 +1,7 @@
 import {editorialLabels as copy} from "./editorial-labels";
 import {blogReadbackSchema} from "./blog-readback";
 import {weeklyAssignments} from "./overview-progress";
-import {executionMap,managed} from "../../scripts/lib/flatkey-weekly.cjs";
+import {executionMap,managed,editorialReady} from "../../scripts/lib/flatkey-weekly.cjs";
 import {toolNeedsResearch} from "../../scripts/lib/flatkey-tool-day.cjs";
 import {pendingNewPage,userCancelled} from "./flatkey-target";
 import {createHash} from "node:crypto";
@@ -232,6 +232,8 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
   const settled=new Set((editorialWeeks||[]).flatMap(w=>w.slots.flatMap(s=>
     s.order?.carriedFrom?[s.order.carriedFrom+":"+s.order.id]:[])));
   const assignedMarkers=new Map<string,Marker>();
+  const unready = new Set<string>();
+  const byTask = new Map(tasks.map(task=>[task.id,task]));
   const inactiveIds=new Set<string>();
   const checkedAt=new Date();
   // Reuse the exact read-only CMS proof consumed by the weekly directory.
@@ -251,7 +253,11 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
     const o=s.order;
     if(!o||settled.has(w.start+":"+o.id)||o.taskId&&excluded.has(o.taskId)||cancelled.has(o.taskId||s.taskId||o.id))continue;
     const marker=displayOrder(o,checkedAt);
-    if(o.taskId)assignedMarkers.set(o.taskId,marker);
+    const needsProof = !!w.agendaVersion && !editorialReady(s,o.taskId?byTask.get(o.taskId):undefined,checkedAt);
+    if(o.taskId){
+      assignedMarkers.set(o.taskId,marker);
+      if(needsProof)unready.add(o.taskId);
+    }
     if(s.gpuDeferred)plans.weeks.add(w.start);
     if(marker.expired||s.gpuDeferred)inactiveIds.add(o.taskId||o.id);
     const receipt=confirmed.has(o.id) && verified && verified.success && verified.data.rows.find(r=>
@@ -280,7 +286,7 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
         ...(s.gpuDeferred?{deferred:true}:{})});
       if(o.taskId)continue;
     } else {
-      entry.evidence.push({basis:"assignment",marker,taskId:o.id,week:w.start,date:o.date,url:o.pageUrl,status:o.state,
+      entry.evidence.push({basis:"assignment",marker,taskId:o.id,week:w.start,date:o.date,url:o.pageUrl,status:needsProof?"research":o.state,
         version:o.draftHash?"sha256:"+o.draftHash:undefined,rewrite:o.lane==="refresh"});
       plans.weeks.add(w.start);
       entry.planned.add(o.pageUrl);
@@ -310,7 +316,7 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
       // the page locale or a different task's language for the same phrase.
       const tool=slot?.kind==="tool" && t.kind==="landing";
       const needsResearch=tool && toolNeedsResearch(t,slot);
-      entry.evidence.push({...scheduled,status:needsResearch?"research":t.status,rewrite:refresh,
+      entry.evidence.push({...scheduled,status:needsResearch||unready.has(t.id)?"research":t.status,rewrite:refresh,
         ...(tool?{tool:true}:{}),version:t.contentVersion||undefined});
       plans.weeks.add(scheduled.week!);
     }

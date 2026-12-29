@@ -59,33 +59,23 @@ async function view({ site, report = sample(), result, filter = "all", search = 
   return renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ site, planWeek: "2025-01-31" }) }));
 }
 
-test("the read-only page separates submitted, existing, historical and independent listings from paid vendor delivery", async () => {
+test("the read-only homepage list shows submission state and safe listing links without evaluations", async () => {
   const html = await view();
   assert.match(html, /<header>cold-library<\/header>.*<h1>冷启动目录库<\/h1>/);
-  assert.match(html, /只读 · 第 4 版 · 洛杉矶时间 .*2025-02-02 23:59/);
-  assert.match(html, /历史已上线<\/dt><dd[^>]*>2<.*新增上线 待核/);
-  assert.match(html, /已有条目<\/dt><dd[^>]*>1</);
-  assert.match(html, /合格目录上线率<\/dt><dd[^>]*>待核</);
-  assert.match(html, /50\.00%.*提交且上线 1 \/ 2/);
-  assert.match(html, /Flatkey · SubmitDirs Pro.*已付 USD 200.*承诺提交 60 个目录.*付费 10，免费 50.*待核对逐项报告并去重.*交付量待核/);
+  assert.match(html, /https:\/\/flatkey.ai\/.*目录名称.*提交状态.*Sample 0.*待核实.*有提交记录/);
   assert.match(html, /独立核实/);
-  assert.match(html, /data-audit-state="observed"/);
-  assert.match(html, /data-audit-state="partial"/);
-  assert.match(html, /data-audit-state="unknown"/);
-  assert.match(html, /同会话归因待核/);
-  assert.doesNotMatch(html, /data-audit-state="estimated"/);
-  assert.match(html, /<a [^>]*href="https:\/\/www.entry-0.example\/item"[^>]*rel="[^"]*nofollow[^"]*"/);
-  assert.doesNotMatch(html, /<form|type="submit"|交付率 0|[a-f0-9]{64}|\/api\/seo\//);
+  assert.match(html, /Sample 3.*审核中.*有提交记录/);
+  assert.doesNotMatch(html, /href="https:\/\/www.entry-0.example\/item"/);
+  assert.doesNotMatch(html, /<form|type="submit"|同会话|历史报价|价格判断|价值评估|SubmitDirs|[a-f0-9]{64}|\/api\/seo\//);
 });
 
-test("the authenticated response displays the valuation exclusively on Flatkey, even without inventory",async()=>{
+test("valuation is hidden with or without an inventory", async()=>{
   const valuation={cutoff:"2026-12-24",observedAt:"2026-12-28T03:00:00Z",periods:[],placements:[],sourceSha256:"b".repeat(64)};
-  const result={data:{record:null,valuation}};
-  assert.match(await view({site:"flatkey.ai",result}),/Flatkey 冷启动价值评估.*2026-12-24/);
-  assert.doesNotMatch(await view({site:"rackrate.org",result}),/Flatkey 冷启动价值评估/);
-  result.data.record={report:sample(),revision:4,digest:"c".repeat(64)};
-  assert.match(await view({site:"flatkey.ai",result}),/Flatkey 冷启动价值评估.*2026-12-24/);
-  assert.doesNotMatch(await view({site:"rackrate.org",result}),/Flatkey 冷启动价值评估/);
+  for(const record of [null,{report:sample(),revision:4,digest:"c".repeat(64)}]) {
+    const html=await view({result:{data:{record,valuation}}});
+    assert.doesNotMatch(html,/价值评估|2026-12-24|同会话|历史内页/);
+    assert.equal(html.match(/href="\/cold-library\?site=/g).length,4);
+  }
 });
 
 test("site links retain week and the same read supports nullable inventory, partial submissions and measured zeros", async () => {
@@ -95,15 +85,14 @@ test("site links retain week and the same read supports nullable inventory, part
     assert.equal(html.match(/href="\/cold-library\?site=/g).length, 4);
     if(["jev-llm.com","mochichatbot.com"].includes(entry.site))assert.doesNotMatch(html,/冷启动首页/);
     else assert.ok(html.includes('href="/cold-library?site=' + entry.site + '&amp;planWeek=2025-01-31" aria-current="page"'));
-    if (entry.site === "flatkey.ai") assert.match(html, /Flatkey · SubmitDirs Pro/);
-    else assert.doesNotMatch(html, /Flatkey · SubmitDirs Pro/);
-    if (entry.counts.directories === null) {
+    assert.doesNotMatch(html, /SubmitDirs|价值评估/);
+    if (["jev-llm.com","mochichatbot.com"].includes(entry.site)) {
+      assert.match(html, /目录库没有这个站点/);
+    } else if (entry.counts.directories === null) {
       assert.match(html, /本站暂无目录清单/);
       assert.doesNotMatch(html, /<table|匹配 0 条|0\.00%|<dd/);
     } else if (entry.site !== "flatkey.ai") {
-      assert.match(html, /历史清单只核查了免费渠道/);
-      assert.match(html, /历史已上线<\/dt><dd[^>]*>0</);
-      assert.match(html, /已提交<\/dt><dd[^>]*>待核</);
+      assert.match(html, /待核实/);
       assert.match(html, /已有提交记录/);
       assert.doesNotMatch(html, /Sample 0|独立核实/);
     }
@@ -114,31 +103,22 @@ test("site totals remain unchanged across search, filter, no matches and paginat
   const first = await view();
   assert.match(first, /共 13 条 · 第 1 \/ 2 页/);
   assert.doesNotMatch(first, /Sample 12/);
-  assert.match(await view({ page: 2 }), /Sample 12.*GBP 10\.25/);
-  const match = await view({ search: " ENTRY-12.EXAMPLE ", filter: "quote" });
-  assert.match(match, /目录总数<\/dt><dd[^>]*>13<.*匹配 1 条.*Sample 12.*要求互换资源.*GBP 10\.25/);
+  assert.match(await view({ page: 2 }), /Sample 12.*要求互换资源/);
+  const match = await view({ search: " ENTRY-12.EXAMPLE ", filter: "all" });
+  assert.match(match, /匹配 1 条.*Sample 12.*要求互换资源/);
   assert.doesNotMatch(match, /Sample 0|上一页|下一页/);
-  assert.match(await view({ filter: "submitted" }), /匹配 2 条.*Sample 0.*Sample 3/);
+  assert.match(await view({ filter: "submitted" }), /匹配 0 条/);
   assert.match(await view({ filter: "existing" }), /匹配 1 条.*Sample 1</);
-  assert.match(await view({ filter: "live" }), /匹配 2 条.*Sample 0.*Sample 2/);
+  assert.match(await view({ filter: "live" }), /匹配 0 条/);
   assert.match(await view({ search: "absent" }), /没有符合条件的目录。.*清除筛选/);
 });
 
-test("reviewed denominators use their own rates and vendor deduplication preserves unresolved matches", async () => {
-  const report = sample();
-  const flat = report.sites[0];
-  flat.counts.eligible = 4;
-  flat.verifiedRate = 0.25;
-  flat.submissionRate = 0.5;
-  flat.holds = ["vendor-reconciliation"];
-  Object.assign(report.submitDirs, { verified: 0, deliveryRate: 0, report: "d".repeat(64) });
-  assert.match(await view({ report }), /逐项报告待去重.*交付量待核/);
-  report.submitDirs.deduplicated = true;
-  const html = await view({ report });
-  assert.match(html, /符合条件 4.*合格目录提交率 50\.00%.*合格目录上线率<\/dt><dd[^>]*>25\.00%/);
-  assert.match(html, /报告已去重，部分目录待匹配.*已核实提交 0 个 · 交付率 0\.00%/);
-  flat.holds = [];
-  assert.match(await view({ report }), /逐项报告已核对并去重/);
+test("historical inner pages never become homepage listings, even when inventory overlaps", async () => {
+  const report=sample();
+  const review={site:"flatkey.ai",rows:[],history:[{publisher:"entry-0.example",target:"https://flatkey.ai/models"}]};
+  const html=await view({result:{data:{record:{report},reviews:[review]}}});
+  assert.doesNotMatch(html,/Sample 0|\/models|历史内页|价值评估/);
+  assert.match(html,/Sample 1/);
 });
 
 test("only matching public HTTPS listing pages leave the library", async () => {
@@ -154,7 +134,7 @@ test("only matching public HTTPS listing pages leave the library", async () => {
 
 test("loading, missing records and errors are distinct, with no raw error or stale row exposed", async () => {
   assert.match(await view({ result: { loading: true } }), /正在读取冷启动目录/);
-  assert.match(await view({ result: { data: { record: null } } }), /尚无已核实的目录记录/);
+  assert.match(await view({ result: { data: { record: null } } }), /本站暂无目录清单/);
   const failed = await view({ result: { error: "private details" } });
   assert.match(failed, /role="alert".*重试/);
   assert.doesNotMatch(failed, /private details|<table|SubmitDirs/);
@@ -186,7 +166,7 @@ test("cold-start tabs and target pages come from the shared site registry", asyn
   assert.equal(coldSiteInfo["flatkey.ai"].registrationScope, "flatkey-only");
   assert.equal(coldSiteInfo["rackrate.org"].registrationScope, "none");
   const rack = await view({ site: "rackrate.org" });
-  assert.match(rack, /冷启动首页.*https:\/\/rackrate.org\//);
+  assert.match(rack, /https:\/\/rackrate.org\//);
   assert.doesNotMatch(rack, /SubmitDirs|Flatkey 冷启动价值评估/);
 });
 
@@ -203,14 +183,47 @@ test("a verified peer review works without the legacy inventory and keeps absent
   };
   const result = {data:{record:null, reviews:[review]}};
   const html = await view({site:domain, result});
-  assert.match(html, /冷启动首页.*已核实绑定 1 条/);
-  assert.match(html, /devhunt\.org.*USD 19\.99.*历史报价/);
-  assert.match(html, /占全站会话<\/dt><dd>待核/);
-  assert.doesNotMatch(html, /0\.00%|SubmitDirs|Flatkey 冷启动价值评估|注册事件|购买次数/);
+  assert.match(html, /https:\/\/rackrate.org\/.*devhunt\.org.*已上线.*已核实绑定/);
+  assert.match(html, /href="https:\/\/devhunt.org\/tool\/rackrate"/);
+  assert.doesNotMatch(html, /同会话|历史报价|USD 19\.99|价值评估|注册事件|购买次数/);
   const other = await view({site:"modelfit.cc", result});
   assert.doesNotMatch(other, /devhunt\.org|USD 19\.99|已核实绑定 1 条/);
   const combined = await view({site:domain, result:{data:{record:{report: sample(), revision:1}, reviews:[review]}}});
   assert.match(combined, /devhunt\.org.*Archive/);
   review.periods[0] = {...period, total:40, sessions:1, share:0.025, state:"observed"};
-  assert.match(await view({site:domain, result}), /占全站会话<\/dt><dd>2\.50%/);
+  assert.doesNotMatch(await view({site:domain, result}), /占全站会话|2\.50%/);
+});
+
+test("new homepage queue rows remain separate from unknown and historical targets",async()=>{
+  const domain="flatkey.ai";
+  const home="https://"+domain+"/";
+  const reviewed={site:domain,cutoff:"2026-12-24",rows:[
+    {publisher:"ready.org",target:home,status:"submitted",submissionStatus:"OK"},
+    {publisher:"live.org",target:home,status:"live",listing:"https://live.org/item",bound:true},
+    {publisher:"unverified.org",target:home,status:"live",listing:"https://unverified.org/item",bound:false},
+    {publisher:"unknown.org",target:null,status:"submitted",submissionStatus:"OK"},
+  ],history:[{publisher:"legacy.org",target:home+"gateway"}]};
+  const cycle={observedAt:"2026-12-29T07:32:02.724Z",rows:[{site:domain,publisher:"fresh.org",target:home,status:"hold",reasons:["account-required"],
+    observedAt:"2026-12-29T07:17:18.479Z",reservation:null,listing:null},
+    {site:domain,publisher:"legacy.org",target:home+"gateway",status:"live",historyOnly:true,reasons:[]}]};
+  const result={data:{record:{report:{...sample(),cycle}},reviews:[reviewed]}};
+  const html=await view({result});
+  assert.match(html,/截至 2026-12-24 · 已提交 2 · 已上线 1/);
+  assert.match(html,/首页 4 条.*目录更新 .*2026-12-29.*目标待核 14 条/);
+  assert.match(html,/fresh.org.*暂缓.*需验证账号.*2026-12-29 15:17 北京时间/);
+  assert.doesNotMatch(html,/legacy.org|href="https:\/\/unverified.org/);
+  assert.match(await view({result,filter:"submitted"}),/匹配 2 条/);
+  assert.match(await view({result,filter:"live"}),/匹配 1 条/);
+  cycle.rows[0]={...cycle.rows[0],status:"live",reservation:"a".repeat(64),evidenceHash:"b".repeat(64),listing:"https://fresh.org/item"};
+  const updated=await view({result});
+  assert.match(updated,/已提交 3 · 已上线 2/);
+  assert.doesNotMatch(updated,/截至 2026-12-24/);
+  cycle.rows[0]={...cycle.rows[0],publisher:"ready.org",status:"rejected",listing:null};
+  const rejected=await view({result});
+  assert.match(rejected,/已提交 2 · 已上线 1/);
+  assert.match(rejected,/ready.org.*未通过.*有提交记录/);
+  cycle.rows[0]={...cycle.rows[0],publisher:"new.org",confirmedSubmission:true};
+  assert.match(await view({result,filter:"submitted"}),/匹配 3 条.*new.org.*未通过.*有提交记录/);
+  cycle.rows[0].confirmedSubmission=false;
+  assert.match(await view({result,filter:"submitted"}),/匹配 2 条/);
 });

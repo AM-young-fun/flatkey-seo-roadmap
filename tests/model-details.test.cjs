@@ -35,6 +35,53 @@ const panel = { kind: "retirements", rows: [
 function pages(source = workflow) {
   return modelPages(panel, [], source, now);
 }
+
+test("daily inventory and quality are locale-specific and never create publication credit", () => {
+  const {signalSchema}=require("../src/lib/seo-signals.ts");
+  const observedAt="2026-12-15T07:30:00Z";
+  const report=signalSchema.parse({channel:"model-quality",site:"flatkey.ai",day:"2026-12-15",
+    observedAt,source:"a".repeat(64),releaseAllowed:false,inventory:[["MiniMax-M4",["en","de","ja"]]],
+    checks:[{model:"MiniMax-M4",locale:"en",checkedAt:observedAt,proof:"b".repeat(64),issues:[]}],
+    revisions:[{model:"MiniMax-M4",revision:2,documentHash:"c".repeat(64),checkedAt:observedAt,withdrawn:false}]});
+  const rows=modelPages(panel,[],workflow,now,[],[],report);
+  assert.equal(rows.length,3);
+  const en=rows.find(r=>r.language==="en"),ja=rows.find(r=>r.language==="ja");
+  assert.equal(en.verified,false);
+  assert.equal(en.quality.check.issues.length,0);
+  assert.equal(ja.quality.check,undefined);
+  assert.equal(ja.quality.revision.revision,2);
+  assert.equal(ja.views,null);
+  assert.equal(rows.find(r=>r.language==="de").verified,true);
+  assert.equal(modelPages(null,[],null,new Date("2026-12-14"),[],[],report).length,0);
+  assert.equal(signalSchema.safeParse({...report,checks:[...report.checks,...report.checks]}).success,false);
+  assert.equal(signalSchema.safeParse({...report,inventory:[["prompts",["en"]]]}).success,false);
+  const {advanceSignal}=require("../src/lib/seo-signals.ts");
+  const sameDay=new Date("2026-12-15T08:00:00Z");
+  const stored=advanceSignal(null,{report,expectedRevision:0},sameDay);
+  const next={...report,source:"d".repeat(64),reviewed:[["MiniMax-M4",["ja"]]],findings:[]};
+  assert.equal(advanceSignal(stored,{report:next,expectedRevision:1},sameDay).revision,2);
+  assert.throws(()=>advanceSignal(stored,{report:{...next,checks:[]},expectedRevision:1},sameDay),/source_conflict/);
+  assert.throws(()=>advanceSignal(stored,{report:{...next,revisions:[]},expectedRevision:1},sameDay),/source_conflict/);
+  const action={model:"MiniMax-M4",taskId:"original-task",reportId:"original-report",actionId:"original-action"};
+  const check={...report.checks[0],issues:["missing_title"]};
+  const problem={...report,checks:[check],actions:[action],reviewed:[["MiniMax-M4",["de"]]],
+    findings:[{model:"MiniMax-M4",locale:"de",issues:["missing_title"]}]};
+  const prior=advanceSignal(null,{report:problem,expectedRevision:0},sameDay);
+  const revise=patch=>advanceSignal(prior,{expectedRevision:1,report:{...problem,
+    observedAt:"2026-12-15T07:45:00Z",source:"e".repeat(64),...patch}},sameDay);
+  const fixed={...check,issues:[],checkedAt:"2026-12-15T07:40:00Z",proof:"d".repeat(64)};
+  for(const patch of [{checks:[{...check,issues:[]}]},{checks:[{...fixed,checkedAt:check.checkedAt}]},
+    {checks:[{...fixed,proof:check.proof}]},{actions:[]},{actions:[{...action,taskId:"different"}]},{findings:[]},
+    {checks:[fixed],actions:[]},{checks:[],reviewed:[["MiniMax-M4",["de","en"]]],actions:[]}])
+    assert.throws(()=>revise(patch),/source_conflict/);
+  assert.equal(revise({checks:[fixed]}).report.checks[0].issues.length,0);
+  assert.equal(revise({checks:[check,{...fixed,locale:"de"}],reviewed:[],findings:[]}).revision,2);
+  const html=renderToStaticMarkup(createElement(ModelDirectory,{data:{pages:modelEffects(rows,[],now),qualityAt:observedAt}}));
+  assert.match(html,/页面检查通过/);
+  assert.match(html,/待检查/);
+  assert.match(html,/详情 MCP 第 2 版/);
+  assert.match(html,/https:\/\/flatkey.ai\/ja\/models\/MiniMax-M4/);
+});
 function report(date, clicks = 1) {
   return { kind: "gsc-pages", complete: true, date, property: "sc-domain:flatkey.ai",
     observedAt: "2026-12-10T18:00:00Z", rows: [{ url, clicks, impressions: clicks * 3, position: 1 }] };

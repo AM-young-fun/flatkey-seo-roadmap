@@ -36,7 +36,9 @@ test("each week is projected on its own date with identical filters before count
   assert.equal(get(week).stageCounts.made,1);
  }
  assert.equal(get(next).matched,1);
- assert.equal(get(next,{stage:"pending"}).rows[0].plannedDate,next);
+ assert.equal(get(next,{stage:"pending"}).matched,0);
+ assert.equal(get(next,{stage:"research"}).rows[0].plannedDate,next);
+ assert.equal(get(next,{stage:"all"}).rows[0].stage,"made");
 });
 test("named research is separate from active work and keeps the original week, order and evidence",()=>{
  const a=slot(3,next),get=make([],[a,slot(4,next,{keyword:"",pageUrl:""})],[history]);
@@ -160,7 +162,8 @@ test("a rewrite must match the correct version and Beijing day, and only its own
  assert.equal(make([a],[],[publication])(start,{stage:"pending"}).matched,0);
  for(const edit of [{taskId:"older"},{contentVersion:"sha256:"+"c".repeat(64)},{publishedAt:"2026-12-20T15:59:59Z"}]){
    const get=make([a],[],[{...publication,...edit}]);
-   assert.equal(get(start,{stage:"pending"}).matched,1);
+   assert.equal(get(start,{stage:"pending"}).matched,0);
+   assert.equal(get(start,{stage:"research"}).matched,1);
    assert.equal(get(start,{stage:"made"}).matched,1);
    assert.equal(get(start).stageCounts.all,1);
  }

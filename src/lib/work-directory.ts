@@ -20,13 +20,15 @@ import { day, firstWeek, menuWeeks, period, safeHref, searchRows, shift } from "
 
 export type BacklinkGroup = "pending" | "waiting" | "replied" | "verify" | "live" | "exception" | "rejected" | "closed";
 export type BacklinkReply = "human" | "auto" | "none";
-type Association = { business: string; country: string; keyword: string };
+type Association = { business: string; country: string; keyword: string; targetUrl?:string; sourceUrl?:string; rankedPage?:string };
 export type DirectoryRow = Association & {
   id: string; name: string; keywords: string[]; topic: string; intent: string;
   action: string; status: string; done: boolean; date: string; original: string;
   carried: boolean; href: string; source?: string; url?: string; targetHidden?: boolean; locale?: string;
+  sourceEvidence?: {rankedPage?:string;period?:string;position?:number;policy?:string;origin?:string};
   historicalTarget?: boolean; plannedTarget?: boolean; cancelledTarget?:boolean; executionWeek?: string;
   queryLanguage?: string; archived?: boolean; verification?: boolean; publishedUrl?: string; associations?: Association[];
+  matchedAssociation?: Association;
   taskChannel?:TaskChannel|null; marker?:Marker; editorial?:boolean; articleType?:string; model?:string;
   writing?:{kind:"new"|"refresh";today:boolean};
   gaps?:("query"|"language"|"target"|"cms"|"owned"|"proof")[];
@@ -44,7 +46,7 @@ export type DirectoryData = {
   ledgerVersion?:number;
   schedule?:Pick<FlatkeyWeek,"start"|"end"|"dates"|"toolCap"|"summary"|"slots">&{
     tools:{id:string;date:string;keyword:string;research?:boolean}[];
-    cancelledIds?:string[];
+    scheduledIds?:string[]; cancelledIds?:string[];
   };
 };
 
@@ -200,7 +202,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
       const task=taskId?tasks.get(taskId):undefined;
       const scheduled=editorialReady(slot,task,now);
       const gaps:NonNullable<DirectoryRow["gaps"]>=[];
-      if(o.state==="research"||o.state==="blocked"){
+      if(!scheduled){
         if(!o.keyword?.trim())gaps.push("query");
         if(!o.queryLanguage||o.queryLanguage==="unknown")gaps.push("language");
         if(!o.pageUrl)gaps.push("target");
@@ -220,7 +222,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
         if(!scheduled){
           ordinary.plannedTarget=false;
           delete ordinary.executionWeek;
-          if(!ordinary.done)ordinary.status=slot.gpuDeferred?"GPU · 暂缓":o.state==="research"?copy.research:copy.recheck;
+          if(!ordinary.done)ordinary.status=slot.gpuDeferred?"GPU · 暂缓":o.state==="held"?"AI 已通过 · 待确认":o.state==="research"?copy.research:copy.recheck;
         }
         continue;
       }
@@ -268,6 +270,12 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
   }
   rows.sort((a,b)=>Number(!!b.editorial)-Number(!!a.editorial)|| (a.editorial?a.date.localeCompare(b.date)||(priority.get(a.id)??2)-(priority.get(b.id)??2)||a.country.localeCompare(b.country):0));
   const schedule=selected&&{start:selected.start,end:selected.end,dates:selected.dates,slots:selected.slots,
+    scheduledIds: selected.agendaVersion ? selected.slots.flatMap(slot => {
+      const id=slot.order?.taskId||slot.taskId||slot.order?.id;
+      if(!id || cancelled.has(id) || slot.gpuDeferred || !slot.order) return [];
+      const assignment=weekly?.get(slot.order.id);
+      return assignment || editorialReady(slot,tasks.get(id),now) ? [id] : [];
+    }) : undefined,
     cancelledIds:selected.slots.flatMap(slot=>{
       const id=slot.order?.taskId||slot.taskId||slot.order?.id;
       return id&&cancelled.has(id)?[id]:[];
@@ -402,8 +410,16 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
     dates.push(...events,original,...(evidence.replyDate?[evidence.replyDate]:[]),...(due&&open?[due]:[]));
     if(planWeek==="past"&&(!original||original>window.end))continue;
     if(planWeek!=="all"&&planWeek!=="past"&&!follow&&!carry&&!touched&&(!original||original<planWeek||original>window.end))continue;
-    const keywords = [...new Set([t.keyword, ...(t.relatedKeywords || [])].filter(k => k?.trim()))];
-    const associations = (keywords.length ? keywords : [""]).map(k => linkAssociation(t, k));
+    const originalKeywords = [...new Set([t.keyword, ...(t.relatedKeywords || [])].filter(k => k?.trim()))];
+    const associations = (originalKeywords.length ? originalKeywords : [""]).map(k => linkAssociation(t, k));
+    for(const b of t.discoveryBindings??[]){
+      if(b.market===t.market&&b.targetUrl===t.targetUrl&&b.keyword===t.keyword&&
+        b.sourceUrl===t.sourceUrl&&b.rankedPage===(t.competitor?.url??t.rivalUrl))continue;
+      const association = linkAssociation({...t,market:b.market,targetUrl:b.targetUrl,category:"other"},b.keyword);
+      associations.push({...association,
+        targetUrl:publicUrl(b.targetUrl),sourceUrl:publicUrl(b.sourceUrl),rankedPage:publicUrl(b.rankedPage)});
+    }
+    const keywords = [...new Set(associations.map(a=>a.keyword).filter(Boolean))];
     const primary = associations[0];
     const labels = classify(primary.keyword, undefined, primary.business);
     const done = flow.bucket === "live";
@@ -414,6 +430,10 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
       archived: ["closed", "rejected", "bounced"].includes(evidence.statusCode),
       date: (done && evidence.publishedDate) || (follow && due) || (carry && window.current) || original, original, carried: carry||!!(follow&&original&&original<planWeek),
       source: publicUrl(t.sourceUrl), url: publicUrl(t.targetUrl),
+      sourceEvidence: {
+        rankedPage:publicUrl(t.competitor?.url??t.rivalUrl), period:t.competitor?.period,position:t.competitor?.position,
+        policy:publicUrl(t.discovery?.policyUrl??t.profile?.evidenceUrl),origin:t.profile?.screening?.origin,
+      },
       ...(retiredBinding(primary.country,primary.keyword,t.targetUrl)?{historicalTarget:true}:{}),
       // A redacted query may represent a different page. Keep it out of exact matches.
       ...(t.targetUrl?.includes("?") ? {targetHidden:true} : {}),

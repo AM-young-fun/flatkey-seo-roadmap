@@ -12,7 +12,47 @@ export type CombinedSnapshot = {
 // Match growthWordKey without pulling the server workspace into the browser.
 const normalize = (value: string) => value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
 
+// Rows are sorted by rank before projection. A market filter can select
+// several placements for the same term, but that term only counts once.
+export function distinctRankingWords(rows: CombinedRow[]) {
+  const words = new Map<string,CombinedRow>();
+  for (const row of rows) {
+    const key = normalize(row.keyword);
+    if (!words.has(key)) words.set(key,row);
+  }
+  return [...words.values()];
+}
+
 export type AhrefsRows={observedAt:string;rankings?:Array<Omit<RankingRow,"checkedAt">&{updated:string}>};
+// The chart is a series of distinct terms. The directory retains every
+// independently observed market and page, with one winner per exact identity.
+export function rankingIdentity(row: RankingRow) {
+  return JSON.stringify([normalize(row.keyword),row.country.toUpperCase(),row.url]);
+}
+
+export function rankingDirectory(period: RankingPeriod, extra?:AhrefsRows) {
+  const rows = new Map<string, CombinedRow>();
+  const rejected = new Set((period.database?.ranked??[]).filter(row=>row.superseded).map(rankingIdentity));
+  const append = (row: CombinedRow) => {
+    const key=rankingIdentity(row);
+    if(!normalize(row.keyword)||!row.country||!row.url||!row.checkedAt||!Number.isFinite(Date.parse(row.checkedAt))||
+      !Number.isInteger(row.rank)||row.rank<1||row.rank>100||row.superseded||rejected.has(key))return;
+    const old = rows.get(key);
+    const measured = row.source==="serp"||row.source==="mobile";
+    const oldMeasured = old?.source==="serp"||old?.source==="mobile";
+    if(old&&measured!==oldMeasured&&!measured)return;
+    if(old&&measured===oldMeasured&&
+      (old.checkedAt!>row.checkedAt || old.checkedAt===row.checkedAt&&old.rank<=row.rank))return;
+    rows.set(key,row);
+  };
+  for (const source of ["serp","mobile","database"] as const) {
+    const snapshot=period[source];
+    for (const row of [...snapshot?.ranked??[], ...snapshot?.placements??[]]) append({...row,source});
+  }
+  for (const row of extra?.rankings??[]) append({...row,source:"ahrefs",checkedAt:extra!.observedAt});
+  return [...rows.values()].sort((a,b)=>a.rank-b.rank||a.keyword.localeCompare(b.keyword)||a.country.localeCompare(b.country)||a.url.localeCompare(b.url));
+}
+
 export function combinedSnapshot(period: RankingPeriod | null | undefined, extra?:AhrefsRows): CombinedSnapshot | null {
   if (!period || (!period.serp && !period.mobile && !period.database && !extra?.rankings?.length)) return null;
   const best = new Map<string, CombinedRow>();

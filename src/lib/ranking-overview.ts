@@ -11,6 +11,7 @@ type PairedCounts = Partial<Record<number, { size: number; previous: number; cur
 type RankingPairs = Record<"all" | "brand" | "other", PairedCounts>;
 export type RankingSnapshot = {
   ranked: RankingRow[];
+  placements?: RankingRow[];
   collectedAt: string;
   markets: string[];
   basis: "native" | "approved" | "growth" | "index";
@@ -35,6 +36,11 @@ const compare = (a: RankingRow, b: RankingRow) => a.rank - b.rank
 
 // Keep the verbatim query and the actual winning page together. Never borrow
 // a position from another source, another period or an unrelated host.
+export function publicRankingRows(rows: RankingRow[]) {
+  return rows.filter(row=>eligibleRankingKeyword(row.keyword) && !!row.country && Number.isInteger(row.rank) &&
+    row.rank >= 1 && row.rank <= 100 && growthPublicUrl(row.url, "flatkey.ai"));
+}
+
 export function bestPositions(rows: RankingRow[]) {
   const best = new Map<string, RankingRow>();
   for (const { keyword, country, rank, url, checkedAt } of rows) {
@@ -67,9 +73,10 @@ function latestChecks(periodKey: string, evidence: Measurement[], now: Date, dev
 
 function summarizeChecks({ groups, collectedAt }: ReturnType<typeof latestChecks>, depthGaps?: DepthGap[]): RankingSnapshot | null {
   if (!groups.length) return null;
-  const ranked = bestPositions(groups.flatMap(rows => rows.flatMap(row =>
+  const placements = groups.flatMap(rows => rows.flatMap(row =>
     row.exact && row.complete && row.captureState === "ranked" && row.url && row.rank !== null
-      ? [{ keyword: row.keyword, country: row.country, rank: row.rank, url: row.url, checkedAt: row.checkedAt }] : [])));
+      ? [{ keyword: row.keyword, country: row.country, rank: row.rank, url: row.url, checkedAt: row.checkedAt }] : []));
+  const ranked = bestPositions(placements);
   const words = new Set(groups.map(([row]) => growthWordKey(row.keyword)));
   const possibleOutside = new Set(words);
   for (const rows of groups) {
@@ -91,7 +98,7 @@ function summarizeChecks({ groups, collectedAt }: ReturnType<typeof latestChecks
     }
   }
   if (depthGaps) depthGaps.push(...misses.values());
-  return { ranked, collectedAt, basis: "growth", markets: [...new Set(groups.map(([r]) => r.country))].sort(),
+  return { ranked, placements: publicRankingRows(placements), collectedAt, basis: "growth", markets: [...new Set(groups.map(([r]) => r.country))].sort(),
     outside, unconfirmed: words.size - ranked.length - outside, fullDepth: full.size, shortMisses: misses.size, complete: full.size === words.size };
 }
 
@@ -199,11 +206,12 @@ function flagSuperseded(index: IndexSnapshot, checks: ReturnType<typeof marketCh
   };
   // A miss in one market cannot discard a valid position in another. Only
   // retain the old winner as excluded evidence if no dated position survives.
-  const alternatives = bestPositions((index.candidates ?? []).filter(row => row.checkedAt && !disproved(row)));
+  const placements = (index.candidates ?? []).filter(row => row.checkedAt && !disproved(row));
+  const alternatives = bestPositions(placements);
   const winners = new Map(alternatives.map(row => [growthWordKey(row.keyword), row]));
   const ranked = index.ranked.map(row => winners.get(growthWordKey(row.keyword)) ??
     (disproved(row) ? { ...row, superseded: true as const } : row));
-  return { ...index, ranked };
+  return { ...index, ranked, placements: publicRankingRows(placements) };
 }
 
 export function publicIndex(snapshot?: IndexSnapshot | null): RankingSnapshot | null {
@@ -248,7 +256,7 @@ export function indexSnapshot(discovery: ReturnType<typeof summarizeSavedRanking
     row.hostScope === "public_website" ? [{ keyword: row.rawKeyword, country: row.country, rank: row.rank,
       url: row.url, checkedAt: row.sourceSerpUpdatedAt }] : []));
   const ranked = bestPositions(candidates);
-  return { ranked, candidates, collectedAt, basis: "index", markets: markets.map(c => c.country),
+  return { ranked, candidates, placements: publicRankingRows(candidates), collectedAt, basis: "index", markets: markets.map(c => c.country),
     outside: null, unconfirmed: null, complete: discovery.complete || discoveryMarkets.every(([code]) =>
       markets.some(c => c.country === code && c.complete)) };
 }

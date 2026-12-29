@@ -1,7 +1,7 @@
 import { rangeDays, type AnalyticsObservation } from "./seo-analytics";
 import { shiftDay, type DateRange } from "./seo-date-range";
 import { completeGscReports, gscDate, gscPeriodEnd, gscPoint } from "./seo-page-effects";
-import { matchesModelSearch, type ModelEvidence, type ModelSearch } from "./seo-signals";
+import { matchesModelSearch, type ModelEvidence, type ModelSearch, type ModelQuality } from "./seo-signals";
 import type { PlatformPanel } from "./platform-snapshot";
 import { publicPath } from "./retirement-view";
 import type { WorkflowPublication, WorkflowSnapshot, WorkflowTask } from "./seo-workflow";
@@ -16,6 +16,12 @@ type Workflow = Pick<WorkflowSnapshot, "tasks" | "publications" | "optimizations
 type Progress = "review" | "unknown" | "pending" | "active" | "blocked" | "published" | "verified";
 type Change = { id: string; version: string; publishedAt: string; day: string; summary: string | null };
 type ModelPage = {
+  quality?: {
+    listed: boolean;
+    originalTaskId?: string;
+    check?: {checkedAt?: string; issues: string[]};
+    revision?: ModelQuality["revisions"][number];
+  };
   path: string;
   historical?: boolean;
   language: string;
@@ -70,7 +76,7 @@ function count(x: unknown) {
   return typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : null;
 }
 
-export function modelPages(panel: PlatformPanel | null, inventory: string[], workflow: Workflow | null, now: Date, evidence: ModelEvidence[] = [], registrations: RegressionRelease[] = []) {
+export function modelPages(panel: PlatformPanel | null, inventory: string[], workflow: Workflow | null, now: Date, evidence: ModelEvidence[] = [], registrations: RegressionRelease[] = [], quality?: ModelQuality) {
   const pages = new Map<string, ModelPage>();
   function add(input: unknown, row?: Record<string, unknown>) {
     const path = publicPath(input);
@@ -114,6 +120,33 @@ export function modelPages(panel: PlatformPanel | null, inventory: string[], wor
     if (row.kind === "model") add(row.path, row);
   }
   for (const url of inventory) add(url);
+  if (quality && Date.parse(quality.observedAt) <= +now) {
+    const listed = new Set(quality.inventory.flatMap(([slug, locales]) => locales.map(l => localizedPath(slug, l))));
+    const checks = new Map<string, NonNullable<NonNullable<ModelPage["quality"]>["check"]>>(
+      quality.checks.map(c => [localizedPath(c.model, c.locale), c]));
+    const findings = new Map(quality.findings?.map(c => [localizedPath(c.model, c.locale), c.issues]));
+    for (const [slug, ls] of quality.reviewed ?? []) {
+      for (const locale of ls) {
+        const path = localizedPath(slug, locale);
+        checks.set(path, { issues: findings.get(path) ?? [] });
+      }
+    }
+    const revisions = new Map(quality.revisions.map(v => [v.model, v]));
+    const tasks = new Map(workflow?.tasks.map(t => [t.id, t]));
+    const linked = new Map((quality.actions ?? []).flatMap(action => {
+      const task = tasks.get(action.taskId);
+      if (task?.siteDomain !== "flatkey.ai" || task.pageUrl !== site + localizedPath(action.model, "en") ||
+          task.deletedAt || task.loopWork?.group !== "models" ||
+          !task.loopWork.signals.some(s => s.id === action.actionId && s.reportId === action.reportId)) return [];
+      return [[action.model, action.taskId] as const];
+    }));
+    for (const path of [...listed, ...checks.keys()]) add(path);
+    for (const page of pages.values()) {
+      const slug = page.path.split("/").at(-1)!;
+      page.quality = { listed: listed.has(page.path), check: checks.get(page.path), revision: revisions.get(slug),
+        originalTaskId: linked.get(slug) };
+    }
+  }
   for (const release of workflow?.publications ?? []) {
     if (release.siteDomain !== "flatkey.ai" || release.kind !== "optimization" || !verifiedRelease(release, now)) continue;
     const path = publicPath(release.pageUrl);
@@ -276,6 +309,8 @@ export function modelEffects(pages: ModelPage[], observations: AnalyticsObservat
 
 export type ModelDetail = ReturnType<typeof modelEffects>[number];
 export type ModelDetails = {
+  qualityAt?: string;
+  inventoryAt?: string;
   pages: ModelDetail[];
   snapshot: string | null;
   window: DateRange | null;

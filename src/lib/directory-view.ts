@@ -102,6 +102,7 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   const status=params.get("stage");
   const labels:Record<string,string>=work?stageLabels(true):{...backlinkStages,...flowTabs};
   const research = new Set<string>();
+  const scheduled = work && data.schedule && data.schedule.start===data.planWeek && data.schedule.scheduledIds ? new Set(data.schedule.scheduledIds) : null;
   if (work && data.schedule) {
     labels.research = editorialLabels.research;
     for (const slot of data.schedule.slots) {
@@ -109,9 +110,8 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
       if (order?.state==="research" && !slot.gpuDeferred) research.add(order.taskId || slot.taskId || order.id);
     }
   }
-  const onlyResearch = research.size>0 && !data.schedule?.summary.readyNew && !data.schedule?.summary.readyRefresh;
   const active=writing?"all":status&&Object.hasOwn(labels,status)?status:work&&data.schedule&&data.planWeek!=="all"?
-    (onlyResearch?"research":"pending"):"all";
+    "pending":"all";
   const term=work?null:params.get("term");
   const target=work?null:params.get("target");
   const title=(i:number,key:string)=>i===0?market(key):!work&&i===3?targetLabel(key):key;
@@ -133,25 +133,29 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
       row.done||row.archived||row.verification||row.taskChannel==="tool"||row.taskChannel==="models"||
       research.has(row.id)||row.status===editorialLabels.research))continue;
     const inChannel=!work||!channel||matchesChannel(row,channel);
-    const destination=work?"":exactTarget(row)||"unknown";
-    if(target && destination!==target)continue;
     const isResearch=work && (research.has(row.id) || row.status===editorialLabels.research) &&
       !row.done && !row.marker?.expired && !data.schedule?.cancelledIds?.includes(row.id);
     if(isResearch)labels.research=editorialLabels.research;
+    const excluded=scheduled && !scheduled.has(row.id) && !row.done && !row.verification &&
+      !row.archived && !isResearch && row.taskChannel!=="tool" && row.taskChannel!=="models";
+    if (excluded || (work && (row.marker?.expired || data.schedule?.cancelledIds?.includes(row.id)) && !row.done && !row.archived)) continue;
     const detail=work?isResearch?"research":stageOf(row):linkStage(row);
     const stage=!work&&row.flow?row.flow.bucket||"":detail;
     const legacy=!work&&!Object.hasOwn(flowTabs,active);
-    const inStage=active==="all"||active===(legacy?detail:stage);
+    const inStage=active==="all"?!isResearch:active===(legacy?detail:stage);
     const included=inChannel&&inStage;
     const match=!query||[row.name,row.action,row.id,row.url,row.publishedUrl,row.source,row.status,row.replySummary,row.replyDetails?.excerpt,row.replyDetails?.terms,row.articleType,row.statusReason,labels[stage],
       ...(work?[row.topic,row.intent]:[row.flow?.step,row.flow?.reason,row.flow?.price,row.flow?.next])].some(v=>v?.toLowerCase().includes(query));
     const seen=new Set<string>();
     let selected=false, counted=false;
     const associations=row.associations?.length?row.associations:[row];
-    let matched:Pick<DirectoryRow,"business"|"country"|"keyword">|undefined;
+    let matched:NonNullable<DirectoryRow["matchedAssociation"]>|undefined;
     for(const a of associations) {
+      const destination=work?"":exactTarget(a.targetUrl?{url:a.targetUrl}:row)||"unknown";
+      if(target && destination!==target)continue;
       if(term && a.keyword!==term)continue;
-      if (!match && ![a.country,market(a.country),a.business,a.keyword].some(v=>v.toLowerCase().includes(query))) continue;
+      if (!match && ![a.country,market(a.country),a.business,a.keyword,a.targetUrl,a.sourceUrl,a.rankedPage]
+        .some(v=>v?.toLowerCase().includes(query))) continue;
       if(included&&!counted){total++;counted=true;}
       const keys=library?[a.country,a.business,row.topic,row.intent]:work?[a.country,row.action,a.business,row.topic,row.intent]:[a.country,a.business,named(a.keyword),destination];
       let fits=true;
@@ -170,17 +174,18 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
       }
       if(fits){
         selected=true;
-        matched??={business:a.business,country:a.country,keyword:a.keyword};
+        matched??=a;
       }
     }
     if(!selected)continue;
     if(work&&inStage)channelItems.push(row);
     if(!inChannel)continue;
-    counts.all++;
+    if(!isResearch)counts.all++;
     if(isResearch)counts.research??=0;
     if(stage)counts[stage]++;
     if(detail!==stage&&!Object.hasOwn(flowTabs,detail))counts[detail]++;
-    if(included)rows.push(!work&&matched?{...row,...matched}:row);
+    if(included)rows.push(!work&&matched?{...row,business:matched.business,country:matched.country,
+      keyword:matched.keyword,...(matched.targetUrl?{matchedAssociation:matched}:{})}:row);
   }
   const tree=Array.from({length:depth},(_,i)=>{
     const group=levels.get(i)??new Map<string,Level>();
@@ -189,10 +194,10 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   });
   // On a live planning week show today's work first, followed by upcoming dates.
   // Keep history and backlink events in reverse chronological order.
-  const scheduled = (row:DirectoryRow)=>!!(work && data.schedule && row.articleType &&
+  const onCalendar = (row:DirectoryRow)=>!!(work && data.schedule && row.articleType &&
     (row.executionWeek===data.schedule.start || row.editorial && data.schedule.dates.includes(row.date)) &&
     data.schedule.start>=data.current);
-  const rank = (row:DirectoryRow)=>scheduled(row) ? (data.today && row.date<data.today ? 1 : 0) : 2;
+  const rank = (row:DirectoryRow)=>onCalendar(row) ? (data.today && row.date<data.today ? 1 : 0) : 2;
   const priority=(r:DirectoryRow)=>r.marker?.channel==="rapid_hotspot"&&!r.marker.expired?0:1;
   rows.sort((a,b)=>priority(a)-priority(b)||rank(a)-rank(b) ||
     (rank(a)===0?a.date.localeCompare(b.date):b.date.localeCompare(a.date)) ||

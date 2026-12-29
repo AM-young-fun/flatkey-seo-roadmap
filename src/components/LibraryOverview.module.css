@@ -24,7 +24,7 @@
   gap: 8px;
 }
 .title, .heading { justify-content: space-between; flex-wrap: wrap; }
-.title { padding: 28px 0 21px; gap: 14px; }
+.title { padding: 22px 0 16px; gap: 12px; }
 .week { gap: 6px; flex-wrap: wrap; }
 .week > button {
   height: 38px;
@@ -38,12 +38,12 @@
 .week > button:hover:not(:disabled) { color: var(--accent); border-color: #c8bcf4; }
 .weekPicker { width: 254px; max-width: 100%; min-width: 0; }
 .week .back { color: var(--accent); padding-inline: 12px; }
-.layout { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 16px; align-items:start; }
 .panel {
   min-width: 0;
   background: #fff;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--fk-panel-radius);
   color: var(--ink);
   padding: var(--inset);
 }
@@ -90,7 +90,7 @@
 .root .down { color: #bf394e; }
 .root .flat { color: var(--muted); }
 .chart { flex: 1; display: flex; flex-direction: column; min-height: 246px; }
-.legend { font-size: 12px; margin: 12px 0 26px; gap: 18px; color: var(--muted); }
+.legend { font-size: 13px; margin: 12px 0 26px; gap: 18px; flex-wrap:wrap; color: var(--muted); }
 .legend span { gap: 6px; }
 .legend b { font-weight: 600; color: var(--ink); }
 .legend span::before { display: block; content: ""; width: 16px; border-top: 2px solid var(--accent); }
@@ -176,7 +176,9 @@
   .root { --inset: 14px; }
   .title { padding-block: 18px 14px; }
   .week { width: 100%; gap: 5px; }
-  .weekPicker { flex: 1 1 200px; }
+  .week > button { min-height:44px; min-width:44px; }
+  .weekPicker button { min-height:44px; }
+  .weekPicker { flex: 1 1 180px; }
   .week .back { padding-inline: 0; border-color: transparent; background: none; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cards { margin: 14px 0 18px; }
@@ -192,7 +194,7 @@
   .legend, .day span, .gridline span { font-size: 10px; }
   .cards strong, .tabs strong { font-size: 21px; }
 }
-.channels{margin-bottom:18px;padding:18px var(--inset);border:1px solid var(--line);border-radius:14px;background:white}
+.channels{margin-bottom:16px;padding:18px var(--inset);border:1px solid var(--line);border-radius:var(--fk-panel-radius);background:white}
 .channels h2{font-size:17px}
 .channels small { color: var(--muted); font-size: 12px; font-weight: 400; }
 .checks { display:flex; flex-wrap:wrap; gap:6px 20px; margin-top:12px; color:var(--muted);
@@ -244,9 +246,12 @@
 .rankSources button:hover { color:var(--accent); }
 .axis { height:96px; position:relative; margin:36px 2px 38px 36px; }
 .historyScroll { overflow-x:auto; position:absolute; inset:-30px 0 -32px; padding:30px 0 32px; scrollbar-width:thin; }
-.historyPlot { height:96px; position:relative; }
+.historyPlot { height:112px; position:relative; }
 .historyPlot svg { width:100%; height:100%; position:absolute; overflow:visible; pointer-events:none; }
 .historyPlot button { position:absolute; height:100%; color:var(--accent); font-size:12px; }
+.historyPlot button:focus-visible { outline-offset:-3px; }
+.panel[data-rankings] .heading { margin-bottom:12px; }
+.panel[data-rankings] .tabs button { min-height:52px; }
 .historyPlot button:disabled { cursor:default; color:var(--muted); }
 .historyPlot button[aria-pressed=true]::before { content:""; position:absolute; left:50%; top:0; bottom:0; border-left:1px dashed #c1b2f7; }
 .dot { position:absolute; left:50%; width:9px; height:9px; transform:translate(-50%,-50%); background:white; border:2px solid currentColor; border-radius:50%; }
@@ -271,6 +276,7 @@
   .panel[data-rankings] thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
   .panel[data-rankings] tbody tr { display:grid; grid-template-columns:42px minmax(0,1fr); padding-block:10px; border-bottom:1px solid var(--line); }
   .panel[data-rankings] tbody tr :is(td,th) { width:auto; border:none; padding:3px; }
+  .panel[data-rankings] tbody td:nth-child(3) { grid-column:2; }
   .panel[data-rankings] tbody td:last-child { grid-column:2; display:flex; gap:6px; align-items:baseline; }
   .panel[data-rankings] .table a { white-space:normal; }
 }

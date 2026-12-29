@@ -15,3 +15,5 @@ export function channel(o:Order):Channel;
 export function displayOrder(o:Order,now:Date):Marker;
 export function sourceUrl(value:string):boolean;
 export function burstSlots(orders:Order[],dates:string[]):Slot[];
+
+export function approvedJapan(order:import("./flatkey-weekly.cjs").Order):boolean;

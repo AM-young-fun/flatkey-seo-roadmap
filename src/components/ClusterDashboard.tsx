@@ -1,8 +1,7 @@
 "use client";
 
-import { useState, useLayoutEffect, useRef } from "react";
+import { useState } from "react";
 import type { BrowserOverviewView } from "@/lib/seo-signals";
-import { NativeSessions } from "./NativeSessions";
 import { ObservationSwitch } from "./OverviewBrowser";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, ChevronRight } from "lucide-react";
@@ -313,14 +312,6 @@ export function ClusterSummary({week, unified=false, expanded=false, initialSite
   if (primary) rows.unshift(flatkeyRow(primary));
   const cutoff=data?.interval?.current.end;
   const [selectedDay,setSelectedDay]=useState<string|null>(null);
-  const [daily,setDaily]=useState(true);
-  const focusSwitch=useRef(false);
-  useLayoutEffect(()=>{
-    if(!focusSwitch.current)return;
-    focusSwitch.current=false;
-    document.querySelector<HTMLButtonElement>('[aria-label="站点统计范围"] button[aria-pressed="true"]')?.focus({preventScroll:true});
-  },[daily]);
-  const current=unified&&week===primary?.window.current;
   const browserCandidate=primary?.browserOverview ? browserForDisplay(primary.browserOverview,{start:primary.window?.trafficStart??week,end:primary.window?.trafficEnd??displayWeekEnd(week)}) : null;
   const browser=browserCandidate&&browserCandidate.cutoff===cutoff?browserCandidate:null;
   const fresh=!expanded&&selectedDay===cutoff?browser:null;
@@ -335,11 +326,8 @@ export function ClusterSummary({week, unified=false, expanded=false, initialSite
   // Both requests settle independently. Never display a different site while the selected one loads.
   const focus = rows.find(site=>site.domain===initialSite) ??
     (initialSite==="flatkey.ai" ? undefined : data?.sites.find(site=>!site.monitor));
-  const selector=current&&<ObservationSwitch label="站点统计范围" current="单日观测" prior="周汇总" showCurrent={daily} onChange={value=>{focusSwitch.current=value!==daily;setDaily(value)}}/>;
-  if(current&&daily)return <NativeSessions week={week} selector={selector}/>;
-  return <section className={s.section} aria-busy={pending}>
+  return <section className={s.section} data-weekly={unified||undefined} aria-busy={pending}>
     <header><h2>{unified?"站点表现":title}</h2>
-      {selector}
       {!unified&&fresh&&snapshots?<small>GA4 会话 {snapshots.filter(x=>x.sessions!==null).length}/6 · GSC {snapshots.filter(x=>x.clicks!==null).length}/6</small>:
         !unified && cutoff && rows.length===6 && <small>{data?.interval?.current.end!==cutoff && cutoff+" · "}GA4 会话 {sessionsReady}/6 · GSC {searchReady}/6</small>}
     </header>
@@ -371,7 +359,7 @@ export function ClusterSummary({week, unified=false, expanded=false, initialSite
           </tr>)}</tbody>
         </table>
       </details>}
-      <details className={s.note}><summary>统计口径说明</summary>按洛杉矶时间统计。RackRate 和 ModelFit 只展示按小时对齐的会话。{!fresh&&data?.provisional&&"含日内数据。"}缺项显示 —。内容进度显示预留名额与当周配额，候补不占名额。</details>
+      {!unified && <details className={s.note}><summary>统计口径说明</summary>按洛杉矶时间统计。RackRate 和 ModelFit 只展示按小时对齐的会话。{!fresh&&data?.provisional&&"含日内数据。"}缺项显示 —。内容进度显示预留名额与当周配额，候补不占名额。</details>}
       {expanded && focus && <Detail site={focus} week={week} bulletin={browser} tab={clusterTab(tab,focus.domain,focus.monitor)}
         onSelect={onSelect} editorial={focus.domain==="flatkey.ai" ? primary?.editorial : undefined}/>}
       {expanded && data && <ClusterColdStart review={data.channelReview}/>}

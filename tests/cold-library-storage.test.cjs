@@ -45,3 +45,32 @@ test("collector writes append-only under one lock and browser route is human rea
  assert.deepEqual((await (await get(browser)).json()).record,(await (await get(collection,headers)).json()).record);
  assert.equal((await (await get(browser,{preview:"1"})).json()).record,null);
 });
+
+test("cold-library cycle is pinned to the original report and rejects altered, duplicate and unbound rows",()=>{
+ const {coldLibraryCycle,coldLibrarySchema,advanceColdLibrary}=require("../src/lib/cold-library.ts");
+ const site="flatkey.ai",publisher="directory.org";
+ const row={site,publisher,key:hash(["cold-directory",site,publisher]),target:"https://flatkey.ai/",
+   entry:null,listing:null,status:"hold",reasons:["account-required"],next:"resolve-evidence",
+   observedAt:"2025-02-01T11:00:00.000Z",sourceHash:hash("source"),evidenceHash:hash("evidence"),
+   reservation:null,historyOnly:false,price:null};
+ const pin=body=>({...body,digest:hash(body)});
+ const cycle=rows=>pin({schema:"cold-library-cycle-v1",day:"2025-02-01",observedAt:row.observedAt,
+   inventory:hash("inventory"),rows});
+ const {digest,...body}=data();
+ const report=pin({...body,cycle:cycle([row])});
+ assert.deepEqual(coldLibrarySchema.parse(report),report);
+ assert.equal(coldLibrarySchema.safeParse({...report,cycle:cycle([])}).success,false);
+ assert.equal(coldLibraryCycle.safeParse(cycle([row,row])).success,false);
+ for(const change of [{target:"https://flatkey.ai/gateway"},{status:"live"},
+   {status:"submitted"},{listing:"https://directory.org/item"},{observedAt:body.asOf}])
+   assert.equal(coldLibraryCycle.safeParse(cycle([{...row,...change}])).success,false);
+ const rejected={...row,status:"rejected",reservation:hash("reservation"),confirmedSubmission:true};
+ assert.equal(coldLibraryCycle.safeParse(cycle([rejected])).success,true);
+ assert.equal(coldLibraryCycle.safeParse(cycle([{...rejected,reasons:["submission-failed"]}])).success,false);
+ assert.equal(coldLibraryCycle.safeParse(cycle([{...row,confirmedSubmission:true}])).success,false);
+ const live={...row,status:"live",reservation:hash("reservation"),listing:"https://directory.org/item"};
+ const original=pin({...body,cycle:cycle([live])});
+ const previous=advanceColdLibrary(null,{report:original,expectedRevision:0,expectedDigest:original.digest});
+ const next=pin({...body,asOf:"2025-02-02T12:00:00.000Z",cycle:cycle([row])});
+ assert.throws(()=>advanceColdLibrary(previous,{report:next,expectedRevision:1,expectedDigest:next.digest}),/source_conflict/);
+});

@@ -506,6 +506,79 @@ test("two publishers cannot concurrently reserve more than the monthly limit", a
   assert.equal(row.version, 4);
 });
 
+test("automated intake previews exact rank and independent citation, commits once and reads back without admission",async t=>{
+  t.mock.timers.enable({apis:["Date"],now:Date.parse("2026-12-29T03:15:00Z")});
+  process.env.NODE_ENV="production";
+  process.env.DATABASE_URL="test";
+  process.env.RANKING_IMPORT_SECRET="temporary-audit-test-token";
+  const headers={authorization:"Bearer "+process.env.RANKING_IMPORT_SECRET};
+  const endpoint=site+"/api/seo/backlinks/collection?view=intake";
+  const read=async()=>await (await collection.GET(new Request(endpoint,{headers}))).json();
+  const send=async body=>collection.POST(new Request(endpoint,{method:"POST",headers,body:JSON.stringify(body)}));
+  const scope=await read();
+  const now=new Date(),at=now.toISOString(),url="https://flatkey.ai/gateway",sourceUrl="https://publisher.org/tutorial";
+  const rankedPage="https://rival.org/product";
+  const {evaluateIntake}=require("../src/lib/backlink-intake.ts");
+  const pages=Array.from({length:10},(_,i)=>({url:i===0?url:i===1?rankedPage:"https://result.org/"+i,position:i+1}));
+  const target={keyword:"ai gateway",market:"US",language:"en",url,position:1,checkedAt:at,period:scope.period,
+    evidenceId:"original",core:true,token:false,landing:{...fresh(),inSitemap:true},
+    serp:{period:scope.period,checkedAt:at,evidenceId:"original",pages}};
+  const source={market:target.market,keyword:target.keyword,targetUrl:url,sourceUrl,rankedPage,position:2,
+    period:scope.period,rankedAt:at,observedAt:at,reviewedAt:new Date(+now+3000).toISOString(),
+    anchor:"API",rel:"editorial",sampled:1,readbackSha256:"a".repeat(64),reviewSha256:"b".repeat(64),
+    policyUrl:"https://publisher.org/policy",industry:"tech",language:"en",fit:"Independent tutorial about API routing"};
+  const request={day:scope.day,version:0,sources:[source]};
+  const later=new Date(+now+5000);
+  const plan=body=>evaluateIntake({items:[]},{period:scope.period,targets:[target]},0,body,later);
+  const preview=plan(request);
+  assert.equal(preview.result.status,"preview");
+  assert.equal(preview.result.keywords.length,1);
+  assert.equal(preview.result.sources.length,1);
+  assert.equal(preview.book.items.length,0);
+  const next=plan({...request,commit:true,expectedDigest:preview.result.digest});
+  assert.equal(next.book.items[0].stage,"candidate");
+  assert.equal(next.book.items[0].opportunityWeeks,undefined);
+  assert.equal(next.book.trackedRanks.length,1);
+  assert.equal(next.book.items[0].discovery.observedAt,at);
+  assert.equal(next.book.items[0].discovery.reviewedAt,source.reviewedAt);
+  const other={...target,keyword:"gateway alternatives"};
+  const second={...source,keyword:other.keyword,reviewedAt:new Date(+now+4000).toISOString()};
+  const combined={...request,sources:[second,source]};
+  const pair=body=>evaluateIntake({items:[]},{period:scope.period,targets:[target,other]},0,body,later);
+  const both=pair(combined);
+  const accepted=pair({...combined,commit:true,expectedDigest:both.result.digest});
+  assert.equal(accepted.book.items.length,1);
+  assert.deepEqual(accepted.book.items[0].discoveryBindings.map(t=>t.keyword),[target.keyword,other.keyword]);
+  assert.equal(accepted.book.items[0].discoveryBindings.length,2);
+  const repeat=evaluateIntake(accepted.book,{period:scope.period,targets:[target,other]},1,combined,later);
+  assert.equal(repeat.result.write,false);
+  assert.equal(repeat.book.items.length,1);
+  const previous=plan({...request,historyFamilies:[require("node:crypto").createHash("sha256")
+    .update(JSON.stringify(["family","publisher.org"])).digest("hex")]});
+  assert.equal(previous.result.sources.length,0);
+  assert.equal(previous.result.held.length,1);
+  assert.equal(Object.values(next.book.comparisons)[0].sources[0].observedAt,source.reviewedAt);
+  const again=evaluateIntake(next.book,{period:scope.period,targets:[target]},1,request,later);
+  assert.equal(again.result.write,false);
+  assert.equal(again.book.items.length,1);
+  assert.throws(()=>plan({...request,commit:true,expectedDigest:"0".repeat(64)}));
+  assert.equal(plan({...request,sources:[{...source,market:"ES"}]}).result.sources.length,0);
+  const br={...target,core:false,market:"BR",language:"pt-BR",keyword:"preço da api",url:"https://flatkey.ai/pt/blog/preco-api"};
+  br.serp={...target.serp,pages:[{url:br.url,position:1},...pages.slice(1)]};
+  const brSource={...source,market:"BR",language:"pt-BR",keyword:br.keyword,targetUrl:br.url};
+  const input={...request,sources:[brSource]};
+  const brPlan=body=>evaluateIntake({items:[]},{period:scope.period,targets:[br]},0,body,later);
+  const brPreview=brPlan(input);
+  const brCommit=brPlan({...input,commit:true,expectedDigest:brPreview.result.digest});
+  assert.equal(brCommit.book.constructionBindings[0].keyword,br.keyword);
+  assert.equal(brCommit.book.items[0].market,"BR");
+  assert.equal(brCommit.book.items[0].stage,"candidate");
+  assert.equal(brCommit.book.items[0].opportunityWeeks,undefined);
+  assert.equal(plan({...request,sources:[{...source,reviewedAt:new Date(+now-1000).toISOString()}]}).result.sources.length,0);
+  assert.equal((await send({...request,commit:true,expectedDigest:preview.result.digest})).status,200);
+  assert.equal(row,null);
+  assert.equal((await collection.GET(new Request(endpoint))).status,403);
+});
 test("an audit-only write round trips exact landing fields without retaining ranks, altering history or admitting an unlisted page",async()=>{
   process.env.NODE_ENV="production";
   process.env.DATABASE_URL="test";

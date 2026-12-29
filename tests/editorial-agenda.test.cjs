@@ -360,3 +360,108 @@ test("a reviewed pricing carry needs a genuine vacancy and a fresh execution-day
  assert.equal(claimed.orders[1].originalDate,date);
  assert.equal(previous.orders[0].state,"research");
 });
+
+test("Japanese research on approved flexible dates keeps every original position and grants no writer assignment",()=>{
+ const start="2026-12-25",clock=new Date("2026-12-29T15:00:00+08:00");
+ const weeks={...plan,weekStart:"2026-12-28",taskIds:[],targets:{...plan.targets,executionRange:{start,end:"2026-12-31"}}};
+ const graph={tasks:[],plans:[weeks],publications:[]};
+ const orders=editorialSlots(start).map((s,i)=>({
+   id:"ed-original-"+i,date:s.date,country:s.country,index:s.index,lane:s.lane,type:"tutorial",state:"research",
+   sourceHash:workflowHash(s),title:"Research "+i,...(s.lane==="extra"?{model:"model"}:{})
+ }));
+ const original={start,version:1,orders};
+ const rows=["2026-12-30","2026-12-31"].map((date,i)=>{
+   const slot=orders.find(o=>o.date===date&&o.country===["ES","BR"][i]&&o.index===1);
+   return {id:slot.id,slotCountry:slot.country,sourceHash:slot.sourceHash,index:slot.index,
+     proposal:{date,country:"JP",queryLanguage:"ja",keyword:["モデル一覧","料金比較"][i],
+       keywordId:"keyword-"+i,topicId:"topic",pageUrl:"https://flatkey.ai/ja/blog/article-"+i,
+       sourceReceipt:"a".repeat(64),queueHash:"b".repeat(64),checkedAt:clock.toISOString()}};
+ });
+ const input={action:"reserveJapanese",start,planId:weeks.id,planVersion:weeks.version,version:1,
+   agendaHash:workflowHash(original),rows};
+ const request=op=>({...op,requestId:"jp-"+workflowHash({...op,requestId:""})});
+ const prepare=(patch={},data=graph,when=clock)=>prepareAgenda(request({...input,...patch}),[original],data,when);
+ const saved=prepare();
+ assert.equal(saved.version,2);
+ assert.equal(saved.orders.length,75);
+ assert.deepEqual(saved.orders.map(({japanResearch:_research,...order})=>order),orders);
+ assert.deepEqual(saved.orders.filter(o=>o.japanResearch).map(o=>o.japanResearch),rows.map(row=>row.proposal));
+ const week=buildWeeks({...graph,agendas:[saved],now:clock})[0];
+ assert.equal(week.slots.length,75);
+ assert.equal(week.summary.readyNew,0);
+ assert.equal(week.summary.readyRefresh,0);
+ assert.equal(week.summary.research,75);
+ for(const date of ["2026-12-30","2026-12-31"]){
+   const day=week.slots.filter(s=>s.date===date);
+   assert.deepEqual([day.length,day.filter(s=>s.lane==="regular").length,day.filter(s=>s.lane==="refresh").length],[15,3,6]);
+ }
+ assert.throws(()=>prepare({version:0}));
+ assert.throws(()=>prepare({planVersion:weeks.version+1}));
+ assert.throws(()=>prepare({agendaHash:"0".repeat(64)}));
+ assert.throws(()=>prepare({rows:[rows[0],rows[0]]}));
+ assert.throws(()=>prepare({rows:[{...rows[0],index:0}]}));
+ assert.throws(()=>prepare({rows:[{...rows[0],sourceHash:"0".repeat(64)}]}));
+ for(const change of [{queryLanguage:"en"},{keyword:"a title"},{pageUrl:"https://flatkey.ai/ja/blog/price-2027"},
+   {checkedAt:"2026-12-28T12:00:00+08:00"},{date:"2026-12-29"},{country:"US"}]){
+   assert.throws(()=>prepare({rows:[{...rows[0],proposal:{...rows[0].proposal,...change}}]}));
+ }
+ assert.throws(()=>prepare({}, {...graph,tasks:[{...t,keyword:rows[0].proposal.keyword,country:"JP"}]}));
+ assert.throws(()=>prepare({}, graph,new Date("2026-12-30T15:00:00+08:00")));
+ assert.throws(()=>prepareAgenda(request({...input,version:2,agendaHash:workflowHash(saved)}),[saved],graph,clock));
+  const oldTool={id:"ed-withdrawn",lane:"tool",type:"tool",country:"US",date:start,index:5,
+    state:"assigned",taskId:"seo-20261225-flatkey-us-gpu-training-cost-calculator",keyword:"gpu training cost calculator",
+    pageUrl:"https://flatkey.ai/compute/gpu-training-cost-calculator",title:"Original",queryLanguage:"en",sourceHash:"a".repeat(64)};
+  const cancelled={...t,id:oldTool.taskId,kind:"landing",pageType:"tool",pageUrl:oldTool.pageUrl,
+    keyword:oldTool.keyword,title:"【用户已取消】"+oldTool.title,version:2,status:"blocked",dueAt:start+"T12:00:00+08:00"};
+  const withTool={...original,orders:[...original.orders,oldTool]};
+  const data={...graph,plans:[{...weeks,taskIds:[cancelled.id]}],tasks:[cancelled]};
+  const reserve={...input,agendaHash:workflowHash(withTool)};
+  const retained=prepareAgenda(request(reserve),[withTool],data,clock);
+  assert.deepEqual(retained.orders.at(-1),oldTool);
+  assert.equal(buildWeeks({...data,agendas:[retained],now:clock})[0].summary.tool,0);
+  assert.throws(()=>prepareAgenda(request(reserve),[withTool],{...data,tasks:[{...cancelled,title:"Blocked"}]},clock));
+  assert.throws(()=>prepareAgenda(request(reserve),[withTool],{...data,tasks:[{...cancelled,version:1}]},clock));
+  const originalSlot=saved.orders.find(o=>o.japanResearch),proposal=originalSlot.japanResearch;
+  const approval={originalCountry:originalSlot.country,originalSourceHash:originalSlot.sourceHash,
+    originalTitle:originalSlot.title,originalType:originalSlot.type,originalModel:originalSlot.model,
+    title:"モデル一覧の確認方法",type:"tutorial",checkedAt:clock.toISOString(),reviewer:"reviewer",
+    marketHash:"c".repeat(64),evidenceHash:"d".repeat(64),reviewHash:"e".repeat(64),duplicateCheckHash:"f".repeat(64),
+    verdict:"pass",independent:true,factsVerified:true,localIntentVerified:true,uniqueIntent:true,targetVerified:true,
+    resultCount:10,bodyCount:5};
+  const activate={action:"approveJapanese",start,version:2,planId:weeks.id,planVersion:weeks.version,
+    agendaHash:workflowHash(saved),id:originalSlot.id,sourceHash:originalSlot.sourceHash,proposal,approval};
+  const confirm=(changes={})=>{
+    const op={...activate,...changes};
+    return prepareAgenda({...op,requestId:"jp-review-"+workflowHash({...op,requestId:""})},[saved],graph,clock);
+  };
+  const selected=confirm();
+  const active=selected.orders.find(o=>o.id===originalSlot.id);
+  assert.equal(active.country,"JP");
+  assert.equal(active.sourceHash,originalSlot.sourceHash);
+  const projected=buildWeeks({...graph,agendas:[selected],now:clock})[0];
+  assert.equal(projected.slots.length,75);
+  assert.equal(projected.summary.readyNew,0);
+  assert.equal(projected.slots.filter(s=>s.country==="JP").length,1);
+  assert.equal(projected.slots.find(s=>s.country==="JP").order.id,originalSlot.id);
+  assert.equal(projected.slots.filter(s=>s.date===active.date&&s.lane==="regular").length,3);
+  assert.equal(projected.slots.filter(s=>s.date===active.date&&s.lane==="refresh").length,6);
+  for(const patch of [{bodyCount:4},{resultCount:9},{verdict:"hold"},{independent:false},{originalCountry:"US"},
+    {originalSourceHash:"0".repeat(64)},{originalModel:"other"},{reviewHash:approval.evidenceHash},
+    {checkedAt:"2026-12-28T09:00:00+08:00"}])assert.throws(()=>confirm({approval:{...approval,...patch}}));
+  assert.throws(()=>confirm({proposal:{...proposal,keyword:"適当な記事"}}));
+  const now=new Date(active.date+"T10:18:00+08:00");
+  const claim={action:"claim",version:3,start,requestId:"claim-original",id:active.id,
+    runId:"writer",keyword:active.keyword,queryLanguage:"ja",pageUrl:active.pageUrl,
+    sourceHash:active.sourceHash,evidenceHash:"3".repeat(64),checkedAt:now.toISOString(),intake:{
+      ...intake(active),observed:clock.toISOString(),sourceReceipt:approval.marketHash,duplicateCheckHash:"4".repeat(64)},
+    localIntentVerified:true,factsVerified:true,targetVerified:true,uniqueIntent:true};
+  assert.throws(()=>prepareAgenda(claim,[selected],graph,clock));
+  const claimed=prepareAgenda(claim,[selected],graph,now);
+  assert.equal(claimed.orders.find(o=>o.id===active.id).state,"drafting");
+  assert.throws(()=>prepareAgenda({...claim,intake:{...claim.intake,sourceReceipt:"5".repeat(64)}},[selected],graph,now));
+  assert.throws(()=>prepareAgenda(claim,[claimed],graph,now));
+  for(const observed of ["2026-11-25T00:00:00+08:00","2026-12-30T09:00:00+08:00"]){
+    assert.throws(()=>prepareAgenda({...claim,intake:{...claim.intake,observed}},[selected],graph,now));
+  }
+  assert.throws(()=>prepareAgenda({...claim,checkedAt:clock.toISOString()},[selected],graph,now));
+});

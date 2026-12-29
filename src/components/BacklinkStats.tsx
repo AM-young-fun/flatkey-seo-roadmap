@@ -1,6 +1,8 @@
 import type { outreachStats } from "@/lib/outreach-stats";
 import { money } from "@/lib/backlink-types";
 import styles from "./BacklinkStats.module.css";
+import type {DirectoryRow} from "@/lib/work-directory";
+import Link from "./AppLink";
 
 type Stats = ReturnType<typeof outreachStats>;
 type Counts = Stats["overall"];
@@ -36,23 +38,30 @@ function Metrics({ counts: c, overall = false }: { counts: Counts; overall?: boo
   </dl>;
 }
 
-export function BacklinkStats({ outreach }: { outreach?: Stats | null }) {
+export function BacklinkStats({ outreach,rows,week }: { outreach?: Stats | null;rows?:DirectoryRow[];week?:string }) {
   if (outreach === undefined) return null;
   if (outreach === null) return <p className={styles.unavailable}>外链成效暂时无法核实。</p>;
   const c = outreach.overall;
   return <section aria-label="外链成效" className={styles.block}>
     <div className={styles.heading}>
       <h2>外链成效</h2>
-      <span>全部周次 · 每家发布方只计一次</span>
+      <span>{week&&week!=="all"?(week==="past"?"历史周次":week+" 当周"):"全部周次"} · 每家发布方只计一次</span>
       <span className={styles.goal} data-met={c.humanReplyTargetMet ?? undefined}>
         人工回复率目标高于 10%
         {c.humanReplyTargetMet === null ? "" : c.humanReplyTargetMet ? " · 已达标" : " · 未达标"}
       </span>
     </div>
+    {rows&&<dl className={styles.metrics}>
+      <div><dt>外链记录</dt><dd>{rows.length}</dd><small>含历史记录</small></div>
+      <div><dt>待跟进</dt><dd>{rows.filter(r=>r.flow?.bucket==="waiting"||r.flow?.bucket==="quote").length}</dd><small>回复、报价与上线核验</small></div>
+      <div><dt>人工回复</dt><dd>{c.humanReplies+c.unpairedHumanReplies} 家</dd><small>已核实回复凭据</small></div>
+      <div><dt>已验收上线</dt><dd>{c.verifiedLive+c.unpairedLive} 家</dd><small>含送达待核的发布方</small></div>
+    </dl>}
     <Metrics counts={c} overall/>
     <details>
       <summary>按目标页查看成效与待核记录</summary>
-      <p>两项比例均以确认送达的发布方为分母。人工回复须有回执，上线链接须通过验收，已失效的链接不计入。列表筛选不影响这里的结果。</p>
+      <p>两项比例均以确认送达的发布方为分母。人工回复须有回执，上线链接须通过验收，已失效的链接不计入。按所选周次统计。</p>
+      {rows&&<p><Link href="/backlinks?view=scope">建设关键词与排名来源</Link> · <Link href="/backlinks?view=all">外链记录与审核</Link></p>}
       {targets.map(([key, label]) => <div className={styles.group} key={key}>
         <h3>{label}</h3><Metrics counts={outreach.byTarget[key]}/>
       </div>)}

@@ -26,6 +26,7 @@ import type { BacklinkBook, BacklinkResponse } from "@/lib/backlink-types";
 import { prisma } from "@/lib/prisma";
 import { workflowWeek } from "@/lib/seo-workflow";
 import { WorkflowError } from "@/lib/seo-workflow-state";
+import {evaluateIntake} from "../backlink-intake";
 
 // One version protects the whole budget, including changes to different publishers.
 // This private kind stays outside WORKFLOW_SCHEMAS and the task/approval queues.
@@ -310,6 +311,13 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
     if (input !== undefined) throw new WorkflowError("invalid_view", "执行记录字段无效", 405);
     const { version, book } = await readSnapshot(null);
     return auditBacklinks(book, version, new Date());
+  }
+  if(view==="intake"){
+    const {book,version}=await readSnapshot(null),now=new Date();
+    const scope=attachBook(await loadBacklinkTargets(false,now,book.spanishCore),book);
+    const {result,book:next}=evaluateIntake(book,scope,version,input??{day:seoToday(now),version,sources:[]},now);
+    if(next!==book)await persist({book:next,version:version+1},version);
+    return result;
   }
   if(view==="flow"){
     const {version,book}=await readSnapshot(null);

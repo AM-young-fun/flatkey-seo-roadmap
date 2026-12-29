@@ -318,6 +318,48 @@ const published=(id,extra={})=>({id:"pub-"+id,taskId:id,keyword:id,kind:"source_
  country:"US",language:"en",pageUrl:"https://flatkey.ai/blog/"+id,contentVersion:"v1",
  status:"verified",publishedAt:"2024-06-01T00:00:00Z",verifiedAt:"2024-06-01T00:01:00Z",...extra});
 
+for (const first of ["assigned","full"]) test(`assigned and observed pages share a snapshot with ${first} first`,async()=>{
+ const archive=days(),task=job("original",{dueAt:"2026-12-25T03:00:00Z"});
+ const work={tasks:[task],publications:[published("delivered")]};
+ const plans=[schedule("2026-12-25",[task.id])];
+ for(const day of archive){
+   day.byProperty.rows.push(["usa","original",1,3,5],["usa","delivered",0,2,7],["usa","search only",20,50,2]);
+   day.byPage.rows.push(["usa",task.pageUrl,"original",1,3,5]);
+   day.byProperty.pageSizes=[3];
+   day.byPage.pageSizes=[1];
+ }
+ const calls={days:0,traffic:0,workflow:0};
+ const {loadKeywordLibrary}=withMocks("src/lib/services/keyword-library.ts",{
+   "server-only":{},"../prisma":{prisma:{
+     $queryRaw:async()=>{calls.days++;return archive.map(day=>({date:day.date,payload:JSON.stringify(day)}));},
+     seoWorkflowRecord:{findMany:async()=>plans.map(payload=>({payload}))},
+     seoAnalyticsDay:{findMany:async()=>{calls.traffic++;return [];}}
+   }},
+   "../growth-keyword-catalog":{catalogWorkspace:()=>({targets:[],generatedAt:date})},
+   "../approved-weekly-keyword-capture":{},"./approved-weekly-keyword-capture":{loadNovemberSecondKeywordCapture:async()=>null},
+   "./growth-workspace":{loadGrowthDashboardWorkspace:async()=>({targets:[]})},
+   "./growth-hotspots":{loadGrowthHotspotView:async()=>({items:[]})},
+   "./platform-panels":{loadPanel:async()=>null},
+   "./seo-workflow":{loadWorkflowSnapshot:async()=>{calls.workflow++;return work;}}
+ });
+ const assignedRead=()=>loadKeywordLibrary(false,"flatkey.ai",false,true);
+ const fullRead=()=>loadKeywordLibrary(false);
+ if(first==="full")await fullRead();
+ const [assigned,full]=await Promise.all([assignedRead(),fullRead()]);
+ assert.deepEqual(calls,{days:1,traffic:0,workflow:1});
+ assert.equal(assigned.terms.length,2);
+ assert.equal(full.terms.length,3);
+ assert.equal(assigned.traffic,undefined);
+ const filters="planWeek=2026-12-25";
+ const original=active(full,filters).rows.find(t=>t.text==="original");
+ assert.equal(original.stats.clicks,28);
+ for(const key of ["","&stage=made","&sort=position","&sort=clicks","&group=topic","&q=original","&entry="+original.id])
+   assert.deepEqual(active(assigned,filters+key),active(full,filters+key));
+ assert.equal(active(full,"collection=observed&q=search+only").rows[0].stats.clicks,560);
+ assert.equal(await assignedRead(),assigned);
+ assert.equal(await fullRead(),full);
+});
+
 test("explicit cancellation suppresses a planned task without suppressing verified publication or inventory",()=>{
  const id="seo-20261210-flatkey-br-api-de-busca-do-google-dados-serp",keyword="api de busca do google";
  const url="https://flatkey.ai/pt/tools/google-search-api";

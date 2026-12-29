@@ -79,7 +79,7 @@ function appendRanks(core: ReturnType<typeof coreTargets>, rows: BacklinkRankEvi
   const receipts = rows.filter(row => {
     if (row.site !== "flatkey.ai" || row.source !== "serp" || !row.exact || !row.evidenceId || row.period?.periodKey !== period.key
       || !row.checkedAt || !(Date.parse(row.checkedAt) >= start && Date.parse(row.checkedAt) <= now.getTime())
-      || (row.country !== "US" && row.country !== "ES") || row.language !== GROWTH_MARKET_LANGUAGES[row.country]
+      || (row.country !== "US" && row.country !== "ES" && row.country !== "BR") || row.language !== GROWTH_MARKET_LANGUAGES[row.country]
       || isOwnedBrandKeyword(row.keyword)) return false;
     const key = wordKey(row.country, row.keyword);
     if (row.checkedAt > (latest.get(key) ?? "")) latest.set(key, row.checkedAt);
@@ -88,14 +88,14 @@ function appendRanks(core: ReturnType<typeof coreTargets>, rows: BacklinkRankEvi
   for (const row of receipts) {
     const market = row.country;
     const key = wordKey(market, row.keyword);
-    if ((market !== "US" && market !== "ES") || !row.checkedAt || !row.evidenceId || latest.get(key) !== row.checkedAt) continue;
+    if ((market !== "US" && market !== "ES" && market !== "BR") || !row.checkedAt || !row.evidenceId || latest.get(key) !== row.checkedAt) continue;
     // A frozen word-to-page assignment is explicit language evidence even for
     // technical terms that cannot be classified by vocabulary alone. Always
     // use the actual ranking URL below, even when it differs from that page.
     if (!core.words.has(key)) {
-      if (!row.complete || row.rank == null || row.rank > 10) continue;
+      if (!row.complete || row.rank == null || row.rank > 10 || !row.keywordId) continue;
       const published = row.approvedUrls?.some(url => backlinkPage(url)?.lang === language[market]);
-      if (!published && reviewGrowthLanguage(row.keyword, market, row.language).status !== "match") continue;
+      if (!published && (market==="BR" || reviewGrowthLanguage(row.keyword, market, row.language).status !== "match")) continue;
     }
     if (row.complete || row.firstTen) covered.add(market);
     // Receipt-level completeness at ten positions is independent of whether
@@ -113,7 +113,8 @@ function appendRanks(core: ReturnType<typeof coreTargets>, rows: BacklinkRankEvi
     const bound = core.pages.get(id);
     if (bound) {
       if (bound.position == null || bound.position > row.rank) Object.assign(bound, ranking);
-    } else if (row.rank <= 10 && (hits.get(id)?.position ?? Infinity) > row.rank) {
+    } else if (row.rank <= 10 && (market!=="BR"||row.approvedUrls?.includes(row.url)) &&
+      (hits.get(id)?.position ?? Infinity) > row.rank) {
       hits.set(id, {
         keyword: row.keyword, market, language: language[market], url: row.url, core: false,
         token: tokenTopic(row.keyword, page.path), ...ranking,

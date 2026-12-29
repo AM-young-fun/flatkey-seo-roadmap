@@ -86,19 +86,50 @@ function WindowDetails({ effect }: { effect: Effect }) {
   </details>;
 }
 
+function qualityState(item: ModelDetail) {
+  if (!item.quality?.check) return "unknown";
+  return item.quality.check.issues.length ? "issues" : "passed";
+}
+
+const qualityLabels = { unknown: "待检查", issues: "需修复", passed: "页面检查通过" };
+function qualityCoverage(pages: ModelDetail[]) {
+  const listed=pages.filter(p=>p.quality?.listed);
+  const checked=listed.filter(p=>p.quality?.check).length;
+  const outside=pages.filter(p=>p.quality?.listed===false);
+  const checkedOutside=outside.filter(p=>p.quality?.check).length;
+  return "站点地图内已检查 "+checked+"/"+listed.length+" · 地图外已检查 "+checkedOutside+"/"+outside.length;
+}
+const qualityIssues: Record<string, string> = {
+  fallback_page: "返回模型目录", endpoint_unverified: "核对调用接口",
+  series_fallback: "原型号页显示同系列替代型号", missing_model: "核对页面模型标识",
+  wrong_canonical: "修复规范地址", wrong_locale: "核对语言与替代链接",
+  wrong_example_model: "核对示例型号", missing_h1: "补充页面标题",
+  internal_test_in_copy: "移除内部测试记录", upstream_version_in_copy: "移除上游版本信息",
+  canonical_mismatch: "修复规范地址", hreflang_mismatch: "修复语言链接",
+};
+
 function DetailRow({ item }: { item: ModelDetail }) {
   const { path, language, change, workbench, review } = item;
+  const quality = item.quality;
   return <tr>
     <td>
       <SeoAnchor href={"https://flatkey.ai" + path} target="_blank" rel="noopener noreferrer">{path}</SeoAnchor>
       <small>{languages[language]} · {language}</small>
+      {quality && <small>{quality.listed ? "站点地图已收录" : "当前站点地图未列出"}</small>}
       <small>浏览 {item.views ?? "—"} · 点击 {item.clicks ?? "—"} · 展示 {item.impressions ?? "—"}</small>
     </td>
     <td>
-      <span className={s.badge} data-state={item.progress}>{progress[item.progress]}</span>
+      <span className={s.badge} data-state={item.progress}>{quality?.revision?.withdrawn ? "已撤回，停止重排" : progress[item.progress]}</span>
+      {quality && <>
+        <small>{qualityLabels[qualityState(item)]} {quality.check?.checkedAt?.slice(0, 10)}</small>
+        {quality.check?.issues.map(key => <small key={key} className={styles.gap}>{qualityIssues[key] ?? key}</small>)}
+        {quality.revision && <small>详情 MCP 第 {quality.revision.revision} 版 · {quality.revision.documentHash.slice(0, 12)}</small>}
+      </>}
       {review && <><small>{copy.review} {review.checkedAt.slice(0, 10)}</small>
         <small className={styles.gap}>{review.gaps.map(key => gaps[key]).join("、")}</small></>}
       {item.taskId && <Link href={"/work/" + encodeURIComponent(item.taskId)}>查看任务</Link>}
+      {quality?.originalTaskId && quality.originalTaskId !== item.taskId &&
+        <Link href={"/work/" + encodeURIComponent(quality.originalTaskId)}>查看模型原任务</Link>}
     </td>
     <td>{change ? <>
       <strong>{workbench ? copy.workbench : change.summary || copy.noSummary}</strong>
@@ -135,18 +166,23 @@ export function ModelDirectory({ data }: { data: ModelDetails }) {
   const [language, setLanguage] = useState("");
   const [state, setState] = useState("");
   const [phase, setPhase] = useState("");
+  const [quality, setQuality] = useState("");
+  const [listing, setListing] = useState("");
   const [page, setPage] = useState(0);
   const term = query.trim().toLowerCase();
   const archivedCount = data.pages.filter(item => item.historical).length;
   const scope = data.pages.filter(item => !!item.historical === historical);
   const matched = scope.filter(item => (!language || item.language === language) &&
-    (!phase || item.traffic === phase) && [item.path, item.change?.summary, item.change?.version,
+    (!phase || item.traffic === phase) && (!quality || qualityState(item) === quality) &&
+    (!listing || item.quality?.listed === (listing === "listed")) &&
+    [item.path, item.taskId, item.quality?.originalTaskId, item.change?.summary, item.change?.version, item.quality?.revision?.documentHash,
+      ...(item.quality?.check?.issues ?? []),
       ...item.history.flatMap(v => [v.change.version, v.change.summary])]
       .some(part => part?.toLowerCase().includes(term)));
   const filtered = matched.filter(item => !state || item.progress === state);
   const total = Math.ceil(filtered.length / pageSize);
   const current = Math.max(0, Math.min(total - 1, page));
-  const reset = () => { setQuery(""); setLanguage(""); setState(""); setPhase(""); setPage(0); };
+  const reset = () => { setQuery(""); setLanguage(""); setState(""); setPhase(""); setQuality(""); setListing(""); setPage(0); };
   return <section className={s.card}>
     {archivedCount > 0 && <div className={s.filters} role="group" aria-label="模型清单">
       <button className={historical ? s.tab : s.tabActive} aria-pressed={!historical}
@@ -166,6 +202,12 @@ export function ModelDirectory({ data }: { data: ModelDetails }) {
         onChange={e => { setQuery(e.target.value); setPage(0); }}/>
       <UiSelect aria-label="语言" value={language} onChange={value => { setLanguage(value); setPage(0); }}
         options={[{ value: "", label: "全部语言" }, ...Object.entries(languages).map(([value, label]) => ({ value, label }))]}/>
+      {data.qualityAt && <UiSelect aria-label="页面质量" value={quality} onChange={value => { setQuality(value); setPage(0); }}
+        options={[{ value: "", label: "全部质量状态" }, ...Object.entries(qualityLabels).map(([value, label]) => ({
+          value, label: label + " " + scope.filter(item => qualityState(item) === value).length,
+        }))]}/>}
+      {data.qualityAt && <UiSelect aria-label="站点地图" value={listing} onChange={value => { setListing(value); setPage(0); }}
+        options={[{ value: "", label: "全部网址" }, { value: "listed", label: "站点地图内" }, { value: "outside", label: "站点地图外" }]}/>}
       {!historical && <UiSelect aria-label="流量分类" value={phase} onChange={value => { setPhase(value); setPage(0); }}
         options={[{ value: "", label: "全部流量" }, ...Object.entries(traffic).map(([value, label]) => ({
           value, label: label + " " + scope.filter(item => item.traffic === value).length,
@@ -203,7 +245,9 @@ export function ModelDetailsPage() {
         <div><h1>模型详情</h1><p>{copy.note}</p>
           {data?.pages.some(page => page.latestEffects.length > 0) && <p>{copy.caveat}</p>}</div>
         <div className={s.tabs}>
-          {data?.snapshot && <span className={s.badge}>快照归档日 {data.snapshot}</span>}
+          {data?.snapshot && <span className={s.badge}>流量快照 {data.snapshot}</span>}
+          {data?.inventoryAt && <span className={s.badge}>网址清单 {data.inventoryAt.slice(0, 10)}</span>}
+          {data?.qualityAt && <span className={s.badge}>页面检查 {new Date(data.qualityAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })} · {qualityCoverage(data.pages)}</span>}
           <Link href="/work?channel=models&stage=all">查看模型任务</Link>
         </div>
       </header>
