@@ -1,6 +1,7 @@
 import type { BehaviorObservation, TrafficObservation } from "./seo-signals";
 import { matchesBehaviorTraffic } from "./seo-signals";
 import { shiftDay } from "./seo-date-range";
+import { trafficDisplay } from "./traffic-display";
 
 // The archive uses the exact selected window. A saved business observation
 // never borrows a different day's traffic, revenue, attribution or URL list.
@@ -44,7 +45,30 @@ export function selectObservations(rows:{parent:TrafficObservation|null;record:B
       const selected=views.sort((a,b)=>Date.parse(b.observedAt)-Date.parse(a.observedAt))[0];
       if(selected)result.behavior=selected;
     }
-    if(result.parent||result.behavior)break;
+    // A current Clarity-only reading must not suppress the independently
+    // dated traffic window. Never join it to the older GA4 observations.
+    if(result.parent)break;
   }
   return result;
 }
+
+// Last available matched archive for live review only. The archive carries
+// its own dates and cannot take part in the current week or comparisons.
+export function moduleArchive(rows: Parameters<typeof selectObservations>[0], cutoff: string) {
+  const parents = rows.flatMap(({ parent }) => parent && parent.cutoff <= cutoff &&
+    parent.windows.length >= 2 && parent.windows[0].start === shiftDay(parent.cutoff,-6) &&
+    parent.windows[0].end === parent.cutoff && parent.windows[1].start === shiftDay(parent.cutoff,-13) &&
+    parent.windows[1].end === shiftDay(parent.cutoff,-7) ? [parent] : [])
+    .sort((a, b) => b.cutoff.localeCompare(a.cutoff) || b.observedAt.localeCompare(a.observedAt));
+  const parent = parents[0];
+  if (!parent) return null;
+  const start = parent.windows[0].start;
+  const { behavior } = selectObservations(rows.filter(row =>
+    !row.parent || row.parent === parent), start, parent.cutoff, false);
+  return {
+    start, end: parent.cutoff, observedAt: parent.observedAt,
+    windows: trafficDisplay(parent, start, parent.cutoff),
+    behavior: behavior?.aligned && behavior.weeks.length ? behavior : null,
+  };
+}
+export type ModuleArchive = ReturnType<typeof moduleArchive>;

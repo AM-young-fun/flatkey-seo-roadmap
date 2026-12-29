@@ -1,5 +1,5 @@
 import { latestClosedLa7DayRange } from "./seo-date-range";
-import type { Signal } from "./seo-signals";
+import type { Signal, SignalRecord } from "./seo-signals";
 
 export function nativePreviewForDisplay(report: Signal | undefined, now: Date) {
   const { end } = latestClosedLa7DayRange(now);
@@ -22,4 +22,32 @@ export function nativePreviewForDisplay(report: Signal | undefined, now: Date) {
     },
   }));
   return { date, timezone, pendingDate, sites };
+}
+
+// Keep provenance beside the display projection. A missing observation remains
+// distinct from an empty report, and no previous day's metric fills a gap.
+export function nativePreviewReadback(record: SignalRecord | null, now: Date) {
+  const preview = nativePreviewForDisplay(record?.report, now);
+  if (!preview || !record || record.report.channel !== "native-preview") {
+    return { preview: null, evidence: null };
+  }
+  const report = record.report;
+  const sites = report.sites?.map(site => {
+    const session = (metric: "totalSessions" | "organicSessions") => {
+      const row = site.rows.find(item => item.metric === metric);
+      return row ? { quality: row.quality, source: row.source, observedAt: row.observedAt,
+        coverage: row.coverage, sampled: row.sampled } : null;
+    };
+    const search = site.search;
+    return {
+      site: site.site, property: site.property, ga4Timezone: site.ga4Timezone,
+      totalSessions: session("totalSessions"), organicSessions: session("organicSessions"),
+      search: search ? { property: search.property, type: search.type, status: search.status,
+        source: search.source, observedAt: search.observedAt,
+        ctr: search.impressions ? search.clicks / search.impressions : null } : null,
+    };
+  });
+  return { preview, evidence: { day: report.day, date: report.date, timezone: report.timezone,
+    observedAt: report.observedAt, revision: record.revision, digest: record.digest,
+    source: report.source, sites: sites ?? null } };
 }

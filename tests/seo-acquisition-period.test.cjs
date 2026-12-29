@@ -131,9 +131,10 @@ test("overview uses one archived cutoff for both rolling windows when the new cl
    sourceRows.set(`${range.end}:${key}`, { payload: {
     site: site.domain, property: site.ga4, sourceTimezone: site.ga4TimeZone, timezone: "America/Los_Angeles",
     start: range.start, end: range.end, intervalStart: `${range.start}T08:00:00Z`,
-    intervalEnd: "2026-12-10T08:00:00Z", observedAt: "2026-12-10T09:00:00Z",
+    intervalEnd: new Date(Date.parse(range.end+"T08:00:00Z")+86400000).toISOString(),
+    observedAt: new Date(Date.parse(range.end+"T09:00:00Z")+86400000).toISOString(),
     scope: "seo-earned-sessions-v2", registrationScope: "property-distinct-first-user-v1",
-    method: "native_scalar", organic: 10, external: 5, owned: 0, users: null, registrations: null,
+    method: site.ga4TimeZone === "Asia/Shanghai" ? "source_hour_filter_scalar" : "native_scalar", organic: 10, external: 5, owned: 0, users: null, registrations: null,
     organicRegistrations: null, references: ["source-a", "source-b", "source-c"], complete: true,
    } });
   }
@@ -167,6 +168,12 @@ test("overview uses one archived cutoff for both rolling windows when the new cl
   assert.deepEqual(archived.month, fallback.month.current);
   assert.equal(archived.weekTotal.sessions, 90);
   assert.equal(archived.monthTotal.sessions, 90);
+  assert.equal(archived.requested.week.end, latest);
+  assert.equal(archived.requested.coverage.week.status, "partial");
+  assert.equal(archived.requested.coverage.week.sites[0].organic, null);
+  assert.equal(archived.requested.coverage.week.sites[1].organic, 10);
+  assert.equal(archived.requested.coverage.month.status, "missing");
+  assert.equal(archived.requested.weekTotal, null);
   const fixed = await readOverviewAcquisition(latest, false);
   assert.deepEqual(fixed.week, exact.week.current);
   assert.equal(fixed.weekTotal, null);
@@ -177,6 +184,17 @@ test("overview uses one archived cutoff for both rolling windows when the new cl
   assert.deepEqual(current.week, exact.week.current);
   assert.deepEqual(current.month, exact.month.current);
   assert.equal(fallbackQueries, 1);
+  const rack = seoAcquisitionSites.find(site => site.domain === "rackrate.org");
+  const key = latest+":"+acquisitionPeriodKind(rack.domain,exact.week.current.start);
+  const saved = sourceRows.get(key);
+  for (const patch of [{method:"native_scalar"},{property:"541304395"},{intervalEnd:latest+"T08:00:00Z"}]) {
+   sourceRows.set(key,{payload:{...saved.payload,...patch}});
+   const partial = await readOverviewAcquisition(latest,false);
+   assert.equal(partial.weekTotal,null);
+   assert.equal(partial.requested.coverage.week.sites.find(s=>s.site===rack.domain).organic,null);
+   assert.equal(partial.monthTotal.sessions,90);
+  }
+  sourceRows.set(key,saved);
   const weeks = weeklyAcquisitionRanges("2026-12-12");
   populate(weeks[5]);
   populate(weeks[6], seoAcquisitionSites.slice(1));
