@@ -22,6 +22,7 @@ const source=z.strictObject({
 });
 export const intakeInput=z.strictObject({
   day:z.iso.date(),version:z.int().nonnegative(),sources:z.array(source).max(25),
+  historyFamilies:z.array(digest).max(5000).optional(),
   commit:z.literal(true).optional(),expectedDigest:digest.optional(),
 }).refine(v=>!!v.commit===!!v.expectedDigest);
 
@@ -42,15 +43,30 @@ export function evaluateIntake(book:BacklinkBook,scope:BacklinkScopeData,version
       source:t.core?"approved-core":t.evidenceId!});
     prior.add(key(t));
   }
-  const families=new Set(book.items.map(t=>sourceFamily(t.sourceUrl)));
-  const entries:BacklinkSeed[]=[];
+  const families=new Map(book.items.map(t=>[sourceFamily(t.sourceUrl),t]));
+  const history=new Set(input.historyFamilies??[]);
+  const entries=new Map<string,BacklinkSeed>();
+  const associations:string[]=[];
   const existing:string[]=[];
   const held:string[]=[];
   let evidence=book;
-  for(const s of input.sources){
+  for(const s of [...input.sources].sort((a,b)=>Date.parse(a.reviewedAt)-Date.parse(b.reviewedAt)||a.sourceUrl.localeCompare(b.sourceUrl))){
     const family=sourceFamily(s.sourceUrl);
     const id="auto-"+hash(["publisher",family]);
-    if(families.has(family)){existing.push(id);continue;}
+    const previous=families.get(family);
+    if(previous&&(!previous.discovery||previous.stage!=="candidate"||previous.channel!=="research"||previous.flow||
+      previous.watch||previous.publication||previous.expenses.length||previous.opportunityWeeks?.length)){
+      existing.push(previous.id);continue;
+    }
+    if(history.has(hash(["family",family]))){held.push(id);continue;}
+    const existingEntry=entries.get(family)??previous;
+    const binding={market:s.market,keyword:s.keyword,targetUrl:s.targetUrl,sourceUrl:s.sourceUrl,
+      rankedPage:s.rankedPage,position:s.position,period:s.period,rankedAt:s.rankedAt,observedAt:s.observedAt,
+      reviewedAt:s.reviewedAt,reviewSha256:s.reviewSha256,sourceSha256:s.readbackSha256};
+    const bindingKey=hash([id,s.market,s.keyword,s.targetUrl,s.sourceUrl,s.rankedPage]);
+    if(existingEntry?.discoveryBindings?.some(b=>hash([id,b.market,b.keyword,b.targetUrl,b.sourceUrl,b.rankedPage])===bindingKey)){
+      existing.push(id);continue;
+    }
     const t=words.find(t=>t.market===s.market&&t.keyword===s.keyword&&t.url===s.targetUrl);
     const ranked=t?.serp?.pages.find(p=>p.url===s.rankedPage&&p.position===s.position);
     const comparison=evidence.comparisons?.[comparisonKey(s.period,s.rankedPage)]??ranked?.comparison;
@@ -85,26 +101,33 @@ export function evaluateIntake(book:BacklinkBook,scope:BacklinkScopeData,version
     const verified={...t,serp:{...t.serp!,pages:t.serp!.pages.map(p=>p===ranked?{...p,comparison:updated}:p)}};
     if(competitorIssue(entry,verified)){held.push(id);continue;}
     evidence=staged;
-    entries.push(entry);
-    families.add(family);
+    const base=existingEntry??entry;
+    entries.set(family,{...base,discoveryBindings:[...(base.discoveryBindings??[]),binding]});
+    associations.push(bindingKey);
   }
   const updated=added.length>0||JSON.stringify(tracked)!==JSON.stringify(book.trackedRanks??[]);
   const result={day:input.day,revision:version,period:scope.period,bindings:words.length,
-    keywords:added.map(key),sources:entries.map(t=>t.id),existing,held,
+    keywords:added.map(key),sources:[...entries].filter(([f])=>!families.has(f)).map(([,t])=>t.id),
+    associations,existing,held,
+    registeredAssociations:book.items.flatMap(t=>(t.discoveryBindings??[]).map(b=>hash([t.id,b.market,b.keyword,b.targetUrl,b.sourceUrl,b.rankedPage]))),
     rankUpdates:tracked.filter(t=>!book.trackedRanks?.some(r=>JSON.stringify(r)===JSON.stringify(t))).length,
     registered:[...new Set([...(book.trackedRanks??[]),...(book.constructionBindings??[])].map(key))],
     registeredSources:book.items.filter(t=>t.discovery).map(t=>t.id),
-    digest:hash([input.day,version,scope.period,words,tracked,input.sources,entries,existing,held]),
+    digest:hash([input.day,version,scope.period,words,tracked,input.sources,input.historyFamilies,[...entries],existing,held]),
     write:false,sendAllowed:false,paymentAllowed:false,releaseAllowed:false,claimAllowed:false,admissionAllowed:false};
-  if(!updated&&!entries.length)return {result:{...result,status:"verified"},book};
+  if(!updated&&!entries.size)return {result:{...result,status:"verified"},book};
   if(input.version!==version)throw new BacklinkError("台账已更新，请重新核对范围。",409);
   if(!input.commit)return {result:{...result,status:"preview"},book};
   if(input.expectedDigest!==result.digest)throw new BacklinkError("预览已过期。",409);
   let next=updated?{...evidence,trackedRanks:tracked,constructionBindings:[...(book.constructionBindings??[]),...added]}:evidence;
-  for(const entry of entries){
-    const {id,discovery,...values}=entry;
+  for(const [family,entry] of entries){
+    if(families.has(family)){
+      next={...next,items:next.items.map(t=>t.id===entry.id?{...t,discoveryBindings:entry.discoveryBindings}:t)};
+      continue;
+    }
+    const {id,discovery,discoveryBindings,...values}=entry;
     const changed=changeBacklinkBook(next,{action:"create",values},now);
-    next={...changed,items:[{...changed.items[0],id,discovery},...changed.items.slice(1)]};
+    next={...changed,items:[{...changed.items[0],id,discovery,discoveryBindings},...changed.items.slice(1)]};
   }
   return {result:{...result,status:"verified",revision:version+1,write:true},book:next};
 }

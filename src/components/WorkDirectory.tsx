@@ -115,6 +115,11 @@ function Detail({r,work,selectTerm,week,review}:{r:DirectoryRow;work:boolean;sel
         <><button dir="auto" title="查看这个原词的全部外链" onClick={()=>selectTerm(r.country,k)}>{k}</button>
           <Link href={keywordHref(r.country,k)} prefetch={false}>查词库 <ArrowUpRight size={13}/></Link></>}
     </div>):<p>未绑定原词</p>}
+    {!work&&r.associations?.filter(a=>a.targetUrl).map(a=><div className={s.binding} key={JSON.stringify(a)}>
+      <small>{market(a.country)} · {a.keyword}</small>
+      {[a.sourceUrl,a.rankedPage,a.targetUrl].map((url,i)=>url&&<SeoAnchor key={i} href={url} target="_blank" rel="noreferrer">
+        {url} <ArrowUpRight size={13}/></SeoAnchor>)}
+    </div>)}
     {links.map(([title,url])=>url&&<div className={s.binding} key={title}>
       <small>{title!=="目标页面"?title:r.cancelledTarget?"原定目标页":r.historicalTarget?"历史目标页 · 暂停新增":r.plannedTarget?"计划页 · 尚未验收":title}</small>
       {title==="目标页面"&&(r.plannedTarget||r.cancelledTarget)?<code>{url}</code>:

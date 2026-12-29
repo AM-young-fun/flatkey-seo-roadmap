@@ -133,8 +133,6 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
       row.done||row.archived||row.verification||row.taskChannel==="tool"||row.taskChannel==="models"||
       research.has(row.id)||row.status===editorialLabels.research))continue;
     const inChannel=!work||!channel||matchesChannel(row,channel);
-    const destination=work?"":exactTarget(row)||"unknown";
-    if(target && destination!==target)continue;
     const isResearch=work && (research.has(row.id) || row.status===editorialLabels.research) &&
       !row.done && !row.marker?.expired && !data.schedule?.cancelledIds?.includes(row.id);
     if(isResearch)labels.research=editorialLabels.research;
@@ -153,6 +151,8 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     const associations=row.associations?.length?row.associations:[row];
     let matched:Pick<DirectoryRow,"business"|"country"|"keyword">|undefined;
     for(const a of associations) {
+      const destination=work?"":exactTarget(a.targetUrl?{url:a.targetUrl}:row)||"unknown";
+      if(target && destination!==target)continue;
       if(term && a.keyword!==term)continue;
       if (!match && ![a.country,market(a.country),a.business,a.keyword].some(v=>v.toLowerCase().includes(query))) continue;
       if(included&&!counted){total++;counted=true;}

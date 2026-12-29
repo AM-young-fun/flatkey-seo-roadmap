@@ -42,6 +42,8 @@ export type BacklinkWatch = {
 };
 
 export type BacklinkSeed = {
+  discoveryBindings?: {market:"US"|"ES"|"BR";keyword:string;targetUrl:string;sourceUrl:string;rankedPage:string;
+    position:number;period:string;rankedAt:string;observedAt:string;reviewedAt:string;reviewSha256:string;sourceSha256:string}[];
   discovery?: {sourceSha256:string;reviewSha256:string;policyUrl:string;observedAt:string;reviewedAt:string;fit:string;industry:"tech"|"ai"};
   relatedKeywords?:string[];
   competitor?:{keyword:string;position:number;url:string;period:string;checkedAt:string};

@@ -541,6 +541,22 @@ test("automated intake previews exact rank and independent citation, commits onc
   assert.equal(next.book.trackedRanks.length,1);
   assert.equal(next.book.items[0].discovery.observedAt,at);
   assert.equal(next.book.items[0].discovery.reviewedAt,source.reviewedAt);
+  const other={...target,keyword:"gateway alternatives"};
+  const second={...source,keyword:other.keyword,reviewedAt:new Date(+now+4000).toISOString()};
+  const combined={...request,sources:[second,source]};
+  const pair=body=>evaluateIntake({items:[]},{period:scope.period,targets:[target,other]},0,body,later);
+  const both=pair(combined);
+  const accepted=pair({...combined,commit:true,expectedDigest:both.result.digest});
+  assert.equal(accepted.book.items.length,1);
+  assert.deepEqual(accepted.book.items[0].discoveryBindings.map(t=>t.keyword),[target.keyword,other.keyword]);
+  assert.equal(accepted.book.items[0].discoveryBindings.length,2);
+  const repeat=evaluateIntake(accepted.book,{period:scope.period,targets:[target,other]},1,combined,later);
+  assert.equal(repeat.result.write,false);
+  assert.equal(repeat.book.items.length,1);
+  const previous=plan({...request,historyFamilies:[require("node:crypto").createHash("sha256")
+    .update(JSON.stringify(["family","publisher.org"])).digest("hex")]});
+  assert.equal(previous.result.sources.length,0);
+  assert.equal(previous.result.held.length,1);
   assert.equal(Object.values(next.book.comparisons)[0].sources[0].observedAt,source.reviewedAt);
   const again=evaluateIntake(next.book,{period:scope.period,targets:[target]},1,request,later);
   assert.equal(again.result.write,false);

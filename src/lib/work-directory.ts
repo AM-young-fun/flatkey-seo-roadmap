@@ -20,7 +20,7 @@ import { day, firstWeek, menuWeeks, period, safeHref, searchRows, shift } from "
 
 export type BacklinkGroup = "pending" | "waiting" | "replied" | "verify" | "live" | "exception" | "rejected" | "closed";
 export type BacklinkReply = "human" | "auto" | "none";
-type Association = { business: string; country: string; keyword: string };
+type Association = { business: string; country: string; keyword: string; targetUrl?:string; sourceUrl?:string; rankedPage?:string };
 export type DirectoryRow = Association & {
   id: string; name: string; keywords: string[]; topic: string; intent: string;
   action: string; status: string; done: boolean; date: string; original: string;
@@ -411,6 +411,11 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
     if(planWeek!=="all"&&planWeek!=="past"&&!follow&&!carry&&!touched&&(!original||original<planWeek||original>window.end))continue;
     const keywords = [...new Set([t.keyword, ...(t.relatedKeywords || [])].filter(k => k?.trim()))];
     const associations = (keywords.length ? keywords : [""]).map(k => linkAssociation(t, k));
+    for(const b of t.discoveryBindings??[]){
+      if(b.market===t.market&&b.targetUrl===t.targetUrl&&b.keyword===t.keyword)continue;
+      associations.push({...linkAssociation({...t,market:b.market,targetUrl:b.targetUrl},b.keyword),
+        targetUrl:publicUrl(b.targetUrl),sourceUrl:publicUrl(b.sourceUrl),rankedPage:publicUrl(b.rankedPage)});
+    }
     const primary = associations[0];
     const labels = classify(primary.keyword, undefined, primary.business);
     const done = flow.bucket === "live";
