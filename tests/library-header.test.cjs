@@ -51,21 +51,26 @@ test("the dedicated schedule returns to the selected week and past never loops",
 });
 
 let pendingControls;
-test("matching traffic and keyword intervals share a single date label while differing scopes remain visible",async t=>{
+test("all four sites show only the keyword interval, without a traffic card or stale banner",async t=>{
   const {buildLibrary}=require("../src/lib/keyword-library.ts");
   const {libraryPage}=require("../src/lib/keyword-library-view.ts");
-  const data=buildLibrary([],{site:"flatkey.ai",targets:[],asOf:null});
-  const start="2026-11-30",end="2026-12-27";
-  let traffic={start,end,daily:[]};
-  libraryResult=p=>({...libraryPage(data,p),start,end,traffic});
-  t.after(()=>{libraryResult=undefined;});
-  const same=await render({});
-  assert.equal(same.match(/2026-11-30 至 2026-12-27/g)?.length,1);
-  assert.match(same,/GA4 · GSC/);
-  traffic={...traffic,start:"2026-11-24"};
-  const different=await render({});
-  assert.match(different,/GSC · 2026-11-30 至 2026-12-27/);
-  assert.match(different,/2026-11-24 至 2026-12-27/);
+  t.after(()=>{libraryResult=undefined;liveSearch=undefined;});
+  for(const site of ["flatkey.ai","rackrate.org","modelfit.cc","rougecue.org"]){
+    const data=buildLibrary([],{site,targets:[],asOf:null});
+    const start="2026-11-30",end="2026-12-27";
+    liveSearch=new URLSearchParams({site,planWeek:"2026-12-25"});
+    libraryResult=p=>({...libraryPage(data,p),start,end,warnings:["近期 GSC 数据待更新"],
+      traffic:{start:"2026-11-24",end,daily:[]}});
+    const html=await render({});
+    assert.equal(html.match(/2026-11-30 至 2026-12-27/g)?.length,1);
+    assert.doesNotMatch(html,/站点自然流量|GA4|GSC 点击|GSC 展示|全部搜索原词|统计口径说明|2026-11-24|近期 GSC 数据待更新/);
+    assert.match(html,/aria-label="词库目录"/);
+    assert.equal(libraryRequest.has("details"),false);
+    libraryResult=p=>({...libraryPage(data,p),warnings:["近期 GSC 数据待更新","有日期未通过 GSC 校验"]});
+    const warning=await render({});
+    assert.match(warning,/有日期未通过 GSC 校验/);
+    assert.doesNotMatch(warning,/近期 GSC 数据待更新/);
+  }
 });
 
 test("pending filters keep the search field mounted and hide the previous clickable rows",async t=>{
@@ -92,11 +97,19 @@ test("browser back restores the live library filters and record even with stale 
   const entry=data.terms[0].id;
   t.after(()=>{liveSearch=undefined;libraryResult=undefined;});
   liveSearch=new URLSearchParams({planWeek:"2026-12-18",collection:"overdue",stage:"all",q:keyword,entry});
-  libraryResult=p=>libraryPage(data,p,new Date("2026-12-23T03:00:00Z"));
+  const requests=[];
+  libraryResult=p=>{
+    requests.push(p.toString());
+    return libraryPage(data,p,new Date("2026-12-23T03:00:00Z"));
+  };
   const html=await render({planWeek:"2026-12-25",q:"stale"});
+  assert.equal(requests.length,2);
+  const list=new URLSearchParams(requests[0]);
+  assert.equal(libraryRequest.get("entry"),entry);
+  libraryRequest=list;
   for(const [key,value] of liveSearch)if(key!=="entry")assert.equal(libraryRequest.get(key),value);
   assert.equal(libraryRequest.has("entry"),false);
-  assert.equal(libraryRequest.get("details"),"page");
+  assert.equal(libraryRequest.has("details"),false);
   const request=libraryRequest.toString();
   liveSearch.delete("entry");
   assert.doesNotMatch(await render({}),/<dialog/);

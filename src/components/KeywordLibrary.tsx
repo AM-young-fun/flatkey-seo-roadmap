@@ -316,24 +316,6 @@ function Rules({data}:{data:Result}){
     </div>
   </div>;
 }
-function SiteTraffic({data,change}:{data:Result;change:Change}){
-  const traffic=data.traffic;
-  if(!traffic)return null;
-  return <section className={s.traffic} aria-label="站点自然流量">
-    <div><strong>站点自然流量</strong>
-      {traffic.start===data.start && traffic.end===data.end ? null : <small>{traffic.start} 至 {traffic.end}</small>}
-      <small>GA4 按站点时区 · GSC 按洛杉矶时间</small></div>
-    {(["sessions","clicks","impressions"] as const).map((key,i)=>{
-      const rows=traffic.daily.filter(d=>d[key]!=null);
-      const missing=traffic.daily.filter(d=>d[key]==null).map(d=>date(d.date));
-      return <div key={key}><small>{["GA4 自然搜索会话","GSC 点击","GSC 展示"][i]}</small>
-        <strong>{rows.length?fmt(rows.reduce((n,d)=>n+d[key]!,0)):"—"}</strong>
-        {!!missing.length&&<details><summary>已覆盖 {rows.length} / 28 天</summary>缺少 {missing.join("、")}</details>}</div>;
-    })}
-    <button className={s.control} onClick={()=>change({...reset,collection:data.site==="flatkey.ai"?"observed":"global",sort:"clicks"})}>全部搜索原词 <ArrowUpRight size={14}/></button>
-    <details><summary>统计口径说明</summary>GA4 会话按全站统计，无法分配到单个搜索词。下表显示 GSC 数据，标注“单页”的数字仅来自点击最多的命中页。</details>
-  </section>;
-}
 function Body({initial,week}:{initial:string;week:string}){
   const search=useSearchParams()?.toString()??initial;
   const params=queryString(new URLSearchParams(search));
@@ -341,7 +323,7 @@ function Body({initial,week}:{initial:string;week:string}){
   const p=new URLSearchParams(params);
   const list=new URLSearchParams(p);
   list.delete("entry");
-  list.set("details","page");
+  if (p.get("mode") === "research") list.set("details","page");
   list.sort();
   const key="/api/seo/keyword-library?"+list;
   const {data:currentData,previousData,error,retry,pending}=useSeoRead<Result>(key,{keepPreviousData:true,showFeedback:false,ttlMs:30000});
@@ -397,6 +379,7 @@ function Body({initial,week}:{initial:string;week:string}){
   const labels={working:loopLabels.inProgress,review:loopLabels.needsReview,blocked:loopLabels.waiting,heat:"热门原词",hot:"展示升温",growth:"点击增长",steady:"持续贡献",opportunity:"零点击机会",multi:"命中多页",mismatch:"核对目标页",
     missing:"未见统计行",pending:"语种待核",open:"意图待核",linked:"已绑定页面"};
   const [extra,setExtra]=useState(false);
+  const warnings = data?.warnings.filter(warning => warning !== "近期 GSC 数据待更新") ?? [];
   const advanced=!!(p.has("channel")||p.has("lang")||p.has("sort")||p.has("group")||p.has("exact")||filter!=="all"&&filter!=="heat");
   const close=()=>setDialog(null);
   const open=(entry:string)=>change({entry});
@@ -413,8 +396,7 @@ function Body({initial,week}:{initial:string;week:string}){
       <header className={s.heading}>
         <div><h1>{research?"搜索原词":"总词库"} {data?.local&&<small>本地快照</small>}</h1>
           <div className={s.sub}>{site&&<b>{librarySites[site]}</b>}
-            {currentData?.end&&currentData.start&&<span> · {currentData.traffic?.start===currentData.start && currentData.traffic.end===currentData.end
-              ? "GA4 · GSC" : "GSC"} · {!primary&&loopLabels.destination+" · "}{currentData.start} 至 {currentData.end}</span>}</div>
+            {currentData?.end&&currentData.start&&<span> · GSC · {!primary&&loopLabels.destination+" · "}{currentData.start} 至 {currentData.end}</span>}</div>
         </div>
         <div className={s.headingTools}>
           {!research&&<DirectorySelect label="词库目录" value={p.get("collection")||"assigned"}
@@ -429,9 +411,8 @@ function Body({initial,week}:{initial:string;week:string}){
       {!research&&<SitePicker value={site} collection={p.get("collection")} change={change}/>}
       {error?<div className={s.warning} role="alert">词库读取失败，请检查登录状态。<button onClick={retry}>重试</button></div>:
         !data?<div className={s.loader} role="status" aria-busy={pending}>正在读取原词和最近四周的表现…</div>:<>
-          {currentData&&<SiteTraffic data={data} change={change}/>}
-          {currentData&&(data.warnings.length>0||data.missing.length>0)&&<p className={s.warning} role="status">
-            {data.warnings.join(" · ")}{data.missing.length>0?" 近 28 天缺 "+data.missing.length+" 天，暂不汇总全期。":""}</p>}
+          {currentData&&(warnings.length>0||data.missing.length>0)&&<p className={s.warning} role="status">
+            {warnings.join(" · ")}{data.missing.length>0?" 近 28 天缺 "+data.missing.length+" 天，暂不汇总全期。":""}</p>}
           {currentData&&primary&&!data.linksAvailable&&<p className={s.warning}>外链状态暂时无法读取。<button className={s.textLink} onClick={retry}>重试</button></p>}
           <div className={research?undefined:s.layout}>
             {!research&&<aside className={s.side} aria-label="词库目录" inert={waiting}><Directory data={data} p={p} change={change}/></aside>}

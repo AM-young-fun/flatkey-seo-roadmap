@@ -3,9 +3,9 @@ import { readFile, readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join,isAbsolute } from "node:path";
 import { KIND, shift, validateDay, validDay, type KeywordDay } from "../../../scripts/lib/keyword-day.cjs";
-import { analyticsObservationSchema, analyticsStorageKind, rangeDays, scopedAnalytics } from "../seo-analytics";
+import { analyticsObservationSchema, analyticsStorageKind } from "../seo-analytics";
 import { readAnalyticsEvidence, analyticsDirectory } from "../seo-analytics-files";
-import { CLUSTER_SITES, clusterDomainForProperty } from "../seo-cluster-sites";
+import { clusterDomainForProperty } from "../seo-cluster-sites";
 import { GROWTH_COUNTRIES } from "../seo-growth-markets";
 import { dashboardRange } from "../seo-date-range";
 import type { LibrarySite } from "../keyword-library-sites";
@@ -220,35 +220,31 @@ async function readPageDays(site:Exclude<LibrarySite,"flatkey.ai">,local:boolean
   else if(!pageDays.some(row=>row.date>=shift(range.end,-2)))warnings.push("近期 GSC 数据待更新");
   return pageDays;
 }
-async function readSiteTraffic(site:LibrarySite,local:boolean) {
-  const cluster=CLUSTER_SITES.find(s=>s.domain===site);
-  const range=dashboardRange(28);
-  const kinds=["ga4-site","gsc-site"] as const;
-  const rows=local ? await readAnalyticsEvidence(range,"all",cluster?.domain,kinds) :
-    (await prisma.seoAnalyticsDay.findMany({
-      where:{date:{gte:range.start,lte:range.end},kind:{in:kinds.map(k=>analyticsStorageKind(k,"all",cluster?.domain))}},
-      select:{date:true,kind:true,payload:true},
-    })).flatMap(record=>{
-      const p=analyticsObservationSchema.safeParse(record.payload).data;
-      return p && p.date===record.date && record.kind===analyticsStorageKind(p.kind,"all",cluster?.domain)?[p]:[];
-    });
-  const observations=scopedAnalytics(rows).filter(r=>!r.country);
-  const daily=rangeDays(range).map(date=>{
-    const ga=observations.filter(r=>r.date===date&&r.kind==="ga4-site"&&r.property===(cluster?.ga4??"541304395"));
-    const sc=observations.filter(r=>r.date===date&&r.kind==="gsc-site"&&r.complete&&r.property===(cluster?.gsc??"sc-domain:flatkey.ai"));
-    return {date,sessions:ga.length===1&&ga[0].kind==="ga4-site"?ga[0].sessions:null,
-      clicks:sc.length===1&&sc[0].kind==="gsc-site"?sc[0].clicks:null,
-      impressions:sc.length===1&&sc[0].kind==="gsc-site"?sc[0].impressions:null};
-  });
-  return {...range,daily,timezone:cluster?.ga4TimeZone??"America/Los_Angeles"};
+// The weekly view requires a source assignment. Raw GSC rows alone can never
+// create one. Keep the full validated calendar, but only aggregate observations
+// for words that can have a binding, including historical deliveries.
+function assignedDays(days:KeywordDay[], source:Source, workflow?:Awaited<ReturnType<typeof loadWorkflowSnapshot>>) {
+  const words=new Set(source.targets.map(t=>t.keyword));
+  for(const task of workflow?.tasks??[]) if(task.keyword) words.add(task.keyword);
+  for(const publication of workflow?.publications??[]) if(publication.keyword) words.add(publication.keyword);
+  for(const archive of workflow?.historicalImports??[])
+    for(const publication of archive.publications) if(publication.keyword) words.add(publication.keyword);
+  for(const week of workflow?.flatkeyWeeks??[])
+    for(const slot of week.slots) if(slot.order?.keyword) words.add(slot.order.keyword);
+  for(const draft of source.drafts??[]) words.add(draft.query);
+  return days.map(day=>({...day,
+    byProperty:{...day.byProperty,rows:day.byProperty.rows.filter(row=>words.has(row[1]))},
+    byPage:{...day.byPage,rows:day.byPage.rows.filter(row=>words.has(row[2]))},
+  }));
 }
-async function readLibrary(local:boolean,site:LibrarySite,global:boolean) {
+
+async function readInputs(local:boolean,site:LibrarySite,global:boolean) {
   const warnings:string[]=[];
-  const [catalog,workflow,days,plans,traffic,knowledge]=await Promise.allSettled([
+  const [catalog,workflow,days,plans,knowledge]=await Promise.allSettled([
     readCatalog(site,local,warnings),loadWorkflowSnapshot({allHistory:true},local),
     site==="flatkey.ai" ? readDays(local,warnings).then(propertyDays=>({propertyDays,pageDays:[]}))
       : readPageDays(site,local,warnings,global).then(pageDays=>({propertyDays:[],pageDays})),
-    readPlans(local,site),readSiteTraffic(site,local),site==="flatkey.ai"?loadPanel("knowledge",local):null,
+    readPlans(local,site),site==="flatkey.ai"?loadPanel("knowledge",local):null,
   ]);
   if (catalog.status==="rejected") warnings.push("目标词库未读到");
   if (workflow.status==="rejected") warnings.push("任务与交付记录未读到");
@@ -261,21 +257,36 @@ async function readLibrary(local:boolean,site:LibrarySite,global:boolean) {
   else warnings.push("任务与交付记录未读到");
   if(plans.status==="fulfilled" && plans.value.plans?.length)Object.assign(source,plans.value);
   if(days.status==="fulfilled")source.pageDays=days.value.pageDays;
-  const library:Library=buildLibrary(days.status==="fulfilled"?days.value.propertyDays:[],source,
-    workflow.status==="fulfilled"?workflow.value:undefined,[...new Set(warnings)],local);
-  if(traffic.status==="fulfilled")library.traffic=traffic.value;
-  else library.warnings.push("站点流量读取失败");
-  return library;
+  const records=workflow.status==="fulfilled"?workflow.value:undefined;
+  const propertyDays=days.status==="fulfilled"?days.value.propertyDays:[];
+  return {source,records,propertyDays,warnings:[...new Set(warnings)]};
 }
-// Internal process cache is keyed by the storage context and never bypasses the
-// per-request login check. No user request triggers GSC, SERP or external writes.
-const cache = new Map<string,{ at:number; value:Promise<Library> }>();
-export function loadKeywordLibrary(local:boolean,site:LibrarySite="flatkey.ai",global=false) {
-  const key=String(global)+JSON.stringify(local ? [site,previewDir(),process.env.SEO_WORKFLOW_PREVIEW_DIR,analyticsDirectory()] : [site,"database"]);
-  const now=Date.now(), saved=cache.get(key);
-  if (saved && now-saved.at<60_000) return saved.value;
-  const value=readLibrary(local,site,global);
-  cache.set(key,{at:now,value});
-  void value.catch(()=>{if(cache.get(key)?.value===value)cache.delete(key);});
+
+// A single authenticated snapshot serves both projections. Switching to all
+// search terms reuses the same validated dates instead of querying them again.
+type Snapshot = {
+  at:number;
+  inputs:ReturnType<typeof readInputs>;
+  assigned?:Promise<Library>;
+  full?:Promise<Library>;
+};
+const cache = new Map<string,Snapshot>();
+export function loadKeywordLibrary(local:boolean,site:LibrarySite="flatkey.ai",global=false,assigned=false) {
+  const key=JSON.stringify(local ? [site,global,previewDir(),process.env.SEO_WORKFLOW_PREVIEW_DIR,
+    process.env.SEO_PLATFORM_PREVIEW_DIR,process.env.SEO_KNOWLEDGE_SNAPSHOT,analyticsDirectory()] : [site,global,"database"]);
+  const now=Date.now();
+  let saved=cache.get(key);
+  if (!saved || now-saved.at>=60_000) {
+    saved={at:now,inputs:readInputs(local,site,global)};
+    cache.set(key,saved);
+  }
+  const scope=assigned && site==="flatkey.ai" && !saved.full ? "assigned" : "full";
+  if (saved[scope]) return saved[scope];
+  const value=saved.inputs.then(({source,records,propertyDays,warnings})=>{
+    const days=scope==="assigned"?assignedDays(propertyDays,source,records):propertyDays;
+    return buildLibrary(days,source,records,warnings,local);
+  });
+  saved[scope]=value;
+  void value.catch(()=>{if(cache.get(key)===saved)cache.delete(key);});
   return value;
 }
