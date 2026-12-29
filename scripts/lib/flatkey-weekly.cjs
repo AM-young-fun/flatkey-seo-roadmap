@@ -146,13 +146,43 @@ function hasEditorialEvidence(order, now) {
     (!order.story || order.story.marketHash === evidence.sourceReceipt);
 }
 
+// An advance review reserves an original day. The writer still needs a fresh
+// intake and a separate claim on that day, before any drafting can start.
+function prewritingApproved(order, now) {
+  if (order.state !== "research" || order.taskId || order.runId || order.intake || order.story ||
+      order.carriedFrom || order.reason || order.draftHash || order.evidenceHash || order.manualRecovery ||
+      !order.keyword?.trim() || order.keyword === order.title || !order.pageUrl ||
+      !/^[a-f0-9]{64}$/.test(order.sourceHash) || order.date < stamp.format(now)) return false;
+  const approval = order.glossaryApproval ?? order.japanApproval;
+  if (!approval || !day(order.date) || !(Date.parse(approval.checkedAt) <= +now) ||
+      friday(day(approval.checkedAt)) !== friday(order.date)) return false;
+  const locale = locales[order.country];
+  if (!locale || ![locale,locale.slice(0,2)].includes(order.queryLanguage)) return false;
+  const prefix = (order.country === "US" ? "" : "/" + locale.slice(0,2)) + "/blog/";
+  const path = canonical(order.pageUrl);
+  if (!path || !path.startsWith(prefix) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(path.slice(prefix.length))) return false;
+  if (order.japanApproval) {
+    return !order.glossaryApproval && approvedJapan(order) && !hasBlogYear(order.pageUrl);
+  }
+  const pins = [approval.sourceReceipt, approval.reviewHash, approval.evidenceHash,
+    approval.duplicateCheckHash, approval.currentVersion, approval.marketHash, approval.nativeHash];
+  return order.lane === "refresh" && order.type === "glossary" && !order.model &&
+    order.date > day(approval.checkedAt) && approval.sourceReceipt === order.sourceHash &&
+    !!approval.originalCmsId?.trim() && !!approval.reviewer?.trim() && approval.verdict === "pass" &&
+    approval.independent === true && approval.localIntentVerified === true && approval.uniqueIntent === true &&
+    approval.factsVerified === true && approval.targetVerified === true &&
+    pins.every(pin=>/^[a-f0-9]{64}$/.test(pin)) && new Set(pins).size === pins.length;
+}
+
 // An agenda slot retains its identity even when it has no executable assignment.
 function editorialReady(slot, task, now) {
   const o = slot.order;
-  if (!o || o.manualRecovery || slot.gpuDeferred || o.researchOnly || slot.researchOnly || !hasEditorialEvidence(o, now) ||
+  if (!o || o.manualRecovery || slot.gpuDeferred || o.researchOnly || slot.researchOnly ||
       slot.date !== o.date || slot.country !== o.country || slot.language !== locales[o.country] ||
       slot.lane !== o.lane || slot.index !== o.index || (slot.taskId ?? null) !== (o.taskId ?? null) ||
       slot.kind !== (o.lane === "refresh" ? "refresh" : "new")) return false;
+  if (o.state === "research") return prewritingApproved(o, now);
+  if (!hasEditorialEvidence(o, now)) return false;
   if (["extra","rapid"].includes(o.lane) && !approvedJapan(o) && !validateStory(o,now)) return false;
   if (o.taskId) {
     return o.state === "assigned" && task?.id === o.taskId && !task.deletedAt && !task.researchOnly &&
@@ -267,7 +297,8 @@ function editorialProjection(week,agenda,entries,existing,now) {
     regular:slots.filter(s=>s.lane==="regular"&&(s.taskId||s.order)).length,
     extra:slots.filter(s=>s.lane==="extra"&&(s.taskId||s.order)).length,
     readyNew:ready("new"),readyRefresh:ready("refresh"),
-    research:slots.filter(s=>s.order?.state==="research"&&(!s.order.story||current(s.order,now))).length,
+    research:slots.filter(s=>s.order?.state==="research"&&(!s.order.story||current(s.order,now))&&
+      !editorialReady(s,entries.get(s.taskId),now)).length,
     superseded:items.filter(i=>i.reason==="superseded").length,reserve:0};
 }
 function buildWeeks({plans=[],tasks=[],publications=[],now=new Date(),agendas}={}) {
@@ -395,4 +426,4 @@ function allowedToday(t,weeks,now=new Date()) {
     row.language===(row.kind==="tool"?t.language:localeFor(t))&&isSeoWorkday(now)&&
     now.getTime()>=Date.parse(row.date+"T10:15:00+08:00");
 }
-module.exports={hasEditorialEvidence,editorialReady,START,POLICY,EDITORIAL,CUTOVER,JP_FROM,editorialSlots,agendaSlots,category,managed,localeFor,qualification,weekTemplate,buildWeeks,executionMap,allowedToday};
+module.exports={hasEditorialEvidence,prewritingApproved,editorialReady,START,POLICY,EDITORIAL,CUTOVER,JP_FROM,editorialSlots,agendaSlots,category,managed,localeFor,qualification,weekTemplate,buildWeeks,executionMap,allowedToday};

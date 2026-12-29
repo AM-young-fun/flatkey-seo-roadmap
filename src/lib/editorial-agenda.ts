@@ -1,6 +1,6 @@
 import {FROM as toolFrom} from "../../scripts/lib/flatkey-tool-day.cjs";
 import { z } from "zod";
-import { hasEditorialEvidence, CUTOVER, agendaSlots, type Agenda, type Order, buildWeeks, category, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
+import { hasEditorialEvidence, prewritingApproved, CUTOVER, agendaSlots, type Agenda, type Order, buildWeeks, category, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
 import { rapidSlot, current, validateStory, sourceUrl, approvedJapan } from "../../scripts/lib/flatkey-signals.cjs";
 import { isSeoWorkday } from "./seo-workday";
 import { seoToday, shiftDay, workWeekDateRange } from "./seo-date-range";
@@ -50,12 +50,18 @@ const japanReservation=z.strictObject({
  date:z.enum(["2026-12-30","2026-12-31"]),country:z.literal("JP"),queryLanguage:z.literal("ja"),
  keyword:raw,keywordId:id,topicId:id,pageUrl:page,sourceReceipt:hash,queueHash:hash,checkedAt:time,
 });
-const japanApproval=z.strictObject({
-  originalCountry:z.enum(["ES","BR","US"]),originalSourceHash:hash,originalTitle:raw,
-  originalType:schema.shape.type,originalModel:raw.optional(),title:raw,type:z.enum(["tutorial","glossary","use-case","troubleshooting"]),
+const prewritingReview=z.strictObject({
   checkedAt:time,reviewer:id,marketHash:hash,reviewHash:hash,evidenceHash:hash,duplicateCheckHash:hash,
   verdict:z.literal("pass"),independent:z.literal(true),factsVerified:z.literal(true),localIntentVerified:z.literal(true),
-  targetVerified:z.literal(true),uniqueIntent:z.literal(true),bodyCount:z.literal(5),resultCount:z.literal(10),
+  targetVerified:z.literal(true),uniqueIntent:z.literal(true),
+});
+const glossaryApproval=prewritingReview.extend({
+  originalCmsId:id,currentVersion:hash,sourceReceipt:hash,nativeHash:hash,
+});
+const japanApproval=prewritingReview.extend({
+  originalCountry:z.enum(["ES","BR","US"]),originalSourceHash:hash,originalTitle:raw,
+  originalType:schema.shape.type,originalModel:raw.optional(),title:raw,type:z.enum(["tutorial","glossary","use-case","troubleshooting"]),
+  bodyCount:z.literal(5),resultCount:z.literal(10),
 });
 const jpTarget=z.strictObject({
  id,sourceHash:hash,slotCountry:z.enum(["US","ES","BR"]),index:z.union([z.literal(1),z.literal(2)]),
@@ -63,6 +69,8 @@ const jpTarget=z.strictObject({
 });
 const base={start:z.iso.date(),version:z.int().min(0).max(2147483646),requestId:id};
 export const agendaInput=z.discriminatedUnion("action",[
+  z.strictObject({...base,action:z.literal("approveGlossary"),planId:id,planVersion:z.int().positive(),
+    agendaHash:hash,id,sourceHash:hash,approval:glossaryApproval}),
   z.strictObject({...base,action:z.literal("approveJapanese"),planId:id,planVersion:z.int().positive(),
     agendaHash:hash,id,sourceHash:hash,proposal:japanReservation,approval:japanApproval}),
   z.strictObject({...base,action:z.literal("reserveJapanese"),planId:id,planVersion:z.int().positive(),
@@ -110,6 +118,10 @@ function validPage(o:Order) {
 const key=(country:string,query:string)=>country+":"+query.normalize("NFKC").toLowerCase().trim().replace(/\s+/g," ");
 function checkEligibility(order: Order, graph: Graph, now: Date) {
   if (!hasEditorialEvidence(order, now)) reject();
+  checkConflicts(order, graph);
+}
+
+function checkConflicts(order: Order, graph: Graph) {
   const duplicate = (row: { pageUrl?: string | null; country?: string | null; keyword?: string | null }) =>
     row.pageUrl === order.pageUrl || (row.country === order.country && row.keyword &&
       key(order.country, row.keyword) === key(order.country, order.keyword!));
@@ -124,8 +136,9 @@ function checkEligibility(order: Order, graph: Graph, now: Date) {
   }
   if (live.some(p => p.pageUrl !== order.pageUrl)) reject();
   const latest = live.sort((a,b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))[0];
-  if (latest?.automaticWrite && (latest.automaticWrite.sourceId !== order.intake?.originalCmsId ||
-      latest.automaticWrite.contentVersion !== order.intake?.currentVersion)) reject();
+  const original = order.intake ?? order.glossaryApproval;
+  if (latest?.automaticWrite && (latest.automaticWrite.sourceId !== original?.originalCmsId ||
+      latest.automaticWrite.contentVersion !== original?.currentVersion)) reject();
 }
 
 function checkPricingReview(review:z.infer<typeof pricingReview>,order:Order,now:Date) {
@@ -145,7 +158,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
   const dates=agendaSlots(op.start,previous);
   const tasks=new Map(graph.tasks.map(t=>[t.id,t]));
   const live=new Set(graph.publications.filter(p=>p.siteDomain==="flatkey.ai"&&["published","verified"].includes(p.status)).map(p=>p.pageUrl));
-  if(op.action==="replace"||op.action==="rapid"||op.action==="bind"||op.action==="reserveJapanese"||op.action==="approveJapanese"||op.action==="recoverReviewedRefresh"){
+  if("planId" in op){
     const plan=graph.plans.find(p=>p.id===op.planId);
     if(!plan||plan.version!==op.planVersion||!("executionRange" in plan.targets)||
       plan.targets.executionRange.start!==op.start||!["reviewed","scheduled"].includes(plan.status))conflict();
@@ -179,6 +192,20 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
             approvalHash:item.approvalHash,terminalHash:item.terminalHash,writerReceiptHash:item.writerReceiptHash,
             scopeHash:item.scopeHash,cmsReadbackHash:item.cmsReadbackHash,formatHash:review.formatHash}});
       }
+    }else if(op.action==="approveGlossary"){
+      const row=result.orders.find(o=>o.id===op.id);
+      const approval=op.approval;
+      if(!old || op.start!==week.start || !isSeoWorkday(now) || workflowHash(old)!==op.agendaHash ||
+        op.requestId!=="glossary-review-"+workflowHash({...op,requestId:""}) ||
+        !row || row.sourceHash!==op.sourceHash || row.date<=today || row.glossaryApproval ||
+        row.japanResearch || row.topicBinding || row.reviewHash || row.reviewRun || row.reviewEvidenceHash ||
+        row.originalDate || row.carryHash || !validPage(row) || seoToday(new Date(approval.checkedAt))!==today ||
+        !dates.some(s=>s.date===row.date&&s.country===row.country&&s.index===row.index&&s.lane==="refresh") ||
+        existing.some(a=>a.orders.some(o=>o.glossaryApproval?.reviewHash===approval.reviewHash ||
+          o.glossaryApproval?.evidenceHash===approval.evidenceHash)))reject();
+      row.glossaryApproval=approval;
+      if(!prewritingApproved(row,now))reject();
+      checkConflicts(row,graph);
     }else if(op.action==="approveJapanese"){
       const row=result.orders.find(o=>o.id===op.id),a=op.approval,p=op.proposal;
       if(!old||op.start!=="2026-12-25"||!isSeoWorkday(now)||workflowHash(old)!==op.agendaHash||
@@ -226,7 +253,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       }
     }else if(op.action==="bind"){
       const row=result.orders.find(o=>o.id===op.id);
-      if(!row||row.japanResearch||row.date<today||row.sourceHash!==op.sourceHash||row.state!=="research"||row.taskId||row.story||
+      if(!row||row.japanResearch||row.glossaryApproval||row.date<today||row.sourceHash!==op.sourceHash||row.state!=="research"||row.taskId||row.story||
         row.topicBinding||row.runId||row.evidenceHash||row.intake||
         !dates.some(s=>s.date===row.date&&s.country===row.country&&s.index===row.index&&s.lane===row.lane)||
         !isSeoWorkday(now)||now.getTime()<Date.parse(today+"T10:15:00+08:00")||
@@ -265,7 +292,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       result.orders.push({...o,...chosen});
     }else{
     // Replacements may only change the unclaimed tail. Save a full immutable snapshot at each version.
-    const locked=previous.filter(o=>o.japanResearch||o.story||o.topicBinding||o.date<today||o.carriedFrom||o.state!=="research"&&o.state!=="assigned"||
+    const locked=previous.filter(o=>o.japanResearch||o.glossaryApproval||o.story||o.topicBinding||o.date<today||o.carriedFrom||o.state!=="research"&&o.state!=="assigned"||
       o.taskId&&tasks.get(o.taskId)?.status!=="ready");
     // A carry-only request adds to the existing week. A replacement must cover
     // every mutable original and cannot use a new date to bypass carry checks.
@@ -288,7 +315,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       const from=source?.orders.find(o=>o.id===c.id);
       // Only unclaimed research can consume a new slot. Never copy attempts, original tasks,
       // stale trends, rejected material, or approvals into a fresh queue.
-      if(c.from!==shiftDay(op.start,-7)||!from||from.date>=today||from.state!=="research"||from.taskId||from.story||from.topicBinding||
+      if(c.from!==shiftDay(op.start,-7)||!from||from.date>=today||from.state!=="research"||from.taskId||from.story||from.topicBinding||from.glossaryApproval||from.japanResearch||
         from.sourceHash!==c.sourceHash||c.date<today||Date.parse(c.checkedAt)>now.getTime()||
         now.getTime()-Date.parse(c.checkedAt)>86400000||
         !dates.some(s=>s.date===c.date&&s.index===c.index&&s.country===from.country&&s.lane===from.lane))reject();
@@ -348,7 +375,12 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
     if(["review","hold"].includes(op.action)&&!validPage(o))reject();
     if(op.action==="claim"){
       if(!dates.some(s=>s.date===o.date&&s.country===o.country&&s.index===o.index&&s.lane===o.lane))reject();
-      if(approvedJapan(o)){
+      if(o.glossaryApproval){
+        const a=o.glossaryApproval;
+        if(!prewritingApproved(o,now) || !op.intake || op.intake.originalCmsId!==a.originalCmsId ||
+          op.intake.currentVersion!==a.currentVersion || op.intake.sourceReceipt!==a.sourceReceipt ||
+          seoToday(new Date(op.checkedAt))!==today || op.runId===a.reviewer || op.evidenceHash===a.evidenceHash)reject();
+      }else if(approvedJapan(o)){
         if(!op.intake||op.intake.sourceReceipt!==o.japanApproval!.marketHash||
           seoToday(new Date(op.checkedAt))!==today||Date.parse(op.intake.observed)>Date.parse(o.japanApproval!.checkedAt)||
           Date.parse(op.intake.observed)<+now-28*86400000||

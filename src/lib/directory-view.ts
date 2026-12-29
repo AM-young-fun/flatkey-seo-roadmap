@@ -107,7 +107,9 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     labels.research = editorialLabels.research;
     for (const slot of data.schedule.slots) {
       const order = slot.order;
-      if (order?.state==="research" && !slot.gpuDeferred) research.add(order.taskId || slot.taskId || order.id);
+      if (order?.state!=="research" || slot.gpuDeferred)continue;
+      const id=order.taskId || slot.taskId || order.id;
+      if (!scheduled?.has(id))research.add(id);
     }
   }
   const active=writing?"all":status&&Object.hasOwn(labels,status)?status:work&&data.schedule&&data.planWeek!=="all"?
