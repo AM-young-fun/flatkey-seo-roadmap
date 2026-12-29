@@ -258,8 +258,8 @@ function Schedule({data}:{data:OverviewReport}) {
       <Link className={s.more} href={planHref(p.start)}>查看排期 <ArrowRight size={14} aria-hidden="true"/></Link>
     </div>
     {data.writing && <div className={s.writing}>
-      <Link href={planHref(p.start,{writing:"new"})}>合格新稿 <strong>{fmt(data.writing.readyNew)}</strong> / {fmt(data.writing.newTarget)}</Link>
-      <Link href={planHref(p.start,{writing:"refresh"})}>合格改写稿 <strong>{fmt(data.writing.readyRefresh)}</strong> / {fmt(data.writing.refreshTarget)}</Link>
+      <Link href={planHref(p.start,{writing:"new",when:"week"})}>合格新稿 <strong>{fmt(data.writing.readyNew)}</strong> / {fmt(data.writing.newTarget)}</Link>
+      <Link href={planHref(p.start,{writing:"refresh",when:"week"})}>合格改写稿 <strong>{fmt(data.writing.readyRefresh)}</strong> / {fmt(data.writing.refreshTarget)}</Link>
       <Link href={planHref(p.start,{stage:"research"})}>待核验调研 <strong>{fmt(data.writing.research)}</strong></Link>
       {!!data.writing.burst && <span>{l.burst} +{data.writing.burst}</span>}
     </div>}

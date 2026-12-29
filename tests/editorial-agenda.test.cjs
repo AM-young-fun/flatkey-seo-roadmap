@@ -361,6 +361,32 @@ test("a reviewed pricing carry needs a genuine vacancy and a fresh execution-day
  assert.equal(previous.orders[0].state,"research");
 });
 
+function checkScheduledProjection(graph,agenda,order,clock,kind,channel){
+ const {overviewProgress,weeklyProgressReport}=require("../src/lib/overview-progress.ts");
+ const {directoryView}=require("../src/lib/directory-view.ts");
+ const {start}=agenda,range={start,end:"2026-12-31"};
+ const snapshot=workflowSnapshot([{kind:"plan",record:graph.plans[0]}],
+   {allHistory:true,agendas:[agenda]},"database",clock);
+ const work=workDirectory(snapshot,new Map(),start,clock);
+ assert.deepEqual(work.schedule.scheduledIds,[order.id]);
+ const report=weeklyProgressReport(range,snapshot,null,clock);
+ assert.deepEqual(report.rows,[{id:order.id,channel,deferred:false,done:null}]);
+ assert.equal(report.claimAllowed,false);
+ assert.equal(report.releaseAllowed,false);
+ assert.deepEqual(overviewProgress(range,snapshot,null,null,null,clock)[channel],{total:1,done:null});
+ const view=query=>directoryView(work,new URLSearchParams("view=plan&"+query)).rows.map(row=>row.id);
+ assert.deepEqual(view("writing="+kind+"&when=week"),[order.id]);
+ assert.deepEqual(view("writing="+kind),[]);
+ assert(!view("stage=research").includes(order.id));
+ assert.equal(order.state,"research");
+ for(const key of ["runId","taskId","intake","draftHash","evidenceHash"])assert.equal(order[key],undefined);
+ const later=new Date(order.date+"T23:59:59+08:00");
+ const expired=new Date(+later+1000);
+ const ready=week=>week.summary[kind==="new"?"readyNew":"readyRefresh"];
+ assert.equal(ready(buildWeeks({...graph,agendas:[agenda],now:later})[0]),1);
+ assert.equal(ready(buildWeeks({...graph,agendas:[agenda],now:expired})[0]),0);
+}
+
 test("Japanese research on approved flexible dates keeps every original position and grants no writer assignment",()=>{
  const start="2026-12-25",clock=new Date("2026-12-29T15:00:00+08:00");
  const weeks={...plan,weekStart:"2026-12-28",taskIds:[],targets:{...plan.targets,executionRange:{start,end:"2026-12-31"}}};
@@ -444,7 +470,9 @@ test("Japanese research on approved flexible dates keeps every original position
   assert.equal(active.sourceHash,originalSlot.sourceHash);
   const projected=buildWeeks({...graph,agendas:[selected],now:clock})[0];
   assert.equal(projected.slots.length,75);
-  assert.equal(projected.summary.readyNew,0);
+  assert.equal(projected.summary.readyNew,1);
+  assert.equal(projected.summary.research,74);
+  checkScheduledProjection(graph,selected,active,clock,"new","trending");
   assert.equal(projected.slots.filter(s=>s.country==="JP").length,1);
   assert.equal(projected.slots.find(s=>s.country==="JP").order.id,originalSlot.id);
   assert.equal(projected.slots.filter(s=>s.date===active.date&&s.lane==="regular").length,3);
@@ -468,6 +496,60 @@ test("Japanese research on approved flexible dates keeps every original position
     assert.throws(()=>prepareAgenda({...claim,intake:{...claim.intake,observed}},[selected],graph,now));
   }
   assert.throws(()=>prepareAgenda({...claim,checkedAt:clock.toISOString()},[selected],graph,now));
+});
+
+test("a reviewed future glossary is scheduled once and still needs a fresh original-day claim",()=>{
+  const start="2026-12-25",date="2026-12-31",clock=new Date("2026-12-29T17:00:00+08:00");
+  const day=new Date(date+"T10:16:00+08:00"),hash=c=>c.repeat(64);
+  const week={...plan,weekStart:"2026-12-28",taskIds:[],targets:{...plan.targets,executionRange:{start,end:date}}};
+  const graph={plans:[week],tasks:[],publications:[]};
+  const original={id:"ed-glossary",country:"US",date,index:3,lane:"refresh",type:"glossary",state:"research",
+    title:"KV cache offload guide",sourceHash:hash("a"),queryLanguage:"en",
+    keyword:"what does kv cache offload mean for ai storage capacity reviews?",
+    pageUrl:"https://flatkey.ai/blog/kv-cache-offload-guide"};
+  const prior={start,version:1,orders:[original]};
+  const project=agenda=>buildWeeks({...graph,agendas:[agenda],now:clock})[0];
+  assert.equal(project(prior).summary.readyRefresh,0);
+  assert.equal(project(prior).summary.research,1);
+  const approval={checkedAt:clock.toISOString(),reviewer:"reviewer",reviewHash:hash("b"),evidenceHash:hash("c"),
+    duplicateCheckHash:hash("d"),originalCmsId:"article-1",currentVersion:hash("e"),marketHash:hash("f"),
+    sourceReceipt:original.sourceHash,nativeHash:hash("1"),verdict:"pass",independent:true,
+    localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true};
+  const input={action:"approveGlossary",start,version:1,planId:week.id,planVersion:week.version,
+    agendaHash:workflowHash(prior),id:original.id,sourceHash:original.sourceHash,approval};
+  const request=op=>({...op,requestId:"glossary-review-"+workflowHash({...op,requestId:""})});
+  const approve=(changes={},before=prior,when=clock)=>prepareAgenda(request({...input,...changes}),[before],graph,when);
+  const saved=approve();
+  assert.equal(saved.version,2);
+  assert.deepEqual(saved.orders,[{...original,glossaryApproval:approval}]);
+  assert.equal(project(saved).summary.readyRefresh,1);
+  assert.equal(project(saved).summary.research,0);
+  checkScheduledProjection(graph,saved,saved.orders[0],clock,"refresh","refresh");
+  assert.throws(()=>approve({agendaHash:hash("0")}));
+  assert.throws(()=>approve({planVersion:week.version+1}));
+  assert.throws(()=>approve({},prior,day));
+  assert.throws(()=>approve({version:2,agendaHash:workflowHash(saved)},saved));
+  for(const patch of [{sourceReceipt:hash("0")},{nativeHash:approval.marketHash},{reviewHash:approval.evidenceHash},
+    {originalCmsId:""},{factsVerified:false},{independent:false},{checkedAt:"2026-12-28T09:00:00+08:00"}]){
+    assert.throws(()=>approve({approval:{...approval,...patch}}));
+  }
+  const claim={action:"claim",version:2,start,requestId:"claim-original",id:original.id,runId:"writer",
+    keyword:original.keyword,queryLanguage:original.queryLanguage,pageUrl:original.pageUrl,
+    sourceHash:original.sourceHash,evidenceHash:hash("2"),checkedAt:day.toISOString(),
+    intake:{...intake(original,"2026-12-18"),source:"GSC Web final",sourceReceipt:original.sourceHash,
+      duplicateCheckHash:hash("3"),originalCmsId:approval.originalCmsId,currentVersion:approval.currentVersion},
+    localIntentVerified:true,factsVerified:true,targetVerified:true,uniqueIntent:true};
+  const submit=op=>prepareAgenda(op,[saved],graph,day);
+  assert.throws(()=>prepareAgenda(claim,[saved],graph,clock));
+  assert.throws(()=>submit({...claim,checkedAt:clock.toISOString()}));
+  for(const patch of [{sourceReceipt:hash("0")},{originalCmsId:"another-article"},{currentVersion:hash("0")}]){
+    assert.throws(()=>submit({...claim,intake:{...claim.intake,...patch}}));
+  }
+  const claimed=submit(claim);
+  assert.equal(claimed.orders[0].state,"drafting");
+  assert.equal(claimed.orders[0].runId,claim.runId);
+  assert.equal(buildWeeks({...graph,agendas:[claimed],now:day})[0].summary.readyRefresh,1);
+  assert.throws(()=>prepareAgenda({...claim,version:claimed.version},[claimed],graph,day));
 });
 
 test("manual review recovery preserves original pricing positions and never opens another writer",()=>{
@@ -497,6 +579,13 @@ test("manual review recovery preserves original pricing positions and never open
   const projection=buildWeeks({...graph,agendas:[saved],now:mon})[0];
   assert.equal(projection.summary.readyRefresh,0);
   assert.equal(projection.releaseAllowed,false);
+  const {directoryView}=require("../src/lib/directory-view.ts");
+  const work=workDirectory({...graph,flatkeyWeeks:[projection],optimizations:[],historicalImports:[],
+    issues:[],approvals:[]},new Map(),start,mon);
+  const find=query=>directoryView(work,new URLSearchParams("view=plan&search=api+costs&"+query)).rows;
+  assert.deepEqual(find("stage=check").map(row=>row.id),[original.id]);
+  assert.equal(find("stage=check")[0].writing,undefined);
+  for(const filter of ["stage=pending","stage=research","writing=refresh&when=week"])assert.deepEqual(find(filter),[]);
   for(const patch of [{reviewRun:item.runId},{approvalHash:item.terminalHash},{sourceHash:hash("d")},
     {review:{...item.review,score:89}},{intake:{...item.intake,pending:1}},{checkedAt:"2026-12-21T08:00:00+08:00"}])
     assert.throws(()=>invoke([{...item,...patch}]));

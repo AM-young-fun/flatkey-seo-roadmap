@@ -4,9 +4,10 @@ import { buildGrowthHotspotView, type HotspotPlan } from "@/lib/growth-hotspots"
 import { loadGrowthStrategy } from "./growth-strategy";
 import { loadWorkflowSnapshot } from "./seo-workflow";
 
-export async function loadGrowthHotspotView(localPreview = false, now = new Date(), mode: "weekly" | "topics" = "weekly") {
+export async function loadGrowthHotspotView(localPreview = false, now = new Date(), mode: "weekly" | "topics" = "weekly",
+  history?: ReturnType<typeof loadWorkflowSnapshot>) {
   const [strategy, workflow, planRows] = await Promise.all([
-    loadGrowthStrategy(localPreview), loadWorkflowSnapshot({ allHistory: true }, localPreview),
+    loadGrowthStrategy(localPreview), history ?? loadWorkflowSnapshot({ allHistory: true }, localPreview),
     localPreview ? Promise.resolve([]) : prisma.seoWorkflowRecord.findMany({ where: { kind: "plan", status: { in: ["scheduled", "reviewed"] } }, select: { recordId: true, status: true, payload: true } }),
   ]);
   const plans: HotspotPlan[] = planRows.flatMap(row => {

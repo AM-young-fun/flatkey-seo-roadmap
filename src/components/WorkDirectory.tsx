@@ -107,7 +107,7 @@ function Detail({r,work,selectTerm,week,review}:{r:DirectoryRow;work:boolean;sel
       <TaskBadge row={r} detail/>
       <NextStep row={r}/>
       {r.editorial&&!r.keyword&&<p>{copy.notQuery}</p>}
-      {r.verification&&<p>复核任务单独统计，不占新稿或重写名额。</p>}
+      {r.verification&&!r.editorial&&<p>复核任务单独统计，不占新稿或重写名额。</p>}
       <p>原词语言 {r.queryLanguage&&r.queryLanguage!=="unknown"?r.queryLanguage:"待核"} · 页面语言 {r.locale||"待核"}</p>
       {r.original&&<p>原定日期 {r.original}{r.carried?" · 顺延至 "+r.date:""}</p>}</>:<LinkProgress r={r}/>}
     {!work&&r.sourceEvidence?.period&&<p>{r.sourceEvidence.period} · 自然排名第 {r.sourceEvidence.position} 位</p>}
@@ -189,13 +189,14 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
   const {summary,dates,slots,start,end,toolCap}=plan;
   const toolResearch=plan.tools.filter(tool=>tool.research).length;
   const fourMarkets=slots.some(s=>s.country==="JP"&&s.lane==="regular");
-  const targets=[["US","英语"],["ES","西语"],["BR","葡语"],["JP","日语"]].slice(0,fourMarkets?4:3);
+  const hasJapanese=slots.some(s=>s.country==="JP");
+  const targets=[["US","英语"],["ES","西语"],["BR","葡语"],["JP","日语"]].slice(0,hasJapanese?4:3);
   const scheduled = new Set(plan.scheduledIds);
   const recordHref=(id:string, research=false)=>planHref(start,{stage:research?"research":"all",record:id});
   const reason = (slot:typeof slots[number]) => {
     const order=slot.order;
     if (!order) return null;
-    if (order.state==="research") return order.reason || copy.research;
+    if (order.state==="research" && !scheduled.has(order.taskId || slot.taskId || order.id)) return order.reason || copy.research;
     if (order.state==="held") return order.reason || l.held;
     if (order.state==="blocked" || !scheduled.has(order.taskId || slot.taskId || order.id)) return order.reason || copy.recheck;
     return null;
@@ -214,10 +215,10 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
     </summary>
     <div>
       <details><summary>{copy.release}</summary>
-      <p>{l.historyNote} {fourMarkets?copy.daily:copy.legacyDaily} {copy.releaseScope}</p><p>{l.sameDayNote}</p>
+      <p>{l.historyNote} {fourMarkets?copy.daily:!hasJapanese&&copy.legacyDaily} {copy.releaseScope}</p><p>{l.sameDayNote}</p>
       <p>全站每周最多新增 2 个独立工具。每个项目工作日各轮合计最多制作 1 个工具的 1 种语言页面，其他语种分批完成。多语种研究和监测照常进行。</p>
       </details>
-      <table className={d.calendar} aria-label={fourMarkets?"四语每日制稿排期":"三语每日制稿排期"}>
+      <table className={d.calendar} aria-label={hasJapanese?"四语每日制稿排期":"三语每日制稿排期"}>
         <thead><tr><th>工作日</th>{targets.map(([code,name])=><th key={code}>{name}</th>)}</tr></thead>
         <tbody>{dates.map(date=><tr key={date}><th scope="row">{dayLabel(date)}</th>
           {targets.map(([country,language])=><td key={country}>

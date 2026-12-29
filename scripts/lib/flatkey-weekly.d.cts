@@ -9,8 +9,12 @@ export type EditorialEvidence={
  originalCmsId?:string; currentVersion?:string;
 };
 export function hasEditorialEvidence(order:Order,now:Date):boolean;
+export function prewritingApproved(order:Order,now:Date):boolean;
 export function editorialReady(slot:Slot,task:Task|undefined,now:Date):boolean;
 export type Order={
+ glossaryApproval?:{checkedAt:string;reviewer:string;reviewHash:string;evidenceHash:string;duplicateCheckHash:string;
+   originalCmsId:string;currentVersion:string;marketHash:string;sourceReceipt:string;nativeHash:string;
+   verdict:"pass";independent:true;localIntentVerified:true;uniqueIntent:true;factsVerified:true;targetVerified:true};
  manualRecovery?:{approvalHash:string;terminalHash:string;writerReceiptHash:string;scopeHash:string;
    cmsReadbackHash:string;formatHash:string};
  topicBinding?:{keywordId:string;topicId:string;planId:string;planVersion:number;version:number};

@@ -230,11 +230,12 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
       const labels=classify(keyword||o.title,undefined,undefined);
       const status=slot.gpuDeferred?"GPU · 暂缓":marker.expired&&o.state!=="held"?loopCopy.expired:
         !scheduled&&o.state==="assigned"?copy.recheck:
-        {research:copy.research,assigned:"已排期",drafting:"制稿中",review:"待独立审核",held:"AI 已通过 · 待确认",blocked:copy.recheck}[o.state];
+        {research:scheduled?"已排期":copy.research,assigned:"已排期",drafting:"制稿中",review:"待独立审核",held:"AI 已通过 · 待确认",blocked:copy.recheck}[o.state];
       rows.push({id:o.taskId||o.id,name:o.title,country:o.country,keyword,keywords:keyword?[keyword]:[],
         topic:o.model||labels.topic,business:labels.category,intent:articleType,articleType,model:o.model,action,
         status,done:false,date:o.date,original:o.originalDate||o.date,carried:!!o.carriedFrom,href:"",url:o.pageUrl,
         ...details,marker,archived:marker.expired,editorial:true,plannedTarget:scheduled&&o.lane!=="refresh",
+        ...(o.state==="held"&&o.manualRecovery?{verification:true}:{}),
         executionWeek:scheduled?w.start:undefined,locale:slot.language,queryLanguage:o.queryLanguage});
       dates.push(o.date);
     }

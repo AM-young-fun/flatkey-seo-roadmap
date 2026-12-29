@@ -132,7 +132,7 @@ function burstSlots(orders,dates){
 }
 function displayOrder(o,now){
   return {channel:channel(o),story:o.story,sourceHash:o.sourceHash,orderId:o.id,
-    proofMissing:!o.story&&["extra","rapid"].includes(o.lane),
+    proofMissing:!o.story&&["extra","rapid"].includes(o.lane)&&!approvedJapan(o),
     expired:!!o.story&&!current(o,now),burst:o.lane==="rapid"};
 }
 module.exports={approvedJapan,JP_FROM,locale,fixedSlots,rapidPolicy,sourceUrl,current,validateStory,rapidSlot,burstSlots,channel,displayOrder};

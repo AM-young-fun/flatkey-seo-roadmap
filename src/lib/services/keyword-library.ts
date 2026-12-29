@@ -18,6 +18,7 @@ import { loadGrowthDashboardWorkspace } from "./growth-workspace";
 import { loadGrowthHotspotView } from "./growth-hotspots";
 import { loadWorkflowSnapshot } from "./seo-workflow";
 import { loadPanel } from "./platform-panels";
+import { timedRead } from "../read-profile";
 
 function previewDir() {
   const dir=process.env.SEO_KEYWORD_LIBRARY_DIR || join(process.cwd(),".local","seo-rank-loop","keyword-library");
@@ -77,7 +78,7 @@ async function savedCatalog(dir:string,warnings:string[]) {
   if(!source.asOf) warnings.push("目标词库未读到");
   return source;
 }
-async function readCatalog(site:LibrarySite, local:boolean, warnings:string[]): Promise<Source> {
+async function readCatalog(site:LibrarySite, local:boolean, warnings:string[], history:ReturnType<typeof loadWorkflowSnapshot>): Promise<Source> {
   if (local) {
     const dir=previewDir();
     if (site!=="flatkey.ai") {
@@ -109,7 +110,7 @@ async function readCatalog(site:LibrarySite, local:boolean, warnings:string[]): 
   }
   const [base,hotspots,capture]=await Promise.all([
     loadGrowthDashboardWorkspace(false,new Date(),"flatkey.ai"),
-    loadGrowthHotspotView(false).catch(()=>null), loadNovemberSecondKeywordCapture().catch(()=>null),
+    loadGrowthHotspotView(false,undefined,"weekly",history).catch(()=>null), loadNovemberSecondKeywordCapture().catch(()=>null),
   ]);
   if (!hotspots) warnings.push("热点记录未读到");
   if (!capture?.complete) warnings.push("历史排名记录未读齐");
@@ -240,11 +241,15 @@ function assignedDays(days:KeywordDay[], source:Source, workflow?:Awaited<Return
 
 async function readInputs(local:boolean,site:LibrarySite,global:boolean) {
   const warnings:string[]=[];
+  // Hotspots and the keyword list must use the same all-history snapshot.
+  const history=timedRead("history",()=>loadWorkflowSnapshot({allHistory:true},local));
   const [catalog,workflow,days,plans,knowledge]=await Promise.allSettled([
-    readCatalog(site,local,warnings),loadWorkflowSnapshot({allHistory:true},local),
-    site==="flatkey.ai" ? readDays(local,warnings).then(propertyDays=>({propertyDays,pageDays:[]}))
-      : readPageDays(site,local,warnings,global).then(pageDays=>({propertyDays:[],pageDays})),
-    readPlans(local,site),site==="flatkey.ai"?loadPanel("knowledge",local):null,
+    timedRead("catalog",()=>readCatalog(site,local,warnings,history)),history,
+    timedRead("days",async()=>site==="flatkey.ai"
+      ? {propertyDays:await readDays(local,warnings),pageDays:[]}
+      : {propertyDays:[],pageDays:await readPageDays(site,local,warnings,global)}),
+    timedRead("plans",()=>readPlans(local,site)),
+    site==="flatkey.ai"?timedRead("knowledge",()=>loadPanel("knowledge",local)):null,
   ]);
   if (catalog.status==="rejected") warnings.push("目标词库未读到");
   if (workflow.status==="rejected") warnings.push("任务与交付记录未读到");
