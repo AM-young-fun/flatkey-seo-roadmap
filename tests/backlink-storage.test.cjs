@@ -520,15 +520,16 @@ test("automated intake previews exact rank and independent citation, commits onc
   const rankedPage="https://rival.org/product";
   const {evaluateIntake}=require("../src/lib/backlink-intake.ts");
   const pages=Array.from({length:10},(_,i)=>({url:i===0?url:i===1?rankedPage:"https://result.org/"+i,position:i+1}));
-  pages[1].comparison={checkedAt:at,sources:[{url:sourceUrl,kind:"independent",verified:true,rel:"editorial"}]};
   const target={keyword:"ai gateway",market:"US",language:"en",url,position:1,checkedAt:at,period:scope.period,
     evidenceId:"original",core:true,token:false,landing:{...fresh(),inSitemap:true},
     serp:{period:scope.period,checkedAt:at,evidenceId:"original",pages}};
   const source={market:target.market,keyword:target.keyword,targetUrl:url,sourceUrl,rankedPage,position:2,
-    period:scope.period,rankedAt:at,observedAt:at,readbackSha256:"a".repeat(64),reviewSha256:"b".repeat(64),
+    period:scope.period,rankedAt:at,observedAt:at,reviewedAt:new Date(+now+3000).toISOString(),
+    anchor:"API",rel:"editorial",sampled:1,readbackSha256:"a".repeat(64),reviewSha256:"b".repeat(64),
     policyUrl:"https://publisher.org/policy",industry:"tech",language:"en",fit:"Independent tutorial about API routing"};
   const request={day:scope.day,version:0,sources:[source]};
-  const plan=body=>evaluateIntake({items:[]},{period:scope.period,targets:[target]},0,body,now);
+  const later=new Date(+now+5000);
+  const plan=body=>evaluateIntake({items:[]},{period:scope.period,targets:[target]},0,body,later);
   const preview=plan(request);
   assert.equal(preview.result.status,"preview");
   assert.equal(preview.result.keywords.length,1);
@@ -538,7 +539,10 @@ test("automated intake previews exact rank and independent citation, commits onc
   assert.equal(next.book.items[0].stage,"candidate");
   assert.equal(next.book.items[0].opportunityWeeks,undefined);
   assert.equal(next.book.trackedRanks.length,1);
-  const again=evaluateIntake(next.book,{period:scope.period,targets:[target]},1,request,now);
+  assert.equal(next.book.items[0].discovery.observedAt,at);
+  assert.equal(next.book.items[0].discovery.reviewedAt,source.reviewedAt);
+  assert.equal(Object.values(next.book.comparisons)[0].sources[0].observedAt,source.reviewedAt);
+  const again=evaluateIntake(next.book,{period:scope.period,targets:[target]},1,request,later);
   assert.equal(again.result.write,false);
   assert.equal(again.book.items.length,1);
   assert.throws(()=>plan({...request,commit:true,expectedDigest:"0".repeat(64)}));
@@ -547,13 +551,14 @@ test("automated intake previews exact rank and independent citation, commits onc
   br.serp={...target.serp,pages:[{url:br.url,position:1},...pages.slice(1)]};
   const brSource={...source,market:"BR",language:"pt-BR",keyword:br.keyword,targetUrl:br.url};
   const input={...request,sources:[brSource]};
-  const brPlan=body=>evaluateIntake({items:[]},{period:scope.period,targets:[br]},0,body,now);
+  const brPlan=body=>evaluateIntake({items:[]},{period:scope.period,targets:[br]},0,body,later);
   const brPreview=brPlan(input);
   const brCommit=brPlan({...input,commit:true,expectedDigest:brPreview.result.digest});
   assert.equal(brCommit.book.constructionBindings[0].keyword,br.keyword);
   assert.equal(brCommit.book.items[0].market,"BR");
   assert.equal(brCommit.book.items[0].stage,"candidate");
   assert.equal(brCommit.book.items[0].opportunityWeeks,undefined);
+  assert.equal(plan({...request,sources:[{...source,reviewedAt:new Date(+now-1000).toISOString()}]}).result.sources.length,0);
   assert.equal((await send({...request,commit:true,expectedDigest:preview.result.digest})).status,200);
   assert.equal(row,null);
   assert.equal((await collection.GET(new Request(endpoint))).status,403);
