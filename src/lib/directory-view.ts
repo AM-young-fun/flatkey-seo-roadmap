@@ -1,6 +1,7 @@
 import type {DirectoryData, DirectoryRow} from "./work-directory";
 import {countryLabel} from "./keyword-topics";
 import {flowTabs} from "./backlink-flow";
+import { editorialLabels } from "./editorial-labels";
 
 export const backlinkStages = {
   all:"全部",pending:"待处理",waiting:"待回复",auto:"自动回复",replied:"已回复",submitted:"已投稿",
@@ -93,7 +94,17 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   const query=(params.get("search")||"").trim().toLowerCase();
   const status=params.get("stage");
   const labels:Record<string,string>=work?stageLabels(true):{...backlinkStages,...flowTabs};
-  const active=status&&Object.hasOwn(labels,status)?status:work&&data.schedule&&data.planWeek!=="all"?"pending":"all";
+  const research = new Set<string>();
+  if (work && data.schedule) {
+    labels.research = editorialLabels.research;
+    for (const slot of data.schedule.slots) {
+      const order = slot.order;
+      if (order?.state==="research" && !slot.gpuDeferred) research.add(order.taskId || slot.taskId || order.id);
+    }
+  }
+  const onlyResearch = research.size>0 && !data.schedule?.summary.readyNew && !data.schedule?.summary.readyRefresh;
+  const active=status&&Object.hasOwn(labels,status)?status:work&&data.schedule&&data.planWeek!=="all"?
+    (onlyResearch?"research":"pending"):"all";
   const term=work?null:params.get("term");
   const target=work?null:params.get("target");
   const title=(i:number,key:string)=>i===0?market(key):!work&&i===3?targetLabel(key):key;
@@ -113,7 +124,10 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     if(work && channel && !matchesChannel(row,channel))continue;
     const destination=work?"":exactTarget(row)||"unknown";
     if(target && destination!==target)continue;
-    const detail=work?stageOf(row):linkStage(row);
+    const isResearch=work && (research.has(row.id) || row.status===editorialLabels.research) &&
+      !row.done && !row.marker?.expired && !data.schedule?.cancelledIds?.includes(row.id);
+    if(isResearch)labels.research=editorialLabels.research;
+    const detail=work?isResearch?"research":stageOf(row):linkStage(row);
     const stage=!work&&row.flow?row.flow.bucket||"":detail;
     const legacy=!work&&!Object.hasOwn(flowTabs,active);
     const included=active==="all"||active===(legacy?detail:stage);
@@ -149,6 +163,7 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     }
     if(!selected)continue;
     counts.all++;
+    if(isResearch)counts.research??=0;
     if(stage)counts[stage]++;
     if(detail!==stage&&!Object.hasOwn(flowTabs,detail))counts[detail]++;
     if(included)rows.push(!work&&matched?{...row,...matched}:row);

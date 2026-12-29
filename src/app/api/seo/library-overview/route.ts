@@ -1,5 +1,5 @@
 import {browserDayLA} from "@/lib/cluster-reporting";
-import {selectObservations} from "@/lib/behavior-display";
+import {moduleArchive,selectObservations} from "@/lib/behavior-display";
 import {trafficDisplay} from "@/lib/traffic-display";
 import { readBatch } from "@/lib/services/seo-batch";
 import { buildSignals } from "@/lib/overview-signals";
@@ -159,7 +159,9 @@ export async function GET(request: Request) {
         const reserved=week.slots.filter(s=>!s.gpuDeferred && s.kind!=="tool" && s.lane!=="rapid" &&
           (s.order ? orders.includes(s.order) : !!s.taskId)).length;
         // A completed review remains held even when the event is no longer actionable.
-        return {published,snapshot,editorial:{byChannel,target,reserved,blocked:orders.filter(o=>o.state==="blocked").length,held:records.filter(o=>o.state==="held").length,
+        const {readyNew,readyRefresh,research,burst}=week.summary;
+        const writing={readyNew,newTarget,readyRefresh,refreshTarget,research,burst};
+        return {published,snapshot,writing,editorial:{byChannel,target,reserved,blocked:orders.filter(o=>o.state==="blocked").length,held:records.filter(o=>o.state==="held").length,
           research:orders.filter(o=>o.state==="research").length,
           ready:orders.filter(o=>o.state==="assigned"||o.state==="drafting"||o.state==="review").filter(o=>!o.story||current(o,now)).length,
           missing:orders.filter(o=>o.lane==="extra"&&!o.story).length,
@@ -207,15 +209,29 @@ export async function GET(request: Request) {
     }));
     const {parent,behavior}=selectObservations(observations,begin,cutoff,live);
     const moduleTraffic=parent&&trafficDisplay(parent,parent.windows[0].start,parent.cutoff);
+    // Use the source's own storage day to resolve its companion. An older
+    // archive sits outside the selected window and cannot replace it.
+    let archiveTraffic: ReturnType<typeof moduleArchive> = null;
+    if (live && !localPreview && !moduleTraffic) {
+      const latestModule = await readSignal(window.today,"module-traffic",7).catch(()=>null);
+      const archived = latestModule?.report;
+      if (archived?.channel === "module-traffic" && archived.cutoff < shiftDay(cutoff,-1) &&
+          archived.cutoff >= shiftDay(cutoff,-7)) {
+        const companion = await readSignal(archived.day,"behavior").catch(()=>null);
+        const record = companion?.report.channel === "behavior" ? companion.report : null;
+        archiveTraffic = moduleArchive([{ parent:archived, record }],cutoff);
+      }
+    }
     const feed=await signals;
     if(feed)unavailable.push(...feed.missing);
     else if(live&&!localPreview)unavailable.push("近期热门话题与搜索表现");
     return Response.json({
-      ...buildOverview(window, source), moduleTraffic, behavior, browserOverview:browserDayLA(await latest,observations.flatMap(r=>r.parent?[r.parent]:[])), research:(await research)?.report ?? null, unavailable, latestClosed, rolling, landingPages, conversions,
+      ...buildOverview(window, source), moduleTraffic, moduleArchive:archiveTraffic, behavior, browserOverview:browserDayLA(await latest,observations.flatMap(r=>r.parent?[r.parent]:[])), research:(await research)?.report ?? null, unavailable, latestClosed, rolling, landingPages, conversions,
       signals:feed?buildSignals(window,archive,evidence.status==="fulfilled"?evidence.value:null,feed):null,
       priorConversions: priorConversions ? {...priorConversions,paths:[]} : null,
       published: workflow.status === "fulfilled" && window.start <= window.today ? workflow.value.published : null,
       editorial:workflow.status==="fulfilled"?workflow.value.editorial:undefined,
+      writing:workflow.status==="fulfilled"?workflow.value.writing:undefined,
       progress:overviewProgress(window,workflow.status==="fulfilled"?workflow.value.snapshot:undefined,
         evidence.status==="fulfilled"?evidence.value:null, retirements.status==="fulfilled"?retirements.value:null,
         backlinks.status==="fulfilled"?backlinks.value:null),

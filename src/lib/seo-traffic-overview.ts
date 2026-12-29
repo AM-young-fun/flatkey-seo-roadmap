@@ -33,4 +33,9 @@ export function trafficPeriodComparison(range: DateRange, periods: TrafficSummar
     totalRegistrations: totals("totalRegistrations"), organicRegistrations: totals("organicRegistrations") };
 }
 
-export type TrafficOverview = ReturnType<typeof trafficOverview> & { comparison: ReturnType<typeof trafficPeriodComparison> | null; acquisitionCutoff?: string; latestClosedEnd?: string };
+export type TrafficOverview = ReturnType<typeof trafficOverview> & {
+  requestedAcquisition?: Awaited<ReturnType<typeof import("./services/seo-acquisition-period").readOverviewAcquisition>>["requested"];
+  comparison: ReturnType<typeof trafficPeriodComparison> | null;
+  acquisitionCutoff?: string;
+  latestClosedEnd?: string;
+};

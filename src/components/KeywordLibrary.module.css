@@ -60,6 +60,13 @@
 .filters input{width:100%;min-width:0;min-height:36px;border:none;background:none;color:var(--ink);padding:0;font-size:13px}
 .filters label:focus-within{outline:2px solid var(--violet);outline-offset:1px}
 .filters input:focus-visible{outline:none}
+.panel[aria-busy=true] .stages span,.panel[aria-busy=true] .filters [aria-pressed] b{visibility:hidden}
+.side[inert]{opacity:.55}
+.traffic > details{grid-column:1/-1;color:var(--muted);font-size:12px}
+.traffic > details summary{cursor:pointer;color:var(--violet)}
+@media(max-width:760px){
+ .filters input,.filters .control,.crumbs button,.pager button,.stages button,.drawer header button{min-height:44px}
+}
 .quick{margin:12px 0;gap:8px}
 .quick button{border-radius:7px;background:#f7f7fb;color:#57566c;font-size:12px;padding:5px 9px}
 .quick button:where(:hover,[aria-pressed=true]){color:var(--violet);background:var(--purpleBg)}

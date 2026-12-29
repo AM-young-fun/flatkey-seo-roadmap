@@ -19,8 +19,10 @@ const groups = [
   { location: "unknown", title: "执行位置待核实" },
 ] as const;
 
-function Timestamp({ value }: { value: string }) {
-  return <time dateTime={value}>{automationDate(value)}</time>;
+function Timestamp({ value, after }: { value: string; after?: string }) {
+  const label = automationDate(value);
+  const sameDay = after && label.slice(0,10) === automationDate(after).slice(0,10) && label.length > 10;
+  return <time dateTime={value} aria-label={label} title={label}>{sameDay ? label.slice(11) : label}</time>;
 }
 
 function SchedulePlans({ plans, title }: { plans: AutomationScheduleRow[]; title: string }) {
@@ -46,7 +48,6 @@ function ExecutionReceipts({ data }: { data: AutomationSchedulePage }) {
       <h2 id="receipt-heading">最近执行回执</h2>
       <SeoAnchor href="#automation-schedule-title" className={styles.jump}>返回任务安排</SeoAnchor>
     </div>
-    <p className={styles.note}>按开始时间显示最近读回的工作流和服务器检查。各阶段独立记录，调度检查完成不代表业务任务成功。</p>
     {data.evidenceNote ? <p className={styles.error} role="status">{data.evidenceNote}</p>
       : data.executionEvidence === "unavailable" ? <p className={styles.error} role="status">执行记录暂不可读取。</p> : null}
     {data.receipts.length ? <ol className={styles.receipts}>{data.receipts.map((receipt, index) =>
@@ -54,8 +55,8 @@ function ExecutionReceipts({ data }: { data: AutomationSchedulePage }) {
         <div><strong>{receipt.name}</strong>
           <span className={styles.state} data-state={receipt.outcome}>{outcomes[receipt.outcome]}</span>
         </div>
-        <p>开始 <Timestamp value={receipt.startedAt} /></p>
-        {receipt.completedAt && <p>结束 <Timestamp value={receipt.completedAt} /></p>}
+        <p>开始 <Timestamp value={receipt.startedAt} />
+          {receipt.completedAt && <> · 结束 <Timestamp value={receipt.completedAt} after={receipt.startedAt} /></>}</p>
       </li>)}</ol> : data.executionEvidence === "available" && <p className={styles.empty}>本次未读到执行回执，运行结果待核实。</p>}
   </section>;
 }
@@ -75,11 +76,14 @@ export function SeoAutomationSchedule() {
   return <section className={styles.root} aria-labelledby="automation-schedule-title">
     <div className={styles.heading}>
       <div><h2 id="automation-schedule-title" tabIndex={-1} ref={heading}>全部定时任务安排</h2>
-        <p className={styles.note}>洛杉矶时间，随夏令时调整。工作日沿用项目日历，部分任务在当地前一天开始。下次计划按已保存的配置推算，执行状态以回执为准。</p>
-        {data && <p className={styles.meta}>
-          <span>Codex 配置核对 <Timestamp value={data.configurationVerifiedAt} /></span>
-          <span>本次读取 <Timestamp value={data.checkedAt} /></span>
-        </p>}
+        <details className={styles.note}><summary>洛杉矶时间 · 日期与来源说明</summary>
+          <p>随夏令时调整。工作日沿用项目日历，部分任务在当地前一天开始。下次计划按已保存的配置推算，执行状态以回执为准。</p>
+          <p>按开始时间显示最近读回的工作流和服务器检查。各阶段独立记录，调度检查完成不代表业务任务成功。</p>
+          {data && <p className={styles.meta}>
+            <span>Codex 配置核对 <Timestamp value={data.configurationVerifiedAt} /></span>
+            {data.configurationVerifiedAt!==data.checkedAt && <span>本次读取 <Timestamp value={data.checkedAt} after={data.configurationVerifiedAt} /></span>}
+          </p>}
+        </details>
       </div>
       <div className={styles.controls}>
         {data && <SeoAnchor href="#recent-runs" className={styles.jump}>执行回执</SeoAnchor>}

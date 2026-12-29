@@ -222,6 +222,21 @@ test("human-only endpoint isolates reads, tolerates unavailable topic metadata a
 });
 
 const {directoryView} = require("../src/lib/directory-view.ts");
+test("the week research target cannot fall back to all pending work or include expired and cancelled orders",()=>{
+  const data=read([task],"2026-12-18");
+  const source=data.rows[0];
+  const ids=["review","research","expired","cancelled","done"];
+  const slots=ids.map(id=>({order:{id,state:id==="review"?"review":"research"}}));
+  const rows=ids.map(id=>({...source,id,done:id==="done",marker:{expired:id==="expired"}}));
+  const scoped={...data,rows,schedule:{...data.schedule,summary:{research:1},slots,cancelledIds:["cancelled"]}};
+  const result=directoryView(scoped,new URLSearchParams("view=plan&planWeek=2026-12-18&stage=research"));
+  assert.equal(result.active,"research");
+  assert.deepEqual(result.rows.map(row=>row.id),["research"]);
+  assert.equal(result.counts.research,1);
+  assert.equal(result.counts.all,5);
+  assert.ok(!directoryView(scoped,new URLSearchParams("stage=pending")).rows.some(row=>row.id==="research"));
+  assert.equal(directoryView(scoped,new URLSearchParams("stage=check")).counts.research,1);
+});
 test("a legacy order link resolves one bound task only within the selected week",()=>{
   const {directoryRecord}=require("../src/lib/directory-view.ts");
   const orderId="ed-3bb81e75df53d9d2d85a1b30", id="seo-20261221-flatkey-us-uncensored-llm-api-pricing-comparison";
@@ -493,7 +508,8 @@ test("mobile weekly directory keeps the return link in one full touch target",()
   const components=require("node:path").resolve(__dirname,"../src/components");
   const css=fs.readFileSync(components+"/KeywordLibrary.module.css","utf8");
   const source=fs.readFileSync(components+"/WorkDirectory.tsx","utf8");
-  assert.match(source,/className=\{s\.sub\}>\s*\{library\?<>{l\.historyNote} <Link href=\{[^\n]*\/library\?planWeek=/);
+  assert.match(source,/className=\{s\.sub\}>\s*\{library\?<Link href=\{[^\n]*\/library\?planWeek=/);
+  assert.match(source,/<details><summary>\{copy\.release\}<\/summary>\s*<p>\{l\.historyNote\}/);
   const target=css.match(/@media\s*\(max-width:545px\)\s*\{[^@]*?\.heading \.sub > a\{([^}]+)\}/);
   assert.ok(target,"weekly library return must not split into separate text fragments");
   for(const value of ["display:flex","width:fit-content","min-height:44px","white-space:nowrap"])

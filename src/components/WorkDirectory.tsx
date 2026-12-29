@@ -31,7 +31,10 @@ const clearFrom=(depth:number)=>({term:"",target:"",...Object.fromEntries(Array.
 const reset={...clearFrom(0),stage:"",search:"",channel:"",record:""};
 function navigateDirectory(delta:Record<string,string>,replace=false,scope?:DirectoryData) {
   const url=directoryUrl(location.href,delta,scope);
-  if(url.href!==location.href)history[replace?"replaceState":"pushState"](null,"",url);
+  if(url.href!==location.href){
+    const fromList = !replace && delta.record && !new URLSearchParams(location.search).has("record");
+    history[replace?"replaceState":"pushState"](fromList?{directoryDetail:delta.record}:null,"",url);
+  }
 }
 
 type SelectTerm = (country:string, term:string) => void;
@@ -163,22 +166,31 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
   const fourMarkets=slots.some(s=>s.country==="JP"&&s.lane==="regular");
   const targets=[["US","英语"],["ES","西语"],["BR","葡语"],["JP","日语"]].slice(0,fourMarkets?4:3);
   const recordHref=(id:string)=>planHref(start,{stage:"all",record:id});
+  const reason = (slot:typeof slots[number]) => {
+    const order=slot.order;
+    if (!order) return null;
+    if (order.state==="research") return order.reason || copy.research;
+    if (order.state==="held") return order.reason || l.held;
+    if (order.state==="blocked") return order.reason || copy.recheck;
+    return null;
+  };
   const label=(date:string)=>["周日","周一","周二","周三","周四","周五","周六"][new Date(date).getUTCDay()];
   const dayLabel=(date:string)=>date.slice(5).replace("-",".")+" "+label(date);
   if(summary.newTarget!==undefined)return <details className={d.schedule}>
     <summary>
       <b>{start===current?"当前周":"所选周"}排期</b>
-      <span>新稿 <strong>{summary.readyNew??0}</strong> / {summary.newTarget}</span>
-      <span>{l.rapid_hotspot} <strong>{summary.rapidEvents??0}</strong> / 3 · {l.burst} +{summary.burst??0}</span>
-      <span>重写 <strong>{summary.readyRefresh??0}</strong> / {summary.refreshTarget}</span>
-      <span>{copy.research} <strong>{summary.research}</strong></span>
+      <span>合格新稿 <strong>{fmt(summary.readyNew)}</strong> / {summary.newTarget}</span>
+      <span>合格改写稿 <strong>{fmt(summary.readyRefresh)}</strong> / {fmt(summary.refreshTarget)}</span>
+      <span>{copy.research} <strong>{fmt(summary.research)}</strong></span>
+      <span>{l.rapid_hotspot} <strong>{fmt(summary.rapidEvents)}</strong> / 3{!!summary.burst && <> · {l.burst} +{summary.burst}</>}</span>
       <span>新工具 <strong>{summary.tool}</strong> / {toolCap}{toolResearch>0&&<> · {l.research} {toolResearch}</>}</span>
-      <span className={d.draft}>{copy.release}</span>
-      <span className={d.expand}>每日安排 <ChevronRight size={15}/></span>
+      <span className={d.expand}>每日排期与发布要求 <ChevronRight size={15}/></span>
     </summary>
     <div>
-      <p>{start} 至 {end} · 项目周。{fourMarkets?copy.daily:copy.legacyDaily} {copy.releaseScope}</p><p>{l.sameDayNote}</p>
+      <details><summary>{copy.release}</summary>
+      <p>{l.historyNote} {fourMarkets?copy.daily:copy.legacyDaily} {copy.releaseScope}</p><p>{l.sameDayNote}</p>
       <p>全站每周最多新增 2 个独立工具。每个项目工作日各轮合计最多制作 1 个工具的 1 种语言页面，其他语种分批完成。多语种研究和监测照常进行。</p>
+      </details>
       {summary.topics&&<p>Token {summary.topics.Token} · API {summary.topics.API} · GPU {summary.topics.GPU} · 其他 {summary.topics.Other}</p>}
       <table className={d.calendar} aria-label={fourMarkets?"四语每日制稿排期":"三语每日制稿排期"}>
         <thead><tr><th>工作日</th>{targets.map(([code,name])=><th key={code}>{name}</th>)}</tr></thead>
@@ -189,12 +201,17 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
               if(id&&plan.cancelledIds?.includes(id))return <span key={i.index}>用户已取消</span>;
               const kind=i.gpuDeferred?"GPU · 暂缓":i.order?l[channel(i.order)]:i.lane==="regular"?"常规":i.lane==="extra"?"热点 "+i.index:"重写 "+((i.index||0)-2);
               return id?<Link key={i.index} data-lane={i.order?channel(i.order):i.lane} prefetch={false} href={recordHref(id)}
-                title={i.order?.title} aria-label={[dayLabel(date),language,kind,i.order?.state==="research"?copy.research:null,i.order?.title].filter(Boolean).join(" ")}>
-                {kind}{i.order?.state==="research"&&<> · {copy.research}</>} <ArrowUpRight size={11}/></Link>:<span key={i.index}>{kind} 待补</span>;
+                title={i.order?.title} aria-label={[dayLabel(date),language,kind,reason(i),i.order?.title].filter(Boolean).join(" ")}>
+                {kind}{reason(i)&&<> · {i.order?.state==="research"?copy.research:i.order?.state==="held"?l.held:copy.recheck}</>} <ArrowUpRight size={11}/></Link>:<span key={i.index}>{kind} 待补</span>;
             })}
           </td>)}</tr>)}</tbody>
       </table>
-      <p>{copy.cancelled} {summary.superseded}</p>
+      {!!summary.superseded && <p>{copy.cancelled} {summary.superseded}</p>}
+      {slots.some(slot=>reason(slot)) && <details><summary>{copy.research} · {l.held} · {copy.recheck}</summary>
+        {slots.filter(slot=>reason(slot)).map(slot=><p key={slot.order!.id}>
+          <Link href={recordHref(slot.order!.taskId||slot.order!.id)}>{slot.order!.title}</Link> · {reason(slot)}
+        </p>)}
+      </details>}
       {plan.tools.map(tool=><p key={tool.id}><strong>新工具</strong>{tool.research&&<> · {l.research}</>} · {dayLabel(tool.date)} · <Link prefetch={false}
         href={recordHref(tool.id)}><bdi>{tool.keyword}</bdi> <ArrowUpRight size={12}/></Link></p>)}
     </div>
@@ -244,7 +261,7 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
   const label=work?"工作目录":"外链目录";
   const term=!work&&p.get("term");
   const target=!work&&p.get("target");
-  const stages=Object.fromEntries(Object.entries(stageLabels(true)).filter(([key])=>
+  const stages=Object.fromEntries(Object.entries({...stageLabels(true),research:copy.research}).filter(([key])=>
     ["all","pending","made",active].includes(key)||counts[key]>0));
   function folders(depth:number):React.ReactNode {
     const last=depth===tree.length-1;
@@ -300,7 +317,11 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
       </div>
     </section>
     {drawer&&<Modal label={label} close={()=>show(false)}>{directory}</Modal>}
-    {selected&&<Modal label={work?"任务详情":"外链详情"} wide close={()=>{if(!review?.busy)update({record:""},true)}}>
+    {selected&&<Modal label={work?"任务详情":"外链详情"} wide close={()=>{
+      if(review?.busy)return;
+      if(history.state?.directoryDetail===p.get("record"))history.back();
+      else update({record:""},true);
+    }}>
       <Detail r={selected} work={work} selectTerm={selectTerm} week={data.planWeek} review={review}/>
     </Modal>}
   </div>;
@@ -356,8 +377,7 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
       <header className={s.heading}>
         <div><h1>{title??(library?l.plan:work?"工作任务":"外链库")}</h1>
           <div className={s.sub}>
-            {library?<>{l.historyNote} <Link href={/^\d{4}-\d\d-\d\d$/.test(week)?"/library?planWeek="+week:"/library"}>返回总词库</Link></>
-              :work?"选择国家，再按工作类型、业务、话题和意图查看任务。":copy.limit}
+            {library?<Link href={/^\d{4}-\d\d-\d\d$/.test(week)?"/library?planWeek="+week:"/library"}>返回总词库</Link>:null}
           </div>
         </div>
         {data&&<DirectorySelect label="选择周次" value={week} icon={<CalendarDays size={16}/>} className={d.week}
@@ -374,8 +394,8 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
           {data.warnings.length>0&&<p className={s.warning}>{data.warnings.join(" · ")}</p>}
           {!work&&data.opportunities&&<div className={d.limit}><b>{data.opportunities.week} · 当前周</b> {data.opportunities.used} / {data.opportunities.limit} · {copy.limit}</div>}
           {!work&&<BacklinkStats outreach={data.outreach}/>}
-          {work&&<ChannelPicker items={data.rows} value={search.get("channel")||""} onChange={channel=>navigateDirectory({...reset,channel,stage:"all"})}/>}
           {work&&data.schedule&&!search.get("channel")&&<Schedule plan={data.schedule} current={data.current}/>}
+          {work&&<ChannelPicker items={data.rows} value={search.get("channel")||""} onChange={channel=>navigateDirectory({...reset,channel,stage:"all"})}/>}
           <Content data={data} query={search.toString()} review={!work&&data.ledgerVersion?{busy,save:savePrice,version:data.ledgerVersion}:undefined}/>
         </>}
     </div>

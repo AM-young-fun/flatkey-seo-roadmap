@@ -269,7 +269,7 @@ function SearchMarkets({report}: {report:MarketSearchReport}) {
         <thead><tr>{["日期",...marketColumns.slice(1,-1),"处理状态"].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
         <tbody>{days(market).map(d=><MarketCells key={d.date} label={d.date} items={[d]} daily/>)}</tbody>
       </table>
-      <small>数据来源 Google Search Console 当前显示数据与此前归档的按页面合计 · {report.verifiedAt}</small>
+      <details className={s.note}><summary>日期与来源说明</summary>数据来源 Google Search Console 当前显示数据与此前归档的按页面合计 · {report.verifiedAt}</details>
     </details>
   </Card>;
 }
@@ -330,7 +330,7 @@ function CtrDetails({report:r}:{report:NonNullable<PlatformPanel["ctr"]>}) {
   const reviewed=new Map(r.reviews?.map(x=>[x.id,x]));
   const labels=["原词与落点","市场与语种","点击 / 展示","点击率与均位","处理状态与原单"];
   return <Card title="高展示低点击 · 优先优化">
-    <p className={s.note}>{r.day} · {r.mode==="manual"?"手动复核":"日常采集"} · {r.start} 至 {r.end} · 美国太平洋时间</p>
+    <details className={s.note}><summary>{r.start} 至 {r.end} · 美国太平洋时间</summary>{r.day} · {r.mode==="manual"?"手动复核":"日常采集"}</details>
     <div className={s.metrics}>{[
       ["发现网址",number(r.pages)],["发现原词",number(r.queries)],["可研究网址",number(r.eligible)],
       ["已交付 / 日目标",number(r.delivered)+" / "+r.target],["还需交付",number(Math.max(0,r.target-r.delivered))],
@@ -470,7 +470,7 @@ function WebVitals({report}:{report:NonNullable<PlatformPanel["performance"]>}) 
         </tr>;
       })}</tbody>
     </table>
-    <p className={s.note}>评分来自单次实验室测试，只对比前一天同来源、同版本的结果。真实体验取最近 28 天第 75 百分位，LCP、INP 和 CLS 分别不超过 2.5 秒、200 毫秒和 0.1 时通过。</p>
+    <details className={s.note}><summary>统计口径说明</summary>评分来自单次实验室测试，只对比前一天同来源、同版本的结果。真实体验取最近 28 天第 75 百分位，LCP、INP 和 CLS 分别不超过 2.5 秒、200 毫秒和 0.1 时通过。</details>
   </Card>;
 }
 

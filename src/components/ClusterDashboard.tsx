@@ -328,8 +328,8 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
     (initialSite==="flatkey.ai" ? undefined : data?.sites.find(site=>!site.monitor));
   return <section className={s.section} aria-busy={pending}>
     <header><h2>{title}</h2>
-      {fresh&&snapshots?<small>{fresh.cutoff} · 已有数据 · GA4 会话 {snapshots.filter(x=>x.sessions!==null).length}/6 · GSC {snapshots.filter(x=>x.clicks!==null).length}/6</small>:
-        cutoff && rows.length===6 && <small>{cutoff} · 已更新站点 · GA4 会话 {sessionsReady}/6 · GSC {searchReady}/6</small>}
+      {fresh&&snapshots?<small>GA4 会话 {snapshots.filter(x=>x.sessions!==null).length}/6 · GSC {snapshots.filter(x=>x.clicks!==null).length}/6</small>:
+        cutoff && rows.length===6 && <small>{data?.interval?.current.end!==cutoff && cutoff+" · "}GA4 会话 {sessionsReady}/6 · GSC {searchReady}/6</small>}
     </header>
     {error && <p role="alert">{error} <button type="button" onClick={retry}>重新加载</button></p>}
     {!data && pending && <p role="status">正在读取各站流量…</p>}
@@ -359,7 +359,7 @@ export function ClusterSummary({week, expanded=false, initialSite="rackrate.org"
           </tr>)}</tbody>
         </table>
       </details>}
-      <p className={s.note}>按洛杉矶时间统计。RackRate 和 ModelFit 只展示按小时对齐的会话。{!fresh&&data?.provisional&&"含日内数据。"}缺项显示 —。内容进度显示预留名额与当周配额，候补不占名额。</p>
+      <details className={s.note}><summary>统计口径说明</summary>按洛杉矶时间统计。RackRate 和 ModelFit 只展示按小时对齐的会话。{!fresh&&data?.provisional&&"含日内数据。"}缺项显示 —。内容进度显示预留名额与当周配额，候补不占名额。</details>
       {expanded && focus && <Detail site={focus} week={week} bulletin={browser} tab={clusterTab(tab,focus.domain,focus.monitor)}
         onSelect={onSelect} editorial={focus.domain==="flatkey.ai" ? primary?.editorial : undefined}/>}
       {expanded && data && <ClusterColdStart review={data.channelReview}/>}

@@ -23,6 +23,6 @@ export function OverviewWeeklyDelivery() {
         <div><dt>博客</dt><dd>{chartNumber(week.blog)}</dd></div>
         <div><dt>落地页</dt><dd>{chartNumber(week.landing)}</dd></div>
       </dl>}
-    <p className={styles.deliveryNote}>原排期按项目周五至周四归档。按正式上线日期统计已验收的新增和更新，同周同一规范地址计一次。</p>
+    <details className={styles.deliveryNote}><summary>统计口径说明</summary>原排期按项目周五至周四归档。按正式上线日期统计已验收的新增和更新，同周同一规范地址计一次。</details>
   </section>;
 }

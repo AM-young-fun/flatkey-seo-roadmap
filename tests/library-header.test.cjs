@@ -15,6 +15,7 @@ try {
       if(name==="./useSeoAnalytics")return {useSeoRead:url=>{
         if(!url)return {data:null};
         libraryRequest=new URL(url,"https://test.invalid").searchParams;
+        if (pendingControls) return {pending:true,previousData:pendingControls};
         return {data:libraryResult?.(libraryRequest)};
       }};
     }
@@ -47,6 +48,39 @@ test("the dedicated schedule returns to the selected week and past never loops",
   assert.match(html, /<h1>周排期<\/h1>/);
   assert.match(html, /<a[^>]*href="\/library\?planWeek=2026-12-18"[^>]*>返回总词库/);
   assert.match(await render({planWeek:"past"}), /<a[^>]*href="\/library"[^>]*>返回总词库/);
+});
+
+let pendingControls;
+test("matching traffic and keyword intervals share a single date label while differing scopes remain visible",async t=>{
+  const {buildLibrary}=require("../src/lib/keyword-library.ts");
+  const {libraryPage}=require("../src/lib/keyword-library-view.ts");
+  const data=buildLibrary([],{site:"flatkey.ai",targets:[],asOf:null});
+  const start="2026-11-30",end="2026-12-27";
+  let traffic={start,end,daily:[]};
+  libraryResult=p=>({...libraryPage(data,p),start,end,traffic});
+  t.after(()=>{libraryResult=undefined;});
+  const same=await render({});
+  assert.equal(same.match(/2026-11-30 至 2026-12-27/g)?.length,1);
+  assert.match(same,/GA4 · GSC/);
+  traffic={...traffic,start:"2026-11-24"};
+  const different=await render({});
+  assert.match(different,/GSC · 2026-11-30 至 2026-12-27/);
+  assert.match(different,/2026-11-24 至 2026-12-27/);
+});
+
+test("pending filters keep the search field mounted and hide the previous clickable rows",async t=>{
+  const {buildLibrary}=require("../src/lib/keyword-library.ts");
+  const {libraryPage}=require("../src/lib/keyword-library-view.ts");
+  const keyword="previous keyword";
+  const data=buildLibrary([],{targets:[],asOf:null},{tasks:[{id:"old",siteDomain:"flatkey.ai",country:"BR",language:"pt-BR",keyword,
+    pageUrl:"https://flatkey.ai/pt/tools/google-search-api",source:"human",kind:"landing",status:"review_pending",dueAt:"2026-12-04T11:45:00+08:00"}]});
+  pendingControls=libraryPage(data,new URLSearchParams("stage=all"),new Date("2026-12-23T03:00:00Z"));
+  t.after(()=>{pendingControls=undefined;liveSearch=undefined;});
+  liveSearch=new URLSearchParams("q=searching&stage=all");
+  const html=await render({});
+  assert.match(html,/aria-label="搜索词库"[^>]*value="searching"/);
+  assert.match(html,/正在读取原词/);
+  assert.doesNotMatch(html,/previous keyword|<tbody|<dialog/);
 });
 
 test("browser back restores the live library filters and record even with stale server props", async t=>{

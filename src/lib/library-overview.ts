@@ -272,11 +272,20 @@ export function buildOverview(window: OverviewPeriod, source: Evidence) {
       }
     }
   }
-  return { window, ...selected, site:siteTotals(scope,source,selected), priorTraffic, keywords: source.keywords ? queryChanges(source, available) : null };
+  // The separately measured Friday-to-cutoff period must retain the two
+  // exact original windows. It never replaces the LA Thursday series.
+  const exactPeriod = (offset:number) => source.periods.filter(row =>
+    row.start===shiftDay(window.start,offset) && row.end===shiftDay(window.closed,offset));
+  const currentPeriod=exactPeriod(0), priorPeriod=exactPeriod(-7);
+  const ga4PeriodPair=currentDisplay && window.start!==window.trafficStart && window.closed>=window.start &&
+    currentPeriod.length===1 && priorPeriod.length===1
+    ? {current:currentPeriod[0],previous:priorPeriod[0]} : undefined;
+  return { window, ...selected, ga4PeriodPair, site:siteTotals(scope,source,selected), priorTraffic, keywords: source.keywords ? queryChanges(source, available) : null };
 }
 
 export type OverviewReport = ReturnType<typeof buildOverview> & {
   moduleTraffic?: import("./traffic-display").TrafficDisplay;
+  moduleArchive?: import("./behavior-display").ModuleArchive | null;
   behavior?: import("./behavior-display").BehaviorDisplay;
   rolling?: ReturnType<typeof rollingTraffic>;
   latestClosed?: string;
@@ -287,6 +296,7 @@ export type OverviewReport = ReturnType<typeof buildOverview> & {
   research?: import("./seo-batch").Batch | null;
   signals?: import("./overview-signals").OverviewSignals | null;
   progress: ReturnType<typeof import("./overview-progress").overviewProgress>;
+  writing?: { readyNew?:number; newTarget?:number; readyRefresh?:number; refreshTarget?:number; research?:number; burst?:number };
   editorial?: { target:number|null; reserved:number; blocked:number; byChannel:Record<string,number>; research:number; ready:number; held:number; burst:number; rapidEvents:number; missing:number };
   published: { blogs: number; landings: number; refresh: number; languages: number } | null;
   unavailable: string[];

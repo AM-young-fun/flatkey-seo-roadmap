@@ -15,7 +15,7 @@ export function ColdValuationPanel({ value }: { value?: ColdValuationCard | null
       <span>洛杉矶时间 · {value ? "截至 " + value.cutoff : "待核"}</span>
     </div>
     {!value ? <p><AttributionState state="unknown"/> · 暂无估值回执，缺少同会话证据。</p> : <>
-      <p>来源会话按 GA4 来源汇总。发布位归因须核对原链接、落地页和匿名会话凭证。</p>
+      <details><summary>统计口径说明</summary>来源会话按 GA4 来源汇总。发布位归因须核对原链接、落地页和匿名会话凭证。</details>
       {value.periods.map(p => <details key={p.period+p.days} open={p.period === "current" && p.days === 28}>
         <summary>{p.period === "current" ? "本期" : "上期"} {p.days} 天 · {p.start} 至 {p.end} · <AttributionState state={p.auditState}/></summary>
         <dl className={s.metrics}>
@@ -43,7 +43,7 @@ export function ColdValuationPanel({ value }: { value?: ColdValuationCard | null
           <p>{row.medium} · {row.landing}{row.exactPath === false && " · 完整目标待核"} · 来源会话 {number(row.sourceSessions)} · {row.sessions === null
             ? "同会话归因待核" : "发布位会话 " + number(row.sessions)}</p>
           {row.sessions !== null && <p>注册事件 {number(row.registrations)} · 购买次数 {number(row.purchases)} · 收入（美元）{number(row.revenue)}</p>}
-          {row.listing && <p><Link href={row.listing.listingUrl}/> · {row.listing.evidence}</p>}
+          {row.listing && <p><Link href={row.listing.listingUrl}/></p>}
         </div>)}
         {p.missingPublishers.length > 0 && <details>
           <summary>缺少来源记录 · {p.missingPublishers.length} 家</summary>

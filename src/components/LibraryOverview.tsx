@@ -3,6 +3,7 @@
 import { useOverviewRead } from "./useSeoAnalytics";
 import { useState } from "react";
 import { Weeks } from "./OverviewWeeks";
+import { NativeSessions } from "./NativeSessions";
 import { BehaviorPanel } from "./BehaviorPanel";
 import { ModuleTraffic } from "./ModuleTraffic";
 import { BrowserTraffic, ObservationSwitch } from "./OverviewBrowser";
@@ -21,6 +22,7 @@ import m from "./OverviewSignals.module.css";
 import {OverviewRankings} from "./OverviewRankings";
 import {OverviewSignals} from "./OverviewSignals";
 import {planHref} from "./EditorialMarker";
+import {loopLabels as l} from "@/lib/loop-labels";
 import { browserTrafficForDisplay, recentArchive, rollingForDisplay, trafficWeek } from "@/lib/overview-display-scope";
 
 const labels = {
@@ -138,6 +140,25 @@ function LandingPages({pages,conversions}:{pages:OverviewLandingPages;conversion
   </div>;
 }
 
+function Ga4PeriodPair({pair}:{pair:NonNullable<OverviewReport["ga4PeriodPair"]>}) {
+  const metrics = ["totalSessions","organicSessions","totalRegistrations","organicRegistrations"] as const;
+  return <details className={s.archive}>
+    <summary>GA4 · 洛杉矶时间 · {rangeText(pair.current)} · {labels.organicSessions} {fmt(pair.current.organicSessions?.value)}</summary>
+    <table className={s.periodTable}>
+      <thead><tr><th scope="col">GA4</th><th scope="col">本期</th><th scope="col">{rangeText(pair.previous)}</th></tr></thead>
+      <tbody>{metrics.map(key=><tr key={key}>
+        <th scope="row">{labels[key]}</th><td>{fmt(pair.current[key]?.value)}</td><td>{fmt(pair.previous[key]?.value)}</td>
+      </tr>)}</tbody>
+    </table>
+    <details><summary>日期与来源说明</summary>
+      {[pair.current,pair.previous].map(period=><div key={period.start}>
+        <b>{period.start} 至 {period.end} · 洛杉矶时间</b>
+        {metrics.map(key=>period[key]&&<p key={key}>{labels[key]} · {period[key].observedAt} · {period[key].sourceSha256}</p>)}
+      </div>)}
+    </details>
+  </details>;
+}
+
 function Traffic({ data }: { data: OverviewReport }) {
   const p = data.window;
   const currentWeek = p.start === p.current;
@@ -149,7 +170,11 @@ function Traffic({ data }: { data: OverviewReport }) {
     <ObservationSwitch label="流量数据时间范围" showCurrent={!archived} onChange={value=>setArchived(!value)}
       current={md(latest.cutoff)+" 快报"} prior={md(end)+" 归档趋势"}/>:null;
   if(latest?.week&&(!end||(switcher&&!archived)))return <section className={s.panel+" "+ot.traffic}>
-      <div className={s.heading}><h2>流量与转化</h2></div>
+      <div className={s.heading}><h2>流量与转化</h2>
+        <Link className={s.more} href={"/?"+new URLSearchParams({view:"analysis",planWeek:p.start,start:shiftDay(latest.cutoff,-6),end:latest.cutoff})}>
+          查看趋势 <ArrowRight size={14} aria-hidden="true"/>
+        </Link>
+      </div>
       {switcher}<BrowserTraffic report={latest}/>
     </section>;
   return <ArchivedTraffic data={data} rolling={rolling} switcher={switcher}/>;
@@ -208,12 +233,11 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
     </div>
     <div className={s.heading}>
       <h3>{labels[metric]}</h3>
-      <span className={s.sub}>{rangeText(matched)}</span>
     </div>
     <Trend daily={daily} metric={metric} />
-    {basis && <p className={ot.note}>{basis === "period"
+    {basis && <details className={ot.note}><summary>统计口径说明</summary>{basis === "period"
       ? "会话总数取自 GA4 整周报告。折线展示每日记录，相加后可能与整周总数不同。"
-      : "暂缺 GA4 整周报告，会话总数按 7 天的每日记录相加。"}环比仅比较统计方式相同的两周。</p>}
+      : "暂缺 GA4 整周报告，会话总数按 7 天的每日记录相加。"}环比仅比较统计方式相同的两周。</details>}
     {!currentWeek && <div className={s.totals}>
       {(["organicRegistrations","totalRegistrations"] as const).map(key =>
         <button key={key} type="button" aria-pressed={key === metric} onClick={() => setMetric(key)}>
@@ -249,9 +273,15 @@ function Schedule({data}:{data:OverviewReport}) {
   const checks = [["多语交付",q.delivery],["增长复查",q.growth],["热点验收",q.hotfix]] as const;
   return <section className={s.channels}>
     <div className={s.heading}>
-      <h2>周进度 <small>{rangeText(p)} · 已完成 / 总数</small></h2>
+      <h2>周进度 <small>已完成 / 总数</small></h2>
       <Link className={s.more} href={planHref(p.start)}>查看排期 <ArrowRight size={14} aria-hidden="true"/></Link>
     </div>
+    {data.writing && <div className={s.writing}>
+      <Link href={planHref(p.start)}>合格新稿 <strong>{fmt(data.writing.readyNew)}</strong> / {fmt(data.writing.newTarget)}</Link>
+      <Link href={plan("refresh")}>合格改写稿 <strong>{fmt(data.writing.readyRefresh)}</strong> / {fmt(data.writing.refreshTarget)}</Link>
+      <Link href={planHref(p.start,{stage:"research"})}>待核验调研 <strong>{fmt(data.writing.research)}</strong></Link>
+      <span>合格任务 / 产能{!!data.writing.burst && " · "+l.burst+" +"+data.writing.burst}</span>
+    </div>}
     <div className={s.lanes}>{items.map(([label,item,detail,href])=>
       <Link key={label} prefetch={false} href={href} title={detail}>
         <span>{label}</span><strong>{fmt(item.done)}<span> / {fmt(item.total)}</span></strong>
@@ -260,8 +290,10 @@ function Schedule({data}:{data:OverviewReport}) {
     <div className={s.checks}>
       {checks.map(([name,item])=>item.total>0 && <span key={name}>{name} {item.done}/{item.total}</span>)}
       {q.ctr && <span>点击率优化（{md(q.ctr.day)}）{q.ctr.done}/{q.ctr.total}</span>}
-      {q.checkedAt && <span>博客核验 {new Intl.DateTimeFormat("zh-CN",{timeZone:"America/Los_Angeles",month:"2-digit",day:"2-digit",
-        hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(q.checkedAt))} 洛杉矶时间</span>}
+      {q.checkedAt && <details><summary>日期与来源说明</summary>
+        <span>博客核验 {new Intl.DateTimeFormat("zh-CN",{timeZone:"America/Los_Angeles",year:"numeric",month:"2-digit",day:"2-digit",
+          hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(q.checkedAt))} 洛杉矶时间</span>
+      </details>}
       {!!q.deferredBlogs?.total && <span>GPU 暂缓 {fmt(q.deferredBlogs.total)} · 已核实上线 {q.deferredBlogs.done==null?"待核":fmt(q.deferredBlogs.done)}</span>}
     </div>
   </section>;
@@ -279,6 +311,9 @@ function Summary({ data }: { data: OverviewReport }) {
       </Link>}
     </p>}
     <Schedule data={data}/>
+    {p.start===p.current && <NativeSessions week={p.start}/>}
+    <ClusterSummary week={p.start} primary={data}/>
+    {data.ga4PeriodPair && <Ga4PeriodPair pair={data.ga4PeriodPair}/>}
     <div className={m.signals}>
       <OverviewSignals key={p.start} data={data.signals}/>
     </div>
@@ -286,7 +321,14 @@ function Summary({ data }: { data: OverviewReport }) {
       <p role="status">截至 {data.latestClosed} 的数据尚在核对。下方渠道与入口分析保留上次已核实的时段。</p>}
     <ModuleTraffic windows={data.moduleTraffic} behavior={data.behavior}/>
     <BehaviorPanel report={data.behavior} preliminary={data.browserOverview ?? null}/>
-    <ClusterSummary week={p.start} primary={data}/>
+    {!data.moduleTraffic && data.moduleArchive?.windows && <details className={s.archive}>
+      <summary>归档趋势 · {data.moduleArchive.start} 至 {data.moduleArchive.end} · 洛杉矶时间</summary>
+      <ModuleTraffic windows={data.moduleArchive.windows} behavior={data.moduleArchive.behavior ?? undefined}/>
+      {data.moduleArchive.behavior && <BehaviorPanel report={data.moduleArchive.behavior}/>}
+      <details><summary>日期与来源说明</summary>
+        <time dateTime={data.moduleArchive.observedAt}>{data.moduleArchive.observedAt}</time>
+      </details>
+    </details>}
     <div className={s.layout}><Traffic data={data} /><OverviewRankings signals={data.signals}/></div>
 
   </>;

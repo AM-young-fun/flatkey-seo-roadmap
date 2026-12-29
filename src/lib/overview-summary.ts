@@ -22,6 +22,7 @@ export type OverviewKeywordSummary = {
 type SeoTrafficSources = { organic: number; referrals: number };
 
 export type OverviewTrafficGoal = {
+  requestedAcquisition?: Awaited<ReturnType<typeof import("./services/seo-acquisition-period").readOverviewAcquisition>>["requested"];
   daysRemaining: number;
   mode: "rolling" | "final";
   period: { start: string; end: string };
