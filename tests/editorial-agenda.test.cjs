@@ -646,6 +646,80 @@ test("current-week reset is exact, reversible and cannot withdraw a claimed or r
   assert.throws(()=>prepare([result],{...req,version:2,orders:[order]},mon));
 });
 
+test("catch-up restores only a pooled original and claims the same reviewed slot on today's Beijing workday",()=>{
+  const start="2026-12-25", catchUpDay="2026-12-30";
+  const clock=new Date(catchUpDay+"T10:15:00+08:00");
+  const original={...order,date:"2026-12-29"};
+  const currentPlan={...plan,weekStart:"2026-12-28",taskIds:[],
+    targets:{cadence:"growth",executionRange:{start,end:"2026-12-31"}}};
+  const current={plans:[currentPlan],tasks:[],publications:[]};
+  const pool={start,version:7,orders:[],researchPool:[original]};
+  const identity={id:original.id,sourceHash:original.sourceHash,keyword:"verbatim query",
+    pageUrl:"https://flatkey.ai/blog/query",queryLanguage:"en"};
+  const evidence=intake({...original,...identity},catchUpDay);
+  const bind={action:"bind",start,version:pool.version,requestId:"bind-overdue",catchUpDay,
+    planId:currentPlan.id,planVersion:currentPlan.version,...identity,
+    topicBinding:{keywordId:"kw",topicId:"topic"},intake:evidence};
+  const restore=(patch={},agenda=pool,at=clock,g=current)=>prepareAgenda({...bind,...patch},[agenda],g,at);
+  const bound=restore();
+  assert.deepEqual(bound.researchPool,[]);
+  assert.deepEqual(pool.researchPool,[original]);
+  assert.deepEqual(bound.orders,[{...original,...identity,intake:evidence,
+    topicBinding:{...bind.topicBinding,planId:currentPlan.id,planVersion:currentPlan.version,version:8}}]);
+  const claim={action:"claim",start,version:bound.version,requestId:"claim-overdue",catchUpDay,
+    ...identity,intake:evidence,runId:"original-writer",evidenceHash:workflowHash("claim"),
+    checkedAt:clock.toISOString(),localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true};
+  const advance=(patch={},agenda=bound,at=clock,g=current)=>prepareAgenda({...claim,...patch},[agenda],g,at);
+  const claimed=advance();
+  assert.equal(claimed.orders[0].state,"drafting");
+  assert.equal(claimed.orders[0].date,original.date);
+  assert.equal(claimed.orders[0].index,original.index);
+  assert.equal(claimed.orders[0].type,original.type);
+  assert.equal(claimed.orders[0].country,original.country);
+  assert.equal(claimed.orders[0].updatedAt,clock.toISOString());
+  assert.equal(buildWeeks({...current,agendas:[claimed],now:clock})[0].slots.length,editorialSlots(start).length);
+  for(const patch of [{catchUpDay:undefined},{catchUpDay:"2026-12-29"},{catchUpDay:"2026-12-31"},
+    {intake:undefined},{sourceHash:workflowHash("different source")},{queryLanguage:"es"}]){
+    assert.throws(()=>restore(patch));
+    assert.throws(()=>advance(patch));
+  }
+  const before=new Date(+clock-1);
+  assert.throws(()=>restore({},pool,before));
+  assert.throws(()=>advance({},bound,before));
+  assert.throws(()=>advance({checkedAt:before.toISOString()}));
+  assert.throws(()=>advance({intake:{...evidence,intent:"Different search intent"}}));
+  assert.throws(()=>advance({version:claimed.version},claimed));
+  assert.throws(()=>restore({version:bound.version},bound));
+  assert.throws(()=>restore({}, {...pool,orders:[original],researchPool:[]}));
+  assert.throws(()=>restore({}, {...pool,orders:[{...original,id:"ed-intervening",title:"Other original"}]}));
+  assert.throws(()=>restore({}, {...pool,researchPool:[{...original,date:catchUpDay}]}));
+  assert.throws(()=>restore({}, {...pool,researchPool:[{...original,runId:"already-started"}]}));
+  assert.throws(()=>restore({}, {...pool,researchPool:[{...original,date:"2026-12-24"}]}));
+  for(const task of [{...t,id:original.id},{...t,pageUrl:identity.pageUrl},{...t,keyword:identity.keyword}]){
+    const changed={...current,tasks:[task]};
+    assert.throws(()=>restore({},pool,clock,changed));
+    assert.throws(()=>advance({},bound,clock,changed));
+  }
+  assert.throws(()=>advance({},bound,clock,{...current,plans:[{...currentPlan,version:54}]}));
+  assert.throws(()=>prepareAgenda({action:"review",start,catchUpDay,version:claimed.version,
+    requestId:"review",id:original.id,runId:claim.runId,evidenceHash:claim.evidenceHash,
+    draftHash:workflowHash("draft")},[claimed],current,clock));
+  const extra={...original,index:1,lane:"extra"};
+  const extraPool={...pool,researchPool:[extra]};
+  const story={kind:"planned_hotspot",origin:"vendor",originCountry:"US",
+    sourceUrl:"https://openai.com/index/example",observedAt:"2026-12-30T10:00:00+08:00",
+    expiresAt:"2026-12-31T18:00:00+08:00",marketHash:evidence.sourceReceipt,
+    researchHash:workflowHash("research"),localIntentVerified:true,uniqueIntent:true,
+    factsVerified:true,targetVerified:true};
+  const extraBound=restore({story,topicBinding:undefined},extraPool);
+  assert.equal(advance({},extraBound).orders[0].state,"drafting");
+  assert.throws(()=>advance({intake:{...evidence,duplicateCheckHash:workflowHash("changed")}},extraBound));
+  assert.throws(()=>restore({story:{...story,expiresAt:clock.toISOString()},topicBinding:undefined},extraPool));
+  const weekend=new Date("2026-12-26T10:15:00+08:00");
+  assert.throws(()=>restore({catchUpDay:"2026-12-26"},
+    {...pool,researchPool:[{...original,date:start}]},weekend));
+});
+
 test("future flex review preserves each original position and requires a fresh original-day claim",()=>{
   const start="2026-12-25",date="2026-12-30",clock=new Date("2026-12-29T18:00:00+08:00");
   const next=new Date(date+"T10:16:00+08:00");

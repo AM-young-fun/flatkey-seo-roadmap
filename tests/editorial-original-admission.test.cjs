@@ -15,7 +15,7 @@ const observed = "2026-12-30T09:00:00Z";
 const flags = { localIntentVerified: true, uniqueIntent: true, factsVerified: true, targetVerified: true };
 
 function fixture({ country = "JP", date = "2026-12-28", lane = "regular", template = false,
-  changeRefresh, changeOrder, changeGroup } = {}) {
+  changeRefresh, changeOrder, changeGroup, catchUpDay } = {}) {
   const plan = { id: "test-plan", version: 43, weekStart: "2026-12-28", status: "scheduled", taskIds: [],
     targets: { cadence: "growth", executionRange: { start, end: "2026-12-31" } } };
   const index = lane === "regular" ? 0 : lane === "extra" ? 1 : country === "JP" ? 3 : 4;
@@ -62,7 +62,8 @@ function fixture({ country = "JP", date = "2026-12-28", lane = "regular", templa
     observedAt: observed, expiresAt: "2027-01-01T09:00:00Z", marketHash: hash("market"), researchHash: hash("research") };
   order.intake = intake(order, observed);
   changeOrder?.(order);
-  const binding = { identity, plan: keywordPlan, agendaHash, calendarHash, priorTemplate, refresh };
+  const binding = { identity, plan: keywordPlan, agendaHash, calendarHash, priorTemplate, refresh,
+    ...(catchUpDay && {catchUpDay}) };
   const sourceHash = hash({ market: country, title, model: null, query: keyword, queryLanguage, pageUrl,
     source: "topic", review: "research-only", outputHash: hash(binding),
     ...(refresh && {cmsId:refresh.cms.id,bodySha256:refresh.cms.version,slug:"latency",language:refresh.cms.language}) });
@@ -74,7 +75,8 @@ function fixture({ country = "JP", date = "2026-12-28", lane = "regular", templa
     distinctIntent: true, marketHash: order.intake.sourceReceipt, duplicateCheckHash: order.intake.duplicateCheckHash,
     reviewHash: hash("review"), evidenceHash: hash("evidence") };
   const op = { action: "admitOriginal", start, version: 10, planId: plan.id, planVersion: plan.version,
-    agendaHash, calendarHash, workDay, checkedAt: now.toISOString(), keywordPlan, order, topicBinding, priorTemplate, refresh, review };
+    agendaHash, calendarHash, workDay, checkedAt: now.toISOString(), keywordPlan, order, topicBinding, priorTemplate, refresh, review,
+    ...(catchUpDay && {catchUpDay}) };
   const prepare = patch => {
     const value = { ...op, ...patch, requestId: "" };
     const { expectedDigest: _expectedDigest, ...rest } = value;
@@ -162,6 +164,101 @@ test("refresh admission preserves historical research and the existing CMS versi
     assert.throws(()=>prepare({order:{...op.order,intake:{...op.order.intake,intent:"Another intent"}}}));
     assert.throws(()=>prepareAgenda({...op,requestId:"repeat"},[saved],graph,now),{code:"agenda_conflict"});
   }
+});
+
+test("a distinct same-week refresh fills a vacant slot and preserves any unrelated research",()=>{
+  for(const [country,date] of [["US","2026-12-25"],["JP",workDay],["BR","2026-12-28"],["ES",workDay]]){
+    const {old,graph,op,prepare}=fixture({country,date,lane:"refresh",catchUpDay:workDay});
+    const before=structuredClone(old);
+    const saved=prepare();
+    assert.deepEqual(old,before);
+    assert.deepEqual(saved.orders,[op.order]);
+    assert.deepEqual(saved.researchPool,old.researchPool);
+    assert.equal(saved.orders[0].date,date);
+    assert.equal(saved.orders[0].state,"research");
+    assert.equal(saved.orders[0].runId,undefined);
+    assert.equal(saved.orders[0].taskId,undefined);
+    assert.ok(!old.researchPool.some(o=>o.id===op.order.id||o.sourceHash===op.order.sourceHash));
+    assert.deepEqual(prepare({expectedDigest:hash(saved)}),saved);
+    for(const change of [{catchUpDay:undefined},{catchUpDay:"2026-12-29"},{catchUpDay:"2026-12-31"},
+      {checkedAt:workDay+"T10:14:59+08:00"},{workDay:"2026-12-29"},{expectedDigest:hash(old)},
+      {review:{...op.review,checkedAt:"2026-12-29T10:00:00Z"}},
+      {refresh:{...op.refresh,originalSource:{market:country}}},
+      {refresh:{...op.refresh,native:{...op.refresh.native,byPage:op.refresh.native.byQuery}}}]) {
+      assert.throws(()=>prepare(change));
+    }
+    assert.throws(()=>prepareAgenda({...op,requestId:"repeat"},[saved],graph,now),{code:"agenda_conflict"});
+    const holder={...op.order,id:"ed-holder",title:"Competing work",date:"2026-12-31",state:"held"};
+    for(const change of [{},{state:"drafting"},{state:"research"},{carriedFrom:"2026-12-18"}]){
+      assert.throws(()=>prepareAgenda({...op,requestId:"repeat"},
+        [{...old,orders:[{...holder,...change}]}],graph,now));
+    }
+    graph.tasks.push({id:"pending",siteDomain:"flatkey.ai",status:"drafting",country,keyword:"secondary"});
+    assert.throws(()=>prepare());
+    graph.tasks.pop();
+    if(old.researchPool.length){
+      const prior=old.researchPool[0];
+      assert.throws(()=>prepare({refresh:{...op.refresh,priorResearch:undefined}}));
+      for(const change of [{pageUrl:op.order.pageUrl},{keyword:op.order.keyword},{id:op.order.id},
+        {sourceHash:op.order.sourceHash},{state:"held"},{runId:"existing"}]){
+        old.researchPool=[{...prior,...change}];
+        assert.throws(()=>prepare({agendaHash:hash(old)}));
+      }
+    }
+  }
+  assert.throws(()=>fixture({country:"US",date:"2026-12-31",lane:"refresh",catchUpDay:workDay}).prepare());
+  assert.throws(()=>fixture({country:"US",date:"2026-12-24",lane:"refresh",catchUpDay:workDay}).prepare());
+  assert.throws(()=>fixture({country:"US",date:"2026-12-29",lane:"regular",catchUpDay:workDay}).prepare());
+});
+
+test("an overdue refresh can restore only the exact archived order and original CMS version",()=>{
+  const {old,graph,op,prepare}=fixture({country:"US",date:"2026-12-29",lane:"refresh"});
+  const {order,refresh,review}=op;
+  const {intake:proof,...archived}=order;
+  const originalSource={market:order.country,title:order.title,query:order.keyword,queryLanguage:order.queryLanguage,
+    pageUrl:order.pageUrl,slug:"latency",language:"en",cmsId:refresh.cms.id,bodySha256:refresh.cms.version};
+  archived.id="ed-1234567890abcdef12345678";
+  archived.sourceHash=hash(originalSource);
+  old.researchPool=[archived];
+  const restored={...archived,intake:proof};
+  const priorResearch={id:archived.id,sourceHash:archived.sourceHash};
+  const recovered={...refresh,priorResearch,originalSource};
+  const submit=(change={})=>{
+    const value={...op,catchUpDay:workDay,order:restored,refresh:recovered,agendaHash:hash(old),...change};
+    const {sourceHash,...proposal}=value.order;
+    const identity={date:order.date,country:order.country,lane:order.lane,index:order.index,
+      keyword:order.keyword,queryLanguage:order.queryLanguage,pageUrl:order.pageUrl};
+    const proposalHash=hash({identity,plan:op.keywordPlan,agendaHash:value.agendaHash,
+      calendarHash:op.calendarHash,refresh:value.refresh,proposal});
+    return prepare({...value,review:{...review,orderId:value.order.id,sourceHash,proposalHash}});
+  };
+  const saved=submit();
+  assert.deepEqual(saved.orders,[restored]);
+  assert.deepEqual(saved.researchPool,[]);
+  assert.deepEqual(old.researchPool,[archived]);
+  assert.deepEqual(submit({expectedDigest:hash(saved)}),saved);
+  for(const change of [{catchUpDay:undefined},{catchUpDay:order.date},{expectedDigest:hash(old)},
+    {order:{...restored,id:order.id}},{order:{...restored,type:"pricing"}},
+    {refresh:{...recovered,originalSource:undefined}},{refresh:{...recovered,priorResearch:undefined}},
+    {refresh:{...recovered,originalSource:{...originalSource,bodySha256:hash("old")}}},
+    {refresh:{...recovered,cms:{...refresh.cms,id:"other"}}},
+    {refresh:{...recovered,native:{...refresh.native,byPage:refresh.native.byQuery}}}]) {
+    assert.throws(()=>submit(change));
+  }
+  graph.tasks.push({id:archived.id,siteDomain:"flatkey.ai",status:"ready",pageUrl:order.pageUrl});
+  assert.throws(()=>submit());
+  graph.tasks.pop();
+  old.researchPool.push({...archived,id:"ed-second",sourceHash:hash("different")});
+  assert.throws(()=>submit());
+  old.researchPool=[{...archived,pageUrl:"https://flatkey.ai/blog/unrelated"}];
+  assert.throws(()=>submit());
+  const bytes=JSON.stringify({...originalSource,score:39}).replace('"score":39','"score":39.0');
+  const sourceHash=require("node:crypto").createHash("sha256").update(bytes).digest("hex");
+  old.researchPool=[{...archived,sourceHash}];
+  const raw={order:{...restored,sourceHash},
+    refresh:{...recovered,priorResearch:{...priorResearch,sourceHash},originalSource:bytes}};
+  assert.deepEqual(submit(raw).orders,[raw.order]);
+  assert.throws(()=>submit({...raw,refresh:{...raw.refresh,originalSource:JSON.parse(bytes)}}));
 });
 
 test("a newly signed refresh must still match the CMS, both native directions and the registered group",()=>{
