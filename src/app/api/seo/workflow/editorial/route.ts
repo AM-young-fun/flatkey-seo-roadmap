@@ -62,12 +62,12 @@ export async function POST(request:Request){
     const input=agendaInput.parse(await readWorkflowBody(request,128*1024));
     const params=new URL(request.url).searchParams;
     const preview=params.size===1&&params.get("preview")==="1"&&
-      (input.action==="bind"||input.action==="reserveJapanese"||input.action==="approveJapanese"||input.action==="approveFlex"||input.action==="approveGlossary"||
+      (input.action==="replan"||input.action==="bind"||input.action==="reserveJapanese"||input.action==="approveJapanese"||input.action==="approveFlex"||input.action==="approveGlossary"||
         input.action==="recoverReviewedRefresh"||input.action==="replace"&&input.orders.length===0&&!!input.carry?.length);
     if(params.size&&!preview)conflict();
     const requestHash=workflowHash(input),requestId=agendaKind+":"+input.requestId;
     const receipt=await prisma.$transaction(async tx=>{
-      const mayLink = input.action === "claim" || input.action === "approveFlex" || input.action === "approveGlossary" && input.priorRefresh ||
+      const mayLink = input.action === "replan" || input.action === "claim" || input.action === "approveFlex" || input.action === "approveGlossary" && input.priorRefresh ||
         input.action === "recoverReviewedRefresh" && input.rows.some(row => row.priorRefresh);
       if (mayLink) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('flatkey-seo-workflow-claims-v1'))`;
       const previous=await tx.seoWorkflowEvent.findUnique({where:{requestId}});

@@ -594,6 +594,42 @@ test("manual review recovery preserves original pricing positions and never open
   assert.throws(()=>invoke([item],prior,new Date("2026-12-22T10:15:00+08:00")));
 });
 
+function resetWeek(before,graph,now,patch={}){
+  const plan=graph.plans[0];
+  const op={action:"replan",version:before.version,start:before.start,requestId:"",
+    planId:plan.id,planVersion:plan.version,agendaHash:workflowHash(before),reviewHash:workflowHash("manual weekly review"),
+    withdraw:before.orders.filter(o=>!o.flexApproval).map(({id,sourceHash})=>({id,sourceHash})),...patch};
+  return prepareAgenda({...op,requestId:"replan-"+workflowHash(op)},[before],graph,now);
+}
+test("current-week reset is exact, reversible and cannot withdraw a claimed or reviewed original",()=>{
+  const second={...order,id:"ed-second",country:"BR",title:"Original in Brazil",sourceHash:workflowHash("second")};
+  const before={start,version:1,orders:[order,second]};
+  const result=resetWeek(before,graph,mon);
+  assert.deepEqual(result,{start,version:2,orders:[],researchPool:before.orders});
+  const view=buildWeeks({...graph,agendas:[result],now:mon})[0];
+  assert.equal(view.summary.research,0);
+  assert.equal(view.slots.filter(s=>s.order).length,0);
+  assert.equal(view.slots.length,editorialSlots(start).length);
+  const replacement={...order,id:"ed-qualified",title:"Verified gateway comparison",sourceHash:workflowHash("qualified"),
+    taskId:t.id,state:"assigned",pageUrl:t.pageUrl,keyword:t.keyword,queryLanguage:"en"};
+  replacement.intake=intake(replacement,"2026-12-20");
+  const refill=row=>prepare([result],{...req,version:2,orders:[row]},mon);
+  const filled=refill(replacement);
+  assert.deepEqual(filled.researchPool,before.orders);
+  assert.equal(buildWeeks({...graph,agendas:[filled],now:mon})[0].summary.readyNew,1);
+  assert.throws(()=>refill({...replacement,id:order.id}));
+  assert.throws(()=>refill({...replacement,intake:undefined}));
+  for(const patch of [{planVersion:52},{agendaHash:workflowHash("stale")},{withdraw:[]},
+    {withdraw:[order,order].map(({id,sourceHash})=>({id,sourceHash}))},
+    {withdraw:[{id:order.id,sourceHash:order.sourceHash}]}])
+    assert.throws(()=>resetWeek(before,graph,mon,patch));
+  for(const patch of [{state:"drafting"},{state:"held"},{runId:"run"},{taskId:t.id},{draftHash:workflowHash("draft")},
+    {japanApproval:{}},{glossaryApproval:{}},{intake:{}},{topicBinding:{}},{priorRefresh:{}},{unrecognized:true}])
+    assert.throws(()=>resetWeek({...before,orders:[order,{...second,...patch}]},graph,mon));
+  assert.throws(()=>resetWeek(before,graph,new Date("2026-12-25T11:00:00+08:00")));
+  assert.throws(()=>prepare([result],{...req,version:2,orders:[order]},mon));
+});
+
 test("future flex review preserves each original position and requires a fresh original-day claim",()=>{
   const start="2026-12-25",date="2026-12-30",clock=new Date("2026-12-29T18:00:00+08:00");
   const next=new Date(date+"T10:16:00+08:00");
@@ -635,6 +671,14 @@ test("future flex review preserves each original position and requires a fresh o
     const projected=buildWeeks({...graph,agendas:[saved],now:clock})[0];
     assert.equal(projected.slots.length,75);
     assert.equal(projected.summary.research,74);
+    const rebuilt=resetWeek(saved,graph,clock);
+    assert.deepEqual(rebuilt.orders,[active]);
+    assert.equal(rebuilt.researchPool.length,74);
+    assert.equal(buildWeeks({...graph,agendas:[rebuilt],now:clock})[0].summary.readyNew,1);
+    const vacant=resetWeek(prior,graph,clock);
+    const readmitted=prepare({version:vacant.version},vacant);
+    assert.deepEqual(readmitted.orders,rebuilt.orders);
+    assert.deepEqual(readmitted.researchPool,rebuilt.researchPool);
     assert.equal(projected.slots.filter(s=>s.lane==="extra"&&s.date===date).length,6);
     for(const change of [{bodyCount:4},{independent:false},{queryLanguage:"en"},{originalModel:"other"},
         {reviewHash:approval.evidenceHash},{date:"2026-12-31"},{index:3},{originalCountry:"US"},
