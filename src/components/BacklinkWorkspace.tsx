@@ -7,7 +7,7 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, FileUp, Plus, RefreshCw, Searc
 import { isArticleQuote, categories, channels, markets, screeningOptions, submissionMethods, dueForVisit, costStages, money, publisher, budgetFor,
   type Backlink, type BacklinkResponse } from "@/lib/backlink-types";
 import { currentStatus, statusKeys, statusLabels, type Status } from "@/lib/backlink-status";
-import { activityWeeks, competitorHref, libraryMatch, replyView } from "@/lib/backlink-library";
+import { activityWeeks, competitorHref, libraryMatch, publisherFollowUp, replyView } from "@/lib/backlink-library";
 import { countOpportunities, opportunityWeek } from "@/lib/backlink-receipts";
 import { editorialLabels as copy } from "@/lib/editorial-labels";
 import { loopLabels } from "@/lib/loop-labels";
@@ -351,6 +351,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
             const cost=i.expenses.find(e=>e.month===month);
             const current = currentStatus(i);
             const flow = backlinkFlow(i,data.book.landingChecks?.[i.targetUrl]);
+            const followUp=publisherFollowUp(i,flow,new Date());
             const reply=replyView(i);
             const href=competitorHref(i);
             const screening=i.profile?.screening;
@@ -375,6 +376,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
                 aria-label={i.name+" · "+(flow.bucket?flowTabs[flow.bucket]:statusLabels[current.key])+" · 查看详情"}
                 onClick={()=>show(i)}>{flow.bucket?flowTabs[flow.bucket]:statusLabels[current.key]}</Button>
                 <small>{flow.step} · {flow.reason}</small>
+                {followUp.lastAttempt&&<small>联系或投稿 {followUp.lastAttempt}</small>}
                 {current.reason&&<small className={s.reason}>{current.reason}</small>}{i.owner&&<small>{i.owner}</small>}
                 {reply&&<>
                   <small>{reply.kind} · {reply.date}</small>
@@ -385,7 +387,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
                 </>}</td>
               {freeReview?<><td data-label="审核周期">{i.profile?.turnaround||"未披露"}</td><td data-label="规则核对日">{i.profile?.checkedAt||"待核"}</td></>:<>
                 <td data-label="费用">{cost?<Button className={s.text} onClick={()=>show(i,true)}>{money(cost.amountCents+cost.extraCents)} · {cost.state==="pending"&&!isArticleQuote(i,cost)?"历史记录":costStages[cost.state]}</Button>:i.priceCents?<span>历史标价</span>:i.channel==="free"?"免费":"—"}</td>
-                <td data-label="跟进" className={due(i)?s.overdue:""}>{i.nextDate||"—"}</td></>}
+                <td data-label="跟进" className={due(i)?s.overdue:""}>{followUp.nextCheck||"—"}</td></>}
               <td><Button className={s.text} aria-label={"查看 "+i.name} onClick={()=>show(i,tab==="cost"||tab==="todo"&&!flow.price&&i.stage!=="pending"&&!needsAcceptance(i))}>{needsAcceptance(i)&&tab!=="cost"?"验收":tab==="todo"||freeReview?"审核":"查看"}</Button></td>
             </tr>;
           })}</tbody>

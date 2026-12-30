@@ -5,7 +5,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Checkbox, Input, Tabs } from "antd";
 import { Copy, ExternalLink, Pencil } from "lucide-react";
 import { seoToday } from "@/lib/seo-date-range";
-import { competitorHref } from "@/lib/backlink-library";
+import { competitorHref, publisherFollowUp } from "@/lib/backlink-library";
 import { loopLabels } from "@/lib/loop-labels";
 import { backlinkPage, classifyBacklink, exactAdmissionTarget, landingIssue, referenceIssue, samePageTargets, type BacklinkScopeData } from "@/lib/backlink-scope";
 import { screeningOptions, type Screening } from "@/lib/backlink-types";
@@ -257,6 +257,7 @@ function Overview({item,data,save,saving}:Props) {
   const match=classifyBacklink(item,data.scope);
   const target=match.target;
   const verified=!!exactAdmissionTarget(item,data.scope);
+  const followUp=publisherFollowUp(item,backlinkFlow(item,data.book.landingChecks?.[item.targetUrl]),new Date());
   const href=competitorHref(item);
   if(editing) return <BacklinkEditor {...{item,save,saving}} scope={data.scope} cancel={()=>setEditing(false)}/>;
   return <>
@@ -273,7 +274,8 @@ function Overview({item,data,save,saving}:Props) {
         <div>{!verified?(target&&landingIssue(target)||"请核实原词、市场和目标页，暂停新增外联"):match.reason||"材料与目标匹配，实际投稿和上线须另行登记"}</div></dd>
       <dt>联系入口</dt><dd><Out href={item.contact}/> {item.contact&&!web.test(item.contact)&&<CopyText label="复制" value={item.contact}/>}</dd>
       {item.taskId&&<><dt>关联原任务</dt><dd><Link href={"/work/"+encodeURIComponent(item.taskId)}>{task?.title||item.taskId}</Link> · {task?taskStates[task.status]||task.status:"状态待核"}</dd></>}
-      {item.nextDate&&<><dt>下次跟进</dt><dd>{item.nextDate}</dd></>}
+      {followUp.lastAttempt&&<><dt>联系或投稿</dt><dd>{followUp.lastAttempt}</dd></>}
+      {followUp.nextCheck&&<><dt>下次跟进</dt><dd>{followUp.nextCheck}</dd></>}
       {pub&&<><dt>已验收</dt><dd><Out href={pub.url}>{pub.anchor}</Out> · {relLabels[pub.rel]} · {pub.date}</dd></>}
       {metrics&&<><dt>最近复查</dt><dd>{metrics.date} · {metrics.visits} 访客 · {metrics.signups} 注册 · {metrics.payers} 人付费</dd></>}
     </dl>

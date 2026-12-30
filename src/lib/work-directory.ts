@@ -1,6 +1,7 @@
 import {weeklyAssignments,type TaskChannel} from "./overview-progress";
 import type {PlatformPanel} from "./platform-snapshot";
 import { visibleReply, replyTitle, type ReplyDisplay } from "./backlink-receipts";
+import { publisherFollowUp } from "./backlink-library";
 import {displayOrder,type Marker} from "../../scripts/lib/flatkey-signals.cjs";
 import {loopLabels as loopCopy} from "./loop-labels";
 import {editorialLabels as copy} from "./editorial-labels";
@@ -37,6 +38,7 @@ export type DirectoryRow = Association & {
   reviewedPrice?:{choice:"approve"|"clarify"|"decline";quote:string;receivedAt:string};
   replyDetails?: ReplyDisplay; reply?: BacklinkReply; replyDate?: string; replySummary?: string;
   contactDate?: string; followUpDate?: string; nextDate?: string; checkDate?: string;
+  lastAttempt?:string; nextCheck?:string;
   checkResult?: string; publishedDate?: string; history?: { date: string; label: string }[];
 };
 export type DirectoryData = {
@@ -426,7 +428,7 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
     const done = flow.bucket === "live";
     rows.push({
       id: t.id, name: t.name, ...primary, keywords, associations, topic: labels.topic,
-      intent: labels.intent, action: channels[t.channel], ...evidence, flow, done,
+      intent: labels.intent, action: channels[t.channel], ...evidence, ...publisherFollowUp(t,flow,now), flow, done,
       ...(offer?.choice?{reviewedPrice:{choice:offer.choice,quote:offer.quote,receivedAt:offer.receivedAt}}:{}),
       archived: ["closed", "rejected", "bounced"].includes(evidence.statusCode),
       date: (done && evidence.publishedDate) || (follow && due) || (carry && window.current) || original, original, carried: carry||!!(follow&&original&&original<planWeek),

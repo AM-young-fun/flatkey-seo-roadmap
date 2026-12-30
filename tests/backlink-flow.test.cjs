@@ -29,6 +29,19 @@ test("the six queues count each publisher record once within every filter, witho
   a.doesNotMatch(JSON.stringify(data),/SECRET|aaaaaaaa/);
   a.equal(select("auto").rows.length,1);
 });
+test("publisher dates use recorded attempts and the next original workday without activating a held quote",()=>{
+ const item={...priced,flow:{lastContact:"2026-12-24T01:00:00Z"},nextDate:"2026-12-28"};
+ const data=backlinkDirectory([item],"all",now,{[item.targetUrl]:{checkedAt:at,status:301}});
+ a.equal(data.rows[0].lastAttempt,"2026-12-24");
+ a.equal(data.rows[0].nextCheck,"2026-12-28");
+ a.equal(data.rows[0].nextDate,undefined);
+ a.equal(data.rows[0].flow.bucket,"quote");
+ a.equal(data.rows[0].flow.failure,"invalidTarget");
+ a.equal(data.rows[0].replyDetails.quote,"USD 40");
+ const closed=backlinkDirectory([{...item,stage:"closed"}],"all",now).rows[0];
+ a.equal(closed.nextCheck,undefined);
+ a.equal(closed.lastAttempt,"2026-12-24");
+});
 test("only documented publisher stops return a record and operational holds preserve the quote",()=>{
   for(const failure of Object.keys(flowFailures)) {
     for(const item of [row(),priced,live]) {
