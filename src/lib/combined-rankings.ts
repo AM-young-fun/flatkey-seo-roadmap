@@ -145,3 +145,15 @@ export function bandMovement(current:CombinedRow[]|null, previous:CombinedRow[]|
   const absent=previous.filter(row=>inside(row) && !present.has(normalize(row.keyword))).length;
   return {entered,absent,net:entered.size-absent};
 }
+
+// The displayed directory may contain older data from several providers.
+// Compare only two independent captures of a single feed. A missing term
+// means it left the observed set, not that it dropped out of Google.
+export function observedBandChanges(current:CombinedRow[],prior:CombinedRow[],low:number,high:number){
+  const extract=(rows:CombinedRow[])=>distinctRankingWords(rows.filter(r=>r.rank>=low && r.rank<=high));
+  const now=extract(current), before=extract(prior);
+  const changes=bandMovement(now,before,low,high)!;
+  const keys=new Set(now.map(row=>normalize(row.keyword)));
+  return {current:now.length,previous:before.length,net:changes.net,added:[...changes.entered.keys()],
+    lost:before.filter(row=>!keys.has(normalize(row.keyword)))};
+}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useOverviewRead } from "./useSeoAnalytics";
-import { blogDeliveryValue } from "@/lib/library-overview";
+import { blogDeliveryValue, displayTrafficCard } from "@/lib/library-overview";
 import { useState } from "react";
 import { Weeks } from "./OverviewWeeks";
 import { BehaviorPanel } from "./BehaviorPanel";
@@ -165,7 +165,7 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
   const p = data.window;
   const currentWeek = p.start === p.current;
   const report = rolling ?? data;
-  const cards: Metric[] = ["organicSessions", "totalSessions", "clicks", "impressions"];
+  const cards = ["organicSessions", "totalSessions", "clicks", "impressions"] as const;
   const [metric,setMetric] = useState<Metric>("organicSessions");
   const range = rolling?.range ?? trafficWeek(p);
   const closed = data.latestClosed ?? p.closed;
@@ -178,10 +178,9 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
   const previous = {start:shiftDay(matched.start,-7),end:shiftDay(matched.end,-7)};
   const daily = report.daily.filter(day=>day.date>=matched.start && day.date<=matched.end);
   const {metrics} = report;
-  const basis = currentWeek && (metric === "organicSessions" || metric === "totalSessions")
-    ? rolling?.sessionBasisByMetric?.[metric] : null;
   const current = sameRange(data.conversions?.range,matched) ? data.conversions : null;
   const prior = sameRange(data.priorConversions?.range,previous) ? data.priorConversions : null;
+  const registrations=data.registrationWindow;
   const pages = sameRange(data.landingPages?.range,matched) ? data.landingPages : null;
   const coverage = (name: Metric) => {
     const recorded = daily.filter(day=>day.current[name]!==null);
@@ -202,10 +201,11 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
     <p className={s.range}>逐日数据覆盖 · GA4 {coverage("organicSessions")} · GSC {coverage("clicks")}</p>
     <div className={s.cards}>
       {cards.map(key => {
-        const { current, previous, range } = metrics[key];
+        const { current, previous, range, days, partial } = displayTrafficCard(daily,key,metrics[key]);
         return <button key={key} type="button" aria-pressed={key === metric} onClick={() => setMetric(key)}>
           <span>{labels[key]}</span>
           <strong>{fmt(current)}</strong>
+          {partial && days>0 && <small>{days}/{daily.length} 天小计{previous!==null?" · 对比上周同日":""}</small>}
           <small>{current !== null && previous !== null
             ? <Change value={current - previous} base={previous} /> : current===null ? "数据不完整" : "上期数据不完整"}</small>
           {!currentWeek && range && <small>{rangeText(range)}</small>}
@@ -216,9 +216,6 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
       <h3>{labels[metric]}</h3>
     </div>
     <Trend daily={daily} metric={metric} />
-    {basis && <details className={ot.note}><summary>统计口径说明</summary>{basis === "period"
-      ? "会话总数取自 GA4 整周报告。折线展示每日记录，相加后可能与整周总数不同。"
-      : "暂缺 GA4 整周报告，会话总数按 7 天的每日记录相加。"}环比仅比较统计方式相同的两周。</details>}
     {!currentWeek && <div className={s.totals}>
       {(["organicRegistrations","totalRegistrations"] as const).map(key =>
         <button key={key} type="button" aria-pressed={key === metric} onClick={() => setMetric(key)}>
@@ -228,7 +225,12 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
           {metrics[key].current !== null && metrics[key].range && <small>{rangeText(metrics[key].range)}</small>}
         </button>)}
     </div>}
-    {currentWeek && data.metrics.totalRegistrations.range && data.metrics.totalRegistrations.current!==null &&
+    {currentWeek && registrations && registrations.start>=matched.start && registrations.end<=matched.end ?
+      <div className={s.registration}>
+        <b>GA4 · {rangeText(registrations)}</b>
+        <span>{labels.totalRegistrations} <strong>{fmt(registrations.all)}</strong></span>
+        <span>{labels.organicRegistrations} <strong>{fmt(registrations.organic)}</strong></span>
+      </div> : currentWeek && data.metrics.totalRegistrations.range && data.metrics.totalRegistrations.current!==null &&
       data.metrics.organicRegistrations.current!==null && sameRange(data.metrics.organicRegistrations.range ?? undefined,data.metrics.totalRegistrations.range) &&
       <p className={ot.note}>Flatkey · {rangeText(data.metrics.totalRegistrations.range)} · {labels.totalRegistrations} {fmt(data.metrics.totalRegistrations.current)}
         {" · "}{labels.organicRegistrations} {fmt(data.metrics.organicRegistrations.current)}</p>}
@@ -238,7 +240,7 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
 }
 
 function Schedule({data}:{data:OverviewReport}) {
-  const {window:p,progress:q} = data;
+  const {window:p,progress:q,keywordPlan:k} = data;
   const plan = (channel:string)=>planHref(p.start,{channel,stage:"all"});
   const work = (channel:string)=>"/work?"+new URLSearchParams({planWeek:p.start,stage:"all",channel});
   const items = [
@@ -257,15 +259,24 @@ function Schedule({data}:{data:OverviewReport}) {
       <h2>周进度</h2>
       <Link className={s.more} href={planHref(p.start)}>查看排期 <ArrowRight size={14} aria-hidden="true"/></Link>
     </div>
+    {!!k?.total && <div className={s.planned} aria-label="关键词周排期">
+      {([["已排关键词",k.filled,k.total],[l.regular,k.regular,q.schedule?.regularTarget],
+        [l.planned_hotspot,k.extra,q.schedule?.plannedTarget],[l.refresh,k.refresh,q.schedule?.refreshTarget]] as const)
+        .map(([name,n,total])=><Link key={name} prefetch={false} href={planHref(p.start)}>
+          <span>{name}</span><strong>{fmt(n)}{total!=null&&<small> / {fmt(total)}</small>}</strong>
+          {total!=null && total>0 && <progress aria-label={name} max={total} value={n}/>}
+        </Link>)}
+    </div>}
     {data.writing && <div className={s.writing}>
-      {q.schedule?<EditorialCounts start={p.start} counts={q.schedule}/>:<>
+      {k && <Link prefetch={false} href={planHref(p.start)}>候选待复核 <strong>{fmt(k.proposed)}</strong></Link>}
+      {q.schedule?<EditorialCounts start={p.start} counts={q.schedule} separatePlan={!!k}/>:<>
       <Link href={planHref(p.start,{writing:"new",when:"week"})}>合格新稿 <strong>{fmt(data.writing.readyNew)}</strong> / {fmt(data.writing.newTarget)}</Link>
       <Link href={planHref(p.start,{writing:"refresh",when:"week"})}>合格改写稿 <strong>{fmt(data.writing.readyRefresh)}</strong> / {fmt(data.writing.refreshTarget)}</Link>
       </>}
       <Link href={planHref(p.start,{stage:"research"})}>待核验调研 <strong>{fmt(data.writing.research)}</strong></Link>
       {!q.schedule && !!data.writing.burst && <span>{l.burst} +{data.writing.burst}</span>}
     </div>}
-    <div className={s.lanes}>{items.map(([label,item,detail,href,blog])=>
+    <div className={s.lanes}>{items.filter(item=>!k||!item[4]).map(([label,item,detail,href,blog])=>
       <Link key={label} prefetch={false} href={href} title={detail}>
         <span>{label}</span><strong>{blog?blogDeliveryValue(item,q.checkedAt)??"待核":fmt(item.done)}<span> / {fmt(item.total)}</span></strong>
         <small>{detail}</small>
@@ -287,6 +298,7 @@ function Summary({ data }: { data: OverviewReport }) {
   const { window: p } = data;
   const prior = recentArchive(p,data.rolling?.range) ?? recentArchive(p,data.moduleTraffic?.[0]);
   return <>
+    <Schedule data={data}/>
     {data.unavailable.length > 0 && <p role="alert">{data.unavailable.join(" · ")} 读取失败，请重试。</p>}
     {p.closed < trafficWeek(p).start && <p role="status" className={s.note}>
       本周还没有完整的洛杉矶统计日。渠道与入口分析单独标注统计区间。
@@ -297,13 +309,13 @@ function Summary({ data }: { data: OverviewReport }) {
     <div className={m.signals}>
       <OverviewSignals key={p.start} data={data.signals}/>
     </div>
-    <div className={s.layout}><Traffic data={data} /><OverviewRankings key={p.start} signals={data.signals} week={p} latestEnd={p.closed}/></div>
+    <div className={s.layout}><Traffic data={data} /></div>
     <ClusterSummary unified week={p.start} primary={data}/>
-    <Schedule data={data}/>
     {data.latestClosed&&p.start===p.current&&data.moduleTraffic?.[0]&&data.moduleTraffic[0].end<data.latestClosed&&
       <p role="status">截至 {data.latestClosed} 的数据尚在核对。下方渠道与入口分析保留上次已核实的时段。</p>}
     <ModuleTraffic windows={data.moduleTraffic} behavior={data.behavior}/>
     <BehaviorPanel report={data.behavior} preliminary={data.browserOverview ?? null}/>
+    <div className={s.layout}><OverviewRankings key={p.start} signals={data.signals} week={p} latestEnd={p.closed}/></div>
 
   </>;
 }

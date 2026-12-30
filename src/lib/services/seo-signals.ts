@@ -11,9 +11,9 @@ type Channel=Signal["channel"];
 const kind=(channel:Channel)=>"SEO_OVERVIEW_V1_"+channel.toUpperCase();
 const key=(r:Signal,revision:number)=>[kind(r.channel),r.day,String(revision).padStart(10,"0")].join(":");
 
-export async function readSignal(day:string,channel:Channel,lookback=0,db:Prisma.TransactionClient=prisma):Promise<SignalRecord|null>{
+export async function readSignal(day:string,channel:Channel,lookback=0,db:Prisma.TransactionClient=prisma,week?:string):Promise<SignalRecord|null>{
   const row=await db.seoReportVersion.findFirst({
-    where:{siteDomain,kind:kind(channel),periodStart:{gte:new Date(shiftDay(day,-lookback)),lte:new Date(day)}},
+    where:{siteDomain,kind:kind(channel),...(week && channel==="keyword-plan"?{payload:{path:["week"],equals:week}}:{}),periodStart:{gte:new Date(shiftDay(day,-lookback)),lte:new Date(day)}},
     orderBy:{id:"desc"},select:{id:true,payload:true}
   });
   if(!row)return null;

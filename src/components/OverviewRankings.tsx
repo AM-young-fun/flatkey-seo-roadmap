@@ -4,7 +4,7 @@ import { observationDay } from "@/lib/reporting-clock";
 import {useMemo,useState} from "react";
 import {isOwnedBrandKeyword} from "@/lib/keyword-market-policy";
 import {countryLabel} from "@/lib/keyword-topics";
-import {bandMovement, combinedSnapshot, rankingDirectory, rankingIdentity, distinctRankingWords, orderRankings, rankingPath, type RankingOrder, type CombinedRow} from "@/lib/combined-rankings";
+import {observedBandChanges,bandMovement, combinedSnapshot, rankingDirectory, rankingIdentity, distinctRankingWords, orderRankings, rankingPath, type RankingOrder, type CombinedRow} from "@/lib/combined-rankings";
 import type {OverviewPageMetrics} from "@/lib/services/overview-landing-pages";
 import type {OverviewConversions} from "@/lib/services/overview-conversions";
 import type {RankingTimeline,RankingPeriod} from "@/lib/ranking-history";
@@ -206,6 +206,16 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
   const mixed=!!supplementary;
   const matches=series.map(rows=>rows?inBand(rows,min,max):null);
   const counts=matches.map(rows=>rows?.length ?? null);
+  const priorRanks=signals?.previousRanks;
+  const compareAhrefs=(mixed||isAhrefs) && ahrefs?.rankings && priorRanks?.rankings;
+  // Only compare two native Ahrefs tables. Never fold the historical
+  // DataForSEO directory into a change in the current provider's coverage.
+  const empty={periodKey:"",serp:null,mobile:null,database:null};
+  const changes=compareAhrefs && ahrefs && priorRanks ? {
+    source:"Ahrefs",from:observationDay(priorRanks.observedAt),to:observationDay(ahrefs.observedAt),
+    ...observedBandChanges(rankingDirectory(empty,ahrefs).filter(matchesFilter),
+      rankingDirectory(empty,priorRanks).filter(matchesFilter),min,max)
+  } : null;
   const movements=bands.map(([,low,high])=>{
     const current=series[active], previous=series[active-1];
     return comparable && !mixed && current && previous
@@ -274,10 +284,21 @@ function Results({data,latestEnd,signals,week}:{data:RankingTimeline}&RankProps)
         return <button type="button" key={name} aria-pressed={band===i} onClick={()=>choose(byRange,i)}>
           <span>{name}</span><strong>{count===null?"待核":format(count)}</strong>
           {prior!==null&&<small><Change current={count} previous={prior}/></small>}
-          {cardMove&&<small className={s.cardNew}>新进 {format(cardMove.entered.size)}</small>}
+          {cardMove&&<small className={s.cardNew}>新进 {format(cardMove.entered.size)} · 减少 {format(cardMove.absent)}</small>}
         </button>;
       })}
     </div>
+    {changes?<div className={s.moveSummary}>
+      <div><strong>{label} · {changes.source}</strong> <span>{short(changes.from)} → {short(changes.to)} · {format(changes.previous)} → {format(changes.current)} 词</span></div>
+      <div><span className={s.gain}>新增 {format(changes.added.length)}</span>
+        <span className={s.loss}>减少 {format(changes.lost.length)}</span>
+        <strong>净变化 {changes.net>0?"+":""}{format(changes.net)}</strong></div>
+      {!!(changes.added.length+changes.lost.length)&&<details><summary>查看变动词</summary>
+        {([["新增",changes.added],["减少",changes.lost]] as const).map(([name,list])=>
+          !!list.length&&<p key={name}><b>{name}</b> {list.map(r=>r.keyword).join("、")}</p>)}
+        <small>按两次采集到的该区间关键词去重比较，减少包含移出区间和本期未观测到的词。</small>
+      </details>}
+    </div>: (mixed||isAhrefs) && <p className={s.rankCaution}>Ahrefs 暂缺可对比的两期关键词明细。</p>}
     {byRange && snapshot && series[active] && <div className={s.rankHint}>
       <b>{label}</b> · {ranges[band][3]}
     </div>}
@@ -351,13 +372,13 @@ export function OverviewRankings({latestEnd,signals,week}:RankProps) {
     return {...p,serp:scoped(p.serp),mobile:scoped(p.mobile),database:scoped(p.database)};
   });
   const usable=periods?.some(p=>p.serp||p.mobile||p.database);
-  const showAhrefs=hasAhrefs&&!usable;
+  const showAhrefs=hasAhrefs&&!usable&&!!data&&!data.historyUnavailable&&!data.indexUnavailable;
   const selectedData=showAhrefs&&ahrefs?{periods:[{periodKey:ahrefs.day,serp:null,mobile:null,database:null}],historyUnavailable:false,indexUnavailable:false}:
     data&&periods&&usable?{...data,periods}:null;
   return <section className={s.panel} data-rankings>
     {!selectedData&&<div className={s.heading}><h2>关键词排名</h2></div>}
     {selectedData?<Results key={showAhrefs?"ahrefs":"dataforseo"} data={selectedData} week={week} latestEnd={latestEnd} signals={signals}/>:
-      error?<p role="alert">排名读取失败。<button type="button" onClick={retry}>重试</button></p>:
+      error||data?.historyUnavailable||data?.indexUnavailable?<p role="alert">排名读取失败。<button type="button" onClick={retry}>重试</button></p>:
       <p className={s.blank} role="status">{data?"截至所选周无已保存的排名观测记录":"正在读取已存排名…"}</p>}
   </section>;
 }

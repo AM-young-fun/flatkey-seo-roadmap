@@ -301,8 +301,24 @@ export type OverviewReport = ReturnType<typeof buildOverview> & {
   research?: import("./seo-batch").Batch | null;
   signals?: import("./overview-signals").OverviewSignals | null;
   progress: ReturnType<typeof import("./overview-progress").overviewProgress>;
+  registrationWindow?:{start:string;end:string;all:number;organic:number}|null;
+  keywordPlan?: {total:number;filled:number;regular:number;extra:number;refresh:number;proposed:number};
   writing?: { readyNew?:number; newTarget?:number; readyRefresh?:number; refreshTarget?:number; research?:number; burst?:number };
   editorial?: { target:number|null; reserved:number; blocked:number; byChannel:Record<string,number>; research:number; ready:number; held:number; burst:number; rapidEvents:number; missing:number };
   published: { blogs: number; landings: number; refresh: number; languages: number } | null;
   unavailable: string[];
 };
+
+// Only additive measures can use an observed-days subtotal. Match the
+// exact weekdays before allowing a comparison, including gaps and zeros.
+export function displayTrafficCard(
+  daily: OverviewReport["daily"], key: "organicSessions"|"totalSessions"|"clicks"|"impressions",
+  metric: OverviewReport["metrics"][typeof key]
+) {
+  const seen=daily.filter(d=>d.current[key]!=null);
+  if(metric.current!=null)return {...metric,partial:false,days:seen.length};
+  const prior=seen.map(d=>d.previous[key]);
+  return {current:seen.length?seen.reduce((sum,d)=>sum+d.current[key]!,0):null,
+    previous:seen.length&&prior.every(v=>v!=null)?prior.reduce<number>((sum,v)=>sum+v!,0):null,
+    range:null,days:seen.length,partial:true};
+}

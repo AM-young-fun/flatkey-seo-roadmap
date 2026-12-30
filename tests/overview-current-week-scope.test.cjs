@@ -102,3 +102,18 @@ test("cluster trend excludes unaligned native dates, honors zero and never split
   const conflict={...report,windows:[{...now,peers:[peer(2)]}]};
   assert.equal(clusterTraffic(now,prior,rows,[report,conflict]).sites.find(r=>r.domain===site).current.total,null);
 });
+
+test("subtotal is scoped to observed days including zero, without manufacturing missing registrations or prior data",()=>{
+  const {displayTrafficCard}=require("../src/lib/library-overview.ts");
+  const missing={current:null,previous:null,range:null};
+  const daily=[[191,205],[134,145],[142,152],[181,161],[null,70],[null,8]].map(([c,p])=>({current:{organicSessions:c},previous:{organicSessions:p}}));
+  const card=()=>displayTrafficCard(daily,"organicSessions",missing);
+  assert.deepEqual(card(),{current:648,previous:663,days:4,partial:true,range:null});
+  daily[1].previous.organicSessions=null;
+  assert.equal(card().previous,null);
+  daily[0].current.organicSessions=0;
+  assert.equal(card().days,4);
+  assert.equal(card().current,457);
+  assert.equal(displayTrafficCard(daily,"clicks",missing).current,null);
+  assert.equal(displayTrafficCard(daily,"organicSessions",{current:0,previous:1}).current,0);
+});

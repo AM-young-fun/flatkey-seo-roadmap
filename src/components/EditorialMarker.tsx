@@ -13,7 +13,7 @@ const icons={regular:Files,planned_hotspot:Activity,planned_model_series:Layers,
 const format=(v:string)=>observationStamp(v);
 export const planHref=(week?:string,params:Record<string,string>={})=>"/library?"+new URLSearchParams({view:"plan",...(week?{planWeek:week}:{}),...params});
 type Schedule=NonNullable<ReturnType<typeof weeklyAssignments>["schedule"]>;
-export function EditorialCounts({start,counts:c}:{start:string;counts:Schedule}){
+export function EditorialCounts({start,counts:c,separatePlan=false}:{start:string;counts:Schedule;separatePlan?:boolean}){
  const channels=[
    ["regular",l.regular,c.regular,c.regularTarget],
    ["trending",l.planned_hotspot,c.planned,c.plannedTarget],
@@ -21,7 +21,7 @@ export function EditorialCounts({start,counts:c}:{start:string;counts:Schedule})
    ["rapid_hotspot",l.rapid_hotspot,c.rapid,"不限篇数"],
  ] as const;
  return <>
-   {channels.map(([channel,label,value,target])=><Link key={channel} prefetch={false} href={planHref(start,{channel,stage:"all"})}>
+   {channels.filter(([channel])=>!separatePlan||channel==="rapid_hotspot").map(([channel,label,value,target])=><Link key={channel} prefetch={false} href={planHref(start,{channel,stage:"all"})}>
      {label} <strong>{value}</strong> {typeof target==="number"?"/":"·"} {target}</Link>)}
    <span>自有 TopicMap 固定选题 <strong>{Math.min(2,c.topicMap)}</strong> / 2</span>
    <Link prefetch={false} href={planHref(start,{stage:"preapproved"})}>{l.preapproved} <strong>{c.preapproved}</strong></Link>

@@ -167,7 +167,7 @@ test("the dashboard shows one deduplicated ranking with measured and dated index
     current.periods[0].serp.outside=6;
     const text=render().replace(/<[^>]+>/g,"").replace(/\s+/g," ");
     for(const value of ["非品牌词前 10 名3较上期 +2 (+200.0%)","前 100 名10+6 (+150.0%)",
-      "前 3 名2+2新进 2前 10 名4+3 (+300.0%)新进 3","前 20 名6+4 (+200.0%)","前 50 名8+5 (+166.7%)"]) {
+      "前 3 名2+2新进 2 · 减少 0前 10 名4+3 (+300.0%)新进 3 · 减少 0","前 20 名6+4 (+200.0%)","前 50 名8+5 (+166.7%)"]) {
       assert.ok(text.includes(value),value);
     }
     assert.doesNotMatch(text,/NaN|Infinity|两期可比/);
@@ -192,6 +192,16 @@ test("the dashboard shows one deduplicated ranking with measured and dated index
     const ahrefs={day:"2026-12-29",observedAt:"2026-12-29T06:19:46Z",
       rankings:[{...hit,keyword:"pricing",rank:2,updated:"12.22"},{...hit,keyword:"pricing",country:"ES",rank:4,updated:"12.23"}],
       metrics:{organicKeywords:1,top3OrganicKeywords:1}};
+    const withPending=current;
+    current=undefined;
+    const loading=renderToStaticMarkup(React.createElement(OverviewRankings,{week,signals:{ahrefs}}));
+    assert.match(loading,/正在读取已存排名/);
+    assert.doesNotMatch(loading,/非品牌词前 10 名/);
+    current=withPending;
+    const previousRanks={observedAt:"2026-12-28T06:19:46Z",rankings:[{...hit,keyword:"former",rank:1,updated:"12.21"}]};
+    const compared=renderToStaticMarkup(React.createElement(OverviewRankings,{week,signals:{ahrefs,previousRanks}}));
+    assert.match(compared,/新增 1.*减少 1.*净变化 0/);
+    assert.match(compared,/查看变动词.*pricing.*former/);
     const both=renderToStaticMarkup(React.createElement(OverviewRankings,{week,signals:{ahrefs}}));
     assert.doesNotMatch(both,/Ahrefs · 2026-12-28 · 2 条市场记录/);
     assert.doesNotMatch(both,/排名来源|统计口径说明|全榜/);
