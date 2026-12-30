@@ -150,6 +150,11 @@ export function reviewDate(date: string, today = seoToday()) {
 // and operator. Do not scan free text for quoted markers or mentions of bounces.
 export function legacyOutcome(note: string): FollowUpOutcome | undefined {
   const body = note.trim().replace(/^\d{4}-\d{2}-\d{2} \d\d:\d\d(?::\d\d)? 北京时间\s*·\s*[^·\n]{1,64}·\s*/, "");
+  // Original form receipts predate the structured outcome field. Only a
+  // recorded attempt, the native error and the missing acceptance count.
+  if (/^Codex · \d{4}-\d{2}-\d{2}。已获用户明确授权，在 /.test(body) &&
+      /(?:提交|重试)[^。\n]*显示 “Submission failed\. Check the required fields and URLs, then try again\.” 未取得受理回执，未计入已投稿。/.test(body))
+    return "unconfirmed";
   if (/^投递失败，暂停原地址。.*找不到地址.*未送达/.test(body)) return "bounced";
   const tag = /^mail-\d+\/(bounce|question|auto|hold|confirmed|queue)-\d+(?=$|[\s·])/i.exec(body)?.[1].toLowerCase();
   switch (tag) {
@@ -169,7 +174,7 @@ export function stoppedContact(history: Backlink["history"], watch?:BacklinkWatc
     if (event.label!=="跟进")continue;
     const result=event.outcome??legacyOutcome(event.note);
     if (result==="cleared")return false;
-    if (result==="bounced"||result==="uncertain")return true;
+    if (result==="bounced"||result==="uncertain"||result==="unconfirmed"||result==="limited")return true;
   }
   return false;
 }
