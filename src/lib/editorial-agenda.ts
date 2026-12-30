@@ -167,6 +167,7 @@ export const agendaInput=z.discriminatedUnion("action",[
 ]);
 type Graph={
   keywordPlan?:SignalRecord|null;
+  refreshAdmission?:Admission;
   plans:WorkflowPlan[];tasks:WorkflowTask[];publications:WorkflowPublication[];
   blogReadback?:BlogReadback;
   inactiveLegacyIds?:ReadonlySet<string>;
@@ -259,6 +260,26 @@ function checkPricingReview(review:z.infer<typeof pricingReview>,order:Order,now
 }
 
 type Admission=Extract<z.infer<typeof agendaInput>,{action:"admitOriginal"}>;
+
+// Resolve only persisted, confirmed admissions. No claim payload can supply this proof.
+export function confirmedRefreshAdmission(events: {version:number;requestHash:string;payload:unknown}[],
+  start:string, orderId:string) {
+  if(events.length!==1) conflict();
+  const event=events[0];
+  const payload=event.payload as {input?:unknown;saved?:Agenda}|null;
+  const parsed=agendaInput.safeParse(payload?.input), saved=payload?.saved;
+  if(!parsed.success || parsed.data.action!=="admitOriginal" || !saved) conflict();
+  const input=parsed.data;
+  const {expectedDigest,...request}=input;
+  if(!input.refresh || input.order.lane!=="refresh" || input.order.id!==orderId ||
+     input.start!==start || saved.start!==start || input.version+1!==event.version ||
+     saved.version!==event.version || event.requestHash!==workflowHash(input) ||
+     input.requestId!=="admit-"+workflowHash({...request,requestId:""}) ||
+     expectedDigest!==workflowHash(saved) || !Array.isArray(saved.orders) ||
+     saved.orders.filter(o=>o.id===orderId).length!==1 ||
+     !saved.orders.some(o=>o.id===orderId && workflowHash(o)===workflowHash(input.order))) conflict();
+  return input;
+}
 function checkNativeSecondaries(op:Admission, terms:{query:string;source:string;sourceHash:string}[]) {
   const {order,refresh,review}=op;
   if(!refresh)reject();
@@ -474,23 +495,59 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
        !op.intake||row.taskId||row.runId||row.evidenceHash||row.draftHash||row.reviewHash||row.reviewRun||
        row.reviewEvidenceHash||row.reviewScore!==undefined||row.reason||row.updatedAt||row.carriedFrom||
        row.originalDate||row.carryHash||row.manualRecovery||row.priorRefresh||row.glossaryApproval||
-       row.flexApproval||row.japanApproval||row.japanResearch||!["regular","extra"].includes(row.lane))reject();
+       row.flexApproval||row.japanApproval||row.japanResearch||
+       !(["regular","extra"].includes(row.lane)||op.action==="claim"&&row.lane==="refresh"))reject();
+    const refresh=row.lane==="refresh";
+    let predecessor:Order|undefined;
+    if(refresh){
+      const admitted=graph.refreshAdmission;
+      if(op.action!=="claim" || !admitted?.refresh || admitted.start!==op.start || admitted.version>=op.version ||
+         admitted.catchUpDay!==admitted.workDay || admitted.workDay<=row.date || admitted.workDay>=today ||
+         dates.some(s=>s.date>admitted.workDay && s.date<today) ||
+         admitted.review.verdict!=="pass" || !admitted.review.independent ||
+         admitted.review.orderId!==row.id || admitted.review.sourceHash!==row.sourceHash ||
+         workflowHash(admitted.order)!==workflowHash(row) || !row.intake ||
+         row.story || row.topicBinding || row.model ||
+         !(row.type==="tutorial"||row.type==="comparison"&&row.comparison==="technical") ||
+         row.intake.originalCmsId!==admitted.refresh.cms.id || row.intake.currentVersion!==admitted.refresh.cms.version ||
+         row.intake.duplicateCheckHash===op.intake.duplicateCheckHash ||
+         graph.publications.some(p=>p.siteDomain==="flatkey.ai"&&p.pageUrl===row.pageUrl&&
+           !["published","verified"].includes(p.status)) ||
+         existing.some(w=>[...w.orders,...(w.researchPool??[])].some(o=>o.runId===op.runId||o.reviewRun===op.runId)) ||
+         !graph.plans.some(p=>p.id===admitted.planId && p.version===admitted.planVersion &&
+           ["reviewed","scheduled"].includes(p.status) && "executionRange" in p.targets &&
+           p.targets.executionRange.start===op.start))reject();
+      // Only the exact unrelated research template displaced at admission may share the slot.
+      const prior=admitted.refresh.priorResearch;
+      if(prior && admitted.refresh.originalSource===undefined){
+        const archived=old?.researchPool?.filter(o=>o.id===prior.id);
+        predecessor=archived?.[0];
+        if(!predecessor || archived?.length!==1 || !unbooked.safeParse(predecessor).success ||
+           predecessor.sourceHash!==prior.sourceHash || predecessor.date!==row.date ||
+           predecessor.country!==row.country || predecessor.index!==row.index || predecessor.lane!=="refresh" ||
+           predecessor.id===row.id || !predecessor.keyword || !predecessor.pageUrl ||
+           tasksHaveOriginal(graph,predecessor.id))reject();
+      }
+    }
     const sameSlot=(o:Order)=>o.date===row.date&&o.country===row.country&&o.index===row.index;
     if(existing.some(a=>[...a.orders,...(a.researchPool??[])].some(o=>o!==row&&
-       (o.id===row.id||o.taskId===row.id||sameSlot(o)||o.pageUrl===op.pageUrl||
+       (o.id===row.id||o.taskId===row.id||sameSlot(o)&&o!==predecessor||o.pageUrl===op.pageUrl||
+        refresh && (o.intake?.originalCmsId===op.intake?.originalCmsId ||
+          o.glossaryApproval?.originalCmsId===op.intake?.originalCmsId)||
         o.country===row.country&&o.keyword&&key(o.country,o.keyword)===key(row.country,op.keyword))))||
        tasks.has(row.id)||graph.plans.some(p=>p.taskIds.includes(row.id))||
        graph.publications.some(p=>p.taskId===row.id))reject();
     if(op.action==="claim"){
+      const reviewed=refresh?{...row.intake,duplicateCheckHash:op.intake.duplicateCheckHash}:row.intake;
       if(seoToday(new Date(op.checkedAt))!==today||Date.parse(op.checkedAt)<threshold||
-         !row.intake||workflowHash(row.intake)!==workflowHash(op.intake))reject();
+         !row.intake||workflowHash(reviewed)!==workflowHash(op.intake))reject();
       if(row.lane==="regular"){
         const binding=row.topicBinding;
         if(!binding||row.story||!Number.isSafeInteger(binding.version)||binding.version<=0||
            !graph.plans.some(p=>p.id===binding.planId&&p.version===binding.planVersion&&
              ["reviewed","scheduled"].includes(p.status)&&"executionRange" in p.targets&&
              p.targets.executionRange.start===op.start)||binding.version>op.version)reject();
-      }else if(!row.story||row.topicBinding||row.story.marketHash!==op.intake.sourceReceipt)reject();
+      }else if(!refresh&&(!row.story||row.topicBinding||row.story.marketHash!==op.intake.sourceReceipt))reject();
     }
   }
   if("planId" in op){
