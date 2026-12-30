@@ -118,6 +118,24 @@ test("cross-day production limit counts each active ID once, skips only exact de
     assert.equal(brWriterIntake(op,[...changed,{...old,orders:[extra]}],graph,now),null);
   });
 
+test("legacy statuses need an independent lease check and still block a same-page claim",
+  {skip:!fixture},()=>{
+    const {op,agendas,graph}=source();
+    const tasks=Array.from({length:13},(_,i)=>({id:"old-"+i,siteDomain:"flatkey.ai",kind:"blog",
+      status:i%2?"drafting":"review_pending",dueAt:"2026-12-18T10:15:00+08:00"}));
+    const inactiveLegacyIds=new Set(tasks.map(t=>t.id));
+    const evaluate=ids=>brWriterIntake(op,agendas,{...graph,tasks,inactiveLegacyIds:ids},now);
+    assert.equal(evaluate(undefined),null);
+    assert.ok(evaluate(inactiveLegacyIds));
+    assert.equal(evaluate(new Set(tasks.slice(2).map(t=>t.id))),null);
+    tasks[0].draftStartedAt=now.toISOString();
+    tasks[1].dueAt="2026-12-30T10:15:00+08:00";
+    assert.equal(evaluate(inactiveLegacyIds),null);
+    tasks[0].draftStartedAt=undefined;
+    tasks[0].pageUrl=op.cms.page;
+    assert.equal(evaluate(inactiveLegacyIds),null);
+  });
+
 test("the persisted JP review and hold must match both operations and both readbacks",()=>{
   const id = "ed-9c2f86a1986c65c67463aae2";
   const runId = "01a2c594-d830-78e3-993f-223f6930b256";

@@ -14,13 +14,14 @@ const now = new Date("2026-12-30T10:30:00Z");
 const observed = "2026-12-30T09:00:00Z";
 const flags = { localIntentVerified: true, uniqueIntent: true, factsVerified: true, targetVerified: true };
 
-function fixture({ country = "JP", date = "2026-12-28", lane = "regular", template = false } = {}) {
+function fixture({ country = "JP", date = "2026-12-28", lane = "regular", template = false,
+  changeRefresh, changeOrder, changeGroup } = {}) {
   const plan = { id: "test-plan", version: 43, weekStart: "2026-12-28", status: "scheduled", taskIds: [],
     targets: { cadence: "growth", executionRange: { start, end: "2026-12-31" } } };
-  const index = lane === "regular" ? 0 : 1;
-  const keyword = country === "JP" ? "推論速度" : "inference latency";
-  const queryLanguage = country === "JP" ? "ja" : "en";
-  const pageUrl = "https://flatkey.ai/" + (country === "JP" ? "ja/" : "") + "blog/latency";
+  const index = lane === "regular" ? 0 : lane === "extra" ? 1 : country === "JP" ? 3 : 4;
+  const keyword = {JP:"推論速度",US:"inference latency",ES:"latencia",BR:"latência"}[country];
+  const queryLanguage = {JP:"ja",US:"en",ES:"es-ES",BR:"pt-BR"}[country];
+  const pageUrl = "https://flatkey.ai/" + (country === "US" ? "" : queryLanguage.slice(0,2)+"/") + "blog/latency";
   const title = country === "JP" ? "推論時間の測り方" : "Measuring request duration";
   const topicBinding = lane === "regular" ? { keywordId: "keyword-1", topicId: "topic-1" } : undefined;
   const priorTemplate = template ? { id: "ed-old", sourceHash: hash("old") } : undefined;
@@ -30,6 +31,26 @@ function fixture({ country = "JP", date = "2026-12-28", lane = "regular", templa
   const report = { day: workDay, observedAt: observed, source: hash("source"), channel: "keyword-plan",
     site: "flatkey.ai", releaseAllowed: false, week: start, calendarHash,
     rows: [{ date, country, lane, index, keyword, target: pageUrl, topic: "Topic", origin: "TopicMap", note: "Note" }] };
+  let refresh;
+  if(lane==="refresh"){
+    const priorResearch=country==="JP"?undefined:{id:"ed-other",sourceHash:hash("other")};
+    if(priorResearch)old.researchPool=[{...priorResearch,date,country,index,lane,state:"research",
+      type:"glossary",title:"Other topic",keyword:"other",pageUrl:pageUrl.replace("latency","other")}];
+    const group={primary:keyword,country,language:queryLanguage,intent:"Compare API options",
+      secondary:[{query:"secondary",need:"Compare the same options",source:"https://example.com",sourceHash:hash("other-term")}]};
+    report.rows[0].keywordGroup=group;
+    changeGroup?.(report.rows[0]);
+    const byPage=hash("page"),byQuery=hash("query");
+    refresh={priorResearch,keywordId:"keyword-1",languageHash:hash("language"),
+      cms:{id:"article-1",version:"e".repeat(64),url:pageUrl,language:queryLanguage.slice(0,2),
+        checkedAt:observed,readbackHash:hash("cms"),backupHash:hash("backup")},
+      native:{country,rawQuery:keyword,url:pageUrl,start:"2026-12-01",end:"2026-12-28",queryLanguage:"unknown",
+        status:"research_only",releaseAllowed:false,byPage,byQuery,clicks:0,impressions:9,position:25.3,
+        coverage:[["query",byPage,10,11],["page",byQuery,1,1]].map(([breakdown,source,visibleRows,total])=>
+          ({breakdown,source,visibleRows,observedAt:observed,finality:"unknown",status:"partial",fullInventory:false,
+            pagination:{first:1,last:visibleRows,total}}))}};
+    changeRefresh?.(refresh);
+  }
   const keywordPlan = { revision: 3, digest: signalDigest(report) };
   const graph = { plans: [plan], publications: [], tasks: [], keywordPlan: { ...keywordPlan, report } };
   const identity = { date, country, lane, index, keyword, queryLanguage, pageUrl, topicBinding };
@@ -40,9 +61,11 @@ function fixture({ country = "JP", date = "2026-12-28", lane = "regular", templa
     origin: "vendor", sourceUrl: "https://platform.openai.com/docs/guides/latency",
     observedAt: observed, expiresAt: "2027-01-01T09:00:00Z", marketHash: hash("market"), researchHash: hash("research") };
   order.intake = intake(order, observed);
-  const binding = { identity, plan: keywordPlan, agendaHash, calendarHash, priorTemplate };
+  changeOrder?.(order);
+  const binding = { identity, plan: keywordPlan, agendaHash, calendarHash, priorTemplate, refresh };
   const sourceHash = hash({ market: country, title, model: null, query: keyword, queryLanguage, pageUrl,
-    source: "topic", review: "research-only", outputHash: hash(binding) });
+    source: "topic", review: "research-only", outputHash: hash(binding),
+    ...(refresh && {cmsId:refresh.cms.id,bodySha256:refresh.cms.version,slug:"latency",language:refresh.cms.language}) });
   order.intake.duplicateCheckHash = hash({id:order.id,sourceHash});
   const proposalHash = hash({ ...binding, proposal: order });
   order.sourceHash = sourceHash;
@@ -51,7 +74,7 @@ function fixture({ country = "JP", date = "2026-12-28", lane = "regular", templa
     distinctIntent: true, marketHash: order.intake.sourceReceipt, duplicateCheckHash: order.intake.duplicateCheckHash,
     reviewHash: hash("review"), evidenceHash: hash("evidence") };
   const op = { action: "admitOriginal", start, version: 10, planId: plan.id, planVersion: plan.version,
-    agendaHash, calendarHash, workDay, checkedAt: now.toISOString(), keywordPlan, order, topicBinding, priorTemplate, review };
+    agendaHash, calendarHash, workDay, checkedAt: now.toISOString(), keywordPlan, order, topicBinding, priorTemplate, refresh, review };
   const prepare = patch => {
     const value = { ...op, ...patch, requestId: "" };
     const { expectedDigest: _expectedDigest, ...rest } = value;
@@ -120,4 +143,76 @@ test("an archived original without a model template cannot be replaced by a new 
   const { old, prepare, op } = fixture();
   old.researchPool.push({ ...op.order, id: "ed-original", title: "Original", type: "glossary" });
   assert.throws(() => prepare({ agendaHash: hash(old) }));
+});
+
+test("refresh admission preserves historical research and the existing CMS version in all three markets",()=>{
+  for(const country of ["ES","BR","JP"]){
+    const {old,op,graph,prepare}=fixture({country,date:"2026-12-31",lane:"refresh"});
+    const before=structuredClone(old);
+    const saved=prepare();
+    assert.deepEqual(old,before);
+    assert.deepEqual(saved.researchPool,old.researchPool);
+    assert.deepEqual(saved.orders,[op.order]);
+    assert.equal(saved.orders[0].state,"research");
+    assert.equal(saved.orders[0].intake.currentVersion,op.refresh.cms.version);
+    assert.equal(buildWeeks({...graph,agendas:[saved],now})[0].summary.readyRefresh,0);
+    assert.deepEqual(prepare({expectedDigest:agendaReceipt(saved).hash}),saved);
+    assert.throws(()=>prepare({expectedDigest:hash("stale")}));
+    assert.throws(()=>prepare({refresh:{...op.refresh,languageHash:hash("changed")}}));
+    assert.throws(()=>prepare({order:{...op.order,intake:{...op.order.intake,intent:"Another intent"}}}));
+    assert.throws(()=>prepareAgenda({...op,requestId:"repeat"},[saved],graph,now),{code:"agenda_conflict"});
+  }
+});
+
+test("a newly signed refresh must still match the CMS, both native directions and the registered group",()=>{
+  const options={country:"BR",date:"2026-12-31",lane:"refresh"};
+  for(const changeRefresh of [
+    r=>{delete r.priorResearch},r=>{r.priorResearch.sourceHash=hash("changed")},
+    r=>{r.cms.id="different"},r=>{r.cms.version=hash("changed")},r=>{r.cms.language="es"},
+    r=>{r.native.start="2026-12-02"},r=>{r.native.byPage=r.native.byQuery},
+    r=>{r.native.start="2026-12-03";r.native.end="2026-12-30"},
+    r=>{r.native.coverage[0].source=r.native.byQuery},r=>{r.native.coverage[0].visibleRows=11},
+    r=>{r.native.coverage[0].finality="final"},r=>{r.native.coverage[0].fullInventory=true},
+    r=>{r.native.rawQuery="wrong"},r=>{r.native.url=r.cms.url+"/other"},
+  ])assert.throws(()=>fixture({...options,changeRefresh}).prepare());
+  for(const changeGroup of [
+    row=>{delete row.keywordGroup},row=>{row.keywordGroup.intent="Other"},
+    row=>{row.keywordGroup.language="es-ES"},row=>{row.keywordGroup.secondary[0].query=row.keyword},
+  ])assert.throws(()=>fixture({...options,changeGroup}).prepare());
+  assert.throws(()=>fixture({...options,changeOrder:o=>{o.intake.inSitemap=false}}).prepare());
+  assert.throws(()=>fixture({...options,changeOrder:o=>{o.intake.source="GSC Web final"}}).prepare());
+  assert.throws(()=>fixture({...options,date:workDay}).prepare());
+});
+
+test("refresh admission rejects a competing task, unresolved publication or stale CMS receipt",()=>{
+  const {graph,op,prepare}=fixture({country:"JP",date:"2026-12-31",lane:"refresh"});
+  const same={siteDomain:"flatkey.ai",pageUrl:op.order.pageUrl};
+  graph.tasks.push({...same,id:"older",status:"published"});
+  assert.equal(prepare().orders.length,1);
+  graph.tasks[0].status="drafting";
+  assert.throws(()=>prepare());
+  graph.tasks.pop();
+  graph.publications.push({...same,status:"unknown"});
+  assert.throws(()=>prepare());
+  graph.publications[0].status="verified";
+  graph.publications[0].automaticWrite={sourceId:op.refresh.cms.id,contentVersion:hash("other")};
+  assert.throws(()=>prepare());
+  graph.publications[0].automaticWrite.contentVersion=op.refresh.cms.version;
+  assert.equal(prepare().orders.length,1);
+});
+
+test("a day-of claim cannot silently replace an admitted refresh's original version",()=>{
+  const {op,graph,prepare}=fixture({country:"BR",date:"2026-12-31",lane:"refresh"});
+  const saved=prepare();
+  const replace={action:"replace",start,version:saved.version,planId:op.planId,planVersion:op.planVersion,
+    requestId:"replacement",orders:[]};
+  assert.deepEqual(prepareAgenda(replace,[saved],graph,now).orders,saved.orders);
+  const next=new Date("2026-12-31T06:30:00Z");
+  const claim={action:"claim",id:op.order.id,sourceHash:op.order.sourceHash,version:saved.version,start,
+    requestId:"claim-1",runId:"writer",keyword:op.order.keyword,pageUrl:op.order.pageUrl,
+    queryLanguage:op.order.queryLanguage,evidenceHash:hash("new"),checkedAt:next.toISOString(),...flags};
+  for(const delta of [{currentVersion:hash("changed")},{originalCmsId:"different"},{intent:"New intent"}]){
+    assert.throws(()=>prepareAgenda({...claim,intake:{...op.order.intake,...delta}},[saved],graph,next));
+  }
+  assert.equal(prepareAgenda({...claim,intake:op.order.intake},[saved],graph,next).orders[0].state,"drafting");
 });

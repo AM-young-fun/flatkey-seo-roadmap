@@ -13,7 +13,7 @@ import type { WorkflowPlan, WorkflowTask, WorkflowPublication, WorkflowOptimizat
 import { hotspotLeaseConflict } from "@/lib/growth-hotspot-admission";
 import { JP_FROM, type Agenda } from "../../../../../../scripts/lib/flatkey-weekly.cjs";
 import { authenticateImportToken } from "@/lib/services/import-tokens";
-import { authorizedBrRecovery, brRecoveryDigest, verifiedBrHistory } from "@/lib/br-writer-recovery";
+import { authorizedBrRecovery, brRecoveryDigest, legacyWriterTask, verifiedBrHistory } from "@/lib/br-writer-recovery";
 import { displayPanels } from "@/lib/services/platform-store";
 
 export const runtime="nodejs";
@@ -115,6 +115,7 @@ export async function POST(request:Request){
       }
       const keywordPlan=input.action==="admitOriginal"?await readSignal(input.workDay,"keyword-plan",0,tx,input.start):undefined;
       let blogReadback;
+      let inactiveLegacyIds:Set<string>|undefined;
       if(input.action==="recoverBrWriter"){
         const events=await tx.seoWorkflowEvent.findMany({
           where:{kind:agendaKind,recordKey:agendaKind+":"+input.start,version:{in:[11,12]}},
@@ -124,12 +125,21 @@ export async function POST(request:Request){
         const panels=await displayPanels(tx);
         if(!panels||"observationUnavailable" in panels)conflict();
         blogReadback=panels.panels.knowledge.blogReadback;
-        const active=await tx.seoWorkflowLease.findFirst({where:{status:"running",leaseUntil:{gt:new Date()},
-          runId:{in:[input.runId,input.review.runId]}}});
-        if(active)conflict();
+        const [clock]=await tx.$queryRaw<{now:Date}[]>`SELECT CURRENT_TIMESTAMP AS now`;
+        const leases=await tx.seoWorkflowLease.findMany({where:{status:"running",leaseUntil:{gt:clock.now}},
+          select:{runId:true,status:true,stage:true,scheduledFor:true,leaseUntil:true}});
+        const inUse=new Set([input.runId,input.review.runId]);
+        if(leases.some(l=>inUse.has(l.runId)))conflict();
+        const records=await tx.seoWorkflowRecord.findMany({where:{kind:"run",
+          OR:[{status:"running"},{recordId:{in:leases.map(l=>l.runId)}}]},select:{payload:true}});
+        const runs=records.map(r=>r.payload as unknown as WorkflowRun);
+        if(runs.some(r=>r.status==="running" && (inUse.has(r.id)||r.taskIds.includes(input.id))))conflict();
+        const active=leases.map(l=>({...l,scheduledFor:l.scheduledFor.toISOString(),leaseUntil:l.leaseUntil.toISOString()}));
+        inactiveLegacyIds=new Set(tasks.filter(legacyWriterTask)
+          .filter(t=>!hotspotLeaseConflict([t.id],runs,active,clock.now,tasks)).map(t=>t.id));
       }
       const saved=prepareAgenda(input,agendas,{
-        tasks,plans:get<WorkflowPlan>("plan"),publications:get<WorkflowPublication>("publication"),...ownerChecks,keywordPlan,blogReadback
+        tasks,plans:get<WorkflowPlan>("plan"),publications:get<WorkflowPublication>("publication"),...ownerChecks,keywordPlan,blogReadback,inactiveLegacyIds
       });
       if(input.action==="approveFlex" || input.action==="claim" || input.action==="recoverBrWriter"){
         const order=saved.orders.find(o=>o.id===input.id);
@@ -150,12 +160,22 @@ export async function POST(request:Request){
         }
       }
       if(input.action==="admitOriginal"){
-        const lookup=await editorialTopicLookup(tx,[input.order.keyword]);
+        const group=input.refresh && keywordPlan?.report.channel==="keyword-plan" &&
+          keywordPlan.report.rows.find(row=>row.date===input.order.date && row.country===input.order.country &&
+            row.lane===input.order.lane && row.index===input.order.index)?.keywordGroup;
+        const queries=[input.order.keyword,...(group?group.secondary.map(s=>s.query):[])];
+        const lookup=await editorialTopicLookup(tx,queries);
         const [word]=lookup.rows;
-        if(!lookup.siteActive || lookup.rows.length!==1 || !word.active || word.language!==input.order.queryLanguage ||
-           word.tasks.length || word.orders.length || input.topicBinding &&
+        if(!lookup.siteActive || lookup.rows.length!==queries.length ||
+           lookup.rows.some(s=>!s.active || s.language!==input.order.queryLanguage || s.orders.length) ||
+           input.topicBinding &&
            (word.keywordId!==input.topicBinding.keywordId ||
             !word.assignments.some(a=>a.active&&a.audited&&a.topicId===input.topicBinding!.topicId))) conflict();
+        if(input.refresh){
+          if(!group || word.keywordId!==input.refresh.keywordId ||
+            lookup.rows.some(s=>s.tasks.some(t=>!["published","verified"].includes(t.status) ||
+                !tasks.some(task=>task.id===t.id && task.pageUrl===input.order.pageUrl)))) conflict();
+        }else if(word.tasks.length)conflict();
       }
       const bindings = saved.orders.filter(o => o.lane === "regular" &&
         (input.action==="admitOriginal" && input.order.id===o.id ||
