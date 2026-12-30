@@ -8,7 +8,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { workflowErrorResponse, readWorkflowBody, workflowHeaders } from "@/lib/seo-workflow-http";
 import { WorkflowError, workflowHash } from "@/lib/seo-workflow-state";
-import { agendaKind, agendaInput, prepareAgenda, conflict, agendaReceipt } from "@/lib/editorial-agenda";
+import { agendaKind, agendaInput, prepareAgenda, conflict, agendaReceipt, confirmedRefreshAdmission } from "@/lib/editorial-agenda";
 import type { WorkflowPlan, WorkflowTask, WorkflowPublication, WorkflowOptimization, WorkflowApproval, WorkflowRun } from "@/lib/seo-workflow";
 import { hotspotLeaseConflict } from "@/lib/growth-hotspot-admission";
 import { JP_FROM, type Agenda } from "../../../../../../scripts/lib/flatkey-weekly.cjs";
@@ -86,6 +86,17 @@ export async function POST(request:Request){
       const get=<T,>(kind:string)=>rows.filter(row=>row.kind===kind).map(r=>r.payload as unknown as T);
       const agendas=get<Agenda>(agendaKind);
       const tasks=get<WorkflowTask>("task");
+      let refreshAdmission;
+      if(input.action==="claim" && input.catchUpDay &&
+         agendas.find(a=>a.start===input.start)?.orders.some(o=>o.id===input.id && o.lane==="refresh")){
+        const history=await tx.seoWorkflowEvent.findMany({
+          where:{kind:agendaKind,recordKey:agendaKind+":"+input.start,version:{lte:input.version},
+            AND:[{payload:{path:["input","action"],equals:"admitOriginal"}},
+              {payload:{path:["input","order","id"],equals:input.id}}]},
+          select:{version:true,requestHash:true,payload:true},take:2,
+        });
+        refreshAdmission=confirmedRefreshAdmission(history,input.start,input.id);
+      }
       const pins = input.action === "recoverReviewedRefresh" ? input.rows.map(row => row.priorRefresh)
         : input.action === "approveGlossary" ? [input.priorRefresh]
         : input.action === "claim" ? [agendas.find(a => a.start === input.start)?.orders.find(o => o.id === input.id)?.priorRefresh] : [];
@@ -139,7 +150,7 @@ export async function POST(request:Request){
           .filter(t=>!hotspotLeaseConflict([t.id],runs,active,clock.now,tasks)).map(t=>t.id));
       }
       const saved=prepareAgenda(input,agendas,{
-        tasks,plans:get<WorkflowPlan>("plan"),publications:get<WorkflowPublication>("publication"),...ownerChecks,keywordPlan,blogReadback,inactiveLegacyIds
+        tasks,plans:get<WorkflowPlan>("plan"),publications:get<WorkflowPublication>("publication"),...ownerChecks,keywordPlan,blogReadback,inactiveLegacyIds,refreshAdmission
       });
       if(input.action==="approveFlex" || input.action==="claim" || input.action==="recoverBrWriter"){
         const order=saved.orders.find(o=>o.id===input.id);

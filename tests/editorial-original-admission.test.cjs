@@ -372,6 +372,153 @@ test("a day-of claim cannot silently replace an admitted refresh's original vers
   assert.equal(prepareAgenda({...claim,intake:op.order.intake},[saved],graph,next).orders[0].state,"drafting");
 });
 
+function catchUpRefresh(country = "JP", changeOrder) {
+  const {op, graph, prepare} = fixture({country, date:"2026-12-25", lane:"refresh", catchUpDay:workDay, changeOrder});
+  const saved = prepare();
+  graph.refreshAdmission = structuredClone({...op, expectedDigest:hash(saved)});
+  const order = saved.orders[0];
+  const catchUpDay = "2026-12-31";
+  const clock = new Date(catchUpDay + "T10:15:00+08:00");
+  const claim = {action:"claim", start, version:saved.version, requestId:"catch-up-refresh",
+    catchUpDay, checkedAt:clock.toISOString(), runId:"refresh-writer", evidenceHash:hash("fresh-evidence"),
+    id:order.id, sourceHash:order.sourceHash, keyword:order.keyword, pageUrl:order.pageUrl,
+    queryLanguage:order.queryLanguage, intake:{...order.intake, duplicateCheckHash:hash("current-calendar")}, ...flags};
+  return {op, graph, saved, order, clock, claim};
+}
+
+for(const country of ["US","JP"]){
+  test(`a same-week ${country} tutorial refresh can claim its admitted original with a new duplicate check`,()=>{
+    const {op, graph, saved, order, clock, claim} = catchUpRefresh(country);
+    const before = structuredClone(saved);
+    assert.notEqual(claim.intake.duplicateCheckHash, order.intake.duplicateCheckHash);
+    const claimed = prepareAgenda(claim, [saved], graph, clock);
+    assert.deepEqual(saved, before);
+    assert.equal(claimed.version, saved.version + 1);
+    assert.deepEqual(claimed.researchPool, saved.researchPool);
+    assert.deepEqual(claimed.orders, [{...op.order, state:"drafting", runId:claim.runId, updatedAt:clock.toISOString(),
+      evidenceHash:claim.evidenceHash, intake:claim.intake}]);
+    assert.throws(()=>prepareAgenda({...claim, version:claimed.version}, [claimed], graph, clock));
+  });
+}
+
+test("refresh catch-up requires the exact admitted operation and its preserved research",()=>{
+  const {saved, graph, clock, claim, op} = catchUpRefresh("US");
+  const reject = (refreshAdmission, ledger = saved, label) =>
+    assert.throws(()=>prepareAgenda(claim, [ledger], {...graph, refreshAdmission}, clock), label);
+  reject(undefined);
+  for(const change of [
+    {version:saved.version}, {start:"2026-12-18"}, {planVersion:op.planVersion+1},
+    {catchUpDay:undefined}, {workDay:"2026-12-29",catchUpDay:"2026-12-29"},
+    {order:{...op.order, id:"ed-other"}}, {order:{...op.order, sourceHash:hash("other")}},
+    {order:{...op.order, intake:claim.intake}}, {review:{...op.review, orderId:"ed-other"}},
+    {refresh:{...op.refresh, cms:{...op.refresh.cms, version:hash("changed")}}},
+    {refresh:{...op.refresh, priorResearch:undefined}},
+    {refresh:{...op.refresh, priorResearch:{...op.refresh.priorResearch, sourceHash:hash("changed")}}},
+  ]) reject({...op, ...change}, saved, Object.keys(change).join(","));
+  const [prior] = saved.researchPool;
+  for(const change of [{id:"ed-unrelated"}, {sourceHash:hash("changed")}, {keyword:op.order.keyword},
+    {pageUrl:op.order.pageUrl}, {runId:"busy"}, {state:"held"}]){
+    reject(op, {...saved, researchPool:[{...prior, ...change}]});
+  }
+  reject(op, {...saved, researchPool:[prior, {...prior, id:"ed-unrelated", sourceHash:hash("other")}]});
+});
+
+test("refresh catch-up requires the current workday, original week and opening time",()=>{
+  const {saved, graph, clock, claim} = catchUpRefresh();
+  const early = new Date(clock.getTime() - 1);
+  const nextWeek = new Date("2027-01-04T10:15:00+08:00");
+  for(const patch of [{catchUpDay:undefined}, {catchUpDay:workDay}, {catchUpDay:"2027-01-01"},
+    {checkedAt:now.toISOString()}, {checkedAt:early.toISOString()},
+    {checkedAt:new Date(clock.getTime()+1).toISOString()}]){
+    assert.throws(()=>prepareAgenda({...claim, ...patch}, [saved], graph, clock));
+  }
+  assert.throws(()=>prepareAgenda({...claim, checkedAt:early.toISOString()}, [saved], graph, early));
+  assert.throws(()=>prepareAgenda({...claim, catchUpDay:"2027-01-04", checkedAt:nextWeek.toISOString()},
+    [saved], graph, nextWeek));
+});
+
+test("refresh catch-up permits only the duplicate proof to change in the reviewed intake",()=>{
+  const {saved, graph, clock, claim, order} = catchUpRefresh();
+  const reject = (patch, ledger = saved) =>
+    assert.throws(()=>prepareAgenda({...claim, ...patch}, [ledger], graph, clock));
+  reject({intake:undefined});
+  reject({}, {...saved, orders:[{...order, intake:undefined}]});
+  for(const change of [{originalCmsId:"other-cms"}, {currentVersion:hash("new-body")},
+    {intent:"Different intent"}, {sourceReceipt:hash("different-receipt")}, {source:"Other market source"},
+    {observed:"2026-12-30T09:01:00Z"}, {country:"US"}, {language:"en"}, {raw:"other"},
+    {target:"https://flatkey.ai/ja/blog/other"}, {inSitemap:false}, {cmsMatches:0},
+    {duplicateCheckHash:order.intake.duplicateCheckHash}, {duplicateCheckHash:order.intake.sourceReceipt},
+    {duplicateCheckHash:order.sourceHash}]){
+    reject({intake:{...claim.intake, ...change}});
+  }
+  for(const change of [{sourceHash:hash("another-order")}, {queryLanguage:"en"}, {keyword:"other"},
+    {pageUrl:"https://flatkey.ai/ja/blog/other"}, {evidenceHash:order.sourceHash}]){
+    reject(change);
+  }
+});
+
+test("refresh catch-up rejects overlapping work, archived identities and existing attempts",()=>{
+  const {saved, graph, clock, claim, order} = catchUpRefresh();
+  const reject = (ledger = saved, current = graph) =>
+    assert.throws(()=>prepareAgenda(claim, [ledger], current, clock));
+  const other = {...order, id:"ed-other", sourceHash:hash("other"), title:"Other", date:workDay,
+    keyword:"different", pageUrl:"https://flatkey.ai/ja/blog/other"};
+  for(const change of [{id:order.id}, {taskId:order.id}, {date:order.date}, {pageUrl:order.pageUrl},
+    {keyword:order.keyword}, {runId:claim.runId}, {reviewRun:claim.runId}]){
+    reject({...saved, researchPool:[{...other, ...change}]});
+  }
+  reject({...saved, orders:[order, {...other, state:"drafting", pageUrl:order.pageUrl}]});
+  for(const change of [{taskId:"existing"}, {runId:"existing"}, {draftHash:hash("draft")},
+    {evidenceHash:hash("old-evidence")}, {reviewRun:"previous-review"}, {state:"held"},
+    {state:"delivered"}, {type:"glossary"}, {glossaryApproval:{reviewer:"reviewer"}},
+    {manualRecovery:true}, {priorRefresh:{taskId:"prior"}}, {carriedFrom:"2026-12-18"}]){
+    reject({...saved, orders:[{...order, ...change}]});
+  }
+  reject(saved, {...graph, tasks:[{id:order.id}]});
+  reject(saved, {...graph, plans:[{...graph.plans[0], taskIds:[order.id]}]});
+  reject(saved, {...graph, publications:[{taskId:order.id, status:"verified"}]});
+  reject(saved, {...graph, tasks:[{id:"pending", siteDomain:"flatkey.ai", status:"drafting",
+    pageUrl:order.pageUrl}]});
+});
+
+test("refresh catch-up rejects an unresolved publication on the same page",()=>{
+  const {saved, graph, clock, claim, order} = catchUpRefresh();
+  const publication = {id:"unresolved", siteDomain:"flatkey.ai", status:"drafting", pageUrl:order.pageUrl};
+  assert.throws(()=>prepareAgenda(claim, [saved], {...graph, publications:[publication]}, clock));
+});
+
+test("a reviewed glossary still cannot enter tutorial refresh catch-up",()=>{
+  const {saved, graph, clock, claim} = catchUpRefresh("JP", order=>{ order.type="glossary"; });
+  assert.throws(()=>prepareAgenda(claim, [saved], graph, clock));
+});
+
+test("a refresh catch-up cannot use bind to revive an archived row",()=>{
+  const {saved, graph, clock, claim, order, op} = catchUpRefresh();
+  const {start, version, id, sourceHash, keyword, pageUrl, queryLanguage, catchUpDay} = claim;
+  const bind = {action:"bind", requestId:"bind-refresh", start, version, id, sourceHash, keyword,
+    pageUrl, queryLanguage, catchUpDay, planId:op.planId, planVersion:op.planVersion, intake:claim.intake};
+  const archived = {...order};
+  delete archived.intake;
+  assert.throws(()=>prepareAgenda(bind, [{...saved, orders:[], researchPool:[archived]}], graph, clock));
+});
+
+test("the stored refresh event must match its own request, version, digest and saved order",()=>{
+  const {confirmedRefreshAdmission,agendaInput}=require("../src/lib/editorial-agenda.ts");
+  const {op,saved,order}=catchUpRefresh();
+  const input=agendaInput.parse({...op,requestId:"admit-"+hash({...op,requestId:""}),expectedDigest:hash(saved)});
+  const record={version:saved.version,requestHash:hash(input),payload:{input,saved}};
+  const verify=events=>confirmedRefreshAdmission(events,start,order.id);
+  assert.deepEqual(verify([record]),input);
+  for(const invalid of [[],[record,record],[{...record,requestHash:hash("wrong")}],
+    [{...record,version:saved.version+1}],[{...record,payload:{input}}],
+    [{...record,payload:{input,saved:{...saved,orders:[]}}}]]){
+    assert.throws(()=>verify(invalid));
+  }
+  const changed={...input,expectedDigest:hash("different")};
+  assert.throws(()=>verify([{...record,requestHash:hash(changed),payload:{input:changed,saved}}]));
+  assert.throws(()=>confirmedRefreshAdmission([record],start,"different"));
+});
+
 function nativeFixture(country, changeFilter) {
   const language=country==="ES"?"es-ES":"ja";
   const query=country==="ES"?"eliminar modelos de ollama":"b200 b300 違い";
