@@ -1,4 +1,5 @@
 import { editorialTopics, editorialTopicLookup } from "@/lib/services/editorial-topics";
+import { readSignal } from "@/lib/services/seo-signals";
 import { weeklyProgressReport } from "@/lib/overview-progress";
 import { seoToday, shiftDay, validRange } from "@/lib/seo-date-range";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
@@ -12,6 +13,8 @@ import type { WorkflowPlan, WorkflowTask, WorkflowPublication, WorkflowOptimizat
 import { hotspotLeaseConflict } from "@/lib/growth-hotspot-admission";
 import { JP_FROM, type Agenda } from "../../../../../../scripts/lib/flatkey-weekly.cjs";
 import { authenticateImportToken } from "@/lib/services/import-tokens";
+import { authorizedBrRecovery, brRecoveryDigest, verifiedBrHistory } from "@/lib/br-writer-recovery";
+import { displayPanels } from "@/lib/services/platform-store";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -62,18 +65,20 @@ export async function POST(request:Request){
     const input=agendaInput.parse(await readWorkflowBody(request,128*1024));
     const params=new URL(request.url).searchParams;
     const preview=params.size===1&&params.get("preview")==="1"&&
-      (input.action==="replan"||input.action==="bind"||input.action==="reserveJapanese"||input.action==="approveJapanese"||input.action==="approveFlex"||input.action==="approveGlossary"||
-        input.action==="recoverReviewedRefresh"||input.action==="replace"&&input.orders.length===0&&!!input.carry?.length||
+      (input.action==="admitOriginal"||input.action==="replan"||input.action==="bind"||input.action==="reserveJapanese"||input.action==="approveJapanese"||input.action==="approveFlex"||input.action==="approveGlossary"||
+        input.action==="recoverBrWriter"||input.action==="recoverReviewedRefresh"||input.action==="replace"&&input.orders.length===0&&!!input.carry?.length||
         input.start>=JP_FROM&&(input.action==="rapid"||input.action==="replace"));
     if(params.size&&!preview)conflict();
+    if(input.action==="recoverBrWriter" && !authorizedBrRecovery(input,preview))conflict();
+    if(input.action==="admitOriginal" && preview===!!input.expectedDigest)conflict();
     const requestHash=workflowHash(input),requestId=agendaKind+":"+input.requestId;
     const receipt=await prisma.$transaction(async tx=>{
-      const mayLink = input.action === "replan" || input.action === "claim" || input.action === "approveFlex" || input.action === "approveGlossary" && input.priorRefresh ||
+      const mayLink = input.action === "recoverBrWriter" || input.action === "admitOriginal" || input.action === "replan" || input.action === "claim" || input.action === "approveFlex" || input.action === "approveGlossary" && input.priorRefresh ||
         input.action === "recoverReviewedRefresh" && input.rows.some(row => row.priorRefresh);
       if (mayLink) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('flatkey-seo-workflow-claims-v1'))`;
       const previous=await tx.seoWorkflowEvent.findUnique({where:{requestId}});
       if(previous){
-        if(preview||previous.requestHash!==requestHash||previous.kind!==agendaKind)conflict();
+        if(input.action==="recoverBrWriter"||preview||previous.requestHash!==requestHash||previous.kind!==agendaKind)conflict();
         return agendaReceipt((previous.payload as unknown as {saved:Agenda}).saved);
       }
       const rows=await tx.seoWorkflowRecord.findMany({where:{OR:[{kind:"plan"},{kind:{in:[agendaKind,"task","publication"]},siteDomain}]},
@@ -108,10 +113,25 @@ export async function POST(request:Request){
           approvals:records.filter(r=>r.kind==="approval").map(r=>r.payload as unknown as WorkflowApproval),
         };
       }
+      const keywordPlan=input.action==="admitOriginal"?await readSignal(input.workDay,"keyword-plan",0,tx,input.start):undefined;
+      let blogReadback;
+      if(input.action==="recoverBrWriter"){
+        const events=await tx.seoWorkflowEvent.findMany({
+          where:{kind:agendaKind,recordKey:agendaKind+":"+input.start,version:{in:[11,12]}},
+          select:{version:true,requestHash:true,payload:true}
+        });
+        if(!verifiedBrHistory(input,events))conflict();
+        const panels=await displayPanels(tx);
+        if(!panels||"observationUnavailable" in panels)conflict();
+        blogReadback=panels.panels.knowledge.blogReadback;
+        const active=await tx.seoWorkflowLease.findFirst({where:{status:"running",leaseUntil:{gt:new Date()},
+          runId:{in:[input.runId,input.review.runId]}}});
+        if(active)conflict();
+      }
       const saved=prepareAgenda(input,agendas,{
-        tasks,plans:get<WorkflowPlan>("plan"),publications:get<WorkflowPublication>("publication"),...ownerChecks
+        tasks,plans:get<WorkflowPlan>("plan"),publications:get<WorkflowPublication>("publication"),...ownerChecks,keywordPlan,blogReadback
       });
-      if(input.action==="approveFlex" || input.action==="claim"){
+      if(input.action==="approveFlex" || input.action==="claim" || input.action==="recoverBrWriter"){
         const order=saved.orders.find(o=>o.id===input.id);
         const approval=order?.flexApproval;
         if(approval){
@@ -124,10 +144,22 @@ export async function POST(request:Request){
              word.language?.split("-")[0]!==approval.queryLanguage ||
              !word.assignments.some(edge=>edge.active && edge.topicId===approval.topicId) ||
              word.tasks.length || word.orders.some(row=>row.id!==input.id)) conflict();
+          if(input.action==="recoverBrWriter" && (word.language!=="pt-BR" ||
+            word.assignments.length!==1 || word.orders.length!==1 || word.orders[0].state!=="research" ||
+            word.orders[0].country!=="BR" || word.orders[0].language!=="pt"))conflict();
         }
       }
+      if(input.action==="admitOriginal"){
+        const lookup=await editorialTopicLookup(tx,[input.order.keyword]);
+        const [word]=lookup.rows;
+        if(!lookup.siteActive || lookup.rows.length!==1 || !word.active || word.language!==input.order.queryLanguage ||
+           word.tasks.length || word.orders.length || input.topicBinding &&
+           (word.keywordId!==input.topicBinding.keywordId ||
+            !word.assignments.some(a=>a.active&&a.audited&&a.topicId===input.topicBinding!.topicId))) conflict();
+      }
       const bindings = saved.orders.filter(o => o.lane === "regular" &&
-        ((input.action === "claim" || input.action === "bind") && o.id === input.id ||
+        (input.action==="admitOriginal" && input.order.id===o.id ||
+         (input.action === "claim" || input.action === "bind") && o.id === input.id ||
          input.action === "replace" && input.orders.some(n => n.id === o.id && n.state === "assigned")));
       if (bindings.length) {
         const topics = await editorialTopics(tx, [saved,...agendas.filter(a=>a.start!==saved.start)]);
@@ -138,7 +170,8 @@ export async function POST(request:Request){
               topic.query !== order.keyword || topic.queryLanguage !== order.queryLanguage) conflict();
         }
       }
-      if(preview)return {...agendaReceipt(saved),requestId:input.requestId,preview:true,write:false};
+      if(preview)return {...agendaReceipt(saved),requestId:input.requestId,preview:true,write:false,
+        ...(input.action==="recoverBrWriter"?{expectedDigest:brRecoveryDigest(input)}:{})};
       const key=agendaKind+":"+saved.start,version=saved.version;
       const data={version,payload:saved as unknown as Prisma.InputJsonValue};
       if(input.version===0)await tx.seoWorkflowRecord.create({data:{key,kind:agendaKind,recordId:saved.start,weekStart:saved.start,
