@@ -157,7 +157,7 @@ export function outreachStats(book: BacklinkBook, now: Date, scope?: BacklinkSco
         status === "unconfirmed" || ["投递结果未知", "发送结果未知"].includes(item.history[0]?.label);
       const sent = deliveryTime(item, now, conflicts);
       const delivered = !ambiguous && !bounced && !uncertain && sent !== undefined &&
-        !["address", "contact", "submission", "limited"].includes(flow.failure ?? "");
+        !["address", "contact", "submission", "limited", "unreachable"].includes(flow.failure ?? "");
       let human = false, pairedHuman = false, auto = false;
       for (const e of item.history) {
         if (!(time(e.at) <= +now)) continue;
@@ -180,7 +180,8 @@ export function outreachStats(book: BacklinkBook, now: Date, scope?: BacklinkSco
       const pairedLive = delivered && verified &&
         item.publication!.date >= seoToday(new Date(sent));
       onPlacement?.(item, group, verified, !ambiguous && live);
-      const attempted = !!item.watch || !!item.flow?.lastContact || !!flow.failure && flow.failure !== "source" ||
+      const attempted = !!item.watch || !!item.flow?.lastContact ||
+        ["bounce","contact","submission","inquiry","limited"].includes(flow.failure??"") ||
         ["contacted", "replied", "live"].includes(item.stage) || human || auto ||
         item.history.some(e => e.label === stages.contacted);
       return { delivered, bounced, uncertain, attempted, human, auto, pairedHuman, live, pairedLive };

@@ -190,8 +190,40 @@ test("a placement needs the exact target, proof and publisher and can later be l
     assert.throws(()=>record({...placement,...bad}));
   record(placement);assert.equal(get().bucket,"live");
   record({action:"failure",proof:z(100),code:"lost"});
-  assert.equal(get().bucket,"returned");assert.equal(get().failure,"lost");
+  assert.equal(get().bucket,"waiting");assert.equal(get().held,true);assert.equal(get().failure,"lost");
   assert.throws(()=>record({...placement,proof:z(101)}));
+});
+test("only a complete same-publisher contact check can establish unreachable status",t=>{
+  const {get,record,book,z}=flowFixture(t);
+  const checkedAt=new Date().toISOString();
+  const contactReview={publisherUrl:book().items[0].sourceUrl,checkedAt,sourceSha256:z(21),allPublicRoutesChecked:true,
+    reachable:0,routes:[{method:"email",result:"unreachable",evidenceSha256:z(22)}]};
+  const event={action:"failure",code:"unreachable",proof:z(24),contactReview};
+  record({action:"failure",code:"bounce",proof:z(20)});
+  assert.equal(get().bucket,"contact");assert.equal(get().candidate,null);
+  assert.throws(()=>record({...event,contactReview:undefined}));
+  for(const patch of [{reachable:1},{routes:[]},{allPublicRoutesChecked:false},{publisherUrl:"https://unrelated.example/contact"},
+    {routes:[{method:"email",result:"unknown",evidenceSha256:z(23)}]}])
+    assert.throws(()=>record({...event,contactReview:{...contactReview,...patch}}));
+  record(event);
+  assert.equal(get().bucket,"returned");assert.equal(get().candidate,null);
+  assert.deepEqual(book().items[0].history[0].contactReview,contactReview);
+  assert.doesNotMatch(JSON.stringify(get()),/publisherUrl|evidenceSha256/);
+});
+test("an incoming price survives a delivery issue and a broken target without approving or spending",t=>{
+  const {get,record,book,z,reserve,delivered,inbound,approve}=flowFixture(t);
+  record(reserve);record(delivered);
+  record({action:"failure",proof:z(26),code:"bounce"});
+  assert.equal(get().bucket,"waiting");
+  book().landingChecks[book().items[0].targetUrl].status=301;
+  record(inbound);
+  assert.equal(get().bucket,"quote");assert.equal(get().held,true);
+  assert.equal(get().priceProof,inbound.proof);assert.equal(get().candidate,null);
+  assert.throws(approve);
+  assert.equal(book().items[0].expenses.length,0);
+  assert.equal(book().items[0].history[0].receipt.quote,"USD 30");
+  record({action:"failure",proof:z(27),code:"rejected"});
+  assert.equal(get().bucket,"returned");assert.equal(get().priceProof,inbound.proof);
 });
 test("no contact for shared intake, expired checks or unsubscribed publishers, including another market",t=>{
   const {get,record,reserve,book,z}=flowFixture(t);

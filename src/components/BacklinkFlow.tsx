@@ -30,11 +30,11 @@ export function PriceReview({flow,reply,id,save,busy}:{
   if(flow.bucket!=="quote"||!reply?.quote||reply.kind!=="human"||reply.quote!==flow.price)return null;
   return <section className={s.review} aria-label="审核金额">
     <h3>审核金额 · <bdi>{reply.quote}</bdi></h3>
-    <p>{flow.ambiguous?"请先确认金额和币种，或驳回本次报价。":"通过后可在原会话跟进。"} 审核不会承诺费用或付款。对方改价后需重新审核。</p>
+    <p>{flow.failure?"目标或发布方联系问题未解决无法审核":flow.ambiguous?"请先确认金额和币种，或驳回本次报价。":"通过后可在原会话跟进。"} 审核不会承诺费用或付款。对方改价后需重新审核。</p>
     {!choice?<div>{(Object.keys(decisions) as PriceChoice[]).map(key=>
-      <button type="button" key={key} disabled={busy||key==="approve"&&flow.ambiguous}
+      <button type="button" key={key} disabled={busy||key==="approve"&&(flow.ambiguous||!!flow.failure)}
         data-action={key} onClick={()=>choose(key)}>{decisions[key]}</button>)}</div>:
-      <div><button type="button" data-action={choice} disabled={busy} onClick={()=>void save({
+      <div><button type="button" data-action={choice} disabled={busy||choice==="approve"&&(flow.ambiguous||!!flow.failure)} onClick={()=>void save({
         action:"reviewPrice",id,quote:reply.quote,receivedAt:reply.receivedAt,decision:choice,
       })}>{busy?"正在核对…":"确认"+decisions[choice]}</button>
         <button type="button" disabled={busy} onClick={()=>choose(undefined)}>取消</button></div>}

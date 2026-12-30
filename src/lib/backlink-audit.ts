@@ -5,6 +5,7 @@ import { intakeKey } from "./backlinks";
 import { countOpportunities, currentReply, opportunityWeek, previouslyAdmitted, visibleReply } from "./backlink-receipts";
 import { backlinkPage, independentSource, sourceFamily } from "./backlink-scope";
 import { currentStatus, statusLabels, type Status } from "./backlink-status";
+import { backlinkFlow } from "./backlink-flow";
 import {
   categories, channels, costStages, dueForVisit, followUpOutcomes, markets, relLabels, screeningOptions,
   stages, stoppedContact, submissionMethods, visitLabels, type Backlink, type BacklinkBook,
@@ -47,10 +48,10 @@ function assertItem(t: Backlink) {
   }
 }
 
-function stopReason(t: Backlink, status: Status) {
+function stopReason(t: Backlink, status: Status, now:Date) {
   if (status === "rejected" || t.watch?.checks.at(-1)?.result === "rejected") return "rejected";
   if (["bounced", "uncertain", "limited", "unconfirmed"].includes(status)) return status;
-  if (stoppedContact(t.history, t.watch)) return "contact-hold";
+  if (stoppedContact(t.history, t.watch)||backlinkFlow(t,undefined,now).failure) return "contact-hold";
   return t.stage === "closed" ? "closed" : "none";
 }
 
@@ -74,7 +75,7 @@ export function auditBacklinks(book: BacklinkBook, version: number, now: Date) {
       Date.parse(reply.event.at) <= now.getTime() ? visible : undefined;
     const status = currentStatus(t).key;
     choice(statusLabels, status);
-    const reason = stopReason(t, status), stop = reason !== "none";
+    const reason = stopReason(t, status, now), stop = reason !== "none";
     const checked = date.safeParse(profile?.checkedAt), published = date.safeParse(pub?.date);
     const priced = evidence?.quote;
     const price = !priced ? "unknown" : evidence.currencyUnspecified || /^[$¥]/.test(priced) ? "unspecified" : "specified";

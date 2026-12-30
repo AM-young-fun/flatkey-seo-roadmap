@@ -392,7 +392,7 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
   const today = seoToday();
   return {
     version, today, publishers: book.items.map(item => publisher(item.sourceUrl)),
-    due: book.items.filter(item => dueForVisit(item, today)).map(item => ({
+    due: book.items.filter(item => dueForVisit(item, today)&&!backlinkFlow(item,book.landingChecks?.[item.targetUrl]).failure).map(item => ({
       id: item.id, sourceUrl: item.sourceUrl.split(/[?#]/)[0], targetUrl: item.targetUrl.split(/[?#]/)[0], submittedAt: item.watch?.submittedAt,
       attempts: item.watch?.checks.filter(check => check.result !== "unknown").length,
     })),

@@ -114,7 +114,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
   const base = book.budget?.referenceCents ?? 0;
   const flowFor=(i:Backlink)=>backlinkFlow(i,data?.book.landingChecks?.[i.targetUrl]);
   const due = (i: Backlink) => Boolean((i.channel!=="sponsor" || i.stage==="live") && i.nextDate && i.nextDate <= today &&
-    !["returned","quote",""].includes(flowFor(i).bucket||""));
+    !flowFor(i).failure&&!["returned","quote",""].includes(flowFor(i).bucket||""));
   const pending = (i: Backlink) => flowFor(i).bucket!=="returned" && ((i.channel!=="sponsor" && i.stage === "pending") ||
     needsAcceptance(i) || flowFor(i).bucket==="quote" || i.expenses.some(e=>e.state==="pending" && isArticleQuote(i,e)));
   const query = search.trim().toLowerCase();

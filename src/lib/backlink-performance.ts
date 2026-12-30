@@ -300,7 +300,7 @@ function evaluate(item: Backlink, now: Date, reviews: Review[], current: ReturnT
     [quote.display.excerpt, quote.display.terms].join(" "));
   const disclosureConflict = noDisclosure || agreement?.disclosure === "none" ||
     !!verifiedPlacement && !["sponsored", "both"].includes(verifiedPlacement.rel);
-  const blocked = flow.bucket === "returned" || flow.bucket === null || disclosureConflict ||
+  const blocked = !!flow.failure || flow.bucket === null || disclosureConflict ||
     quote.choice === "decline" || review?.quality === "fail" ||
     review?.audience === "mismatch" || review?.market === "mismatch" ||
     agreement?.singleArticle === false;
@@ -421,7 +421,7 @@ export function backlinkPerformance(book: BacklinkBook, now: Date, evidence: Evi
       ? "observed" : publication || recent ? "partial"
         : q?.evidence || (profile?.fit && profile.exampleUrl && i.profile?.checkedAt) ? "assessed"
           : q || reply || i.watch ? "partial" : "unknown";
-    const decision = q?.decision ?? (flow.bucket === "returned" || flow.bucket === null ||
+    const decision = q?.decision ?? (flow.failure || flow.bucket === null ||
       profile?.indexing === "noindex" ? "decline" : "hold");
     return {
       id: i.id, publisher: sourceFamily(i.sourceUrl), target: i.targetUrl, sourceUrl: i.sourceUrl,

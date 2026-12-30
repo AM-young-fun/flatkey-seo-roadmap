@@ -399,12 +399,12 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
     const price=flow.bucket==="quote"?offer:undefined;
     const evidence = {...linkEvidence(t),...(price?{reply:"human" as const,replyDetails:price.display,
       replySummary:replyTitle(price.display),replyDate:day(price.receivedAt)}:{})};
-    if(flow.bucket==="returned"||flow.bucket==="quote")evidence.nextDate=undefined;
+    if(flow.failure||flow.bucket==="quote")evidence.nextDate=undefined;
     const events = t.history.map(e => day(e.at));
     const original = [...events, evidence.contactDate, evidence.publishedDate].filter(Boolean).sort()[0] || day(t.nextDate);
     const due=evidence.nextDate;
     const retired=retiredBinding(t.market || "?",t.keyword || "",t.targetUrl);
-    const open=!retired&&!stoppedContact(t.history,t.watch)&&["pending","waiting","verify","replied"].includes(evidence.statusGroup);
+    const open=!retired&&!flow.failure&&!stoppedContact(t.history,t.watch)&&["pending","waiting","verify","replied"].includes(evidence.statusGroup);
     const follow=!!due&&open&&due>=planWeek&&due<=window.end;
     const carry=!!original&&open&&original<window.current&&planWeek===window.current&&(!due||due<window.current);
     const touched=[...events,evidence.publishedDate,evidence.checkDate,evidence.replyDate].some(d=>d&&d>=planWeek&&d<=window.end);

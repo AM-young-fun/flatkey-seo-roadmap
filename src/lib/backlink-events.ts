@@ -2,7 +2,7 @@ import "server-only";
 import {createHash} from "node:crypto";
 import {z} from "zod";
 import {BacklinkError, intakeKey} from "./backlinks";
-import {backlinkFlow, currentPrice, flowTabs, priceSignal, verifiedPublication, type OutreachKind} from "./backlink-flow";
+import {backlinkFlow, contactReview, currentPrice, flowTabs, priceSignal, verifiedContactReview, verifiedPublication, type OutreachKind} from "./backlink-flow";
 import {currentReply, visibleReply, countOpportunities, opportunityWeek, replyUpdate} from "./backlink-receipts";
 import {backlinkPage, competitorIssue, exactAdmissionTarget, independentSource, sourceFamily, type BacklinkScopeData} from "./backlink-scope";
 import {stoppedContact, reviewDate, type Backlink, type BacklinkBook} from "./backlink-types";
@@ -33,7 +33,7 @@ const eventSchema=z.discriminatedUnion("action",[
     priceChecked:z.literal(true)}),
   z.strictObject({...common,action:z.literal("checked"),conversation:digest}),
   z.strictObject({...common,action:z.literal("failure"),code:z.enum(["source","address","bounce","contact","rejected","optOut",
-    "inquiry","submission","limited","acceptance","lost"]),reservation:digest.optional()}),
+    "inquiry","submission","limited","acceptance","lost","unreachable"]),reservation:digest.optional(),contactReview:contactReview.optional()}),
   z.strictObject({...common,action:z.literal("placement"),url:web,anchor:z.string().trim().min(1).max(300)
     .refine(s=>!/[<>@\p{Cc}]/u.test(s)),target:web,rel:z.enum(["editorial","sponsored","both","nofollow","ugc"]),
     published:z.iso.date(),status:z.literal(200),indexable:z.literal(true),visible:z.literal(true),exactDestination:z.literal(true),
@@ -94,8 +94,9 @@ export function flowSnapshot(book:BacklinkBook,version:number,now=new Date()) {
     return {...identity(i),stage:i.stage,bucket,failure:failure??null,shared,checked:publicTarget(i,book,now),
       decision:price?.choice??null,priceProof:price?.proof??null,replyProof:currentOffer(i,now)??null,
       reservation:pending?.proof??null,conversation:i.flow?.conversation??null,lastSeen:i.flow?.lastSeen??null,
-      candidate:nextAction(i,book,now,bucket,shared),
-      receipts:i.history.flatMap(e=>e.flowProof&&e.flowDigest?[[e.flowProof,e.flowDigest]]:[])};
+      candidate:failure?null:nextAction(i,book,now,bucket,shared),
+      receipts:i.history.flatMap(e=>e.flowProof&&e.flowDigest?[[e.flowProof,e.flowDigest]]:[]),
+      ...(failure&&bucket!=="returned"?{held:true}:{})};
   }).sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
   requireFact(new Set(rows.map(r=>r.key)).size===rows.length);
   const data={schema:"backlink-flow-v1",version,day:seoToday(now),week:opportunityWeek(now),
@@ -105,7 +106,7 @@ export function flowSnapshot(book:BacklinkBook,version:number,now=new Date()) {
 
 function eventLabel(e:Event):string {
   return {reserve:"联系结果待核",checked:"收件箱已核对",inbound:"已回复",delivered:"已联系",
-    failure:"已退回",placement:"已核验上线"}[e.action];
+    failure:"跟进",placement:"已核验上线"}[e.action];
 }
 export function recordFlow(book:BacklinkBook,version:number,input:unknown,now:Date,scope?:BacklinkScopeData) {
   const parsed=flowInput.safeParse(input);
@@ -167,7 +168,7 @@ export function recordFlow(book:BacklinkBook,version:number,input:unknown,now:Da
       break;
     }
     case "inbound": {
-      requireFact(["contacted","replied","live"].includes(t.stage)&&!["optOut","rejected"].includes(row.failure||""));
+      requireFact(["contacted","replied","live"].includes(t.stage)&&!["optOut","rejected","unreachable"].includes(row.failure||""));
       const r=e.receipt;
       requireFact(r.kind!=="auto"||!priceSignal([r.excerpt,r.terms].join(" ")));
       requireFact(e.proof===r.proof&&Date.parse(r.receivedAt)<=at&&
@@ -189,7 +190,16 @@ export function recordFlow(book:BacklinkBook,version:number,input:unknown,now:Da
       break;
     case "failure": {
       const permanent=e.code==="optOut"||e.code==="rejected";
-      requireFact(!f.failure||e.code==="optOut"&&f.failure!=="optOut");
+      requireFact(!f.failure||permanent&&row.bucket!=="returned"||e.code==="optOut"&&f.failure!=="optOut"||
+        e.code==="unreachable"&&["bounce","address","contact"].includes(f.failure));
+      requireFact((e.code==="unreachable")===!!e.contactReview);
+      if(e.contactReview){
+        requireFact(!f.pending&&!currentPrice(t,now)&&row.bucket!=="quote"&&row.bucket!=="live"&&row.bucket!==null&&
+          (!intakeKey(t)||e.contactReview.routes.length>0)&&verifiedContactReview(t,e.contactReview,e.observedAt)&&
+          seoToday(new Date(e.contactReview.checkedAt))===today);
+        history.contactReview=e.contactReview;
+        history.label="已退回";
+      }
       if(e.code==="lost")requireFact(verifiedPublication(t,now));
       if(e.code==="acceptance")requireFact(["contacted","replied"].includes(t.stage));
       if(e.code==="contact"||e.code==="inquiry"||e.code==="submission"||e.code==="limited"){
@@ -199,13 +209,14 @@ export function recordFlow(book:BacklinkBook,version:number,input:unknown,now:Da
       if(e.reservation)requireFact(f.pending?.proof===e.reservation);
       if(f.pending&&!permanent)requireFact(e.reservation===f.pending.proof);
       if(e.reservation)delete f.pending;
-      if(e.code==="bounce")history.label="退信";
+      if(e.code==="bounce"){history.label="退信";history.outcome="bounced";}
+      if(e.code==="limited"){history.label="提交受限";history.outcome="limited";}
       if(permanent)history.label=e.code==="optOut"?"退订":"拒绝联系";
       f.failure=history.failure=e.code;delete t.nextDate;
       break;
     }
     case "placement": {
-      requireFact((row.bucket==="waiting"||row.bucket==="live")&&row.checked&&!f.pending&&
+      requireFact((row.bucket==="waiting"||row.bucket==="live")&&row.checked&&!f.pending&&!row.failure&&
         ["contacted","replied","live"].includes(t.stage)&&!stoppedContact(t.history,t.watch)&&independentSource(t.sourceUrl));
       requireFact(t.targetUrl===e.target&&e.published<=today&&(!t.watch||e.published>=t.watch.submittedAt));
       const paid=t.channel==="sponsor"||t.expenses.some(q=>q.state==="paid"||q.state==="reserved");
