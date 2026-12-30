@@ -36,6 +36,8 @@ export type DirectoryRow = Association & {
   gaps?:("query"|"language"|"target"|"cms"|"owned"|"proof")[];
   statusCode?: Status; statusGroup?: BacklinkGroup; statusReason?: string;
   flow?:FlowDisplay;
+  qualityScore?:number;
+  quoteDecision?:"decline"|"hold"|"pursue";
   reviewedPrice?:{choice:"approve"|"clarify"|"decline";quote:string;receivedAt:string};
   replyDetails?: ReplyDisplay; reply?: BacklinkReply; replyDate?: string; replySummary?: string;
   contactDate?: string; followUpDate?: string; nextDate?: string; checkDate?: string;
@@ -403,7 +405,9 @@ function linkEvidence(t: Backlink) {
   };
 }
 
-export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new Date(),checks?:Record<string,LandingCheck>): DirectoryData {
+type DirectoryQuote = { id:string; quoteProof:string; sourceUrl:string; target:string; decision:DirectoryRow["quoteDecision"] };
+export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new Date(),
+  checks?:Record<string,LandingCheck>, quotes:readonly DirectoryQuote[]=[]): DirectoryData {
   const window = scope(planWeek, now);
   const dates: string[] = [], rows: DirectoryRow[] = [];
   const seen = new Set<string>();
@@ -415,6 +419,9 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
     const flow=backlinkFlow(t,checks?.[t.targetUrl],now);
     const offer=currentPrice(t,now);
     const price=flow.bucket==="quote"?offer:undefined;
+    const quality=t.history.find(h=>h.quality?.sourceUrl===t.sourceUrl&&h.quality.target===t.targetUrl)?.quality;
+    const quote=price&&quotes.find(q=>q.id===t.id&&q.quoteProof===price.proof&&
+      q.sourceUrl===t.sourceUrl&&q.target===t.targetUrl);
     const evidence = {...linkEvidence(t),...(price?{reply:"human" as const,replyDetails:price.display,
       replySummary:replyTitle(price.display),replyDate:day(price.receivedAt)}:{})};
     if(flow.failure||flow.bucket==="quote")evidence.nextDate=undefined;
@@ -445,6 +452,8 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
     rows.push({
       id: t.id, name: t.name, ...primary, keywords, associations, topic: labels.topic,
       intent: labels.intent, action: channels[t.channel], ...evidence, ...publisherFollowUp(t,flow,now), flow, done,
+      ...(quality?{qualityScore:quality.score}:{}),
+      ...(quote?{quoteDecision:quote.decision}:{}),
       ...(offer?.choice?{reviewedPrice:{choice:offer.choice,quote:offer.quote,receivedAt:offer.receivedAt}}:{}),
       archived: ["closed", "rejected", "bounced"].includes(evidence.statusCode),
       date: (done && evidence.publishedDate) || (follow && due) || (carry && window.current) || original, original, carried: carry||!!(follow&&original&&original<planWeek),

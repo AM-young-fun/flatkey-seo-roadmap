@@ -1,7 +1,7 @@
 import { authorizeWorkflow, workflowErrorResponse, workflowHeaders } from "@/lib/seo-workflow-http";
 import { WorkflowError } from "@/lib/seo-workflow-state";
 import { countOpportunities,opportunityWeek } from "@/lib/backlink-receipts";
-import { weeklyBacklinks } from "@/lib/services/backlinks";
+import { directoryQuotes, weeklyBacklinks } from "@/lib/services/backlinks";
 import { loadPanel } from "@/lib/services/platform-panels";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
 import { loadSavedHotspotTopics } from "@/lib/services/growth-hotspots";
@@ -29,7 +29,8 @@ export async function GET(request: Request) {
 
     if (view === "backlinks") {
       const book=await weeklyBacklinks(localPreview);
-      const directory=backlinkDirectory(book.items,planWeek,now,book.landingChecks);
+      const quotes=await directoryQuotes(book,now,localPreview);
+      const directory=backlinkDirectory(book.items,planWeek,now,book.landingChecks,quotes);
       let outreach=null;
       try { outreach=outreachStats(book,now,undefined,undefined,new Set(directory.rows.map(t=>t.id))); }
       catch { directory.warnings.push("送达与回复凭据暂时无法核实。"); }
