@@ -1,7 +1,7 @@
 "use strict";
 const { isSeoWorkday }=require("./seo-workday.cjs");
 const { FROM:toolFrom, toolUnit, toolNeedsResearch }=require("./flatkey-tool-day.cjs");
-const {approvedExtra,approvedJapan,burstSlots,current,validateStory,JP_FROM,locale:locales,fixedSlots}=require("./flatkey-signals.cjs");
+const {approvedExtra,approvedJapan,burstSlots,current,validateStory,JP_FROM,locale:locales,fixedSlots,historicalSlots}=require("./flatkey-signals.cjs");
 const {hasBlogYear}=require("./flatkey-blog-url.cjs");
 const {classify}=require("./flatkey-editorial-mix.cjs");
 const START="2026-12-18";
@@ -105,10 +105,19 @@ function latestPlans(plans) {
 function editorialSlots(start) {
   return workdays(start).filter(d=>d>=CUTOVER).flatMap(fixedSlots);
 }
-function agendaSlots(start,orders) {
-  const slots=editorialSlots(start);
+function agendaSlots(start,orders,archived=false) {
+  const legacy=archived&&start===JP_FROM;
+  const slots=legacy?workdays(start).flatMap(historicalSlots):editorialSlots(start);
   for(const o of orders){
     if(!approvedJapan(o))continue;
+    // The original reviewed JP order already occupies the native JP slot.
+    // Replaying a sealed three-market calendar still needs the ES→JP transfer.
+    if(!legacy&&o.date>=JP_FROM){
+      if(!slots.some(x=>x.date===o.date&&x.country==="JP"&&x.index===o.index&&x.lane==="extra")||
+         orders.some(other=>other!==o&&other.date===o.date&&other.country==="JP"&&other.index===o.index))
+        throw Error("japanese_slot_conflict");
+      continue;
+    }
     const s=slots.find(x=>x.date===o.date&&x.country===o.japanApproval.originalCountry&&
       x.index===o.index&&x.lane==="extra");
     if(!s||orders.some(other=>other!==o&&other.date===s.date&&other.country===s.country&&other.index===s.index)||
@@ -272,7 +281,7 @@ function editorialProjection(week,agenda,entries,existing,now) {
   // Only create a burst row after a successfully admitted event. Regular
   // projections and the fixed daily target never gain a phantom vacancy.
   for(const s of burstSlots(records,week.dates)){
-    s.order=records.find(o=>o.lane==="rapid"&&o.date===s.date&&o.country===s.country);
+    s.order=records.find(o=>o.lane==="rapid"&&o.date===s.date&&o.country===s.country&&o.index===s.index);
     slots.push(s);
   }
   // A claimed draft from the old plan still uses capacity. Do not release

@@ -10,7 +10,7 @@ import { WorkflowError, workflowHash } from "@/lib/seo-workflow-state";
 import { agendaKind, agendaInput, prepareAgenda, conflict, agendaReceipt } from "@/lib/editorial-agenda";
 import type { WorkflowPlan, WorkflowTask, WorkflowPublication, WorkflowOptimization, WorkflowApproval, WorkflowRun } from "@/lib/seo-workflow";
 import { hotspotLeaseConflict } from "@/lib/growth-hotspot-admission";
-import type { Agenda } from "../../../../../../scripts/lib/flatkey-weekly.cjs";
+import { JP_FROM, type Agenda } from "../../../../../../scripts/lib/flatkey-weekly.cjs";
 import { authenticateImportToken } from "@/lib/services/import-tokens";
 
 export const runtime="nodejs";
@@ -63,7 +63,8 @@ export async function POST(request:Request){
     const params=new URL(request.url).searchParams;
     const preview=params.size===1&&params.get("preview")==="1"&&
       (input.action==="replan"||input.action==="bind"||input.action==="reserveJapanese"||input.action==="approveJapanese"||input.action==="approveFlex"||input.action==="approveGlossary"||
-        input.action==="recoverReviewedRefresh"||input.action==="replace"&&input.orders.length===0&&!!input.carry?.length);
+        input.action==="recoverReviewedRefresh"||input.action==="replace"&&input.orders.length===0&&!!input.carry?.length||
+        input.start>=JP_FROM&&(input.action==="rapid"||input.action==="replace"));
     if(params.size&&!preview)conflict();
     const requestHash=workflowHash(input),requestId=agendaKind+":"+input.requestId;
     const receipt=await prisma.$transaction(async tx=>{

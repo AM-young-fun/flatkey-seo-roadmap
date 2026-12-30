@@ -14,9 +14,15 @@ const order={id:"ed-jp",taskId:task.id,date,index:0,country:"JP",lane:"regular",
   keyword:task.keyword,queryLanguage:"ja",pageUrl:task.pageUrl,sourceHash:"b".repeat(64)};
 order.intake=intake(order);
 const project=(t,o)=>buildWeeks({plans:[{...plan,taskIds:[t.id]}],tasks:[t],agendas:[{start,version:1,orders:[o]}],now});
-test("unchanged December positions, four independent local originals and exactly six of each shared lane from January",()=>{
-  assert.equal(JP_FROM,start);
-  const historic=editorialSlots("2026-12-25");
+test("December retains the old archive and uses the four-market calendar without shifting January",()=>{
+  assert.equal(JP_FROM,"2026-12-25");
+  const active=editorialSlots(JP_FROM);
+  assert.equal(active.length,80);
+  for(const [code,n] of Object.entries({US:7,ES:8,BR:8,JP:7})){
+    const counts=["regular","extra","refresh"].map(lane=>active.filter(r=>r.country===code&&r.lane===lane).length);
+    assert.deepEqual(counts,[5,n,15-n]);
+  }
+  const historic=require("../scripts/lib/flatkey-weekly.cjs").agendaSlots(JP_FROM,[],true);
   const expected=["25","28","29","30","31"].flatMap(d=>["US","ES","BR"].flatMap(country=>
     ["regular","extra","extra","refresh","refresh"].map((lane,index)=>({
       date:"2026-12-"+d,kind:lane==="refresh"?"refresh":"new",country,language:markets[country],lane,index,taskId:null
@@ -51,7 +57,7 @@ test("JP requires its own ja language, exact canonical and original date, with n
   assert.equal(weeks[0].slots.find(s=>s.taskId===task.id).language,"ja-JP");
   assert.deepEqual(order,original);
   for(const bad of [{wordLanguage:null},{wordLanguage:undefined},{wordLanguage:"ja-JP"},{wordLanguage:"en"},
-    {language:"zh-CN"},{country:"US"},{dueAt:"2026-12-31T10:15:00+08:00"},{dueAt:"2027-01-01T10:15:00+08:00"},
+    {language:"zh-CN"},{country:"US"},{dueAt:"2026-12-24T10:15:00+08:00"},{dueAt:"2027-01-01T10:15:00+08:00"},
     {pageUrl:"https://flatkey.ai/blog/api-cost"},{pageUrl:task.pageUrl+"-2027"},{pageUrl:task.pageUrl+"-1999-edition"}]){
     assert.ok(qualification({...task,...bad}));
     assert.equal(allowedToday({...task,...bad},weeks,now),false);
@@ -74,22 +80,33 @@ test("a stored publication with a dated slug still occupies its original slot, a
   assert.equal(a.slots.find(s=>s.taskId===old.id).date,"2026-12-31");
   assert.equal(b.items.length,0);
 });
-test("rapid evidence can occupy only a real rotated extra vacancy, never a new overflow or regular position",()=>{
-  const story={kind:"rapid_hotspot",origin:"vendor",sourceUrl:"https://openai.com/index/source",eventId:"event",
+test("rapid events use distinct additive slots with market, recency and duplicate checks",()=>{
+  const story={kind:"rapid_hotspot",originCountry:"JP",origin:"vendor",sourceUrl:"https://openai.com/index/source",eventId:"event",
     observedAt:now.toISOString(),eventAt:now.toISOString(),expiresAt:new Date(+now+3600000).toISOString(),
     marketHash:"a".repeat(64),researchHash:"b".repeat(64),localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true};
   const jp={...order,index:1,lane:"extra",story};
-  assert.equal(validateStory(jp,now),true);
-  const occupied={country:"JP",date,index:1};
-  assert.deepEqual(rapidSlot(jp,[occupied],[],now),{index:2,lane:"extra"});
-  assert.deepEqual(rapidSlot(jp,[occupied],[],now,[{...occupied,index:2}]),{reason:"slot_taken"});
-  const es={...jp,country:"ES",queryLanguage:"es",keyword:"precio",pageUrl:"https://flatkey.ai/es/blog/costo"};
-  assert.deepEqual(rapidSlot(es,[{...occupied,country:"ES"}],[],now),{reason:"slot_taken"});
-  assert.equal(validateStory({...es,index:2},now),false);
-  for(const patch of [{queryLanguage:"ja-JP"},{queryLanguage:null},{pageUrl:task.pageUrl+"-2027"},{lane:"rapid",index:7}]){
+  const used=editorialSlots(start).filter(s=>s.date===date);
+  assert.deepEqual(rapidSlot(jp,[],[],now),{index:7,lane:"rapid"});
+  const events=[];
+  for(let i=0;i<8;i++){
+    const o={...jp,id:"original-"+i,story:{...story,eventId:"event-"+i,sourceUrl:story.sourceUrl+i}};
+    const slot=rapidSlot(o,events,[],now,used);
+    assert.deepEqual(slot,{index:7+i,lane:"rapid"});
+    events.push({...o,...slot});
+  }
+  assert.equal(rapidSlot(events[0],events,[],now).reason,"event_duplicate");
+  assert.deepEqual(burstSlots(events,[date]).map(x=>x.index),events.map(x=>x.index));
+  assert.equal(validateStory({...jp,story:{...story,originCountry:"global"}},now),true);
+  const other={...jp,country:"ES",queryLanguage:"es",keyword:"precio",pageUrl:"https://flatkey.ai/es/blog/costo",
+    story:{...story,marketHash:"d".repeat(64),originCountry:"ES"}};
+  assert.equal(rapidSlot(other,[jp],[],now).reason,"event_duplicate");
+  const international=o=>({...o,story:{...o.story,originCountry:"global"}});
+  assert.deepEqual(rapidSlot(international(other),[international(jp)],[],now),{index:7,lane:"rapid"});
+  for(const patch of [{story:{...story,originCountry:"US"}},{story:{...story,originCountry:undefined}},
+     {queryLanguage:"ja-JP"},{queryLanguage:null},{pageUrl:task.pageUrl+"-2027"},{lane:"rapid",index:6}]){
     assert.equal(validateStory({...jp,...patch},now),false);
   }
-  assert.deepEqual(burstSlots([{...jp,lane:"rapid",index:7}],[date]),[]);
+  assert.equal(validateStory(events[0],new Date(+now+3600001)),false);
 });
 test("hardware queries are classified in all four markets",()=>{
   for(const keyword of ["グラフィックボードの選び方","専用H100の性能","クラウドGPU料金"])assert.equal(classify({keyword}),"GPU");

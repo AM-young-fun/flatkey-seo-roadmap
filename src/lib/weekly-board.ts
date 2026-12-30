@@ -1,4 +1,4 @@
-import { executionMap } from "../../scripts/lib/flatkey-weekly.cjs";
+import { executionMap, JP_FROM } from "../../scripts/lib/flatkey-weekly.cjs";
 import { toolNeedsResearch } from "../../scripts/lib/flatkey-tool-day.cjs";
 import { loopLabels } from "./loop-labels";
 import { userCancelled } from "./flatkey-target";
@@ -208,7 +208,7 @@ export function searchRows(snapshot:WorkflowSnapshot,p:Period){
   for(const t of snapshot.tasks){
     if(t.siteDomain!=="flatkey.ai"||t.deletedAt||t.channel==="product"||t.channel==="github"||t.kind==="promotion")continue;
     const blog=blogPage(t)&&!["technical","review"].includes(t.kind);
-    const old=Boolean(blog&&t.language&&((t.language.split(/[-_]/)[0]==="ja" && day(t.dueAt)<"2027-01-01") || !["en","es","pt","ja"].includes(t.language.split(/[-_]/)[0])));
+    const old=Boolean(blog&&t.language&&((t.language.split(/[-_]/)[0]==="ja" && day(t.dueAt)<JP_FROM) || !["en","es","pt","ja"].includes(t.language.split(/[-_]/)[0])));
     const missing=blog&&!old&&!validBlogMarket(t);
     const cancelled=userCancelled(t);
     const item=effective.get(t.id);

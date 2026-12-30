@@ -2,13 +2,14 @@ import type {DirectoryData, DirectoryRow} from "./work-directory";
 import {countryLabel} from "./keyword-topics";
 import {flowTabs} from "./backlink-flow";
 import { editorialLabels } from "./editorial-labels";
+import { loopLabels as l } from "./loop-labels";
 
 export const backlinkStages = {
   all:"全部",pending:"待处理",waiting:"待回复",auto:"自动回复",replied:"已回复",submitted:"已投稿",
   verify:"待验收",live:"已上线",bounced:"退信",exception:"其他异常",rejected:"已拒绝",closed:"已关闭",
 };
 export const stageLabels=(work:boolean):Record<string,string>=>work?
-  {all:"全部",pending:"待处理",check:"待复核",made:"已完成",archived:"候补与历史"}:backlinkStages;
+  {all:"全部",pending:"待处理",preapproved:l.preapproved,check:"待复核",made:"已完成",archived:"候补与历史"}:backlinkStages;
 export function linkStage(r:DirectoryRow) {
   if(r.statusCode==="bounced"||r.statusCode==="submitted"||r.statusCode==="auto")return r.statusCode;
   return r.statusGroup || "pending";
@@ -46,7 +47,7 @@ export function linkSummary(rows:DirectoryRow[]){
   }
   return Array.from(counts,([label,count])=>({label,count})).sort((a,b)=>b.count-a.count);
 }
-export const stageOf=(r:DirectoryRow)=>r.done?"made":r.archived?"archived":r.verification?"check":"pending";
+export const stageOf=(r:DirectoryRow)=>r.done?"made":r.archived?"archived":r.verification?"check":r.preapproved?"preapproved":"pending";
 // Legacy schedule URLs carry the editorial order ID. Resolve only inside
 // the selected week's visible results, with exact row IDs taking priority.
 export function directoryRecord(rows:DirectoryRow[], id:string|null, work:boolean) {
@@ -75,11 +76,11 @@ export function directoryUrl(href:string, delta:Record<string,string>, scope?:Pi
 }
 
 export const taskTypes={
-  regular:"常规博客",trending:"热点博客",models:"模型优化",rapid_hotspot:"紧急热点",refresh:"文章优化",tool:"新增工具",
+  regular:l.regular,trending:l.planned_hotspot,models:"模型优化",rapid_hotspot:l.rapid_hotspot,refresh:l.refresh,tool:"新增工具",
 };
 export function taskChannel(row:DirectoryRow){
   // Research retains its original topic even when it has no execution channel.
-  if(row.taskChannel!==undefined && !(row.taskChannel===null && row.status===editorialLabels.research))return row.taskChannel;
+  if(row.taskChannel!==undefined && !(row.taskChannel===null && (row.preapproved || row.status===editorialLabels.research)))return row.taskChannel;
   const kind=row.marker?.channel;
   if(kind==="planned_hotspot"||kind==="planned_model_series")return "trending";
   return kind==="unverified"?null:kind;
@@ -109,7 +110,7 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
       const order = slot.order;
       if (order?.state!=="research" || slot.gpuDeferred)continue;
       const id=order.taskId || slot.taskId || order.id;
-      if (!scheduled?.has(id))research.add(id);
+      if (!scheduled?.has(id) && !data.schedule.preapprovedIds?.includes(id))research.add(id);
     }
   }
   const active=writing?"all":status&&Object.hasOwn(labels,status)?status:work&&data.schedule&&data.planWeek!=="all"?
@@ -138,13 +139,14 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     const isResearch=work && (research.has(row.id) || row.status===editorialLabels.research) &&
       !row.done && !row.marker?.expired && !data.schedule?.cancelledIds?.includes(row.id);
     if(isResearch)labels.research=editorialLabels.research;
-    const excluded=scheduled && !scheduled.has(row.id) && !row.done && !row.verification &&
+    const preapproved=work && row.preapproved===true && !row.done;
+    const excluded=scheduled && !scheduled.has(row.id) && !row.done && !row.verification && !preapproved &&
       !row.archived && !isResearch && row.taskChannel!=="tool" && row.taskChannel!=="models";
     if (excluded || (work && (row.marker?.expired || data.schedule?.cancelledIds?.includes(row.id)) && !row.done && !row.archived)) continue;
     const detail=work?isResearch?"research":stageOf(row):linkStage(row);
     const stage=!work&&row.flow?row.flow.bucket||"":detail;
     const legacy=!work&&!Object.hasOwn(flowTabs,active);
-    const inStage=active==="all"?!isResearch:active===(legacy?detail:stage);
+    const inStage=active==="all"?!isResearch&&!preapproved:active===(legacy?detail:stage);
     const included=inChannel&&inStage;
     const match=!query||[row.name,row.action,row.id,row.url,row.publishedUrl,row.source,row.status,row.replySummary,row.replyDetails?.excerpt,row.replyDetails?.terms,row.articleType,row.statusReason,labels[stage],
       ...(work?[row.topic,row.intent]:[row.flow?.step,row.flow?.reason,row.flow?.price,row.flow?.next])].some(v=>v?.toLowerCase().includes(query));
@@ -182,7 +184,7 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     if(!selected)continue;
     if(work&&inStage)channelItems.push(row);
     if(!inChannel)continue;
-    if(!isResearch)counts.all++;
+    if(!isResearch&&!preapproved)counts.all++;
     if(isResearch)counts.research??=0;
     if(stage)counts[stage]++;
     if(detail!==stage&&!Object.hasOwn(flowTabs,detail))counts[detail]++;

@@ -2,28 +2,34 @@
 // One allocation policy for editorial writes, scan hand-offs, and the read models.
 const {isSeoWorkday}=require("./seo-workday.cjs");
 const {hasBlogYear}=require("./flatkey-blog-url.cjs");
-const JP_FROM="2027-01-01";
+const JP_FROM="2026-12-25";
+// The start of the four-market week and the existing civil-day rotation
+// anchor are independent. Moving the anchor would reassign later orders.
+const ROTATION_ANCHOR="2027-01-01";
 const locale=Object.freeze({US:"en-US",ES:"es-ES",BR:"pt-BR",JP:"ja-JP"});
 // Preserve the (date, country, index) identity. Rotate by civil day, not
 // elapsed workdays, so the same date always owns the same six shared pairs.
-function fixedSlots(date){
+function template(date,fourMarkets){
   const start=Date.parse(date+"T00:00:00+08:00");
   if(!Number.isFinite(start)||day(new Date(start))!==date||!isSeoWorkday(new Date(start)))return [];
-  const offset=(Date.parse(date)-Date.parse(JP_FROM))/86400000%4;
+  const offset=((Date.parse(date)-Date.parse(ROTATION_ANCHOR))/86400000%4+4)%4;
   return Object.entries(locale).flatMap(([country,language],market)=>{
-    if(date<JP_FROM&&country==="JP")return [];
+    if(!fourMarkets&&country==="JP")return [];
     const extraPair=(market-offset+4)%4<2;
     return ["regular","extra","extra","refresh","refresh"].flatMap((lane,index)=>{
-      if(date>=JP_FROM&&index===(extraPair?4:2))return [];
+      if(fourMarkets&&index===(extraPair?4:2))return [];
       return [{date,kind:lane==="refresh"?"refresh":"new",country,language,lane,index,taskId:null}];
     });
   });
 }
+const fixedSlots=date=>template(date,date>=JP_FROM);
+// For comparison with the archived December three-market calendar only.
+const historicalSlots=date=>template(date,false);
 const stamp=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"});
 const day=d=>stamp.format(d);
 const hours=3600000;
 const timestamp=value=>typeof value==="string"&&/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/.test(value)&&Number.isFinite(Date.parse(value));
-const rapidPolicy=Object.freeze({maxAgeHours:72,eventsPerDay:1,eventsPerWeek:3,burstIndex:7});
+const rapidPolicy=Object.freeze({maxAgeHours:72,eventsPerDay:null,eventsPerWeek:null,burstIndex:7});
 function channel(order){
   if(order.story)return order.story.kind;
   if(order.lane==="extra")return order.model?"planned_model_series":"planned_hotspot";
@@ -111,8 +117,15 @@ function validateStory(o,now){
   if(!s||!["extra","rapid"].includes(o.lane)||!current(o,now)||o.lane==="rapid"&&s.kind!=="rapid_hotspot")return false;
   if(!Object.hasOwn(locale,o.country)||!o.keyword?.trim()||!o.pageUrl||![locale[o.country],locale[o.country].slice(0,2)].includes(o.queryLanguage))return false;
   if(o.country==="JP"&&(!(o.date>=JP_FROM)||o.queryLanguage!=="ja"))return false;
-  if(o.date>=JP_FROM&&(o.lane!=="extra"||!fixedSlots(o.date).some(s=>s.country===o.country&&s.lane==="extra"&&
-      (o.index===undefined||s.index===o.index))))return false;
+  if(o.date>=JP_FROM){
+    if(s.kind==="rapid_hotspot"||s.kind==="planned_hotspot"||s.originCountry!==undefined){
+      if(s.originCountry!=="global"&&s.originCountry!==o.country)return false;
+    }
+    if(o.lane==="rapid"){
+      if(!Number.isSafeInteger(o.index)||o.index<rapidPolicy.burstIndex)return false;
+    }else if(!fixedSlots(o.date).some(slot=>slot.country===o.country&&slot.lane==="extra"&&
+      (o.index===undefined||slot.index===o.index)))return false;
+  }
   const prefix="https://flatkey.ai"+(o.country==="US"?"":"/"+locale[o.country].slice(0,2))+"/blog/";
   if(!o.pageUrl.startsWith(prefix)||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(o.pageUrl.slice(prefix.length))||hasBlogYear(o.pageUrl))return false;
   if([s.localIntentVerified,s.uniqueIntent,s.factsVerified,s.targetVerified].some(f=>f!==true)||
@@ -149,19 +162,26 @@ function rapidSlot(o,orders,otherWeeks,now,occupied=[]){
   if(otherWeeks.some(a=>a.orders.some(r=>r.story?.kind==="rapid_hotspot"&&sameEvent(r)))||
     event.some(r=>r.date!==date||r.country===country||r.story.eventId!==s.eventId||
       r.story.sourceUrl!==s.sourceUrl||r.story.eventAt!==s.eventAt||r.story.origin!==s.origin||r.model!==o.model||
-      r.story.marketHash===s.marketHash||r.story.expiresAt!==s.expiresAt))return {reason:"event_duplicate"};
+      (date>=JP_FROM&&r.story.originCountry!==s.originCountry)||r.story.marketHash===s.marketHash||r.story.expiresAt!==s.expiresAt))return {reason:"event_duplicate"};
+  if(date>=JP_FROM){
+    // Fixed positions remain available even if the first story arrives early.
+    const used=new Set([...orders,...occupied].filter(r=>r.country===country&&r.date===date).map(r=>r.index));
+    let index=rapidPolicy.burstIndex;
+    while(used.has(index))index++;
+    return {index,lane:"rapid"};
+  }
+  // Preserve pre-cutover decisions for historical replay.
   if(all.some(r=>r.date===date&&!sameEvent(r)))return {reason:"day_limit"};
-  if(!event.length&&new Set(all.map(r=>r.story.eventId)).size>=rapidPolicy.eventsPerWeek)return {reason:"week_limit"};
+  if(!event.length&&new Set(all.map(r=>r.story.eventId)).size>=3)return {reason:"week_limit"};
   const used=index=>[...orders,...occupied].some(r=>r.country===country&&r.date===date&&r.index===index);
   const free=fixedSlots(date).find(s=>s.country===country&&s.lane==="extra"&&!used(s.index));
-  if(!free&&date>=JP_FROM)return {reason:"slot_taken"};
   const index=free?.index??rapidPolicy.burstIndex;
   if(used(index))return {reason:"slot_taken"};
   return {index,lane:index===rapidPolicy.burstIndex?"rapid":"extra"};
 }
 function burstSlots(orders,dates){
-  return orders.filter(o=>o.lane==="rapid"&&o.index===rapidPolicy.burstIndex&&o.story?.kind==="rapid_hotspot"&&
-    o.date<JP_FROM&&o.country!=="JP"&&locale[o.country]&&dates.includes(o.date)).map(o=>({date:o.date,kind:"new",country:o.country,
+  return orders.filter(o=>o.lane==="rapid"&&Number.isSafeInteger(o.index)&&o.index>=rapidPolicy.burstIndex&&o.story?.kind==="rapid_hotspot"&&
+    (o.date>=JP_FROM||o.index===rapidPolicy.burstIndex&&o.country!=="JP")&&Object.hasOwn(locale,o.country)&&dates.includes(o.date)).map(o=>({date:o.date,kind:"new",country:o.country,
       language:locale[o.country],lane:"rapid",index:o.index,taskId:null}));
 }
 function displayOrder(o,now){
@@ -169,4 +189,4 @@ function displayOrder(o,now){
     proofMissing:!o.story&&["extra","rapid"].includes(o.lane)&&!approvedExtra(o),
     expired:!!o.story&&!current(o,now),burst:o.lane==="rapid"};
 }
-module.exports={approvedFlex,approvedExtra,approvedJapan,JP_FROM,locale,fixedSlots,rapidPolicy,sourceUrl,current,validateStory,rapidSlot,burstSlots,channel,displayOrder};
+module.exports={approvedFlex,approvedExtra,approvedJapan,JP_FROM,locale,fixedSlots,historicalSlots,rapidPolicy,sourceUrl,current,validateStory,rapidSlot,burstSlots,channel,displayOrder};

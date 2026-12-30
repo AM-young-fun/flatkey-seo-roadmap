@@ -152,6 +152,8 @@
 .progress dt, .progress small { color: var(--soft); font-size: 12px; }
 .progress dd { margin: 3px 0 0; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .progress small { display: block; margin-top: 8px; }
+.progress .rates { margin-top: 14px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.progress .rates dd { font-size: 15px; }
 .toolbar { padding: 12px 18px; }
 .toolbar h2 { margin: 0; }
 .toolbar h2 small { display:block; color:var(--soft); font-size:12px; font-weight:400; margin-top:4px; }

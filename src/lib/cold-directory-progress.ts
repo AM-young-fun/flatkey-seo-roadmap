@@ -8,7 +8,7 @@ export type DirectoryPool = {
 
 type CycleRow = ColdLibraryCycle["rows"][number];
 type State = "free-ready" | "paid-review" | "unknown" | "held" | "excluded" | "submitted" |
-  "review" | "confirmation-pending" | "uncertain" | "existing" | "live" | "rejected";
+  "review" | "confirmation-pending" | "uncertain" | "existing" | "live" | "rejected" | "manual" | "expired";
 
 export type ProgressRow = {
   publisher: string;
@@ -30,12 +30,13 @@ export function poolForSite(pool: DirectoryPool, site: string) {
 }
 
 export function progressRow(publisher: string, restriction: string | null, cycle?: CycleRow,
-  previous?: { status: string; submitted: boolean | null; home: boolean; href: string | null; historical?: boolean }): ProgressRow {
+  previous?: { status: string; submitted: boolean | null; home: boolean; href: string | null; historical?: boolean },
+  cycleDay?: string): ProgressRow {
   const confirmed = !!(cycle?.confirmedSubmission || cycle?.status === "submitted" ||
     cycle?.status === "live" && previous?.href ||
     previous?.home && previous.submitted);
   let state: State = "unknown";
-  if (previous?.href) state = "live";
+  if (previous?.href) state = cycle?.status === "live" && cycle.observedAt?.slice(0,10) === cycleDay ? "live" : "expired";
   else if (cycle?.reservation) {
     if (cycle.status === "submitted") state = "review";
     else if (cycle.status === "confirmation-pending" || cycle.status === "uncertain" ||
@@ -45,40 +46,54 @@ export function progressRow(publisher: string, restriction: string | null, cycle
   else if (restriction || previous?.status === "已排除") state = "excluded";
   else if (previous?.submitted || previous?.status === "已联系" || cycle?.reasons.includes("history")) state = "held";
   else if (cycle?.status === "free-ready" || cycle?.status === "paid-review") state = cycle.status;
+  else if (cycle?.reasons.some(r => /account|human-verification|email-required|verification-required/.test(r))) state = "manual";
   else if (cycle?.status === "hold" || cycle?.status === "status-only" || previous?.status === "暂停") state = "held";
 
-  const eligible = confirmed || state === "free-ready" ? true :
-    state === "excluded" || state === "existing" || state === "rejected" ? false : null;
+  const eligible = confirmed || ["free-ready", "paid-review", "live", "uncertain", "confirmation-pending"].includes(state) ? true :
+    state === "excluded" || state === "rejected" ? false : null;
   return { publisher, state, confirmed, eligible };
 }
 
 export const actionable = (row: ProgressRow) => row.state === "free-ready" || row.state === "paid-review";
-export const unfinished = (row: ProgressRow) => actionable(row) || row.state === "unknown" || row.state === "held";
+export const unfinished = (row: ProgressRow) => actionable(row) ||
+  ["unknown", "held", "manual", "uncertain", "expired", "confirmation-pending"].includes(row.state);
 
 export function progressForSite(rows: ProgressRow[]) {
   const count = (matches: (row: ProgressRow) => boolean) => rows.filter(matches).length;
   const unknown = count(row => row.eligible === null);
-  const eligible = unknown ? null : count(row => row.eligible === true);
+  const knownEligible = count(row => row.eligible === true);
+  const eligible = unknown ? null : knownEligible;
   const submitted = count(row => row.confirmed);
+  const covered = count(row => row.eligible === true && row.state !== "rejected" && (row.confirmed || row.state === "live"));
+  const live = count(row => row.state === "live");
+  const ratio = (n: number, d: number) => d ? n / d : null;
   return {
-    total: rows.length, eligible, submitted, unknown,
+    total: rows.length, eligible, submitted, unknown, knownEligible, covered,
+    excluded: count(row => row.eligible === false),
+    scopeRate: ratio(rows.length - unknown, rows.length),
+    submissionCoverage: ratio(covered, knownEligible), liveRate: ratio(live, knownEligible),
+    manual: count(row => row.state === "manual"), paidReview: count(row => row.state === "paid-review"),
+    rejected: count(row => row.state === "rejected"), uncertain: count(row => row.state === "uncertain"),
     review: count(row => row.state === "review"),
-    live: count(row => row.state === "live"),
+    live,
     actionable: count(actionable),
-    held: count(row => row.state === "held"),
-    complete: rows.length > 0 && eligible !== null && eligible === submitted && !rows.some(unfinished),
+    held: count(row => row.state === "held" || row.state === "manual"),
+    complete: !unknown && knownEligible > 0 && covered === knownEligible && live === knownEligible && !rows.some(unfinished),
   };
 }
 
 export function directoryOrder(row: { progress?: ProgressRow; status: string; submitted: boolean | null }) {
   if (row.progress) {
-    if (actionable(row.progress)) return 0;
+    if (row.progress.state === "free-ready") return 0;
     if (row.progress.state === "unknown") return 1;
     if (row.progress.state === "held") return 2;
+    if (row.progress.state === "paid-review") return 3;
+    if (row.progress.state === "manual") return 4;
+    if (unfinished(row.progress)) return 5;
   }
   if (row.status === "待核对表单" || row.status === "待审核报价") return 0;
   if (row.status === "暂缓" && !row.submitted) return 2;
   if (!row.submitted && ["候选", "未提交", "曾核实免费", "付费目录"].includes(row.status)) return 3;
-  if (row.submitted || row.progress?.state === "existing") return 5;
-  return 4;
+  if (row.submitted || row.progress?.state === "existing") return 7;
+  return 6;
 }

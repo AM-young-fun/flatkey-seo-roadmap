@@ -1,4 +1,5 @@
 import { seoToday, workWeekDateRange } from "./seo-date-range";
+import { editorialSlots, JP_FROM } from "../../scripts/lib/flatkey-weekly.cjs";
 import { isSeoWorkday } from "./seo-workday";
 import type { WorkflowTask } from "./seo-workflow";
 
@@ -21,7 +22,12 @@ export function seoExtraCapacityProblem(tasks: WorkflowTask[], scheduledIds: Rea
     if(seoToday(date)<"2026-12-21")continue;
     const active=tasks.filter(row=>row.siteDomain==="flatkey.ai"&&row.kind==="blog"&&!row.deletedAt&&scheduledIds.has(row.id)&&
       isSeoExtraCapacity(row.capacityClass)&&seoToday(new Date(row.dueAt))===seoToday(date));
-    if(!isSeoWorkday(date)||active.length>6||active.filter(row=>row.country===t.country).length>2)return "当天该语言的名额、原词或目标页已占用。";
+    // These are plan-backed extra tasks only. Rapid orders have a separate
+    // ledger lane and do not reserve one of the six planned opportunities.
+    const day=seoToday(date);
+    const marketLimit=day<JP_FROM ? 2 : editorialSlots(workWeekDateRange(day).start)
+      .filter(s=>s.date===day&&s.country===t.country&&s.lane==="extra").length;
+    if(!isSeoWorkday(date)||active.length>6||active.filter(row=>row.country===t.country).length>marketLimit)return "当天该语言的名额、原词或目标页已占用。";
   }
   const uncensored = tasks.filter(task => scheduledIds.has(task.id) && !task.deletedAt && task.capacityClass === UNCENSORED_EXTRA);
   const uncensoredByDay = new Map<string, number>();

@@ -27,13 +27,23 @@ function catchUpCategory(task: WorkflowTask) {
   if (flatkeyBlog(task) && task.business === "API") return "apiBlogs";
 }
 
-export function quarterContentDailyMix(quarterStart: string, dates: readonly string[], modern=false) {
+// Do not turn an unrelated save of the original three-market week into a
+// capacity migration. No new or changed budget, gap or assignment can use it.
+export function retainedDecemberBudget(plan: WorkflowPlan, previous: WorkflowPlan | undefined) {
+  if(!previous || !isExecutableWorkflowPlan(previous.status) || !("executionRange" in plan.targets) ||
+      plan.targets.executionRange.start!==JP_FROM || plan.targets.blogLanguages.ja!==0)return false;
+  const scope=(p:WorkflowPlan)=>[p.id,p.weekStart,p.status,p.targets,p.taskIds,p.committedTaskIds,
+    p.gaps,p.quarterlyContent,p.catchUpDeliveries,p.strategyAllocation];
+  return workflowHash(scope(plan))===workflowHash(scope(previous));
+}
+
+export function quarterContentDailyMix(quarterStart: string, dates: readonly string[], modern=false, retained=false) {
   const first = dates[0];
   let number = 0;
   for (let day = quarterStart; first && day < first; day = shiftDay(day, 1)) if (workday(day)) number++;
   return new Map(dates.map(day => {
     // Hardware is a weekly ceiling, never a quota that has to be filled.
-    if (modern && day >= JP_FROM) return [day, {api:4, gpu:0}];
+    if (modern && !retained && day >= JP_FROM) return [day, {api:4, gpu:0}];
     const api = (modern?1:2)+number++%2;
     return [day, { api, gpu: (modern?3:5) - api }];
   }));
@@ -57,9 +67,10 @@ export function assertQuarterContentCapacity(plan: WorkflowPlan, previous: Workf
     || !previous?.strategyAllocation && plan.strategyAllocation) {
     fail("quarter_content_legacy_allocation", "旧投入回执沿原计划保存，新的源文及重写使用独立配额");
   }
-  const fourMarkets=modern&&targets.executionRange.start>=JP_FROM;
+  const retained=retainedDecemberBudget(plan,previous);
+  const fourMarkets=modern&&!retained&&targets.executionRange.start>=JP_FROM;
   const daily=fourMarkets?4:modern?3:5,refreshDaily=fourMarkets||expanded?6:daily;
-  const mix = quarterContentDailyMix(policy.quarterStart, dates,modern);
+  const mix = quarterContentDailyMix(policy.quarterStart, dates,modern,retained);
   const api = [...mix.values()].reduce((total, row) => total + row.api, 0);
   const positions=fourMarkets?editorialSlots(targets.executionRange.start):[];
   const validMix=fourMarkets

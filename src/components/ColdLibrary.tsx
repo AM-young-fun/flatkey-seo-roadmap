@@ -122,7 +122,7 @@ function entries(domain: string, site?: Site, review?: SiteDashboard, cycle?: Co
       host: publisher, name: publisher, status: hasHistory ? "历史记录" : "待核实", submitted: null, href: null,
       home: !hasHistory, date: null, notes: [],
     };
-    const progress = progressRow(publisher, restriction, record, { ...item, historical: hasHistory });
+    const progress = progressRow(publisher, restriction, record, { ...item, historical: hasHistory }, cycle?.day);
     progressRows.push(progress);
     item.progress = progress;
     if (progress.state === "excluded" && restriction) {
@@ -186,6 +186,8 @@ function DirectoryRow({ row }: { row: Entry }) {
 function PoolProgress({ rows, cycleAvailable }: { rows: ProgressRow[]; cycleAvailable: boolean }) {
   const progress = progressForSite(rows);
   const verified = (value: number) => cycleAvailable || value > 0 ? value : null;
+  const ratio = (value: number | null, numerator: number, denominator: number) =>
+    value === null ? "待核" : (value * 100).toFixed(1) + "% (" + numerator + "/" + denominator + ")";
   const metrics = [
     ["固定目录池", progress.total], ["合格目录数", progress.eligible], ["已提交", verified(progress.submitted)],
     ["待审核", verified(progress.review)], ["已上线", verified(progress.live)], ["可操作", verified(progress.actionable)],
@@ -193,6 +195,12 @@ function PoolProgress({ rows, cycleAvailable }: { rows: ProgressRow[]; cycleAvai
   ] as const;
   return <section aria-label="目录池覆盖进度" className={s.progress}>
     <dl>{metrics.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{count(value)}</dd></div>)}</dl>
+    <dl className={s.rates}>
+      <div><dt>范围核实率</dt><dd>{ratio(progress.scopeRate, progress.total - progress.unknown, progress.total)}</dd></div>
+      <div><dt>提交覆盖率</dt><dd>{ratio(progress.submissionCoverage, progress.covered, progress.knownEligible)}</dd></div>
+      <div><dt>实际上线率</dt><dd>{ratio(progress.liveRate, progress.live, progress.knownEligible)}</dd></div>
+    </dl>
+    <small>已排除 {progress.excluded} · 价格待确认 {progress.paidReview} · 需人工处理 {progress.manual} · 结果未知 {progress.uncertain} · 已拒绝 {progress.rejected}</small>
     <small>{progress.complete && cycleAvailable ? "全部合格项已处理" : !cycleAvailable || progress.eligible === null ? "凭证不全" :
       progress.submitted + " / " + progress.eligible}</small>
   </section>;

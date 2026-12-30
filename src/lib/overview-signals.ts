@@ -10,7 +10,7 @@ import type { Signal } from "./seo-signals";
 type Row = {
   title:string; date:string; href:string; displayDate?:string;
   kind:"hot"|"lead"|"model"|"planned"|"series";
-  status:"verified"|"pending"|"done"|"scheduled"|"research"|"assigned"|"drafting"|"review"|"held"|"blocked";
+  status:"verified"|"pending"|"done"|"scheduled"|"research"|"assigned"|"drafting"|"review"|"held"|"blocked"|"preapproved";
   country?:string;
 };
 type Inputs=Parameters<typeof weeklyAssignments>;
@@ -50,7 +50,7 @@ export function buildSignals(range:DateRange,snapshot:Inputs[1],panel:Inputs[2],
         kind:"hot",status:"verified"},"event:"+active.eventKey);
     }
   }
-  const {week,assignments}=weeklyAssignments(range,snapshot,panel,asOf);
+  const {week,assignments,preapprovedIds}=weeklyAssignments(range,snapshot,panel,asOf);
   for(const slot of week?.slots??[]){
     const o=slot.order;
     if(!o||!["extra","rapid"].includes(o.lane)||slot.gpuDeferred||slot.kind==="tool")continue;
@@ -58,9 +58,10 @@ export function buildSignals(range:DateRange,snapshot:Inputs[1],panel:Inputs[2],
     if(!entry && o.state!=="research" || o.story&&!validateStory(o,asOf)||!o.story&&o.lane==="rapid")continue;
     const kind=o.story?.kind==="rapid_hotspot"?"hot":o.story?.kind==="planned_hotspot"||o.japanApproval||o.flexApproval?"planned":"series";
     const date=o.story?seoToday(new Date(o.story.eventAt||o.story.observedAt)):o.date;
-    const href="/library?"+new URLSearchParams({view:"plan",planWeek:range.start,stage:"all",
+    const preapproved=preapprovedIds.includes(o.id);
+    const href="/library?"+new URLSearchParams({view:"plan",planWeek:range.start,stage:preapproved?"preapproved":entry?"all":"research",
       ...(entry?{channel:entry.channel}:{record:o.taskId||o.id})});
-    const status=entry?.done?"done":entry&&o.state==="research"?"scheduled":o.state;
+    const status=entry?.done?"done":preapproved?"preapproved":entry&&o.state==="research"?"scheduled":o.state;
     add({title:o.keyword||o.title,country:o.country,date,href,kind,...(o.story?{displayDate:observationDay(o.story.eventAt||o.story.observedAt)}:{}),status},
       o.story?.eventId?"event:"+o.story.eventId:"order:"+o.id);
   }
