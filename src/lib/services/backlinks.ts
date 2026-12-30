@@ -373,7 +373,8 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
     return {period,warning,version,landingSchema:1,targets:targets.filter(inCoverage).map(t=>{
       const {keyword,market,language,url,core,token,position,checkedAt,serp,previousRank,landing}=t;
       return {keyword,market,language,url,core,token,position,checkedAt,paidPriority:paidPriority(t),
-        preparationOnly:targetCategory(t)==="gpu", live:linked.has(t), freeCandidate:pending.has(t),
+        categoryKeyword:t.categoryKeyword===true||["gateway","token"].includes(targetCategory(t)),
+        brandKeyword:t.brandKeyword===true, preparationOnly:targetCategory(t)==="gpu", live:linked.has(t), freeCandidate:pending.has(t),
         retained:previousRank && {period:previousRank.period,position:previousRank.position,checkedAt:previousRank.checkedAt},
         landingIssue:landingIssue(t),auditAt:landing?.checkedAt,
         landing:landing&&{checkedAt:landing.checkedAt,status:landing.status,canonical:landing.canonical,

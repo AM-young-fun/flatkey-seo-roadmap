@@ -151,6 +151,9 @@ test("free coverage includes both markets and GPU research, paid priority is the
   assert.equal(paidPriority(other),"P1");
   assert.equal(paidPriority(top),"P0");
   assert.equal(paidPriority({...top,position:11}),null);
+  assert.equal(inFocus({...top,position:11}),true);
+  assert.equal(inFocus({...top,position:20}),true);
+  assert.equal(inFocus({...top,position:21}),false);
   assert.equal(paidPriority({...top,market:"US"}),null);
   const gpu={...top,keyword:"h100 rental"};
   assert.equal(inCoverage(gpu),true);
@@ -285,7 +288,7 @@ test("Japanese target research binds the exact article and does not inherit quot
   const row={...item,market:"JP",keyword:jp.keyword,targetUrl:jp.url,draft:jp.url};
   const scope={period:jp.period,targets:[jp]};
   assert.equal(backlinkPage(jp.url).lang,"ja");assert.equal(inFocus(jp),true);
-  assert.equal(paidPriority(jp),null);assert.deepEqual(captureRanks(scope),[]);
+  assert.equal(paidPriority(jp),null);assert.equal(captureRanks(scope)[0].market,"JP");
   assert.equal(canQuoteArticle({...row,channel:"editorial",stage:"replied",sourceUrl:"https://publisher.example/story"}),false);
   assert.equal(new URL(competitorHref(row),"https://app.example").searchParams.get("country"),"JP");
   const check=(language,draftLanguage)=>classifyBacklink({...row,profile:{...row.profile,

@@ -13,12 +13,12 @@ const digest=z.string().regex(/^[a-f0-9]{64}$/);
 const page=z.url().max(2048).refine(url=>/^https?:\/\//.test(url)&&!/[?#@\s\\]/.test(url)&&
   !new URL(url).port&&/\.[a-z]{2,}$/i.test(new URL(url).hostname));
 const source=z.strictObject({
-  market:z.enum(["US","ES","BR"]),keyword:z.string().min(1).max(250),targetUrl:page,sourceUrl:page,
+  market:z.enum(["US","ES","BR","JP"]),keyword:z.string().min(1).max(250),targetUrl:page,sourceUrl:page,
   rankedPage:page,position:z.int().min(1).max(10),period:z.iso.date(),rankedAt:z.iso.datetime(),
   observedAt:z.iso.datetime(),readbackSha256:digest,reviewSha256:digest,policyUrl:page,
   reviewedAt:z.iso.datetime(),anchor:z.string().max(320),rel:z.enum(["editorial","nofollow","ugc"]),
-  sampled:z.int().min(1).max(499),
-  fit:z.string().trim().min(12).max(500),industry:z.enum(["tech","ai"]),language:z.enum(["en","es","pt-BR"]),
+  sampled:z.int().min(1).max(100),
+  fit:z.string().trim().min(12).max(500),industry:z.enum(["tech","ai"]),language:z.enum(["en","es","pt-BR","ja"]),
 });
 export const intakeInput=z.strictObject({
   day:z.iso.date(),version:z.int().nonnegative(),sources:z.array(source).max(25),
@@ -32,13 +32,13 @@ export function evaluateIntake(book:BacklinkBook,scope:BacklinkScopeData,version
   const input=intakeInput.parse(raw);
   if(input.day!==seoToday(now)||!isSeoWorkday(now)||scope.rankingReadFailed||!scope.period)
     throw new BacklinkError("建设范围或工作日待核。");
-  const words=scope.targets.filter(t=>t.market!=="JP"&&inFocus(t)&&!landingIssue(t,+now)&&t.landing?.inSitemap===true);
+  const words=scope.targets.filter(t=>inFocus(t)&&!landingIssue(t,+now)&&t.landing?.inSitemap===true);
   const tracked=captureRanks({...scope,targets:words},book.trackedRanks);
   const key=(t:{market:string;keyword:string;url:string})=>hash(["binding",t.market,t.keyword,t.url]);
   const prior=new Set([...(book.trackedRanks??[]),...(book.constructionBindings??[])].map(key));
   const added:NonNullable<BacklinkBook["constructionBindings"]>=[];
   for(const t of words){
-    if(t.market==="JP"||prior.has(key(t))||!t.core&&!t.evidenceId)continue;
+    if(prior.has(key(t))||!t.core&&!t.evidenceId)continue;
     added.push({market:t.market,keyword:t.keyword,url:t.url,period:scope.period,registeredAt:now.toISOString(),
       source:t.core?"approved-core":t.evidenceId!});
     prior.add(key(t));
