@@ -37,7 +37,11 @@ test("a real reserve, delivery, reply, placement and lost-link sequence keeps si
   t.mock.timers.enable({ apis: ["Date"], now: +now });
   const item = row("real", { stage: "approved", draft: "private copy", pitch: "private pitch" });
   const landing = { checkedAt: at, status: 200, canonical: true, indexable: true, language: true, inSitemap: true };
-  const scope = { targets: [{ market: "US", language: "en", keyword: item.keyword, core: true,
+  const rankedPage = "https://rival.org/api";
+  const serp = {period:"2026-12-25",checkedAt:at,pages:Array.from({length:10},(_,i)=>({position:i+1,url:i?rankedPage+"/"+i:rankedPage}))};
+  const quality = {sourceUrl:item.sourceUrl,target:item.targetUrl,rankedPage,checkedAt:at,score:86,dimensions:[25,20,16,15,8,2],
+    reportProof:hash("report"),proofs:["domain","page","relevance","source"].map(hash)};
+  const scope = {period:serp.period, targets: [{ serp, market: "US", language: "en", keyword: item.keyword, core: true,
     token: false, url: item.targetUrl, landing }] };
   let book = { items: [item], landingChecks: { [item.targetUrl]: landing } }, version = 1;
   function apply(event) {
@@ -47,7 +51,7 @@ test("a real reserve, delivery, reply, placement and lost-link sequence keeps si
     return outreachStats(book, now, scope).overall;
   }
   const authorization = hash("auth"), material = hash("draft"), conversation = hash("thread");
-  const pending = apply({ action: "reserve", kind: "contact", proof: hash("reserve"), authorization, material,
+  const pending = apply({ action: "reserve", kind: "contact", proof: hash("reserve"), authorization, material, qualityProof:hash("quality"), quality,
     replyProof: null, conversation: null });
   assert.equal(pending.uncertain, 1);
   assert.equal(pending.humanReplyRate, null);
