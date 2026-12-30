@@ -47,6 +47,7 @@ export type DirectoryRow = Association & {
 export type KeywordPlanRow={
   date:string;country:string;lane:"regular"|"extra"|"refresh";index:number;keyword:string;
   target?:string;topic:string;origin:string;note:string;
+  keywordGroup?: Extract<import("./seo-signals").Signal,{channel:"keyword-plan"}>["rows"][number]["keywordGroup"];
   stage:"proposed"|"preapproved"|"drafting"|"held"|"vacant";
 };
 export type DirectoryData = {
@@ -81,7 +82,7 @@ export function proposedWeek(schedule:Pick<NonNullable<DirectoryData["schedule"]
       const stage=order.state==="held"?"held":order.state==="drafting"?"drafting":
         schedule.preapprovedIds?.includes(order.id)?"preapproved":"proposed";
       rows.push({date,country,lane,index,keyword:order.keyword,stage,target:order.pageUrl,
-        topic:binding?proposal.topic:order.title,origin:binding?proposal.origin:"原单",note:binding?proposal.note:order.reason??""});
+        keywordGroup:binding?proposal.keywordGroup:undefined,topic:binding?proposal.topic:order.title,origin:binding?proposal.origin:"原单",note:binding?proposal.note:order.reason??""});
     }else if(proposal&&!slot.taskId&&!reserved.has(country+"|"+proposal.keyword.trim().toLowerCase())&&
       !(proposal.target&&heldUrls.has(proposal.target))){
       rows.push({...proposal,stage:"proposed"});

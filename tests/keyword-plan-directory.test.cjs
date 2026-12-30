@@ -40,3 +40,14 @@ test("reject duplicate, unsafe, stale, invented execution and cross-market data"
   assert.equal(advanceSignal(saved,{report,expectedRevision:0},now),saved);
   assert.throws(()=>advanceSignal(saved,{report:{...report,source:"e".repeat(64)},expectedRevision:0},now),/revision_conflict/);
 });
+
+test("secondary terms remain bound to their original market, keyword and matching page",()=>{
+  const keywordGroup={primary:update.keyword,country:"US",language:"en",intent:"Compare inference costs",
+    secondary:[{query:"inference pricing",need:"Explain comparable inference prices",
+      source:update.target,sourceHash:"e".repeat(64)}]};
+  const withGroup={...report,rows:[ja,br,{...update,keywordGroup}]};
+  assert.equal(signalSchema.safeParse(withGroup).success,true);
+  assert.deepEqual(proposedWeek(plan,withGroup).rows[2].keywordGroup,keywordGroup);
+  const mismatch={...withGroup,rows:[{...update,keywordGroup:{...keywordGroup,country:"BR"}}]};
+  assert.equal(signalSchema.safeParse(mismatch).success,false);
+});

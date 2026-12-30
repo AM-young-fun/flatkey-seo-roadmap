@@ -30,7 +30,7 @@ export function KeywordSchedule({plan}:{plan:Plan}){
   const visible=rows.filter(row=>
     (!filters.date||row.date===filters.date)&&(!filters.country||row.country===filters.country)&&
     (!filters.lane||row.lane===filters.lane)&&(!filters.stage||state(row)===filters.stage)&&
-    (!term||[row.keyword,row.topic,row.target,row.origin].some(value=>value?.toLowerCase().includes(term))));
+    (!term||[row.keyword,row.topic,row.target,row.origin,...(row.keywordGroup?.secondary.map(item=>item.query)??[])].some(value=>value?.toLowerCase().includes(term))));
   const total=filled(rows);
   const change=(key:keyof typeof initial,value:string)=>setFilters(prev=>({...prev,[key]:value}));
   return <>
@@ -79,7 +79,8 @@ export function KeywordSchedule({plan}:{plan:Plan}){
           </div>
           <ul>{visible.map(row=><li key={[row.date,row.country,row.lane,row.index].join("/")}>
             <div className={s.keyword}><bdi>{state(row)==="vacant"?"空位":row.keyword}</bdi>
-              {row.topic&&row.topic!==row.keyword&&<small dir="auto">{row.topic}</small>}</div>
+              {row.topic&&row.topic!==row.keyword&&<small dir="auto">{row.topic}</small>}
+              {row.keywordGroup&&<small dir="auto">{row.keywordGroup.secondary.map(item=>item.query).join(" · ")}</small>}</div>
             <div><time dateTime={row.date}>{dayLabel(row.date)}</time> · {market(row.country)}</div>
             <div>{lanes[row.lane]}{row.lane!=="regular"&&" "+(row.lane==="refresh"?row.index-2:row.index)}</div>
             <div className={s.target}><bdi>{row.target||"—"}</bdi>{row.origin&&<small>{l.origin} · {row.origin}</small>}</div>
