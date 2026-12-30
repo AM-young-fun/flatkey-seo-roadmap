@@ -181,7 +181,7 @@ test("human-only endpoint isolates reads, tolerates unavailable topic metadata a
     "@/lib/backlink-receipts": require("../src/lib/backlink-receipts.ts"),
     "@/lib/outreach-stats": require("../src/lib/outreach-stats.ts"),
     "@/lib/services/seo-workflow": {loadWorkflowSnapshot:async opts => {assert.ok(opts.allHistory); reads.push("work"); return snapshot([task]);}},
-    "@/lib/services/backlinks": {weeklyBacklinks:async () => {reads.push("backlinks"); return {items:[link]};}},
+    "@/lib/services/backlinks": {directoryQuotes:async()=>[],weeklyBacklinks:async () => {reads.push("backlinks"); return {items:[link]};}},
     "@/lib/services/growth-hotspots": {loadSavedHotspotTopics:async () => {
       reads.push("topics");
       if (fail) throw Error("PRIVATE");
@@ -359,6 +359,24 @@ const autoReply = {at:"2026-12-16T16:00:00Z",label:"跟进",note:"mail-1217/auto
 const replied = {at:"2026-12-17T16:00:00Z",label:"已回复",note:"mail-1218/reply-1 · 编辑报价"};
 const readLink = values => backlinkDirectory([{...link,stage:"contacted",history:[contacted],...values}],"all",now).rows[0];
 
+test("directory binds quality and advice to the quoted placement and exposes neither proof nor private details",()=>{
+  const sourceUrl="https://example.org/docs",target=link.targetUrl;
+  const proof="f".repeat(64);
+  const receipt={kind:"human",excerpt:"USD 80",quote:"USD 80",receivedAt:replied.at,proof};
+  const quality={sourceUrl,target,score:85,reportProof:"PRIVATE"};
+  const offer={...link,sourceUrl,stage:"replied",channel:"editorial",history:[{...replied,receipt},{...contacted,quality}]};
+  const quote={id:offer.id,sourceUrl,target,quoteProof:proof,decision:"decline"};
+  const row=(patch={},advice=quote)=>backlinkDirectory([{...offer,...patch}],"all",now,undefined,[advice]).rows[0];
+  assert.equal(row().qualityScore,85);
+  assert.equal(row().quoteDecision,"decline");
+  assert.equal(row({}, {...quote,quoteProof:"e".repeat(64)}).quoteDecision,undefined);
+  assert.equal(row({}, {...quote,id:"other"}).quoteDecision,undefined);
+  for(const patch of [{sourceUrl:"https://another.org/"},{targetUrl:"https://flatkey.ai/pt/blog/other"}]){
+    assert.equal(row(patch).qualityScore,undefined);
+    assert.equal(row(patch).quoteDecision,undefined);
+  }
+  assert.doesNotMatch(JSON.stringify(row()), /PRIVATE|f{64}/);
+});
 test("all ledger codes have distinct labels and stable groups, including refusals, bounces and unconfirmed sends", () => {
   const {statusLabels, statusKeys} = require("../src/lib/backlink-status.ts");
   const watch = result => ({submittedAt:"2026-12-12", checks:[{date:"2026-12-18", result, note:"PRIVATE"}]});

@@ -163,7 +163,8 @@ function Rows({work,rows,open,selectTerm}:{
           {work&&<NextStep row={r}/>}
           {!work&&r.carried&&<small>{l.carried} · {r.original}</small>}
           {!work&&src&&<small className={d.domain}><SeoAnchor href={src} target="_blank" rel="noopener noreferrer"
-            onClick={e=>e.stopPropagation()}>{new URL(src).hostname} <ArrowUpRight size={12}/></SeoAnchor></small>}</td>
+            onClick={e=>e.stopPropagation()}>{new URL(src).hostname} <ArrowUpRight size={12}/></SeoAnchor></small>}
+          {!work&&<small>质量 {!r.matchedAssociation&&r.qualityScore!==undefined?r.qualityScore+"/100":"待核"}</small>}</td>
         <td data-name="关键词">{work||!r.keyword?<span dir="auto">{r.keyword||"未绑定原词"}</span>:
           <button dir="auto" className={d.term} title="查看这个原词的全部外链"
             onClick={e=>{e.stopPropagation();selectTerm(r.country,r.keyword)}}>{r.keyword}</button>}
@@ -178,7 +179,9 @@ function Rows({work,rows,open,selectTerm}:{
           <td data-name="回复情况"><button className={d.reply} data-reply={r.reply}
             onClick={e=>{e.stopPropagation();open(r)}}>{replyLabel(r)}</button>
             {r.replyDate&&<small>{r.replyDate}</small>}
-            {r.replySummary&&<small>{r.replySummary}</small>}</td>
+            {r.replySummary&&<small>{r.replySummary}</small>}
+            {r.flow?.bucket==="quote"&&!r.matchedAssociation&&<small>
+              {r.quoteDecision==="decline"?"不建议跟进":r.quoteDecision==="pursue"?"值得跟进":"待补证"}</small>}</td>
           <td data-name="目标页面"><Target url={r.matchedAssociation?.targetUrl??r.url}/>{!r.matchedAssociation&&r.historicalTarget&&<small>历史目标页 · 暂停新增</small>}{!r.matchedAssociation&&r.targetHidden&&<small>参数已隐藏 · 目标页待核</small>}</td>
         </>}
       </tr>;

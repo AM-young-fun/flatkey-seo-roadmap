@@ -9,7 +9,7 @@ import { readColdValuation } from "./cold-valuation";
 import { coldInventoryKind, type Evidence } from "../backlink-performance";
 import { TRAFFIC_SUMMARY_KIND, trafficSummaryPeriodKind } from "../seo-traffic-summary";
 import {flowInput,flowSnapshot,recordFlow} from "../backlink-events";
-import {backlinkFlow} from "../backlink-flow";
+import {backlinkFlow,currentPrice} from "../backlink-flow";
 import { checkDestination } from "../../../scripts/lib/backlink-destination.cjs";
 import { randomUUID } from "node:crypto";
 import { currentReply, countOpportunities, opportunityWeek } from "../backlink-receipts";
@@ -397,6 +397,21 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
       attempts: item.watch?.checks.filter(check => check.result !== "unknown").length,
     })),
   };
+}
+
+// Keep the extra reads off the keyword library and ordinary weekly summaries.
+export async function directoryQuotes(book:BacklinkBook, now:Date, preview:boolean) {
+  if (!book.items.some(item=>currentPrice(item,now))) return [];
+  try {
+    const [scope,evidence]=await Promise.all([
+      loadBacklinkTargets(preview,now,book.spanishCore),
+      performanceEvidence(now,preview),
+    ]);
+    return backlinkPerformance(book,now,evidence,attachBook(scope,book,true)).quotes;
+  } catch {
+    // Keep contact and reply history usable if valuation inputs are unavailable.
+    return [];
+  }
 }
 
 // Authenticated read-only weekly projection. Never expose contact details or outreach drafts.
