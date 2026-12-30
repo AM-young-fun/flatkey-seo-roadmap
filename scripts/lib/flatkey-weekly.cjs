@@ -1,7 +1,7 @@
 "use strict";
 const { isSeoWorkday }=require("./seo-workday.cjs");
 const { FROM:toolFrom, toolUnit, toolNeedsResearch }=require("./flatkey-tool-day.cjs");
-const {approvedJapan,burstSlots,current,validateStory,JP_FROM,locale:locales,fixedSlots}=require("./flatkey-signals.cjs");
+const {approvedExtra,approvedJapan,burstSlots,current,validateStory,JP_FROM,locale:locales,fixedSlots}=require("./flatkey-signals.cjs");
 const {hasBlogYear}=require("./flatkey-blog-url.cjs");
 const {classify}=require("./flatkey-editorial-mix.cjs");
 const START="2026-12-18";
@@ -143,7 +143,9 @@ function hasEditorialEvidence(order, now) {
     !!evidence.originalCmsId?.trim() && /^[a-f0-9]{64}$/.test(evidence.currentVersion);
   return !hasBlogYear(order.pageUrl) && evidence.cmsMatches === 0 && evidence.inSitemap === false &&
     !evidence.originalCmsId && !evidence.currentVersion &&
-    (!order.story || order.story.marketHash === evidence.sourceReceipt);
+    (!order.story || order.story.marketHash === evidence.sourceReceipt) &&
+    (!order.flexApproval || approvedExtra(order) && evidence.sourceReceipt === order.flexApproval.marketHash &&
+      evidence.observed === order.flexApproval.observedAt && evidence.intent === order.flexApproval.intent);
 }
 
 // An advance review reserves an original day. The writer still needs a fresh
@@ -153,7 +155,7 @@ function prewritingApproved(order, now) {
       order.carriedFrom || order.reason || order.draftHash || order.evidenceHash || order.manualRecovery ||
       !order.keyword?.trim() || order.keyword === order.title || !order.pageUrl ||
       !/^[a-f0-9]{64}$/.test(order.sourceHash) || order.date < stamp.format(now)) return false;
-  const approval = order.glossaryApproval ?? order.japanApproval;
+  const approval = order.glossaryApproval ?? order.japanApproval ?? order.flexApproval;
   if (!approval || !day(order.date) || !(Date.parse(approval.checkedAt) <= +now) ||
       friday(day(approval.checkedAt)) !== friday(order.date)) return false;
   const locale = locales[order.country];
@@ -161,8 +163,8 @@ function prewritingApproved(order, now) {
   const prefix = (order.country === "US" ? "" : "/" + locale.slice(0,2)) + "/blog/";
   const path = canonical(order.pageUrl);
   if (!path || !path.startsWith(prefix) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(path.slice(prefix.length))) return false;
-  if (order.japanApproval) {
-    return !order.glossaryApproval && approvedJapan(order) && !hasBlogYear(order.pageUrl);
+  if (order.japanApproval || order.flexApproval) {
+    return !order.glossaryApproval && approvedExtra(order) && !hasBlogYear(order.pageUrl);
   }
   const pins = [approval.sourceReceipt, approval.reviewHash, approval.evidenceHash,
     approval.duplicateCheckHash, approval.currentVersion, approval.marketHash, approval.nativeHash];
@@ -183,7 +185,7 @@ function editorialReady(slot, task, now) {
       slot.kind !== (o.lane === "refresh" ? "refresh" : "new")) return false;
   if (o.state === "research") return prewritingApproved(o, now);
   if (!hasEditorialEvidence(o, now)) return false;
-  if (["extra","rapid"].includes(o.lane) && !approvedJapan(o) && !validateStory(o,now)) return false;
+  if (["extra","rapid"].includes(o.lane) && !approvedExtra(o) && !validateStory(o,now)) return false;
   if (o.taskId) {
     return o.state === "assigned" && task?.id === o.taskId && !task.deletedAt && !task.researchOnly &&
       ["ready","drafting","review_pending","approved"].includes(task.status) &&

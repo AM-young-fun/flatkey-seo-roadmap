@@ -593,3 +593,87 @@ test("manual review recovery preserves original pricing positions and never open
   assert.throws(()=>invoke([item],saved));
   assert.throws(()=>invoke([item],prior,new Date("2026-12-22T10:15:00+08:00")));
 });
+
+test("future flex review preserves each original position and requires a fresh original-day claim",()=>{
+  const start="2026-12-25",date="2026-12-30",clock=new Date("2026-12-29T18:00:00+08:00");
+  const next=new Date(date+"T10:16:00+08:00");
+  const week={...plan,weekStart:"2026-12-28",version:43,taskIds:[],
+    targets:{...plan.targets,executionRange:{start,end:"2026-12-31"}}};
+  const graph={tasks:[],plans:[week],publications:[]};
+  const orders=editorialSlots(start).map((s,i)=>({
+    id:"ed-original-"+i,date:s.date,country:s.country,index:s.index,lane:s.lane,
+    type:s.index===2?"alternative":"glossary",state:"research",
+    sourceHash:workflowHash(s),title:"Research "+i,...(s.lane==="extra"?{model:"previous-model"}:{})
+  }));
+  for(const [country,index,keyword,queryLanguage,type] of [
+    ["ES",2,"instalar claude code en windows","es","tutorial"],
+    ["BR",1,"porta ollama","pt","troubleshooting"]]){
+    const original=orders.find(o=>o.date===date&&o.country===country&&o.index===index);
+    const prior={start,version:6,orders},pageUrl="https://flatkey.ai/"+queryLanguage+"/blog/example";
+    const approval={originalCountry:country,originalTitle:original.title,originalModel:original.model,
+      originalSourceHash:original.sourceHash,originalType:original.type,keyword,queryLanguage,date,index,pageUrl,type,
+      keywordId:"owned-keyword",topicId:"local-topic",title:"Local tutorial",checkedAt:clock.toISOString(),
+      observedAt:"2026-12-29T09:35:00.000Z",reviewer:"reviewer",resultCount:10,bodyCount:5,
+      verdict:"pass",independent:true,factsVerified:true,localIntentVerified:true,uniqueIntent:true,targetVerified:true,
+      marketHash:workflowHash("market"),reviewHash:workflowHash("review"),evidenceHash:workflowHash("author"),
+      duplicateCheckHash:workflowHash("duplicates"),proposalHash:workflowHash("proposal"),catalogHash:workflowHash("catalog"),
+      independentHash:workflowHash("independent"),lookupHash:workflowHash("lookup"),
+      orderEvidenceHash:workflowHash("orders"),intent:"Compare API options"};
+    const operation={action:"approveFlex",id:original.id,sourceHash:original.sourceHash,start,version:6,
+      planId:week.id,planVersion:43,agendaHash:workflowHash(prior),approval};
+    const prepare=(patch={},before=prior,g=graph,when=clock)=>{
+      const op={...operation,agendaHash:workflowHash(before),...patch};
+      return prepareAgenda({...op,requestId:"flex-review-"+workflowHash({...op,requestId:""})},[before],g,when);
+    };
+    const saved=prepare(),active=saved.orders.find(o=>o.id===original.id);
+    assert.equal(saved.version,7);
+    assert.deepEqual(saved.orders.filter(o=>o.id!==active.id),orders.filter(o=>o.id!==active.id));
+    const expected={...original,keyword,queryLanguage,pageUrl,type,title:approval.title,flexApproval:approval};
+    delete expected.model;
+    assert.deepEqual(active,expected);
+    checkScheduledProjection(graph,saved,active,clock,"new","trending");
+    const projected=buildWeeks({...graph,agendas:[saved],now:clock})[0];
+    assert.equal(projected.slots.length,75);
+    assert.equal(projected.summary.research,74);
+    assert.equal(projected.slots.filter(s=>s.lane==="extra"&&s.date===date).length,6);
+    for(const change of [{bodyCount:4},{independent:false},{queryLanguage:"en"},{originalModel:"other"},
+        {reviewHash:approval.evidenceHash},{date:"2026-12-31"},{index:3},{originalCountry:"US"},
+        {pageUrl:pageUrl+"-2026"},{originalSourceHash:workflowHash("wrong")},{observedAt:"2026-11-01T09:35:00Z"},
+        {checkedAt:"2026-12-29T11:01:00Z"},{type:"pricing"}]){
+      assert.throws(()=>prepare({approval:{...approval,...change}}));
+    }
+    for(const change of [{japanResearch:{}},{carriedFrom:start},{intake:{}},{taskId:"owner"},
+      {keyword:"retained"},{runId:"active"},{draftHash:workflowHash("draft")},{lane:"regular"}]){
+      const changed=structuredClone(prior);
+      Object.assign(changed.orders.find(o=>o.id===original.id),change);
+      assert.throws(()=>prepare({},changed));
+    }
+    assert.throws(()=>prepare({planVersion:42}));
+    assert.throws(()=>prepare({agendaHash:workflowHash("old")}));
+    assert.throws(()=>prepare({},saved));
+    assert.throws(()=>prepare({version:7},saved));
+    assert.throws(()=>prepare({},prior,graph,next));
+    assert.throws(()=>prepare({},prior,{...graph,publications:[{siteDomain:"flatkey.ai",status:"published",pageUrl}]}));
+    assert.throws(()=>prepare({},prior,{...graph,tasks:[{...t,pageUrl,country}]}));
+    const claim={action:"claim",version:7,start,requestId:"claim-original",id:active.id,runId:"writer",
+      keyword,queryLanguage,pageUrl,sourceHash:active.sourceHash,evidenceHash:workflowHash("fresh"),
+      checkedAt:next.toISOString(),intake:{...intake(active,approval.observedAt),sourceReceipt:approval.marketHash},
+      localIntentVerified:true,factsVerified:true,targetVerified:true,uniqueIntent:true};
+    assert.throws(()=>prepareAgenda(claim,[saved],graph,clock));
+    for(const patch of [{runId:approval.reviewer},{evidenceHash:approval.evidenceHash},
+        {intake:{...claim.intake,observed:clock.toISOString()}},{intake:{...claim.intake,sourceReceipt:workflowHash("wrong")}}]){
+      assert.throws(()=>prepareAgenda({...claim,...patch},[saved],graph,next));
+    }
+    const later=new Date(date+"T14:16:00+08:00");
+    const reviewed={...approval,checkedAt:next.toISOString(),earlierStopHash:workflowHash("stop")};
+    assert.throws(()=>prepare({approval:reviewed},prior,graph,later));
+    assert.throws(()=>prepare({approval:{...reviewed,earlierStopHash:undefined}},prior,graph,next));
+    const morning=prepare({approval:reviewed},prior,graph,next);
+    assert.throws(()=>prepareAgenda(claim,[morning],graph,next));
+    const afternoon=prepareAgenda({...claim,checkedAt:later.toISOString()},[morning],graph,later);
+    assert.equal(afternoon.orders.find(o=>o.id===active.id).state,"drafting");
+    const claimed=prepareAgenda(claim,[saved],graph,next);
+    assert.equal(claimed.orders.find(o=>o.id===active.id).state,"drafting");
+    assert.throws(()=>prepareAgenda(claim,[claimed],graph,next));
+  }
+});

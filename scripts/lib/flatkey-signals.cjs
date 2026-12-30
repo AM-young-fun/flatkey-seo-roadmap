@@ -72,6 +72,40 @@ function approvedJapan(o) {
     o.keyword!==o.title;
 }
 
+// An empty extra position may use a reviewed local topic on its original
+// market and workday. The original unbound model/title remain audit data.
+function approvedFlex(o) {
+  const a=o?.flexApproval;
+  if(!a || o.japanResearch || o.japanApproval || o.glossaryApproval || o.topicBinding ||
+     o.carriedFrom || o.taskId || o.model || o.story || o.comparison || o.lane!=="extra" ||
+     !["ES","BR","US"].includes(o.country) || !fixedSlots(o.date).some(s=>
+       s.country===o.country && s.index===o.index && s.lane===o.lane)) return false;
+  const prefix="https://flatkey.ai"+(o.country==="US"?"":"/"+locale[o.country].slice(0,2))+"/blog/";
+  const pins=[o.sourceHash,a.marketHash,a.reviewHash,a.evidenceHash,a.duplicateCheckHash,
+    a.proposalHash,a.catalogHash,a.independentHash,a.lookupHash,a.orderEvidenceHash];
+  if(a.earlierStopHash!==undefined)pins.push(a.earlierStopHash);
+  return a.originalCountry===o.country && a.originalSourceHash===o.sourceHash &&
+    a.date===o.date && a.index===o.index && a.keyword===o.keyword && a.pageUrl===o.pageUrl &&
+    a.queryLanguage===o.queryLanguage && o.queryLanguage===locale[o.country].slice(0,2) &&
+    !!a.intent?.trim() && !!a.keywordId && !!a.topicId && !!a.originalTitle && !!a.originalType && !!a.reviewer &&
+    !!o.keyword?.trim() && o.keyword!==o.title && o.title===a.title && o.type===a.type &&
+    ["tutorial","troubleshooting"].includes(o.type) && !!o.pageUrl?.startsWith(prefix) &&
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(o.pageUrl.slice(prefix.length)) && !hasBlogYear(o.pageUrl) &&
+    timestamp(a.observedAt) && timestamp(a.checkedAt) && Date.parse(a.observedAt)<=Date.parse(a.checkedAt) &&
+    (a.earlierStopHash ? day(new Date(a.checkedAt))===o.date &&
+      Date.parse(a.checkedAt)>=Date.parse(o.date+"T10:15:00+08:00") &&
+      Date.parse(a.checkedAt)<Date.parse(o.date+"T14:15:00+08:00") : day(new Date(a.checkedAt))<o.date) &&
+    Date.parse(o.date+"T18:30:00+08:00")-Date.parse(a.observedAt)<=28*86400000 &&
+    a.verdict==="pass" && a.independent===true && a.factsVerified===true &&
+    a.localIntentVerified===true && a.targetVerified===true && a.uniqueIntent===true &&
+    a.bodyCount===5 && a.resultCount===10 && pins.every(v=>/^[a-f0-9]{64}$/.test(v)) &&
+    new Set(pins).size===pins.length;
+}
+
+function approvedExtra(order) {
+  return order?.flexApproval ? approvedFlex(order) : approvedJapan(order);
+}
+
 function validateStory(o,now){
   const s=o.story;
   if(!s||!["extra","rapid"].includes(o.lane)||!current(o,now)||o.lane==="rapid"&&s.kind!=="rapid_hotspot")return false;
@@ -132,7 +166,7 @@ function burstSlots(orders,dates){
 }
 function displayOrder(o,now){
   return {channel:channel(o),story:o.story,sourceHash:o.sourceHash,orderId:o.id,
-    proofMissing:!o.story&&["extra","rapid"].includes(o.lane)&&!approvedJapan(o),
+    proofMissing:!o.story&&["extra","rapid"].includes(o.lane)&&!approvedExtra(o),
     expired:!!o.story&&!current(o,now),burst:o.lane==="rapid"};
 }
-module.exports={approvedJapan,JP_FROM,locale,fixedSlots,rapidPolicy,sourceUrl,current,validateStory,rapidSlot,burstSlots,channel,displayOrder};
+module.exports={approvedFlex,approvedExtra,approvedJapan,JP_FROM,locale,fixedSlots,rapidPolicy,sourceUrl,current,validateStory,rapidSlot,burstSlots,channel,displayOrder};

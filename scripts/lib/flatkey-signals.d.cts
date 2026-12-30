@@ -16,4 +16,6 @@ export function displayOrder(o:Order,now:Date):Marker;
 export function sourceUrl(value:string):boolean;
 export function burstSlots(orders:Order[],dates:string[]):Slot[];
 
+export function approvedFlex(order:Order):boolean;
+export function approvedExtra(order:Order):boolean;
 export function approvedJapan(order:import("./flatkey-weekly.cjs").Order):boolean;

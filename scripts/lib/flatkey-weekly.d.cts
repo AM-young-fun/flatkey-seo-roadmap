@@ -11,6 +11,11 @@ export type EditorialEvidence={
 export function hasEditorialEvidence(order:Order,now:Date):boolean;
 export function prewritingApproved(order:Order,now:Date):boolean;
 export function editorialReady(slot:Slot,task:Task|undefined,now:Date):boolean;
+export type ExtraReview={originalCountry:"US"|"BR"|"ES";originalSourceHash:string;originalTitle:string;
+   originalType:string;originalModel?:string;title:string;type:string;checkedAt:string;reviewer:string;
+   marketHash:string;reviewHash:string;evidenceHash:string;duplicateCheckHash:string;verdict:"pass";
+   independent:true;factsVerified:true;localIntentVerified:true;targetVerified:true;uniqueIntent:true;
+   bodyCount:5;resultCount:10};
 export type Order={
  priorRefresh?:{taskId:string;taskVersion:number;taskHash:string;baselineId:string;baselineHash:string};
  glossaryApproval?:{checkedAt:string;reviewer:string;reviewHash:string;evidenceHash:string;duplicateCheckHash:string;
@@ -20,11 +25,12 @@ export type Order={
    cmsReadbackHash:string;formatHash:string};
  topicBinding?:{keywordId:string;topicId:string;planId:string;planVersion:number;version:number};
  intake?:EditorialEvidence;
- japanApproval?:{originalCountry:"US"|"BR"|"ES";originalSourceHash:string;originalTitle:string;
-   originalType:string;originalModel?:string;title:string;type:string;checkedAt:string;reviewer:string;
-   marketHash:string;reviewHash:string;evidenceHash:string;duplicateCheckHash:string;verdict:"pass";
-   independent:true;factsVerified:true;localIntentVerified:true;targetVerified:true;uniqueIntent:true;
-   bodyCount:5;resultCount:10};
+ japanApproval?:ExtraReview;
+ flexApproval?:ExtraReview & {
+   date:string;index:number;keyword:string;keywordId:string;topicId:string;queryLanguage:string;pageUrl:string;
+   observedAt:string;catalogHash:string;proposalHash:string;independentHash:string;intent:string;
+   lookupHash:string;orderEvidenceHash:string;earlierStopHash?:string;
+ };
  japanResearch?:{date:string;country:"JP";queryLanguage:"ja";keyword:string;keywordId:string;topicId:string;
    pageUrl:string;sourceReceipt:string;queueHash:string;checkedAt:string};
  id:string;date:string;country:"US"|"ES"|"BR"|"JP";index:number;lane:"regular"|"extra"|"rapid"|"refresh"|"tool";story?:import("./flatkey-signals.cjs").Story;

@@ -56,7 +56,7 @@ export function buildSignals(range:DateRange,snapshot:Inputs[1],panel:Inputs[2],
     if(!o||!["extra","rapid"].includes(o.lane)||slot.gpuDeferred||slot.kind==="tool")continue;
     const entry=assignments.get(o.id);
     if(!entry && o.state!=="research" || o.story&&!validateStory(o,asOf)||!o.story&&o.lane==="rapid")continue;
-    const kind=o.story?.kind==="rapid_hotspot"?"hot":o.story?.kind==="planned_hotspot"||o.japanApproval?"planned":"series";
+    const kind=o.story?.kind==="rapid_hotspot"?"hot":o.story?.kind==="planned_hotspot"||o.japanApproval||o.flexApproval?"planned":"series";
     const date=o.story?seoToday(new Date(o.story.eventAt||o.story.observedAt)):o.date;
     const href="/library?"+new URLSearchParams({view:"plan",planWeek:range.start,stage:"all",
       ...(entry?{channel:entry.channel}:{record:o.taskId||o.id})});
