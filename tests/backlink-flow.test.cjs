@@ -29,19 +29,33 @@ test("the six queues count each publisher record once within every filter, witho
   a.doesNotMatch(JSON.stringify(data),/SECRET|aaaaaaaa/);
   a.equal(select("auto").rows.length,1);
 });
-test("confirmed failure at every step wins, including an already published URL and a quote",()=>{
+test("publisher dates use recorded attempts and the next original workday without activating a held quote",()=>{
+ const item={...priced,flow:{lastContact:"2026-12-24T01:00:00Z"},nextDate:"2026-12-28"};
+ const data=backlinkDirectory([item],"all",now,{[item.targetUrl]:{checkedAt:at,status:301}});
+ a.equal(data.rows[0].lastAttempt,"2026-12-24");
+ a.equal(data.rows[0].nextCheck,"2026-12-28");
+ a.equal(data.rows[0].nextDate,undefined);
+ a.equal(data.rows[0].flow.bucket,"quote");
+ a.equal(data.rows[0].flow.failure,"invalidTarget");
+ a.equal(data.rows[0].replyDetails.quote,"USD 40");
+ const closed=backlinkDirectory([{...item,stage:"closed"}],"all",now).rows[0];
+ a.equal(closed.nextCheck,undefined);
+ a.equal(closed.lastAttempt,"2026-12-24");
+});
+test("only documented publisher stops return a record and operational holds preserve the quote",()=>{
   for(const failure of Object.keys(flowFailures)) {
     for(const item of [row(),priced,live]) {
       const state=backlinkFlow({...item,flow:{failure}},undefined,now);
-      a.equal(state.bucket,"returned",failure);a.ok(state.next&&state.reason&&state.step);
+      a.equal(state.bucket,item===priced?"quote":"waiting",failure);a.ok(state.next&&state.reason&&state.step);
     }
   }
   for (const label of ["拒绝联系","退订","拒收","退信","地址无效","投递失败","提交失败","验收失败","已拒绝","对方拒绝"]) {
     const bad=backlinkFlow({...priced,history:[{at,label,note:"SECRET"},...priced.history]},undefined,now);
-    a.equal(bad.bucket,"returned",label);a.doesNotMatch(JSON.stringify(bad),/SECRET/);
+    a.equal(bad.bucket,["拒绝联系","退订","拒收","已拒绝","对方拒绝"].includes(label)?"returned":"quote",label);
+    a.doesNotMatch(JSON.stringify(bad),/SECRET/);
   }
   for(const result of ["found","unknown","waiting","rejected"]) {
-    const state=backlinkFlow(row({watch:{submittedAt:"2026-12-22",checks:[{date:"2026-12-23",result,note:""}]}}),undefined,now);
+    const state=backlinkFlow(row({watch:{submittedAt:"2026-12-22",checks:[{date:"2026-12-23",result,note:"Publisher result"}]}}),undefined,now);
     a.equal(state.bucket,result==="rejected"?"returned":"waiting");
   }
   a.equal(backlinkFlow(row({stage:"approved",history:[{label:"跟进",outcome:"unconfirmed",at,note:""}]})).bucket,"waiting");
@@ -51,10 +65,12 @@ test("confirmed failure at every step wins, including an already published URL a
   a.equal(backlinkFlow({...live,publication:{...live.publication,url:"https://other.example/post"}}).bucket,"waiting");
   a.equal(backlinkFlow({...live,stage:"closed"}).bucket,null);
 });
-test("verified target failures route to return without treating unavailable data as a failure",()=>{
+test("target failures block follow-up while the original offer stays available for assessment",()=>{
   const target={status:200,canonical:true,indexable:true,language:true,inSitemap:true,checkedAt:at};
   for (const change of [{status:410},{status:301},{canonical:false},{language:false},{indexable:false},{inSitemap:false}]) {
-    const state=backlinkFlow(row(),{...target,...change},now);a.equal(state.bucket,"returned");a.equal(state.step,"目标页核验");
+    const state=backlinkFlow(row(),{...target,...change},now);a.equal(state.bucket,"waiting");a.equal(state.step,"目标页核验");
+    const offer=backlinkFlow(priced,{...target,...change},now);
+    a.equal(offer.bucket,"quote");a.equal(offer.price,"USD 40");a.equal(offer.failure,"invalidTarget");
   }
   a.equal(backlinkFlow(row(),{...target,status:503},now).bucket,"waiting");
   a.equal(backlinkFlow(row(),target,now).bucket,"waiting");
@@ -68,7 +84,7 @@ test("only a human can review the exact quote. No automatic pay, approval reuse,
   const ok=decide("approve");a.equal(ok.stage,"replied");a.equal(ok.expenses.length,0);
   a.deepEqual(backlinkDirectory([ok],"all",now).rows[0].reviewedPrice,{choice:"approve",quote:"USD 40",receivedAt:at});
   a.equal(backlinkFlow(ok,undefined,now).bucket,"waiting");
-  a.equal(backlinkFlow(decide("decline"),undefined,now).bucket,"returned");
+  a.equal(backlinkFlow(decide("decline"),undefined,now).bucket,"waiting");
   a.throws(()=>decide("approve",ok));a.throws(()=>decide("approve",priced,{quote:"USD 35"}));
   a.equal(backlinkFlow({...ok,history:[reply("EUR 5","b".repeat(64)),...ok.history]},undefined,now).bucket,"quote");
   const ambiguous={...priced,history:[reply("$50")]};
@@ -92,7 +108,7 @@ test("open offers survive later acknowledgements, stop on opt-out, and expire at
   a.equal(decide(newer).flow.review.proof,"b".repeat(64));
   const renewed={...offer,history:[{label:"已联系",at},...offer.history]};
   a.throws(()=>decide(renewed));
-  for(const history of [[reply(),{label:"退订",at}], [...renewed.history,{label:"拒收",at}]]){
+  for(const history of [[reply(),{label:"退订",at,note:"opted out"}], [...renewed.history,{label:"拒收",at,note:"refused"}]]){
     const blocked={...offer,history};
     a.equal(backlinkFlow(blocked,undefined,now).failure,"optOut");a.throws(()=>decide(blocked));
   }

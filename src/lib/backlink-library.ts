@@ -1,8 +1,10 @@
 import { currentReply, visibleReply } from "./backlink-receipts";
 import { currentStatus, statusLabels } from "./backlink-status";
-import { stoppedContact, type Backlink } from "./backlink-types";
+import { stages, stoppedContact, type Backlink } from "./backlink-types";
 import { editorialLabels as copy } from "./editorial-labels";
 import { seoToday, workWeekDateRange } from "./seo-date-range";
+import { nextSeoWorkdayDate } from "./seo-workday";
+import { type FlowDisplay } from "./backlink-flow";
 
 export function competitorHref(item:Pick<Backlink,"market"|"keyword"|"targetUrl">) {
   if (!["US","ES","BR","JP"].includes(item.market) || !item.targetUrl.startsWith("https://flatkey.ai/") ||
@@ -13,6 +15,26 @@ export function competitorHref(item:Pick<Backlink,"market"|"keyword"|"targetUrl"
 function beijing(value?:string) {
   if (!value || !Number.isFinite(Date.parse(value))) return "";
   return seoToday(new Date(value));
+}
+
+export function publisherFollowUp(item:Backlink,flow:FlowDisplay,now:Date) {
+  const lastAttempt=[item.flow?.lastContact,item.watch?.submittedAt]
+    .map(beijing).filter(date=>date&&date<=seoToday(now));
+  for(const e of item.history){
+    if(![stages.contacted,"已发出","已投稿","已提交","发送成功","询价已发出","已跟进回复","核实投递"].includes(e.label))continue;
+    const logged=beijing(e.at);
+    const actual=/^(\d{4}-\d\d-\d\d) · /.exec(e.note??"")?.[1];
+    const date=actual&&actual<=logged?beijing(actual):logged;
+    if(date&&date<=seoToday(now))lastAttempt.push(date);
+  }
+  const last=lastAttempt.sort().at(-1);
+  if(!flow.bucket||flow.bucket==="returned"||flow.failure==="price")return {lastAttempt:last};
+  const slot=flow.bucket==="contact"?"10:35":"10:50";
+  const today=seoToday(now);
+  const planned=nextSeoWorkdayDate(now,+now<Date.parse(today+"T"+slot+":00+08:00"));
+  const nextCheck=item.nextDate&&beijing(item.nextDate)===item.nextDate&&item.nextDate>planned&&!flow.failure&&flow.bucket!=="quote"
+    ?nextSeoWorkdayDate(new Date(item.nextDate+"T00:00:00+08:00"),true):planned;
+  return {lastAttempt:last,nextCheck};
 }
 
 // Each week represents activity, not a new acquisition. Include true receipt

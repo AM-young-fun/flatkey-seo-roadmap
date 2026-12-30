@@ -41,6 +41,15 @@ export type BacklinkWatch = {
   checks: { date: string; result: keyof typeof visitLabels; url?: string; note: string }[];
 };
 
+export type ContactReview = {
+  publisherUrl: string;
+  checkedAt: string;
+  sourceSha256: string;
+  allPublicRoutesChecked: true;
+  reachable: 0;
+  routes: { method: "email" | "form" | "other"; result: "unreachable"; evidenceSha256: string }[];
+};
+
 export type BacklinkSeed = {
   discoveryBindings?: {market:"US"|"ES"|"BR"|"JP";keyword:string;targetUrl:string;sourceUrl:string;rankedPage:string;
     position:number;period:string;rankedAt:string;observedAt:string;reviewedAt:string;reviewSha256:string;sourceSha256:string}[];
@@ -71,7 +80,8 @@ export type Backlink = BacklinkSeed & {
   watch?: BacklinkWatch;
   opportunityWeeks?: string[];
   history: { at: string; label: string; note: string; outcome?: FollowUpOutcome; receipt?:import('./backlink-receipts').ReplyReceipt;
-    flowProof?:string; flowDigest?:string; messageKey?:string; observedAt?:string; failure?:import("./backlink-flow").FlowFailure }[];
+    flowProof?:string; flowDigest?:string; messageKey?:string; observedAt?:string; failure?:import("./backlink-flow").FlowFailure;
+    contactReview?: ContactReview }[];
   publication?: { url: string; anchor: string; rel: keyof typeof relLabels; date: string };
   metrics?: { visits: number; signups: number; payers: number; date: string };
 };

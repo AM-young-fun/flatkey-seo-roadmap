@@ -1,6 +1,7 @@
 import {weeklyAssignments,type TaskChannel} from "./overview-progress";
 import type {PlatformPanel} from "./platform-snapshot";
 import { visibleReply, replyTitle, type ReplyDisplay } from "./backlink-receipts";
+import { publisherFollowUp } from "./backlink-library";
 import {displayOrder,type Marker} from "../../scripts/lib/flatkey-signals.cjs";
 import {loopLabels as loopCopy} from "./loop-labels";
 import {editorialLabels as copy} from "./editorial-labels";
@@ -37,6 +38,7 @@ export type DirectoryRow = Association & {
   reviewedPrice?:{choice:"approve"|"clarify"|"decline";quote:string;receivedAt:string};
   replyDetails?: ReplyDisplay; reply?: BacklinkReply; replyDate?: string; replySummary?: string;
   contactDate?: string; followUpDate?: string; nextDate?: string; checkDate?: string;
+  lastAttempt?:string; nextCheck?:string;
   checkResult?: string; publishedDate?: string; history?: { date: string; label: string }[];
 };
 export type DirectoryData = {
@@ -399,12 +401,12 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
     const price=flow.bucket==="quote"?offer:undefined;
     const evidence = {...linkEvidence(t),...(price?{reply:"human" as const,replyDetails:price.display,
       replySummary:replyTitle(price.display),replyDate:day(price.receivedAt)}:{})};
-    if(flow.bucket==="returned"||flow.bucket==="quote")evidence.nextDate=undefined;
+    if(flow.failure||flow.bucket==="quote")evidence.nextDate=undefined;
     const events = t.history.map(e => day(e.at));
     const original = [...events, evidence.contactDate, evidence.publishedDate].filter(Boolean).sort()[0] || day(t.nextDate);
     const due=evidence.nextDate;
     const retired=retiredBinding(t.market || "?",t.keyword || "",t.targetUrl);
-    const open=!retired&&!stoppedContact(t.history,t.watch)&&["pending","waiting","verify","replied"].includes(evidence.statusGroup);
+    const open=!retired&&!flow.failure&&!stoppedContact(t.history,t.watch)&&["pending","waiting","verify","replied"].includes(evidence.statusGroup);
     const follow=!!due&&open&&due>=planWeek&&due<=window.end;
     const carry=!!original&&open&&original<window.current&&planWeek===window.current&&(!due||due<window.current);
     const touched=[...events,evidence.publishedDate,evidence.checkDate,evidence.replyDate].some(d=>d&&d>=planWeek&&d<=window.end);
@@ -426,7 +428,7 @@ export function backlinkDirectory(items: Backlink[], planWeek = "all", now = new
     const done = flow.bucket === "live";
     rows.push({
       id: t.id, name: t.name, ...primary, keywords, associations, topic: labels.topic,
-      intent: labels.intent, action: channels[t.channel], ...evidence, flow, done,
+      intent: labels.intent, action: channels[t.channel], ...evidence, ...publisherFollowUp(t,flow,now), flow, done,
       ...(offer?.choice?{reviewedPrice:{choice:offer.choice,quote:offer.quote,receivedAt:offer.receivedAt}}:{}),
       archived: ["closed", "rejected", "bounced"].includes(evidence.statusCode),
       date: (done && evidence.publishedDate) || (follow && due) || (carry && window.current) || original, original, carried: carry||!!(follow&&original&&original<planWeek),

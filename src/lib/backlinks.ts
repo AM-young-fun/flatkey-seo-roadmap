@@ -372,9 +372,11 @@ function applyChange(book:BacklinkBook,input:unknown,now:Date):BacklinkBook {
   switch (op.action) {
     case "reviewPrice": {
       const price=currentPrice(item,now);
+      const flow=backlinkFlow(item,book.landingChecks?.[item.targetUrl],now);
       if (!price || price.choice || item.flow?.pending || price.quote!==op.quote || price.receivedAt!==op.receivedAt ||
-          backlinkFlow(item,book.landingChecks?.[item.targetUrl],now).bucket!=="quote")
+          flow.bucket!=="quote")
         reject("报价或跟进状态已变更，请刷新后核对。");
+      if (op.decision==="approve"&&flow.failure)reject("目标或发布方联系问题未解决无法审核");
       if (op.decision==="approve"&&price.ambiguous)reject("币种尚未确认，请先要求对方补充。");
       item.flow={...item.flow,review:{proof:price.proof,choice:op.decision}};
       log(decisionLabels[op.decision], price.quote+" · "+price.receivedAt);

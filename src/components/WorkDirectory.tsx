@@ -62,8 +62,8 @@ function replyLabel(r:DirectoryRow) {
 
 function LinkProgress({r}:{r:DirectoryRow}){
   const dates=[
-    ["首次记录",r.original], ["联系或投稿",r.contactDate], ["最近跟进",r.followUpDate],
-    ["最近回访",r.checkDate], [r.done?"验收上线":"历史上线记录",r.publishedDate], ["下次跟进",r.nextDate],
+    ["首次记录",r.original], ["联系或投稿",r.lastAttempt??r.contactDate], ["最近跟进",r.followUpDate],
+    ["最近回访",r.checkDate], [r.done?"验收上线":"历史上线记录",r.publishedDate], ["下次跟进",r.nextCheck],
   ].filter(([,date])=>date);
   return <>
     {r.flow&&<FlowNote value={r.flow}/>}
@@ -172,8 +172,8 @@ function Rows({work,rows,open,selectTerm}:{
           <td>{status}</td></>:<>
           <td>{status}
             {r.flow&&<small>{r.flow.failure?r.flow.step+" · ":""}{r.flow.reason}{r.flow.price?" · "+r.flow.price:""}</small>}
-            {r.contactDate?<small>{r.statusCode==="submitted"?"投稿":"联系"} {r.contactDate}</small>:r.original&&<small>记录 {r.original}</small>}
-            {r.nextDate&&<small>下次跟进 {r.nextDate}</small>}</td>
+            {r.lastAttempt?<small>{r.statusCode==="submitted"?"投稿":"联系"} {r.lastAttempt}</small>:r.original&&<small>记录 {r.original}</small>}
+            {r.nextCheck&&<small>下次跟进 {r.nextCheck}</small>}</td>
           <td data-name="回复情况"><button className={d.reply} data-reply={r.reply}
             onClick={e=>{e.stopPropagation();open(r)}}>{replyLabel(r)}</button>
             {r.replyDate&&<small>{r.replyDate}</small>}
