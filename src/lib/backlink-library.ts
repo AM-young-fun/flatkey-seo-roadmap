@@ -17,6 +17,21 @@ function beijing(value?:string) {
   return seoToday(new Date(value));
 }
 
+/** Inbox checks only. A due date supplies no permission to send a message. */
+export function nextInboxCheck(item:Backlink) {
+  const delivered=item.history.find(h=>h.label===stages.contacted&&h.flowProof&&h.flowDigest&&h.observedAt);
+  if(!delivered||!item.flow?.lastContact||item.watch||item.stage!=="contacted")return;
+  const sent=beijing(item.flow.lastContact);
+  if(!sent)return;
+  const checks=new Set(item.history.filter(h=>h.label==="收件箱已核对"&&h.flowProof&&h.flowDigest)
+    .map(h=>beijing(h.observedAt)));
+  let date=sent;
+  for(let n=1;n<=10;n++){
+    date=nextSeoWorkdayDate(new Date(date+"T00:00:00+08:00"));
+    if((n===5||n===10)&&![...checks].some(d=>d>=date))return date;
+  }
+}
+
 export function publisherFollowUp(item:Backlink,flow:FlowDisplay,now:Date) {
   const lastAttempt=[item.flow?.lastContact,item.watch?.submittedAt]
     .map(beijing).filter(date=>date&&date<=seoToday(now));
@@ -31,6 +46,9 @@ export function publisherFollowUp(item:Backlink,flow:FlowDisplay,now:Date) {
   }
   const last=lastAttempt.sort().at(-1);
   if(!flow.bucket||flow.bucket==="returned"||flow.failure==="price")return {lastAttempt:last};
+  if(item.stage==="contacted"&&item.flow?.lastContact&&!item.watch&&!flow.failure&&flow.bucket==="waiting"){
+    return {lastAttempt:last,nextCheck:nextInboxCheck(item)};
+  }
   const slot=flow.bucket==="contact"?"10:35":"10:50";
   const today=seoToday(now);
   const planned=nextSeoWorkdayDate(now,+now<Date.parse(today+"T"+slot+":00+08:00"));

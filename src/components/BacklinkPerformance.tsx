@@ -109,6 +109,7 @@ function QuoteReview({ quote: q }: { quote: Quote }) {
     {q.ambiguous && <p>需复核原文中的金额和币种。</p>}
     {terms && <p>含税总价 {terms.currency} {terms.totalCents / 100} · 期限 {terms.duration} · 续期 {terms.renewal} · {terms.disclosure}</p>}
     {q.noDisclosure && <p>对方要求省略赞助标识。</p>}
+    {q.decisionReasons.includes("placement-scope") && <p>单条正文链接 · 未报价</p>}
     {!q.noDisclosure && q.decisionReasons.includes("sponsored-disclosure") && <p>付费链接缺少赞助标识。</p>}
     {q.targetType === "unbound" && <p>目标页与原始关键词的绑定待核。</p>}
     <p>站点权威度 {q.authorityMetric} {number(q.checks.authority)} · 质量 {review[q.checks.quality]} · 读者 {review[q.checks.audience]} · 市场 {review[q.checks.market]}</p>

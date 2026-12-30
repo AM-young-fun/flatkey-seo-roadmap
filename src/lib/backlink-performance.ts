@@ -300,7 +300,8 @@ function evaluate(item: Backlink, now: Date, reviews: Review[], current: ReturnT
     [quote.display.excerpt, quote.display.terms].join(" "));
   const disclosureConflict = noDisclosure || agreement?.disclosure === "none" ||
     !!verifiedPlacement && !["sponsored", "both"].includes(verifiedPlacement.rel);
-  const blocked = !!flow.failure || flow.bucket === null || disclosureConflict ||
+  const packageOnly = /\bno (?:single[- ]link |standalone )?insertion (?:price|fee)\b/i.test(quote.display.excerpt);
+  const blocked = !!flow.failure || flow.bucket === null || disclosureConflict || packageOnly ||
     quote.choice === "decline" || review?.quality === "fail" ||
     review?.audience === "mismatch" || review?.market === "mismatch" ||
     agreement?.singleArticle === false;
@@ -337,7 +338,7 @@ function evaluate(item: Backlink, now: Date, reviews: Review[], current: ReturnT
     ...(review?.quality === "fail" ? ["quality"] : []),
     ...(review?.audience === "mismatch" ? ["audience"] : []),
     ...(review?.market === "mismatch" ? ["market"] : []),
-    ...(agreement?.singleArticle === false ? ["placement-scope"] : []),
+    ...(packageOnly || agreement?.singleArticle === false ? ["placement-scope"] : []),
     ...(quote.choice === "decline" ? ["declined"] : []),
     ...(flow.bucket === null ? ["closed"] : []),
     ...(!confirmed ? ["terms-incomplete"] : []),

@@ -353,11 +353,16 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
             const flow = backlinkFlow(i,data.book.landingChecks?.[i.targetUrl]);
             const followUp=publisherFollowUp(i,flow,new Date());
             const reply=replyView(i);
+            const quote=flow.bucket==="quote"?currentPrice(i,new Date()):undefined;
+            const decision=data.performance?.quotes.find(q=>q.id===i.id&&q.quoteProof===quote?.proof);
+            const quality=i.history.find(h=>h.quality?.sourceUrl===i.sourceUrl&&h.quality.target===i.targetUrl)?.quality;
             const href=competitorHref(i);
             const screening=i.profile?.screening;
             const priority=sourcePriority(i,data.scope);
             return <tr key={i.id}>
               <td><Button className={s.name} onClick={()=>show(i)}>{i.name}</Button><small>{markets[i.market]} · <SeoAnchor href={i.sourceUrl} target="_blank" rel="noopener noreferrer">{publisher(i.sourceUrl)} <ArrowUpRight size={12}/></SeoAnchor></small>
+                <small dir="auto" title={i.sourceUrl}>{i.sourceUrl.split(/[?#]/)[0]}</small>
+                <small>质量 {quality?quality.score+"/100":"待核"}</small>
                 {freeReview&&<div className={s.origin}>{i.competitor?<SeoAnchor href={i.competitor.url} target="_blank" rel="noopener noreferrer" title={i.competitor.url}>
                   竞品反查 · 第 {i.competitor.position} 位 <ArrowUpRight size={12}/>
                 </SeoAnchor>:"日常发现"}</div>}
@@ -382,9 +387,11 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
                   <small>{reply.kind} · {reply.date}</small>
                   <small dir="auto" title={reply.summary}>{reply.summary}</small>
                   {reply.terms&&<small title={reply.terms}>{copy.terms} · <bdi>{reply.terms}</bdi></small>}
-                  {reply.quote&&<small title={copy.noOrder}>{copy.quote} · {reply.quote} {reply.currency}</small>}
-                  <small>{flow.next}</small>
-                </>}</td>
+                  {reply.quote&&!quote&&<small title={copy.noOrder}>{copy.quote} · {reply.quote} {reply.currency}</small>}
+                </>}
+                {quote&&<small title={quote.display.excerpt}>{copy.quote} · {quote.quote} ·
+                  {decision?.decision==="decline"?"不建议跟进":decision?.decision==="pursue"?"值得跟进":"待补证"}</small>}
+                <small>{flow.next}</small></td>
               {freeReview?<><td data-label="审核周期">{i.profile?.turnaround||"未披露"}</td><td data-label="规则核对日">{i.profile?.checkedAt||"待核"}</td></>:<>
                 <td data-label="费用">{cost?<Button className={s.text} onClick={()=>show(i,true)}>{money(cost.amountCents+cost.extraCents)} · {cost.state==="pending"&&!isArticleQuote(i,cost)?"历史记录":costStages[cost.state]}</Button>:i.priceCents?<span>历史标价</span>:i.channel==="free"?"免费":"—"}</td>
                 <td data-label="跟进" className={due(i)?s.overdue:""}>{followUp.nextCheck||"—"}</td></>}

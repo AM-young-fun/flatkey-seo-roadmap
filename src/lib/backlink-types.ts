@@ -81,7 +81,9 @@ export type Backlink = BacklinkSeed & {
   opportunityWeeks?: string[];
   history: { at: string; label: string; note: string; outcome?: FollowUpOutcome; receipt?:import('./backlink-receipts').ReplyReceipt;
     flowProof?:string; flowDigest?:string; messageKey?:string; observedAt?:string; failure?:import("./backlink-flow").FlowFailure;
-    contactReview?: ContactReview }[];
+    contactReview?: ContactReview;
+    quality?: {proof:string;sourceUrl:string;target:string;rankedPage:string;checkedAt:string;
+      reportProof:string;proofs:string[];score:number;dimensions:number[]} }[];
   publication?: { url: string; anchor: string; rel: keyof typeof relLabels; date: string };
   metrics?: { visits: number; signups: number; payers: number; date: string };
 };
