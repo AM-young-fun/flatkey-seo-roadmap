@@ -651,9 +651,17 @@ function retainModelQuality(old:ModelQuality,next:ModelQuality) {
   }
 }
 // A planning proposal is a topic and a query, never a permission to write.
+const keywordGroup=z.strictObject({
+  primary:text, intent:text, country:z.enum(["US","ES","BR","JP"]),
+  language:z.string().regex(/^[a-z]{2}(?:-[A-Z]{2})?$/),
+  secondary:z.array(z.strictObject({
+    query:text, need:text, source:z.string().regex(/^https:\/\//), sourceHash:hash,
+  })).min(1).max(8),
+});
 const keywordPlanRow=z.strictObject({
   date,country:z.enum(["US","ES","BR","JP"]),lane:z.enum(["regular","extra","refresh"]),
   index:z.int().min(0).max(4),keyword:text,topic:text,origin:text,note:text,
+  keywordGroup:keywordGroup.optional(),
   target:z.string().max(400).regex(/^https:\/\/flatkey\.ai\/(?:es\/|pt\/|ja\/)?blog\/[a-zA-Z0-9_-]+\/?$/).optional(),
 });
 const keywordPlan=z.strictObject({...base,channel:z.literal("keyword-plan"),week:date,calendarHash:hash,
@@ -664,6 +672,7 @@ const keywordPlan=z.strictObject({...base,channel:z.literal("keyword-plan"),week
       const key=[row.date,row.country,row.index].join("|");
       const term=row.country+"|"+row.keyword.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu," ");
       const prefix={US:"",JP:"ja/",BR:"pt/",ES:"es/"}[row.country];
+      if(row.keywordGroup && (row.keywordGroup.primary!==row.keyword || row.keywordGroup.country!==row.country))return false;
       if(row.date<r.week||row.date>offset(r.week,6)||keys.has(key)||terms.has(term)||
          (row.index===0?"regular":row.index<3?"extra":"refresh")!==row.lane||
          row.lane==="refresh"&&!row.target||
