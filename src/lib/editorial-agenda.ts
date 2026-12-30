@@ -7,6 +7,7 @@ import { collectionDateRange, seoToday, shiftDay, workWeekDateRange } from "./se
 import { WorkflowError, workflowHash } from "./seo-workflow-state";
 import type {WorkflowPlan,WorkflowTask,WorkflowPublication,WorkflowOptimization,WorkflowApproval} from "./seo-workflow";
 import {editorialLabels as copy} from "./editorial-labels";
+import {publicationBodyVersion} from "./editorial-publication-version";
 import {hasBlogYear} from "../../scripts/lib/flatkey-blog-url.cjs";
 import {signalDigest, type SignalRecord} from "./seo-signals";
 import {brRecoveryInput, brWriterIntake} from "./br-writer-recovery";
@@ -118,7 +119,11 @@ export const agendaInput=z.discriminatedUnion("action",[
     priorTemplate:z.strictObject({id,sourceHash:hash}).optional(),
     refresh:refreshAdmission.optional(),
     review:prewritingReview.extend({author:id,sourceHash:hash,orderId:id,proposalHash:hash,
-      languageVerified:z.literal(true),distinctIntent:z.literal(true)}),
+      languageVerified:z.literal(true),distinctIntent:z.literal(true),
+      secondaryReview:z.array(z.strictObject({
+        query:raw,language:raw,sourceHash:hash,impressions:z.int().positive(),
+        languageVerified:z.literal(true),sameIntent:z.literal(true),noCompetingAssociation:z.literal(true),
+      })).min(1).max(8).optional()}),
   }),
   brRecoveryInput,
   z.strictObject({...base,action:z.literal("replan"),planId:id,planVersion:z.int().positive(),
@@ -241,7 +246,7 @@ function checkConflicts(order: Order, graph: Graph, now: Date, existing: Agenda[
   const latest = live.sort((a,b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))[0];
   const original = order.intake ?? order.glossaryApproval;
   if (latest?.automaticWrite && (latest.automaticWrite.sourceId !== original?.originalCmsId ||
-      latest.automaticWrite.contentVersion !== original?.currentVersion)) reject();
+      publicationBodyVersion(latest) !== original?.currentVersion)) reject();
 }
 
 function checkPricingReview(review:z.infer<typeof pricingReview>,order:Order,now:Date) {
@@ -251,6 +256,31 @@ function checkPricingReview(review:z.infer<typeof pricingReview>,order:Order,now
 }
 
 type Admission=Extract<z.infer<typeof agendaInput>,{action:"admitOriginal"}>;
+function checkNativeSecondaries(op:Admission, terms:{query:string;source:string;sourceHash:string}[]) {
+  const {order,refresh,review}=op;
+  if(!refresh)reject();
+  const {native}=refresh;
+  const checks=review.secondaryReview??[];
+  const countries={US:"usa",ES:"esp",BR:"bra",JP:"jpn"};
+  const nativeTerms=terms.filter(term=>term.sourceHash===native.byPage ||
+    term.sourceHash===native.byQuery || URL.canParse(term.source) && new URL(term.source).hostname==="search.google.com");
+  if(checks.length!==nativeTerms.length)reject();
+  for(const [index,term] of nativeTerms.entries()){
+    const proof=checks[index];
+    if(proof.query!==term.query || proof.language!==order.queryLanguage ||
+      proof.sourceHash!==term.sourceHash || term.sourceHash!==native.byPage || !URL.canParse(term.source))reject();
+    const url=new URL(term.source), q=url.searchParams;
+    const expected={
+      resource_id:"sc-domain:flatkey.ai",time_granularity:"DAY",breakdown:"query",
+      start_date:native.start.replaceAll("-",""),end_date:native.end.replaceAll("-",""),
+      country:countries[order.country],page:"!"+order.pageUrl,metrics:"CLICKS,IMPRESSIONS,CTR,POSITION",
+    };
+    if(url.origin!=="https://search.google.com" || url.pathname!=="/search-console/performance/search-analytics" ||
+      url.username || url.password || url.hash || [...q.keys()].length!==Object.keys(expected).length ||
+      Object.entries(expected).some(([name,value])=>q.get(name)!==value))reject();
+  }
+}
+
 function checkRefreshAdmission(op:Admission, graph:Graph, originals:Order[]) {
   const {order:o,refresh,review}=op;
   if(!refresh || op.topicBinding || op.priorTemplate || o.story || o.model || o.date<=op.workDay) reject();
@@ -304,7 +334,8 @@ function admitOriginal(op:Admission, old:Agenda, graph:Graph, existing:Agenda[],
   if(o.lane==="refresh"){
     if(!group || group.intent!==o.intake.intent || new Set([o.keyword,...group.secondary.map(s=>s.query)]
       .map(q=>key(o.country,q))).size!==group.secondary.length+1) reject();
-  }else if(op.refresh) reject();
+    checkNativeSecondaries(op,group.secondary);
+  }else if(op.refresh || r.secondaryReview) reject();
   const identity={date:o.date,country:o.country,lane:o.lane,index:o.index,keyword:o.keyword,
     queryLanguage:o.queryLanguage,pageUrl:o.pageUrl,topicBinding:op.topicBinding};
   // Pin the source before the duplicate check, which itself references sourceHash.
@@ -343,6 +374,11 @@ function admitOriginal(op:Admission, old:Agenda, graph:Graph, existing:Agenda[],
   }else if(originals.length) reject();
   if(tasksHaveOriginal(graph,o.id) || graph.plans.some(p=>p.taskIds.includes(o.id))) reject();
   const all=existing.flatMap(a=>[...a.orders,...(a.researchPool??[])]);
+  for(const term of r.secondaryReview??[]){
+    const matches=(row:{keyword?:string|null})=>row.keyword && key(o.country,row.keyword)===key(o.country,term.query);
+    if(all.some(matches) || graph.tasks.some(t=>t.siteDomain==="flatkey.ai" && matches(t)) ||
+      graph.publications.some(p=>p.siteDomain==="flatkey.ai" && matches(p)))reject();
+  }
   const cmsId=op.refresh?.cms.id;
   if(cmsId && all.some(row=>row.pageUrl===o.pageUrl || row.intake?.originalCmsId===cmsId ||
      row.glossaryApproval?.originalCmsId===cmsId ||

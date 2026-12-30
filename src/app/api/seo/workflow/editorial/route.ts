@@ -166,12 +166,20 @@ export async function POST(request:Request){
         const queries=[input.order.keyword,...(group?group.secondary.map(s=>s.query):[])];
         const lookup=await editorialTopicLookup(tx,queries);
         const [word]=lookup.rows;
+        const native=new Set(input.review.secondaryReview?.map(s=>s.query));
         if(!lookup.siteActive || lookup.rows.length!==queries.length ||
-           lookup.rows.some(s=>!s.active || s.language!==input.order.queryLanguage || s.orders.length) ||
+           lookup.rows.some((s,i)=>s.query!==queries[i] || s.orders.length ||
+             (native.has(s.query) ? s.active || s.keywordId!==null || s.language!==null ||
+               s.assignments.length || s.tasks.length : !s.active || s.language!==input.order.queryLanguage)) ||
            input.topicBinding &&
            (word.keywordId!==input.topicBinding.keywordId ||
             !word.assignments.some(a=>a.active&&a.audited&&a.topicId===input.topicBinding!.topicId))) conflict();
         if(input.refresh){
+          // A keyword outside the site membership query may still exist globally,
+          // including inactive records. Only genuinely absent terms qualify.
+          if(native.size && (await tx.keyword.findMany({
+            where:{text:{in:[...native]}},select:{id:true}
+          })).length) conflict();
           if(!group || word.keywordId!==input.refresh.keywordId ||
             lookup.rows.some(s=>s.tasks.some(t=>!["published","verified"].includes(t.status) ||
                 !tasks.some(task=>task.id===t.id && task.pageUrl===input.order.pageUrl)))) conflict();
