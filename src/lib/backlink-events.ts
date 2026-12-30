@@ -8,6 +8,7 @@ import {backlinkPage, competitorIssue, exactAdmissionTarget, independentSource, 
 import {stoppedContact, reviewDate, type Backlink, type BacklinkBook} from "./backlink-types";
 import {isSeoWorkday} from "./seo-workday";
 import {seoToday, shiftDay} from "./seo-date-range";
+import {nextInboxCheck} from "./backlink-library";
 
 // The collector can record observed facts and a one-shot dispatch reservation.
 // It has no operation for admitting a publisher, approving a price, or spending.
@@ -24,9 +25,19 @@ const common={
 };
 const web=z.url().max(2048).refine(raw=>/^https?:\/\//.test(raw)&&!/[?#@\s\\]/.test(raw)&&
   new URL(raw).href===raw&&new URL(raw).hostname.includes("."));
+const contactQuality=z.strictObject({
+  sourceUrl:web,target:web,rankedPage:web,checkedAt:stamp,reportProof:digest,
+  proofs:z.array(digest).length(4),score:z.int().min(80).max(100),
+  dimensions:z.array(z.int().nonnegative()).length(6),
+}).refine(q=>{
+  const weights=[25,25,20,15,10,5];
+  return q.dimensions.every((p,i)=>p<=weights[i]&&p%(weights[i]/5)===0)&&
+    q.dimensions.reduce((a,b)=>a+b,0)===q.score&&new Set([...q.proofs,q.reportProof]).size===5;
+});
 const eventSchema=z.discriminatedUnion("action",[
   z.strictObject({...common,action:z.literal("reserve"),kind:z.enum(["contact","inquiry","reply"]),
-    authorization:digest,material:digest,conversation:digest.nullable(),replyProof:digest.nullable()}),
+    authorization:digest,material:digest,conversation:digest.nullable(),replyProof:digest.nullable(),
+    qualityProof:digest.optional(),quality:contactQuality.optional()}),
   z.strictObject({...common,action:z.literal("delivered"),reservation:digest,conversation:digest,message:digest,sentAt:stamp,
     authorization:digest,material:digest}),
   z.strictObject({...common,action:z.literal("inbound"),conversation:digest,message:digest,receipt:replyUpdate.shape.receipt,
@@ -148,6 +159,17 @@ export function recordFlow(book:BacklinkBook,version:number,input:unknown,now:Da
       if(e.kind!=="contact")requireFact(!!f.conversation&&e.conversation===f.conversation);
       requireFact(!t.expenses.some(c=>c.state==="pending"||c.state==="reserved"||c.state==="paid"));
       requireFact(e.authorization!==e.material&&e.proof!==e.material&&e.proof!==e.authorization);
+      if(e.kind==="contact"){
+        const q=e.quality;
+        requireFact(q&&e.qualityProof&&![e.proof,e.authorization,e.material].includes(e.qualityProof)&&
+          q.sourceUrl===t.sourceUrl&&q.target===t.targetUrl&&
+          target.serp?.pages.some(p=>p.url===q.rankedPage&&p.position<=10)&&
+          (!t.competitor||t.competitor.url===q.rankedPage)&&
+          sourceFamily(q.rankedPage)!==sourceFamily(q.sourceUrl)&&sourceFamily(q.rankedPage)!=="flatkey.ai"&&
+          Date.parse(q.checkedAt)<=at&&
+          now.getTime()-Date.parse(q.checkedAt)<=86400000&&seoToday(new Date(q.checkedAt))===today);
+        history.quality={...q,proof:e.qualityProof};
+      }else requireFact(!e.quality&&!e.qualityProof);
       f.pending={proof:e.proof,kind:e.kind,at:e.observedAt,authorization:e.authorization,material:e.material,
         ...(e.replyProof?{replyProof:e.replyProof}:{})};
       if(e.kind!=="contact")history.label="回复结果待核";
@@ -165,7 +187,7 @@ export function recordFlow(book:BacklinkBook,version:number,input:unknown,now:Da
         const sent=seoToday(new Date(e.sentAt));
         history.note=sent+" · 核实投递";
         if(t.channel==="free"&&t.profile?.method!=="email")t.watch={submittedAt:sent,checks:[]};
-        t.nextDate=shiftDay(sent,t.watch?1:7);
+        t.nextDate=t.watch?shiftDay(sent,1):nextInboxCheck({...t,history:[history,...t.history]});
       }else{
         requireFact(p.replyProof);
         f.answered=p.replyProof;history.label=p.kind==="inquiry"?"询价已发出":"已跟进回复";
@@ -214,6 +236,8 @@ export function recordFlow(book:BacklinkBook,version:number,input:unknown,now:Da
       requireFact(["contacted","replied"].includes(t.stage)&&!row.failure&&
         !t.history.some(h=>h.label==="收件箱已核对"&&h.observedAt&&seoToday(new Date(h.observedAt))===today));
       f.conversation=e.conversation;
+      if(t.stage==="contacted"&&!t.watch&&f.lastContact)
+        t.nextDate=nextInboxCheck({...t,history:[history,...t.history]});
       break;
     case "failure": {
       const permanent=e.code==="optOut"||e.code==="rejected";

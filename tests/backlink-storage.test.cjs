@@ -130,7 +130,10 @@ function flowFixture(t){
   t.mock.timers.enable({apis:["Date"],now:+now});
   const url="https://flatkey.ai/blog/api",sourceUrl="https://news.publisher.org/editorial";
   const check={...fresh(),inSitemap:true};
-  const scope={targets:[{market:"US",keyword:"API",url,core:true,language:"en",token:true,landing:check}]};
+  const rankedPage="https://rival.org/api";
+  const pages=Array.from({length:10},(_,i)=>({position:i+1,url:i?rankedPage+"/"+i:rankedPage}));
+  const serp={period:"2026-12-25",checkedAt:now.toISOString(),pages};
+  const scope={period:serp.period,targets:[{market:"US",keyword:"API",url,core:true,language:"en",token:true,landing:check,serp}]};
   let version=42,book={items:[{id:"a",sourceUrl,targetUrl:url,category:"gateway",channel:"editorial",market:"US",keyword:"API",
     contact:"editor@publisher.org",draft:"private",pitch:"private",stage:"approved",expenses:[],history:[]}],landingChecks:{[url]:check}};
   const snapshot=()=>flowSnapshot(book,version,now);
@@ -142,7 +145,10 @@ function flowFixture(t){
     version++;
   };
   const z=n=>n.toString(16).padStart(64,"0");
-  const reserve={action:"reserve",kind:"contact",replyProof:null,conversation:null,proof:z(1),authorization:z(2),material:z(3)};
+  const quality={sourceUrl,target:url,rankedPage,checkedAt:at,score:86,dimensions:[25,20,16,15,8,2],
+    reportProof:z(43),proofs:[z(40),z(41),z(42),z(44)]};
+  const reserve={action:"reserve",kind:"contact",replyProof:null,conversation:null,proof:z(1),authorization:z(2),material:z(3),
+    qualityProof:z(45),quality};
   const delivered={action:"delivered",proof:z(4),reservation:z(1),conversation:z(5),message:z(6),sentAt:at,authorization:z(2),material:z(3)};
   const approve=()=>{book=changeBacklinkBook(book,{id:"a",action:"reviewPrice",decision:"approve",quote:"USD 30",receivedAt:at},now);version++;};
   const inbound={action:"inbound",conversation:z(5),message:z(7),priceChecked:true,receipt:{
@@ -151,6 +157,31 @@ function flowFixture(t){
     status:200,indexable:true,visible:true,exactDestination:true,paid:false};
   return {get,record,approve,z,reserve,delivered,inbound,placement,book:()=>book};
 }
+test("contact reservations require the exact source, current SERP, independent proofs and six scored dimensions",t=>{
+  const {get,record,reserve,book}=flowFixture(t);
+  const q=reserve.quality;
+  for(const quality of [undefined,{...q,sourceUrl:q.rankedPage},{...q,rankedPage:"https://rival.org/other"},
+    {...q,score:85},{...q,dimensions:[25,20,16,15,8,3]},{...q,checkedAt:"2026-12-24T00:00:00Z"},
+    {...q,proofs:Array(4).fill(q.proofs[0])}])assert.throws(()=>record({...reserve,quality}));
+  assert.throws(()=>record({...reserve,qualityProof:undefined}));
+  assert.equal(get().reservation,null);
+  record(reserve);
+  assert.equal(book().items[0].history[0].quality.score,86);
+  assert.equal(get().reservation,reserve.proof);
+});
+test("verified delivery schedules exactly two workday checks across a holiday",t=>{
+  const {nextInboxCheck}=require("../src/lib/backlink-library.ts");
+  const {record,reserve,delivered,book,z}=flowFixture(t);
+  record(reserve);record(delivered);
+  const item=book().items[0];
+  assert.equal(item.nextDate,"2027-01-04");
+  const check=day=>({label:"收件箱已核对",observedAt:day+"T02:50:00Z",flowProof:z(77),flowDigest:z(71)});
+  item.history.unshift(check("2027-01-04"));
+  assert.equal(nextInboxCheck(item),"2027-01-11");
+  item.history.unshift(check("2027-01-11"));
+  assert.equal(nextInboxCheck(item),undefined);
+  assert.equal(item.expenses.length,0);
+});
 test("reconciled historical replies preserve both prices and explicit rejections without a dispatch",t=>{
   const {createHash}=require("node:crypto");
   for(const [excerpt,disposition,expected] of [
@@ -213,7 +244,7 @@ test("one attempt per original thread, uncertain sends require reconciliation, p
   for(const bad of [{message:delivered.message},{conversation:z(9)},{priceChecked:false},{receipt:{...inbound.receipt,excerpt:"private@private.org USD 30"}}])
     assert.throws(()=>record({...inbound,...bad}));
   record(inbound);assert.equal(get().bucket,"quote");assert.equal(get().candidate,null);
-  const reply={...reserve,proof:z(10),kind:"reply",conversation:z(5),replyProof:z(8)};
+  const reply={...reserve,quality:undefined,qualityProof:undefined,proof:z(10),kind:"reply",conversation:z(5),replyProof:z(8)};
   assert.throws(()=>record(reply));approve();
   assert.equal(get().bucket,"waiting");assert.equal(get().candidate,"reply");
   for(const e of [{replyProof:z(100)},{conversation:z(11)},{kind:"contact"}])assert.throws(()=>record({...reply,...e}));

@@ -320,6 +320,7 @@ export function BacklinkDetail(props:Props) {
       {key:"cost",label:"报价与费用",children:<BacklinkCosts {...props}/>},
       {key:"history",label:"操作记录",children:item.history.length?item.history.map((h,i)=><div className={s.history} key={i}>
         <strong>{h.label}{h.outcome&&" · "+followUpOutcomes[h.outcome]}</strong> · <small>{observationStamp(h.at)} 洛杉矶时间</small>
+        {h.quality&&<p>质量 {h.quality.score}/100 · {h.quality.checkedAt} · {h.quality.proof}</p>}
         <TextLinks text={h.note}/></div>):<p>暂无操作记录</p>},
     ]}/>
   </div>;

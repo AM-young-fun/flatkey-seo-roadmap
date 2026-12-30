@@ -281,6 +281,14 @@ function preReview(prePurchase = placementEvidence()) {
     fitReason: "API pricing readership in the US", captureHash: hash("captured page") }] };
 }
 
+test("a sponsored article package without an insertion price remains visible and cannot be recommended",()=>{
+  const offer={...receipt,quote:undefined,excerpt:"USD 100 for English or USD 150 for all local versions. Dofollow. No insertion price."};
+  const q=backlinkPerformance(beforePurchase({history:[{...item.history[1],receipt:offer}]}),now).quotes[0];
+  assert.equal(q.quote,"USD 100 / USD 150");
+  assert.equal(q.decision,"decline");
+  assert.ok(q.decisionReasons.includes("placement-scope"));
+  assert.equal(q.ratio,null);
+});
 test("pre-purchase scenarios use the exact slot and comparable samples without a live link", () => {
   const report = backlinkPerformance(beforePurchase(), now, [preReview()]);
   const q = report.quotes[0];
