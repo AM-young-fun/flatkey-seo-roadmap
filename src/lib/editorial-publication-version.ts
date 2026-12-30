@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { WorkflowPublication } from "./seo-workflow";
 
 // Verified post-publication internal links that predate the editorial ledger.
@@ -16,6 +17,14 @@ const linkEdits = [
   },
 ] as const;
 
+// Verified pre-ledger revisions keyed by the full original publication identity.
+// Store the fingerprint only. Do not include private CMS IDs or source documents.
+const verifiedRevisions = new Map([
+  // Japanese CUDA version guide, verified CMS revision of 2026-12-10.
+  ["1d20fc97ff865dd723cf41256bd294d751d950165d7fbecaf8f8f57d20fbdbc1",
+   "9c6d0fe98b20c686fa9cb07ae56b7b411efa5e24cd53894504f5c63db62a0158"],
+]);
+
 export function publicationBodyVersion(record: WorkflowPublication) {
   const write = record.automaticWrite;
   if (!write || !/^(?:sha256:)?[a-f0-9]{64}$/.test(write.contentVersion)) return null;
@@ -24,5 +33,11 @@ export function publicationBodyVersion(record: WorkflowPublication) {
     e.publicationId === record.id && e.version === record.version && e.taskId === record.taskId &&
     e.pageUrl === record.pageUrl && e.cmsId === write.sourceId && e.before === digest &&
     Date.parse(record.publishedAt) < Date.parse(e.appliedAt));
-  return edit?.after ?? digest;
+  if (edit) return edit.after;
+  if (record.siteDomain !== "flatkey.ai" || record.status !== "verified") return digest;
+  const key = createHash("sha256").update(JSON.stringify([
+    record.id, record.taskId, record.version, record.siteDomain, record.status, record.country,
+    record.language, record.pageUrl, record.publishedAt, write.sourceId, digest,
+  ])).digest("hex");
+  return verifiedRevisions.get(key) ?? digest;
 }
