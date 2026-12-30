@@ -28,7 +28,7 @@ import {
 } from "@/lib/seo-traffic-summary";
 import { buildOverview, emptyDay, overviewDisplayPeriod, overviewPeriod, rollingTraffic, type Evidence, type OverviewPeriod } from "@/lib/library-overview";
 
-import {approvedJapan, channel, current} from "../../../../../scripts/lib/flatkey-signals.cjs";
+import {approvedExtra, channel, current} from "../../../../../scripts/lib/flatkey-signals.cjs";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
@@ -166,7 +166,7 @@ export async function GET(request: Request) {
         return {published,snapshot,writing,editorial:{byChannel,target,reserved,blocked:orders.filter(o=>o.state==="blocked").length,held:records.filter(o=>o.state==="held").length,
           research:research??orders.filter(o=>o.state==="research").length,
           ready:executable.length,
-          missing:orders.filter(o=>o.lane==="extra"&&!o.story&&!approvedJapan(o)).length,
+          missing:orders.filter(o=>o.lane==="extra"&&!o.story&&!approvedExtra(o)).length,
           burst:week.summary.burst??0,rapidEvents:week.summary.rapidEvents??0}};
       }),
       dashboardPeriods(localPreview,trafficStart<=range.end ? [0,-7].map(offset=>

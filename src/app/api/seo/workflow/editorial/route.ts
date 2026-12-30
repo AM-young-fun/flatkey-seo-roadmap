@@ -62,12 +62,12 @@ export async function POST(request:Request){
     const input=agendaInput.parse(await readWorkflowBody(request,128*1024));
     const params=new URL(request.url).searchParams;
     const preview=params.size===1&&params.get("preview")==="1"&&
-      (input.action==="bind"||input.action==="reserveJapanese"||input.action==="approveJapanese"||input.action==="approveGlossary"||
+      (input.action==="bind"||input.action==="reserveJapanese"||input.action==="approveJapanese"||input.action==="approveFlex"||input.action==="approveGlossary"||
         input.action==="recoverReviewedRefresh"||input.action==="replace"&&input.orders.length===0&&!!input.carry?.length);
     if(params.size&&!preview)conflict();
     const requestHash=workflowHash(input),requestId=agendaKind+":"+input.requestId;
     const receipt=await prisma.$transaction(async tx=>{
-      const mayLink = input.action === "claim" || input.action === "approveGlossary" && input.priorRefresh ||
+      const mayLink = input.action === "claim" || input.action === "approveFlex" || input.action === "approveGlossary" && input.priorRefresh ||
         input.action === "recoverReviewedRefresh" && input.rows.some(row => row.priorRefresh);
       if (mayLink) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('flatkey-seo-workflow-claims-v1'))`;
       const previous=await tx.seoWorkflowEvent.findUnique({where:{requestId}});
@@ -110,6 +110,21 @@ export async function POST(request:Request){
       const saved=prepareAgenda(input,agendas,{
         tasks,plans:get<WorkflowPlan>("plan"),publications:get<WorkflowPublication>("publication"),...ownerChecks
       });
+      if(input.action==="approveFlex" || input.action==="claim"){
+        const order=saved.orders.find(o=>o.id===input.id);
+        const approval=order?.flexApproval;
+        if(approval){
+          // A flex topic must remain a live site member. This check creates
+          // neither a TopicMap association nor an assignment to another slot.
+          const lookup=await editorialTopicLookup(tx,[approval.keyword]);
+          const [word]=lookup.rows;
+          if(!lookup.siteActive || lookup.rows.length!==1 || !word.active ||
+             word.keywordId!==approval.keywordId || word.query!==approval.keyword ||
+             word.language?.split("-")[0]!==approval.queryLanguage ||
+             !word.assignments.some(edge=>edge.active && edge.topicId===approval.topicId) ||
+             word.tasks.length || word.orders.some(row=>row.id!==input.id)) conflict();
+        }
+      }
       const bindings = saved.orders.filter(o => o.lane === "regular" &&
         ((input.action === "claim" || input.action === "bind") && o.id === input.id ||
          input.action === "replace" && input.orders.some(n => n.id === o.id && n.state === "assigned")));
