@@ -90,13 +90,18 @@ export function flowSnapshot(book:BacklinkBook,version:number,now=new Date()) {
     const {bucket,failure}=backlinkFlow(i,book.landingChecks?.[i.targetUrl],now);
     const price=currentPrice(i,now), pending=i.flow?.pending;
     const shared=(families.get(sourceFamily(i.sourceUrl))??0)>1||(intakes.get(intakeKey(i)??"")??0)>1;
+    const candidate=failure?null:nextAction(i,book,now,bucket,shared);
+    const freeRoute=candidate==="contact"&&i.channel==="free"&&i.profile?.method==="form"&&
+      i.profile.screening?.availability==="free"&&i.profile.screening.access==="direct"&&
+      i.profile.screening.destination==="deep"&&!!i.profile.requirements?.trim()&&
+      URL.canParse(i.contact)&&sourceFamily(i.contact)===sourceFamily(i.sourceUrl);
     if(bucket)counts[bucket]++;
     return {...identity(i),stage:i.stage,bucket,failure:failure??null,shared,checked:publicTarget(i,book,now),
       decision:price?.choice??null,priceProof:price?.proof??null,replyProof:currentOffer(i,now)??null,
       reservation:pending?.proof??null,conversation:i.flow?.conversation??null,lastSeen:i.flow?.lastSeen??null,
-      candidate:failure?null:nextAction(i,book,now,bucket,shared),
+      candidate,
       receipts:i.history.flatMap(e=>e.flowProof&&e.flowDigest?[[e.flowProof,e.flowDigest]]:[]),
-      ...(failure&&bucket!=="returned"?{held:true}:{})};
+      ...(failure&&bucket!=="returned"?{held:true}:{}),...(freeRoute?{freeRoute:true}:{})};
   }).sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
   requireFact(new Set(rows.map(r=>r.key)).size===rows.length);
   const data={schema:"backlink-flow-v1",version,day:seoToday(now),week:opportunityWeek(now),

@@ -151,6 +151,23 @@ function flowFixture(t){
     status:200,indexable:true,visible:true,exactDestination:true,paid:false};
   return {get,record,approve,z,reserve,delivered,inbound,placement,book:()=>book};
 }
+test("only a verified free direct form can enter the authorized first-contact batch",t=>{
+  const {get,book}=flowFixture(t);
+  const item=book().items[0];
+  assert.equal(get().freeRoute,undefined);
+  item.contact="https://publisher.org/submit";
+  item.channel="free";
+  item.profile={method:"pr",requirements:"Submit one editorial link",screening:{
+    availability:"free",access:"direct",destination:"deep"}};
+  assert.equal(get().freeRoute,undefined);
+  item.profile.method="form";
+  assert.equal(get().freeRoute,true);
+  item.profile.screening.access="account";
+  assert.equal(get().freeRoute,undefined);
+  item.profile.screening.access="direct";
+  item.contact="https://other.example/submit";
+  assert.equal(get().freeRoute,undefined);
+});
 test("one attempt per original thread, uncertain sends require reconciliation, prices require human review",t=>{
   const {get,record,approve,z,reserve,delivered,inbound,book}=flowFixture(t);
   assert.equal(get().candidate,"contact");
