@@ -326,6 +326,36 @@ test("a verified link edit advances only its historical publication and preserve
   }
 });
 
+test("a matching page or original body alone cannot advance the Japanese CUDA publication",()=>{
+  const {publicationBodyVersion}=require("../src/lib/editorial-publication-version.ts");
+  const before="a2b61b198065e4f3496e689d37d99714ddc0eddd1fd2470ec0b9f68a63b4f34a";
+  const record=Object.freeze({siteDomain:"flatkey.ai",id:"unrelated",taskId:"different",
+    version:1,status:"verified",country:"JP",language:"ja",
+    pageUrl:"https://flatkey.ai/ja/blog/cuda-version-check-process-environment",
+    automaticWrite:Object.freeze({sourceId:"other",contentVersion:"sha256:"+before})});
+  assert.equal(publicationBodyVersion(record),before);
+  assert.equal(publicationBodyVersion({...record,automaticWrite:undefined}),null);
+  assert.equal(record.automaticWrite.contentVersion,"sha256:"+before);
+});
+
+test("an exact verified Japanese CUDA archive resolves only its own revision",
+  {skip:!process.env.SEO_CUDA_PUBLICATION_EVIDENCE},()=>{
+    const {publicationBodyVersion}=require("../src/lib/editorial-publication-version.ts");
+    const archive=JSON.parse(require("node:fs").readFileSync(process.env.SEO_CUDA_PUBLICATION_EVIDENCE,"utf8"));
+    const record=archive.publications.find(p=>p.country==="JP" && p.language==="ja");
+    const before=record.automaticWrite.contentVersion.replace(/^sha256:/,"");
+    const after="9c6d0fe98b20c686fa9cb07ae56b7b411efa5e24cd53894504f5c63db62a0158";
+    assert.notEqual(before,after);
+    assert.equal(publicationBodyVersion(record),after);
+    for(const key of ["id","taskId","version","siteDomain","status","country","language","pageUrl","publishedAt"]){
+      assert.equal(publicationBodyVersion({...record,[key]:"other"}),before);
+    }
+    assert.equal(publicationBodyVersion({...record,automaticWrite:{...record.automaticWrite,sourceId:"other"}}),before);
+    const newer="c".repeat(64);
+    assert.equal(publicationBodyVersion({...record,automaticWrite:{...record.automaticWrite,contentVersion:newer}}),newer);
+    assert.equal(record.automaticWrite.contentVersion.replace(/^sha256:/,""),before);
+  });
+
 test("a day-of claim cannot silently replace an admitted refresh's original version",()=>{
   const {op,graph,prepare}=fixture({country:"BR",date:"2026-12-31",lane:"refresh"});
   const saved=prepare();
