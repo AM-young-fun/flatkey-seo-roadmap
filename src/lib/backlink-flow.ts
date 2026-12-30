@@ -83,6 +83,8 @@ function documentedReturn(item:Backlink,now:Date):FlowDisplay|undefined {
     const sealed=digest.safeParse(e.flowProof).success&&digest.safeParse(e.flowDigest).success&&
       Date.parse(e.observedAt??"")<=Date.parse(e.at);
     const code=e.failure??failures.get(e.label);
+    if(code==="rejected"&&sealed&&e.label===stages.replied&&e.receipt?.kind==="human"&&e.receipt.proof===e.flowProof)
+      return {...failureDisplay(code),bucket:"returned"};
     if((code==="optOut"||code==="rejected")&&failures.get(e.label)===code&&(sealed||e.note?.trim()))
       return {...failureDisplay(code),bucket:"returned"};
     if(code==="unreachable"&&sealed&&e.label==="已退回"&&verifiedContactReview(item,e.contactReview,e.observedAt!))
@@ -137,7 +139,8 @@ export function priceSignal(text:string,quote?:string) {
     .replace(/^€/,"EUR").replace(/^£/,"GBP").replace(/^R\$/,"BRL").replace(/^US\$/,"USD").replace(",",".");
   const exact=!!quote&&marks.length===1&&normalized(marks[0])===normalized(quote)&&
     (!context||context[1].replace(/[.,]+$/,"").replace(",",".")===quote.replace(/^[^\d]+/,"").replace(",","."));
-  return {quote:quote??String(found).slice(0,32),ambiguous:!exact||/^[$¥]/.test(quote||"")};
+  const choices=marks.map(value=>value.replace(/^([A-Z]{3})(\d)/,"$1 $2")).join(" / ");
+  return {quote:quote??(choices||String(found)).slice(0,32),ambiguous:!exact||/^[$¥]/.test(quote||"")};
 }
 export function currentPrice(item:Backlink,now:Date) {
   // Retain the last real offer within this contact cycle even after an autoresponder.

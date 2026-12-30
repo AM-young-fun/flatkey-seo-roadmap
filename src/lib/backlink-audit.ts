@@ -5,7 +5,7 @@ import { intakeKey } from "./backlinks";
 import { countOpportunities, currentReply, opportunityWeek, previouslyAdmitted, visibleReply } from "./backlink-receipts";
 import { backlinkPage, independentSource, sourceFamily } from "./backlink-scope";
 import { currentStatus, statusLabels, type Status } from "./backlink-status";
-import { backlinkFlow } from "./backlink-flow";
+import { backlinkFlow, currentPrice } from "./backlink-flow";
 import {
   categories, channels, costStages, dueForVisit, followUpOutcomes, markets, relLabels, screeningOptions,
   stages, stoppedContact, submissionMethods, visitLabels, type Backlink, type BacklinkBook,
@@ -77,8 +77,8 @@ export function auditBacklinks(book: BacklinkBook, version: number, now: Date) {
     choice(statusLabels, status);
     const reason = stopReason(t, status, now), stop = reason !== "none";
     const checked = date.safeParse(profile?.checkedAt), published = date.safeParse(pub?.date);
-    const priced = evidence?.quote;
-    const price = !priced ? "unknown" : evidence.currencyUnspecified || /^[$¥]/.test(priced) ? "unspecified" : "specified";
+    const priced = evidence?.quote??currentPrice(t,now)?.quote;
+    const price = !priced ? "unknown" : evidence?.currencyUnspecified || /^[$¥]/.test(priced) ? "unspecified" : "specified";
     return {
       key: hash(["row", t.id]), family: hash(["family", sourceFamily(t.sourceUrl)]),
       binding: hash(["binding", t.market, t.keyword, t.targetUrl]),

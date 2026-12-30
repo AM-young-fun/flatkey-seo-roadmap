@@ -151,6 +151,37 @@ function flowFixture(t){
     status:200,indexable:true,visible:true,exactDestination:true,paid:false};
   return {get,record,approve,z,reserve,delivered,inbound,placement,book:()=>book};
 }
+test("reconciled historical replies preserve both prices and explicit rejections without a dispatch",t=>{
+  const {createHash}=require("node:crypto");
+  for(const [excerpt,disposition,expected] of [
+    ["USD 100 for English or USD 150 for all local versions.","reply","quote"],
+    ["Declined the Spanish DeepSeek link.","rejected","returned"],
+    ["Paid placements only.","reply","waiting"]
+  ]){
+    const {get,record,book,z}=flowFixture(t);
+    const t0=book().items[0];
+    const sentAt="2026-12-19T12:00:00Z",receivedAt="2026-12-20T12:00:00Z";
+    t0.stage="contacted";t0.history=[{label:"已联系",at:sentAt,note:""}];
+    const {key,family,binding}=get(),sourceDigest=z(11),message=z(12);
+    const proof=createHash("sha256").update(JSON.stringify([key,family,binding,message,sourceDigest,sentAt,disposition,
+      receivedAt,excerpt,null,null])).digest("hex");
+    const event={action:"historicalReply",sourceDigest,message,sentAt,disposition,proof,sourceUrl:t0.sourceUrl,target:t0.targetUrl,
+      receipt:{kind:"human",receivedAt,excerpt,proof}};
+    assert.throws(()=>record({...event,target:"https://flatkey.ai/blog/other"}));
+    assert.throws(()=>record({...event,sourceDigest:z(20)}));
+    record(event);
+    assert.equal(get().bucket,expected);
+    assert.equal(get().candidate,null);assert.equal(get().conversation,null);
+    assert.equal(book().items[0].history[0].receipt.proof,proof);
+    assert.equal(book().items[0].expenses.length,0);assert.throws(()=>record(event));
+    if(expected==="quote"){
+      const {backlinkFlow}=require("../src/lib/backlink-flow.ts");
+      const flow=backlinkFlow(book().items[0]);
+      assert.equal(flow.price,"USD 100 / USD 150");assert.equal(flow.ambiguous,true);
+    }
+    t.mock.timers.reset();
+  }
+});
 test("only a verified free direct form can enter the authorized first-contact batch",t=>{
   const {get,book}=flowFixture(t);
   const item=book().items[0];
