@@ -96,10 +96,11 @@ test("rank data comes only from matching saved English/Spanish receipts and stay
   const { targets, warning } = await load();
   assert.equal(queries.length, 1);
   assert.match(queries[0].sql, /"SerpMonitorTask".*"SerpMonitorRun"/);
-  assert.match(queries[0].sql, /r\."periodKey" = .* t\.region IN \('US', 'ES', 'BR'\)/);
+  assert.match(queries[0].sql, /r\."periodKey" = .* t\.region IN \('US', 'ES', 'BR', 'JP'\)/);
   assert.ok(queries[0].values.includes("2026-12-01"));
   assert.ok(queries[0].values.some(v => v instanceof Date && v.toISOString() === "2026-12-03T08:00:00.000Z"));
-  assert.doesNotMatch(warning, /未取得|读取失败/);
+  assert.doesNotMatch(warning, /读取失败/);
+  assert.match(warning, /巴西、日本本期未取得/);
   assert.deepEqual(targets.filter(t => t.keyword === "gemini api pricing").map(t => [t.core, t.position, t.url]), [
     [true, 5, usPricing], [false, 3, "https://flatkey.ai/pricing"],
   ]);
@@ -108,7 +109,8 @@ test("rank data comes only from matching saved English/Spanish receipts and stay
     t.core, t.language, t.position, t.checkedAt, t.evidenceId, t.period,
   ]), [[true, "es", 10, checkedAt.toISOString(), "original-task", "2026-12-01"],
        [false, "es", 1, checkedAt.toISOString(), "original-task", "2026-12-01"]]);
-  assert.equal(targets.filter(t => !t.core).length, 2);
+  assert.equal(targets.filter(t => !t.core).length, 3);
+  assert.equal(targets.find(t=>t.keyword==="price of examples").position,11);
   tasks = [];
   assert.ok((await load()).targets.every(t => !t.position));
 });
@@ -134,14 +136,14 @@ test("rejects old, premature, corrected, wrong-market, wrong-language and off-si
   ];
   const result = await load();
   assert.doesNotMatch(result.warning, /读取失败/);
-  assert.ok(result.targets.every(t => t.core && !t.position));
+  assert.deepEqual(result.targets.filter(t=>t.position).map(t=>t.keyword),["flatkey api pricing"]);
 });
 
 test("switches at the original due time and keeps cores when no receipt exists or the read fails", async () => {
   tasks = [receipt("gemini api pricing", usPricing, 4)];
   const due = await loadBacklinkTargets(false, new Date("2026-12-17T08:00:00Z"), spanishBacklinkCore);
   assert.equal(due.period, "2026-12-15");
-  assert.match(due.warning, /美国、西班牙本期未取得/);
+  assert.match(due.warning, /美国、西班牙、巴西、日本本期未取得/);
   assert.ok(due.targets.every(t => t.core && !t.position));
   tasks = null;
   const unavailable = await load();
@@ -156,6 +158,52 @@ function fullReceipt(keyword, region = "US") {
   })).reverse();
   return task;
 }
+
+test("approved brand and category assignments retain their own exact pages beyond the first twenty", async () => {
+  const names = ["Flatkey API", "new gateway", "other api"];
+  tasks = names.map((keyword, index) => {
+    const task = fullReceipt(keyword);
+    task.scope = "GROWTH_APPROVED";
+    task.queryKey = "US:en:" + keyword.toLowerCase();
+    const url = "https://flatkey.ai/blog/topic-" + index;
+    task.targetsJson[0].targetUrls = [url];
+    task.normalizedJson.organicResults.push({rankGroup:30,url});
+    return task;
+  });
+  const hits = (await load()).targets.filter(t=>!t.core);
+  assert.deepEqual(hits.map(t=>[t.keyword,t.brandKeyword,t.categoryKeyword,t.serp.pages.length]), [
+    ["Flatkey API",true,false,10],["new gateway",false,true,10]
+  ]);
+});
+
+test("a Japanese category receipt outside the top twenty counts as coverage but cannot bypass comparison conflicts", async () => {
+  const task = fullReceipt("example gateway", "JP");
+  const url = "https://flatkey.ai/ja/blog/example";
+  task.scope = "GROWTH_APPROVED";
+  task.queryKey = "JP:ja:example gateway";
+  task.targetsJson[0].targetUrls = [url];
+  Object.assign(task.requestJson, {location_code:2392, language_code:"ja"});
+  Object.assign(task.normalizedJson, {locationCode:2392, languageCode:"ja"});
+  task.normalizedJson.organicResults.push({rankGroup:30, url});
+  tasks = [task];
+  const result = await load();
+  const target = result.targets.find(t => t.keyword === task.keyword);
+  assert.equal(target.url, url);
+  assert.equal(target.categoryKeyword, true);
+  assert.equal(target.position, undefined);
+  assert.equal(target.serp.pages.length, 10);
+  assert.doesNotMatch(result.warning, /日本/);
+
+  const other = structuredClone(task);
+  other.id = "conflicting-task";
+  other.normalizedJson.organicResults.shift();
+  for (const pair of [[task, other], [other, task]]) {
+    tasks = pair;
+    const targets = (await load()).targets.filter(t => t.keyword === task.keyword);
+    assert.equal(targets.length, 1);
+    assert.equal(targets[0].serp, undefined);
+  }
+});
 
 test("keeps the original positions and Flatkey slots, including an exact ten with no Flatkey ranking or full top 100", async () => {
   const main = fullReceipt("gemini api pricing");

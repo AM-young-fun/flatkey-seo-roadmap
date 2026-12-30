@@ -4,7 +4,7 @@ import { observationDay, observationStamp } from "@/lib/reporting-clock";
 import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { Input } from "antd";
 import { ArrowUpRight, ChevronDown, Plus, Search } from "lucide-react";
-import { classifyBacklink, referenceIssue, inCoverage, paidPriority, landingIssue, isTopTen, targetCategory, type BacklinkScopeData, type BacklinkTarget } from "@/lib/backlink-scope";
+import { classifyBacklink, referenceIssue, inCoverage, paidPriority, landingIssue, isTopTwenty, targetCategory, type BacklinkScopeData, type BacklinkTarget } from "@/lib/backlink-scope";
 import { stages, type Backlink, type BacklinkResponse } from "@/lib/backlink-types";
 import { seoTablePage } from "@/lib/seo-table-page";
 import { FeedbackButton as Button } from "./FeedbackButton";
@@ -25,7 +25,7 @@ type ScopeProps = {
 };
 type MatchedSource = { item:Backlink; eligible:boolean; reason:string; related:boolean };
 const marketNames = { US:"英语 · 美国", ES:"西语 · 西班牙", BR:"葡语 · 巴西", JP:"日语 · 日本" };
-const groupNames = { all:"全部目标", core:"核心词", token:"Token 核心词", other:"其他核心词", top:"本站前十词", priority:"P0 正文询价优先", normal:"P1 其他核心" };
+const groupNames = { all:"全部目标", core:"核心词", token:"Token 核心词", other:"其他核心词", top:"本站前20词", priority:"P0 正文询价优先", normal:"P1 其他核心" };
 type Group = keyof typeof groupNames;
 const coverageOptions = [
   { value:"", label:"全部范围与状态" },
@@ -45,7 +45,7 @@ export const scopeOptions = [
   { value:"eligible", label:"符合范围" },
   { value:"token", label:"Token 核心词" },
   { value:"core", label:"全部核心词" },
-  { value:"top", label:"本站前十词" },
+  { value:"top", label:"本站前20词" },
   { value:"outside", label:"范围外或待核" },
 ];
 
@@ -53,7 +53,7 @@ function referenceReason(t:BacklinkTarget) {
   if (landingIssue(t)) return landingIssue(t);
   if (targetCategory(t)==="gpu") return "GPU 只备材料";
   if (!t.url) return "目标页待核";
-  if (!t.core&&!isTopTen(t)) return "缺前十凭证";
+  if (!t.core&&!t.categoryKeyword&&!t.brandKeyword&&!isTopTwenty(t)) return "缺前20凭证";
   return "范围外";
 }
 function inGroup(t:BacklinkTarget, group:string) {
@@ -62,7 +62,7 @@ function inGroup(t:BacklinkTarget, group:string) {
     case "normal": return paidPriority(t)==="P1";
     case "token": return t.core && t.token;
     case "other": return t.core && !t.token;
-    case "top": return isTopTen(t);
+    case "top": return isTopTwenty(t);
     case "core": return t.core;
     default: return true;
   }
@@ -140,9 +140,11 @@ function Keyword({target}:{target:BacklinkTarget}) {
     <div className={styles.tags}>
       {paidPriority(target)&&<span data-type="paid">{paidPriority(target)==="P0"?"P0 正文询价优先":"P1 其他核心"}</span>}
       {targetCategory(target)==="gpu"&&<span>GPU 仅备料</span>}
-      {target.previousRank&&<span>历史前十 · 待复核</span>}
+      {target.previousRank&&<span>历史前20 · 待复核</span>}
       {target.core&&<span data-type={target.token?"token":"core"}>{target.token?"Token 核心词":"其他核心词"}</span>}
-      {isTopTen(target)&&<span data-type="rank">本站前十词</span>}
+      {target.brandKeyword&&<span>品牌词</span>}
+      {target.categoryKeyword&&<span>品类词</span>}
+      {isTopTwenty(target)&&<span data-type="rank">本站前20词</span>}
     </div>
     {!target.landing&&<small className={styles.gap}>目标页尚未核验，暂停送审</small>}
     {target.landing&&<small className={landingIssue(target)?styles.gap:styles.basis}>

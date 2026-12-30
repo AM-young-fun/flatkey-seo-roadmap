@@ -19,7 +19,7 @@ export type SearchReceipt = {
   pages:{position:number;url:string;comparison?:LinkComparison}[];
 };
 export type TrackedRank = {
-  market:"US"|"ES"|"BR"; keyword:string; url:string; position:number; period:string; checkedAt:string; evidenceId:string;
+  market:"US"|"ES"|"BR"|"JP"; keyword:string; url:string; position:number; period:string; checkedAt:string; evidenceId:string;
 };
 export type LandingCheck = { checkedAt:string; status:number; canonical:boolean; indexable:boolean; language:boolean; inSitemap?:boolean };
 export function landingIssue(t:BacklinkTarget,now=Date.now()) {
@@ -39,6 +39,7 @@ export type BacklinkTarget = {
   serp?:SearchReceipt;
   keyword:string; market:"US"|"ES"|"BR"|"JP"; language:"en"|"es"|"pt-BR"|"ja"; url:string;
   core:boolean; token:boolean; position?:number; checkedAt?:string; period?:string; evidenceId?:string;
+  categoryKeyword?:boolean; brandKeyword?:boolean;
   basis?:string; sample?:string;
 };
 export type BacklinkScopeData = { targets:BacklinkTarget[]; warning?:string; period?:string; rankingReadFailed?:boolean };
@@ -79,18 +80,22 @@ export function isTopTen(t:BacklinkTarget) {
   return Number.isInteger(t.position) && (t.position??0)>0 && (t.position??0)<=10
     && Boolean(t.period && t.checkedAt && t.evidenceId);
 }
+export function isTopTwenty(t:BacklinkTarget) {
+  return Number.isInteger(t.position) && (t.position??0)>0 && (t.position??0)<=20
+    && Boolean(t.period && t.checkedAt && t.evidenceId);
+}
 export function inCoverage(t:BacklinkTarget) {
   const dest=page(t.url);
   return !retiredBinding(t.market,t.keyword,t.url) && byCountry[t.market]===t.language && dest?.lang===t.language && !dest.home
-    && (t.core || isTopTen(t) || Boolean(t.previousRank));
+    && (t.core || t.categoryKeyword || t.brandKeyword || isTopTwenty(t) || Boolean(t.previousRank));
 }
 
 export function inFocus(t:BacklinkTarget) {
-  return inCoverage(t) && targetCategory(t)!=="gpu" && (t.core || isTopTen(t));
+  return inCoverage(t) && targetCategory(t)!=="gpu" && Boolean(t.core || t.categoryKeyword || t.brandKeyword || isTopTwenty(t));
 }
 
 export function paidPriority(t:BacklinkTarget) {
-  if ((t.market!=="US" && t.market!=="ES") || !inCoverage(t) || t.previousRank) return null;
+  if ((t.market!=="US" && t.market!=="ES") || !inCoverage(t) || t.previousRank || (!t.core && !isTopTen(t))) return null;
   return (t.core && t.token) || isTopTen(t) ? "P0" : "P1";
 }
 
@@ -110,7 +115,7 @@ function trackedKey(t:Pick<BacklinkTarget,"market"|"keyword"|"url">) {
 export function captureRanks(scope:BacklinkScopeData, saved:TrackedRank[] = []) {
   const ranks=new Map(saved.map(t=>[trackedKey(t),t]));
   for (const t of scope.targets) {
-    if (!inCoverage(t) || t.market==="JP" || !isTopTen(t) || !t.position || !t.checkedAt ||
+    if (!inCoverage(t) || !isTopTwenty(t) || !t.position || !t.checkedAt ||
         !t.evidenceId || !t.period || t.period!==scope.period) continue;
     const key=trackedKey(t);
     if ((ranks.get(key)?.checkedAt??"")>=t.checkedAt) continue;
@@ -277,7 +282,7 @@ export function classifyBacklink(item:Entry,scope?:BacklinkScopeData) {
   const extra=new Set(item.relatedKeywords?.map(normalized));
   const secondary=samePageTargets(scope,item.market,item.targetUrl,item.keyword).filter(t=>extra.has(normalized(t.keyword)));
   const targets=target?[target,...secondary]:[];
-  const top=target && isTopTen(target) ? "前十词 #"+target.position : "";
+  const top=target && isTopTwenty(target) ? "前20词 #"+target.position : "";
   const label=dest?.home?"品牌曝光":item.category==="gpu"?"GPU 调研":target?
     [target.core?(target.token?"Token 核心词":"其他核心词"):"",top].filter(Boolean).join(" · ")||"待核原词":
     related?.length?"落点不符":"未匹配原词";
@@ -290,7 +295,7 @@ export function classifyBacklink(item:Entry,scope?:BacklinkScopeData) {
   else if (byCountry[item.market]!==dest.lang) reason="页面语种和目标市场不符";
   else if (!scope) reason="选词依据暂不可用";
   else if (!target) reason=related?.length?"请核对原词的目标页":"未找到同市场的确切原词";
-  else if (!inFocus(target)) reason="仅限目标市场的核心词和自然前十词";
+  else if (!inFocus(target)) reason="仅限目标市场的核心词和自然前20词";
   else if (landingIssue(target)) reason="先复核目标页 · "+landingIssue(target);
   else if (secondary.length!==(item.relatedKeywords?.length??0)) reason="关联词须去重并与主词同市场、同目标页";
   else reason=competitorIssue(item,target)||screeningIssue(item,target,item.profile?.screening);

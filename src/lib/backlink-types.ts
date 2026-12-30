@@ -42,7 +42,7 @@ export type BacklinkWatch = {
 };
 
 export type BacklinkSeed = {
-  discoveryBindings?: {market:"US"|"ES"|"BR";keyword:string;targetUrl:string;sourceUrl:string;rankedPage:string;
+  discoveryBindings?: {market:"US"|"ES"|"BR"|"JP";keyword:string;targetUrl:string;sourceUrl:string;rankedPage:string;
     position:number;period:string;rankedAt:string;observedAt:string;reviewedAt:string;reviewSha256:string;sourceSha256:string}[];
   discovery?: {sourceSha256:string;reviewSha256:string;policyUrl:string;observedAt:string;reviewedAt:string;fit:string;industry:"tech"|"ai"};
   relatedKeywords?:string[];
@@ -76,8 +76,8 @@ export type Backlink = BacklinkSeed & {
   metrics?: { visits: number; signups: number; payers: number; date: string };
 };
 export type BacklinkBook = {
-  constructionBindings?: {market:"US"|"ES"|"BR";keyword:string;url:string;period:string;registeredAt:string;source:string}[];
-  // Latest confirmed top-ten receipt per word and page. Never a current rank on its own.
+  constructionBindings?: {market:"US"|"ES"|"BR"|"JP";keyword:string;url:string;period:string;registeredAt:string;source:string}[];
+  // Latest confirmed top-twenty receipt per word and page. Never a current rank on its own.
   landingChecks?:Record<string,import("./backlink-scope").LandingCheck>;
   trackedRanks?:import("./backlink-scope").TrackedRank[];
   comparisons?:Record<string,LinkComparison>;

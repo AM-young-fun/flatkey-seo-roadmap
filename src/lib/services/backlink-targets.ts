@@ -79,8 +79,9 @@ function appendRanks(core: ReturnType<typeof coreTargets>, rows: BacklinkRankEvi
   const receipts = rows.filter(row => {
     if (row.site !== "flatkey.ai" || row.source !== "serp" || !row.exact || !row.evidenceId || row.period?.periodKey !== period.key
       || !row.checkedAt || !(Date.parse(row.checkedAt) >= start && Date.parse(row.checkedAt) <= now.getTime())
-      || (row.country !== "US" && row.country !== "ES" && row.country !== "BR") || row.language !== GROWTH_MARKET_LANGUAGES[row.country]
-      || isOwnedBrandKeyword(row.keyword)) return false;
+      || (row.country !== "US" && row.country !== "ES" && row.country !== "BR" && row.country !== "JP")
+      || row.language !== GROWTH_MARKET_LANGUAGES[row.country]
+      || (isOwnedBrandKeyword(row.keyword) && !/(?:^|[^a-z0-9])flat[\s._-]*key(?=$|[^a-z0-9])/iu.test(row.keyword.normalize("NFKC")))) return false;
     const key = wordKey(row.country, row.keyword);
     if (row.checkedAt > (latest.get(key) ?? "")) latest.set(key, row.checkedAt);
     return true;
@@ -88,14 +89,31 @@ function appendRanks(core: ReturnType<typeof coreTargets>, rows: BacklinkRankEvi
   for (const row of receipts) {
     const market = row.country;
     const key = wordKey(market, row.keyword);
-    if ((market !== "US" && market !== "ES" && market !== "BR") || !row.checkedAt || !row.evidenceId || latest.get(key) !== row.checkedAt) continue;
+    if ((market !== "US" && market !== "ES" && market !== "BR" && market !== "JP") ||
+      !row.checkedAt || !row.evidenceId || latest.get(key) !== row.checkedAt) continue;
     // A frozen word-to-page assignment is explicit language evidence even for
     // technical terms that cannot be classified by vocabulary alone. Always
     // use the actual ranking URL below, even when it differs from that page.
     if (!core.words.has(key)) {
-      if (!row.complete || row.rank == null || row.rank > 10 || !row.keywordId) continue;
+      if (!row.complete || !row.keywordId) continue;
+      // Use only the exact market-specific assignments frozen in the original task.
+      let hasApprovedBinding = false;
+      for (const url of row.approvedUrls ?? []) {
+        const bound = backlinkPage(url);
+        if (!bound || bound.home || bound.lang !== language[market]) continue;
+        const brandKeyword = /(?:^|[^a-z0-9])flat[\s._-]*key(?=$|[^a-z0-9])/iu.test(row.keyword.normalize("NFKC"));
+        const token = tokenTopic(row.keyword, bound.path);
+        const categoryKeyword = token || /\bgateway\b/iu.test(row.keyword);
+        if (!brandKeyword && !categoryKeyword) continue;
+        hasApprovedBinding = true;
+        const id = pageKey(key, bound.key);
+        if (!hits.has(id)) hits.set(id, {market, language:language[market], keyword:row.keyword, url, core:false,
+          token, brandKeyword, categoryKeyword, evidenceId:row.evidenceId});
+      }
+      // Approved bindings share the same coverage and comparison checks even without a top-20 rank.
+      if (!hasApprovedBinding && (row.rank == null || row.rank > 20)) continue;
       const published = row.approvedUrls?.some(url => backlinkPage(url)?.lang === language[market]);
-      if (!published && (market==="BR" || reviewGrowthLanguage(row.keyword, market, row.language).status !== "match")) continue;
+      if (!published && (market==="BR" || market==="JP" || reviewGrowthLanguage(row.keyword, market, row.language).status !== "match")) continue;
     }
     if (row.complete || row.firstTen) covered.add(market);
     // Receipt-level completeness at ten positions is independent of whether
@@ -113,9 +131,10 @@ function appendRanks(core: ReturnType<typeof coreTargets>, rows: BacklinkRankEvi
     const bound = core.pages.get(id);
     if (bound) {
       if (bound.position == null || bound.position > row.rank) Object.assign(bound, ranking);
-    } else if (row.rank <= 10 && (market!=="BR"||row.approvedUrls?.includes(row.url)) &&
+    } else if (row.rank <= 20 && ((market!=="BR"&&market!=="JP")||row.approvedUrls?.includes(row.url)) &&
       (hits.get(id)?.position ?? Infinity) > row.rank) {
       hits.set(id, {
+        ...hits.get(id),
         keyword: row.keyword, market, language: language[market], url: row.url, core: false,
         token: tokenTopic(row.keyword, page.path), ...ranking,
       });
@@ -144,7 +163,8 @@ export async function loadBacklinkTargets(localPreview = false, now = new Date()
     try {
       const ranked = appendRanks(core, await backlinkSerpEvidence(period, now), period, now);
       hits = ranked.hits;
-      const missing = ["US", "ES"].filter(m => !ranked.covered.has(m)).map(m => m === "US" ? "美国" : "西班牙");
+      const missing = ["US", "ES", "BR", "JP"].filter(m => !ranked.covered.has(m))
+        .map(m => ({US:"美国",ES:"西班牙",BR:"巴西",JP:"日本"}[m]));
       if (missing.length) notes.push(missing.join("、") + "本期未取得匹配目标词的正式排名回执。免费补查可用于反查来源，本站名次以正式回执为准。");
     } catch {
       rankingReadFailed = true;
