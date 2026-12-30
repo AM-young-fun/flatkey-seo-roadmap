@@ -227,3 +227,37 @@ test("new homepage queue rows remain separate from unknown and historical target
   cycle.rows[0].confirmedSubmission=false;
   assert.match(await view({result,filter:"submitted"}),/匹配 2 条/);
 });
+
+test("a site pool puts actionable rows before receipts and counts each publisher once", async () => {
+  const site = "rackrate.org";
+  const target = "https://" + site + "/";
+  const pool = {
+    entries: ["done", "hold", "free", "missing", "failed", "paid"].map(name =>
+      ({entry: "https://" + name + ".org/submit", sites: [site, "modelfit.cc"]})),
+    automationProhibited: [], adultContentExcluded: [],
+  };
+  const row = (publisher, status, extra = {}) => ({
+    publisher: publisher + ".org", site, target, status, reasons: [], ...extra,
+  });
+  const receipt = {reservation: "a".repeat(64), confirmedSubmission: true};
+  const cycle = {observedAt: "2026-12-30T03:00:00Z", rows: [
+    row("done", "submitted", receipt), row("hold", "hold"), row("free", "free-ready"),
+    row("failed", "rejected", receipt), row("paid", "paid-review", {price:{currency:"USD",amount:9,duration:"7 days"}}),
+  ]};
+  const result = {data: {pool, record: {report: {...sample(), cycle}},
+    reviews: [{site, cutoff: "2026-12-24", rows: [{publisher:"done.org",target,status:"submitted",submissionStatus:"OK"}]}]}};
+  const html = await view({result, site});
+  assert.match(html, /固定目录池<\/dt><dd>6.*合格目录数<\/dt><dd>待核.*已提交<\/dt><dd>2.*待审核<\/dt><dd>1/);
+  assert.match(html, /可操作<\/dt><dd>2.*暂缓<\/dt><dd>1.*资格待核<\/dt><dd>3.*凭证不全/);
+  assert.match(html, /free\.org.*paid\.org.*missing\.org.*hold\.org.*done\.org.*failed\.org/);
+  assert.equal(html.match(/done\.org/g).length, 1);
+  assert.match(await view({result, site, filter: "actionable"}), /匹配 2 条.*free\.org.*paid\.org.*USD 9 7 days/);
+  assert.match(await view({result, site, filter: "review"}), /匹配 1 条.*done\.org/);
+  assert.match(await view({result, site, filter: "submitted"}), /匹配 2 条.*failed\.org.*有提交记录/);
+  const peer = await view({result, site: "modelfit.cc"});
+  assert.match(peer, /固定目录池<\/dt><dd>6.*已提交<\/dt><dd>待核.*资格待核<\/dt><dd>6/);
+  assert.doesNotMatch(peer, /等待站方审核|USD 9|全部合格项已处理/);
+  cycle.rows = [row("done", "submitted", receipt)];
+  pool.entries = pool.entries.slice(0, 1);
+  assert.match(await view({result, site}), /合格目录数<\/dt><dd>1.*全部合格项已处理/);
+});

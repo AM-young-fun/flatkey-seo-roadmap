@@ -3,6 +3,8 @@
 import { useRef, useState } from "react";
 import { ArrowUpRight, Search } from "lucide-react";
 import type { ColdLibraryReport } from "@/lib/cold-library";
+import { actionable, directoryOrder, poolForSite, progressForSite, progressRow, unfinished,
+  type DirectoryPool, type ProgressRow } from "@/lib/cold-directory-progress";
 import { coldSiteInfo } from "@/lib/keyword-library-sites";
 import { seoTablePage } from "@/lib/seo-table-page";
 import Link from "./AppLink";
@@ -17,7 +19,7 @@ import { useSeoRead } from "./useSeoAnalytics";
 import s from "./ColdLibrary.module.css";
 
 type Response = { record: { revision: number; digest: string; report: ColdLibraryReport } | null;
-  reviews?: SiteDashboard[] };
+  reviews?: SiteDashboard[]; pool?: DirectoryPool };
 type Site = ColdLibraryReport["sites"][number];
 const count = (value: number | null) => value == null ? "待核" : value.toLocaleString("zh-CN");
 const stages: Record<string, string> = {
@@ -34,6 +36,7 @@ const reasons: Record<string, string> = {
 type Entry = {
   host: string; name: string; status: string; submitted: boolean | null;
   href: string | null; date: string | null; notes: string[]; home: boolean;
+  progress?: ProgressRow;
 };
 
 const cycleClock = new Intl.DateTimeFormat("sv-SE", {
@@ -50,9 +53,21 @@ const cycleReason:Record<string,string> = {
   "listing-license-and-final-form":"需核实授权和表单","account-required-and-license-eligibility-unverified":"需核实账号和授权资格",
   "badge-required-and-paid-value-unknown":"要求徽章，付费价值待核","account-required":"需验证账号",
   "verification-required":"需核实收录条件","confirmation-email-reply-required":"需回复确认邮件",
+  "entry-unavailable":"入口不可用","recurring-payment":"周期性费用","market-and-recurring-terms":"周期性费用",
+  "free-listings-paused":"免费提交暂停","free-terms-unverified":"零成本待核",
+  "paid-value-unverified":"付费价值待核","currency-and-value-unverified":"付费价值待核",
+  "price-and-value-unverified":"付费价值待核","price-and-material-unverified":"价格待核",
+  "required-badge-and-paid-value-unverified":"要求徽章，付费价值待核",
+  "automation-prohibited":"站方禁用自动化","human-verification":"需人工验证",
+  "editorial-rewrite":"素材不符要求","material-logo-url":"素材不符要求","material-logo-and-tagline":"素材不符要求",
+  "product-fit":"产品契合度待核","history":"历史记录","account-unverified":"需验证账号",
+  "required-badge-and-account":"需验证账号","submission-failed":"明确拒收","review-rejected":"未通过",
+  "price-and-agreement-unverified":"价格待核","homepage-incompatible":"不适用",
+  "email-required":"需回复确认邮件","product-fit-and-terms":"产品契合度待核",
+  "product-fit-and-test-requirements":"产品契合度待核","auto-draft-material-and-history-unverified":"需核实收录条件",
 };
 
-function entries(domain: string, site?: Site, review?: SiteDashboard, cycle?: ColdLibraryReport["cycle"]) {
+function entries(domain: string, site?: Site, review?: SiteDashboard, cycle?: ColdLibraryReport["cycle"], pool?: DirectoryPool) {
   const home = "https://" + domain + "/";
   const items = new Map<string, Entry>();
   const historical = new Set(review?.history?.map(row => row.publisher));
@@ -80,27 +95,62 @@ function entries(domain: string, site?: Site, review?: SiteDashboard, cycle?: Co
     if (listing && row.reason === "independent-listing") notes.push("独立核实");
     items.set(row.host, {host:row.host,name:row.name,status,submitted:row.submitted,href:null,home:false,date:row.observedAt,notes});
   }
-  const latest:Entry[]=[];
+  const current = new Map<string, NonNullable<ColdLibraryReport["cycle"]>["rows"][number]>();
   for (const row of cycle?.rows ?? []) {
     if(row.site!==domain || row.historyOnly || row.target!==home) continue;
+    current.set(row.publisher, row);
     const prior=items.get(row.publisher);
     const href=row.status==="live" && row.reservation && row.evidenceHash ? listingHref(row.publisher,row.listing) : null;
     if(prior?.home && (prior.href || prior.submitted && !row.reservation))continue;
     const status=row.status==="live"&&!href?"待核实":cycleStatus[row.status];
     const submitted=href || row.status==="submitted" || row.confirmedSubmission ? true : prior?.home ? prior.submitted : null;
     const notes=row.reasons.map(reason=>cycleReason[reason]??reasons[reason]??"待核实");
-    latest.push({host:row.publisher,name:prior?.name??row.publisher,home:true,status,submitted,href,
-      date:row.observedAt,notes:[...new Set(notes)]});
+    if (row.price && row.price.amount > 0) {
+      notes.push([row.price.currency, row.price.amount, row.price.duration].filter(Boolean).join(" "));
+    }
     items.delete(row.publisher);
+    items.set(row.publisher, {host:row.publisher,name:prior?.name??row.publisher,home:true,status,submitted,href,
+      date:row.observedAt,notes:[...new Set(notes)]});
   }
-  return [...latest.sort((a,b)=>Number(!!b.date)-Number(!!a.date)),...items.values()];
+  const progressRows: ProgressRow[] = [];
+  const roster = pool ? poolForSite(pool, domain) : new Map<string, string | null>();
+  for (const [publisher, restriction] of roster) {
+    const prior = items.get(publisher);
+    const record = current.get(publisher);
+    const hasHistory = historical.has(publisher) && !prior && !record;
+    const item: Entry = prior ?? {
+      host: publisher, name: publisher, status: hasHistory ? "历史记录" : "待核实", submitted: null, href: null,
+      home: !hasHistory, date: null, notes: [],
+    };
+    const progress = progressRow(publisher, restriction, record, { ...item, historical: hasHistory });
+    progressRows.push(progress);
+    item.progress = progress;
+    if (progress.state === "excluded" && restriction) {
+      item.status = "已排除";
+      item.notes = [cycleReason[restriction]];
+    } else if (progress.state === "unknown" && item.home && !record) {
+      item.status = "待核收录条件";
+    } else if (progress.state === "review") {
+      item.notes = ["等待站方审核", ...item.notes];
+    }
+    if (!prior && !hasHistory) items.set(publisher, item);
+  }
+  const rows = [...items.values()];
+  if (pool) rows.sort((a, b) => directoryOrder(a) - directoryOrder(b));
+  else if (cycle) rows.sort((a, b) => Number(current.has(b.host)) - Number(current.has(a.host)));
+  return { rows, progressRows };
 }
 
 const filters = [
   { value: "all", label: "全部目录", matches: (_row: Entry) => true },
+  { value: "actionable", label: "只看可操作", matches: (row: Entry) => !!row.progress && actionable(row.progress) },
+  { value: "unfinished", label: "只看未完成", matches: (row: Entry) => !!row.progress && unfinished(row.progress) },
+  { value: "review", label: "待审核", matches: (row: Entry) => row.progress?.state === "review" },
+  { value: "confirm", label: "待确认", matches: (row: Entry) => row.status === "待确认" },
+  { value: "rejected", label: "未通过", matches: (row: Entry) => row.status === "未通过" },
   { value: "unknown", label: "目标待核", matches: (row: Entry) => !row.home },
   { value: "submitted", label: "有提交记录", matches: (row: Entry) => row.home && row.submitted === true },
-  { value: "hold", label: "暂缓", matches: (row: Entry) => row.status === "暂缓" },
+  { value: "hold", label: "暂缓", matches: (row: Entry) => row.status === "暂缓" || row.progress?.state === "held" },
   { value: "live", label: "已上线", matches: (row: Entry) => !!row.href },
   { value: "existing", label: "已有条目", matches: (row: Entry) => row.status === "已有条目" },
   { value: "excluded", label: "已排除", matches: (row: Entry) => ["无效", "不适用", "已排除"].includes(row.status) },
@@ -133,7 +183,24 @@ function DirectoryRow({ row }: { row: Entry }) {
   </tr>;
 }
 
-function Directory({ domain, rows, cutoff, updatedAt }: { domain: string; rows: Entry[]; cutoff?:string; updatedAt?:string }) {
+function PoolProgress({ rows, cycleAvailable }: { rows: ProgressRow[]; cycleAvailable: boolean }) {
+  const progress = progressForSite(rows);
+  const verified = (value: number) => cycleAvailable || value > 0 ? value : null;
+  const metrics = [
+    ["固定目录池", progress.total], ["合格目录数", progress.eligible], ["已提交", verified(progress.submitted)],
+    ["待审核", verified(progress.review)], ["已上线", verified(progress.live)], ["可操作", verified(progress.actionable)],
+    ["暂缓", verified(progress.held)], ["资格待核", progress.unknown],
+  ] as const;
+  return <section aria-label="目录池覆盖进度" className={s.progress}>
+    <dl>{metrics.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{count(value)}</dd></div>)}</dl>
+    <small>{progress.complete && cycleAvailable ? "全部合格项已处理" : !cycleAvailable || progress.eligible === null ? "凭证不全" :
+      progress.submitted + " / " + progress.eligible}</small>
+  </section>;
+}
+
+function Directory({ domain, rows, progressRows, cutoff, updatedAt }: {
+  domain: string; rows: Entry[]; progressRows: ProgressRow[]; cutoff?:string; updatedAt?:string;
+}) {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -149,6 +216,7 @@ function Directory({ domain, rows, cutoff, updatedAt }: { domain: string; rows: 
   const unknown = rows.length-home.length;
   const filtered = filter !== "all" || !!term;
   return <section aria-labelledby="directory-heading" className={s.panel}>
+    {!!progressRows.length && <PoolProgress rows={progressRows} cycleAvailable={!!updatedAt} />}
     <div className={s.toolbar}>
       <h2 id="directory-heading" tabIndex={-1} ref={heading}><code>https://{domain}/</code> <span role="status">{filtered ? "匹配 " : "首页 "}{count(filtered ? matches.length : home.length)} 条</span>
         {updatedAt && <small>目录更新 <time dateTime={updatedAt}>{cycleClock.format(new Date(updatedAt)).slice(0,10)}</time></small>}
@@ -177,19 +245,19 @@ function Directory({ domain, rows, cutoff, updatedAt }: { domain: string; rows: 
   </section>;
 }
 
-function SiteView({ report, requestedSite, planWeek, reviews }: { report?: ColdLibraryReport;
-  requestedSite: string; planWeek?: string; reviews?: SiteDashboard[] }) {
+function SiteView({ report, requestedSite, planWeek, reviews, pool }: { report?: ColdLibraryReport;
+  requestedSite: string; planWeek?: string; reviews?: SiteDashboard[]; pool?: DirectoryPool }) {
   const sites = Object.keys(coldSiteInfo).filter(domain => domain !== "jev-llm.com" && domain !== "mochichatbot.com");
   const lists = new Map(sites.map(domain => {
     const site = report?.sites.find(item => item.site === domain);
     const review = reviews?.find(item => item.site === domain);
-    const rows = entries(domain, site, review, report?.cycle);
+    const { rows, progressRows } = entries(domain, site, review, report?.cycle, pool);
     const total = rows.filter(row=>row.home).length;
     const current = report?.cycle?.rows.filter(row=>row.site===domain && !row.historyOnly) ?? [];
     const updated = current.some(row=>row.confirmedSubmission || ["submitted","live"].includes(row.status));
     const updatedAt = current.length ? report?.cycle?.observedAt : undefined;
     const cutoff = updated ? undefined : review?.cutoff;
-    return [domain, { rows, cutoff, updatedAt, total: rows.length || review ? total : site?.counts.directories ?? null }];
+    return [domain, { rows, progressRows, cutoff, updatedAt, total: rows.length || review ? total : site?.counts.directories ?? null }];
   }));
   const selected = lists.get(requestedSite);
   return <>
@@ -205,7 +273,8 @@ function SiteView({ report, requestedSite, planWeek, reviews }: { report?: ColdL
     </nav>
     {!selected ? <div className={s.empty} role="alert">目录库没有这个站点，请从上方选择。</div> :
       selected.total === null ? <div className={s.empty} role="status">本站暂无目录清单，提交和上线情况待核实。</div> :
-      <Directory key={requestedSite} domain={requestedSite} rows={selected.rows} cutoff={selected.cutoff} updatedAt={selected.updatedAt} />}
+      <Directory key={requestedSite} domain={requestedSite} rows={selected.rows} progressRows={selected.progressRows}
+        cutoff={selected.cutoff} updatedAt={selected.updatedAt} />}
   </>;
 }
 
@@ -225,6 +294,6 @@ export function ColdLibrary({ site = "flatkey.ai", planWeek }: { site?: string; 
         <div className={s.empty} role="alert">无法读取目录，请检查登录状态后重试。
           <FeedbackButton onClick={retry}>重试</FeedbackButton>
         </div> :
-        <SiteView report={report} requestedSite={site} planWeek={planWeek} reviews={data?.reviews} />}
+        <SiteView report={report} requestedSite={site} planWeek={planWeek} reviews={data?.reviews} pool={data?.pool} />}
   </main>;
 }

@@ -6,6 +6,7 @@ import { readColdCard } from "@/lib/services/cold-valuation";
 import { readSiteDashboards } from "@/lib/services/cold-site-dashboard";
 import { dashboardControls } from "@/lib/services/cold-site-controls";
 import { latestSessionCard } from "@/lib/services/cold-site-attribution";
+import fixedPool from "../../../../../scripts/seo-loop/cold-directory-pool.json";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 
@@ -22,6 +23,13 @@ export async function GET(request:Request) {
       dashboardControls(reviews).catch(() => []),
       Promise.all(reviews.map(r=>latestSessionCard(r.site).catch(()=>null))),
     ]);
-    return Response.json({record,valuation,reviews,controls,sessions:sessions.filter(Boolean)},{headers:workflowHeaders});
+    // The scheduled collector and the directory view share the same roster.
+    // Only public intake URLs and restrictions belong in the browser.
+    const pool = {
+      entries: fixedPool.entries,
+      automationProhibited: fixedPool.automationProhibited,
+      adultContentExcluded: fixedPool.adultContentExcluded,
+    };
+    return Response.json({record,valuation,reviews,controls,sessions:sessions.filter(Boolean),pool},{headers:workflowHeaders});
   }catch(error){return workflowErrorResponse(error);}
 }

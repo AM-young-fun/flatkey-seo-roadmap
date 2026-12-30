@@ -142,6 +142,16 @@
 .vendor strong[data-held=true] { color: #8c490a; }
 .vendor svg { flex-shrink: 0; }
 .panel, .empty { margin-top: 12px; border-radius: var(--fk-panel-radius); }
+.progress { padding: 16px 18px 10px; border-bottom: 1px solid var(--edge); }
+.progress dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.progress dt, .progress small { color: var(--soft); font-size: 12px; }
+.progress dd { margin: 3px 0 0; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.progress small { display: block; margin-top: 8px; }
 .toolbar { padding: 12px 18px; }
 .toolbar h2 { margin: 0; }
 .toolbar h2 small { display:block; color:var(--soft); font-size:12px; font-weight:400; margin-top:4px; }
