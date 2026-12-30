@@ -136,8 +136,9 @@ export async function GET(request: Request) {
           return readSignal(day,"overview").then(r=>overviewForDisplay(r,range.end)).catch(()=>null);
         })).then(rows=>rows.find(r=>r!==null)??null)
       : null;
+    const planSignal=localPreview?null:readSignal(window.end,"keyword-plan",13,undefined,window.start).catch(()=>null);
     const research = live && !localPreview ? readBatch(window.today).catch(()=>null) : null;
-    const registration = !localPreview && trafficStart<=range.end ? readSignal(shiftDay(range.end,2),"registration").catch(()=>null) : null;
+    const registration = !localPreview && trafficStart<=range.end ? readSignal(shiftDay(range.end,2),"registration",6).catch(()=>null) : null;
     const signals = window.start<=window.today && !localPreview ?
       overviewSources(window.end<window.today?window.end:window.today,window.start,live).catch(()=>null) : null;
     const trafficRange = live ? {start:shiftDay(latestClosed,-34),end:latestClosed} : range;
@@ -180,6 +181,9 @@ export async function GET(request: Request) {
     const observedRegistration=(await registration)?.report;
     if(observedRegistration?.channel==="registration"&&observedRegistration.periods[0].start===trafficStart&&
        observedRegistration.periods[0].end===range.end)source.registrationPeriods=observedRegistration.periods;
+    const reg=observedRegistration?.channel==="registration"?observedRegistration.periods[0]:null;
+    const registrationWindow=reg && reg.start>=trafficStart && reg.end<=range.end && reg.end<=latestClosed
+      ? {start:reg.start,end:reg.end,all:reg.registrations,organic:reg.organicRegistrations}:null;
     if(registrations.status==="fulfilled")source.acquisitions=registrations.value;
     // The rolling range belongs only to Flatkey traffic, never the planning board or the six-site table.
     const rolling = live ? rollingTraffic(source, latestClosed) : null;
@@ -226,11 +230,25 @@ export async function GET(request: Request) {
         archiveTraffic = moduleArchive([{ parent:archived, record }],cutoff);
       }
     }
+    const report=(await planSignal)?.report;
+    const week=archive?.flatkeyWeeks?.find(w=>w.start===window.start);
+    let keywordPlan;
+    if(week && report?.channel==="keyword-plan") {
+      const {proposedWeek}=await import("@/lib/work-directory");
+      const plan=proposedWeek(week,report);
+      if(plan){
+        const selected=plan.rows.filter(r=>r.keyword);
+        const bound=new Set(week.slots.filter(s=>s.order?.keyword).map(s=>[s.date,s.country,s.index].join("|")));
+        const count=(lane:string)=>selected.filter(r=>r.lane===lane).length;
+        keywordPlan={total:plan.rows.length,filled:selected.length,regular:count("regular"),extra:count("extra"),
+          refresh:count("refresh"),proposed:selected.filter(r=>!bound.has([r.date,r.country,r.index].join("|"))).length};
+      }
+    }
     const feed=await signals;
     if(feed)unavailable.push(...feed.missing);
     else if(live&&!localPreview)unavailable.push("近期热门话题与搜索表现");
     return Response.json({
-      ...buildOverview(window, source), moduleTraffic, moduleArchive:archiveTraffic, behavior, browserOverview:browserDayLA(await latest,observations.flatMap(r=>r.parent?[r.parent]:[])), research:(await research)?.report ?? null, unavailable, latestClosed, rolling, landingPages, conversions,
+      ...buildOverview(window, source), registrationWindow, keywordPlan, moduleTraffic, moduleArchive:archiveTraffic, behavior, browserOverview:browserDayLA(await latest,observations.flatMap(r=>r.parent?[r.parent]:[])), research:(await research)?.report ?? null, unavailable, latestClosed, rolling, landingPages, conversions,
       signals:feed?buildSignals(window,archive,evidence.status==="fulfilled"?evidence.value:null,feed):null,
       priorConversions: priorConversions ? {...priorConversions,paths:[]} : null,
       published: workflow.status === "fulfilled" && window.start <= window.today ? workflow.value.published : null,

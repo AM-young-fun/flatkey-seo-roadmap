@@ -65,7 +65,7 @@ export type DirectoryData = {
 
 // Never infer an order, an approval or a published page from a keyword proposal.
 // Reconcile against today's real slots each time; the live ledger wins.
-export function proposedWeek(schedule:DirectoryData["schedule"],report:import("./seo-signals").Signal | undefined):DirectoryData["keywordPlan"]{
+export function proposedWeek(schedule:Pick<NonNullable<DirectoryData["schedule"]>,"start"|"slots"|"preapprovedIds">|undefined,report:import("./seo-signals").Signal | undefined):DirectoryData["keywordPlan"]{
   if(!schedule||report?.channel!=="keyword-plan"||report.week!==schedule.start)return;
   const slotKey=(s:{date:string;country:string;lane?:string;index?:number})=>[s.date,s.country,s.lane,s.index].join("|");
   const candidates=new Map(report.rows.map(row=>[slotKey(row),row]));

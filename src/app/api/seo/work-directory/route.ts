@@ -65,7 +65,7 @@ export async function GET(request: Request) {
     if (!localPreview && data.schedule && data.schedule.start===planWeek) {
       try {
         const {readSignal}=await import("@/lib/services/seo-signals");
-        const record=await readSignal(data.schedule.end,"keyword-plan",13);
+        const record=await readSignal(data.schedule.end,"keyword-plan",13,undefined,data.schedule.start);
         data.keywordPlan=proposedWeek(data.schedule,record?.report);
       } catch {
         warnings.push("关键词排期暂时无法读取");

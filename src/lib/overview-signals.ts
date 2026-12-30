@@ -17,6 +17,7 @@ type Inputs=Parameters<typeof weeklyAssignments>;
 type Signals={
   tasks?:{index:number;id:string;week:string;status:string;version:number}[];
   referenceAhrefs?:Extract<Signal,{channel:"ahrefs"}>|null;
+  previousRanks?:Extract<Signal,{channel:"ahrefs"}>|null;
   previousAhrefs?:Extract<Signal,{channel:"ahrefs"}>|null;
   ahrefs:Extract<Signal,{channel:"ahrefs"}>|null;
   ctr:Extract<Signal,{channel:"ctr"}>|null;
@@ -91,7 +92,11 @@ export function buildSignals(range:DateRange,snapshot:Inputs[1],panel:Inputs[2],
   const reference=sources.referenceAhrefs;
   const referenceAhrefs=!ahrefs && reference && reference.day<start &&
     Date.parse(reference.observedAt)<=+asOf ? reference : null;
-  return {referenceAhrefs,start,day,asOf:asOf.toISOString(),topics:rows,missing:sources.missing,ahrefs,previousMetrics,
+  const ranks=sources.previousRanks??prior;
+  const previousRanks=ahrefs?.rankings && ranks?.rankings && ranks.day<ahrefs.day &&
+    ahrefs.source!==ranks.source && observationDay(ranks.observedAt)<observationDay(ahrefs.observedAt)
+    ? {day:ranks.day,observedAt:ranks.observedAt,rankings:ranks.rankings} : null;
+  return {previousRanks,referenceAhrefs,start,day,asOf:asOf.toISOString(),topics:rows,missing:sources.missing,ahrefs,previousMetrics,
     ctr:historical?null:sources.ctr,tasks:historical?[]:sources.tasks??[]};
 }
 export type OverviewSignals=ReturnType<typeof buildSignals>;
