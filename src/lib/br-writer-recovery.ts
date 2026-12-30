@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Agenda, Order } from "../../scripts/lib/flatkey-weekly.cjs";
+import { CUTOVER } from "../../scripts/lib/flatkey-weekly.cjs";
 import type { WorkflowPublication, WorkflowTask } from "./seo-workflow";
 import { workflowHash } from "./seo-workflow-state";
 import { seoToday } from "./seo-date-range";
@@ -131,7 +132,14 @@ const delivered = new Set([
   "3e177b322329261b311cee1fa1033d3f85a297b4db59c150cb540b55070688f0",
   "49d20a8837883c9801fbeb1275ee1a268d454e5d831f832f2afde05a514787b0",
 ]);
-type Work = {tasks:WorkflowTask[]; publications:WorkflowPublication[]; blogReadback?:BlogReadback};
+type Work = {tasks:WorkflowTask[]; publications:WorkflowPublication[]; blogReadback?:BlogReadback;
+  inactiveLegacyIds?:ReadonlySet<string>};
+export function legacyWriterTask(task:WorkflowTask) {
+  return task.siteDomain==="flatkey.ai" && !task.deletedAt &&
+    (task.kind==="blog" || task.kind==="optimization" && task.pageType==="blog") &&
+    ["drafting","review_pending","approved"].includes(task.status) &&
+    !task.draftStartedAt && Number.isFinite(Date.parse(task.dueAt)) && seoToday(new Date(task.dueAt))<CUTOVER;
+}
 function complete(order:Order, work:Work) {
   if (delivered.has(workflowHash(order))) return true;
   const rows = work.blogReadback?.rows.filter(r => r.orderId === order.id);
@@ -156,6 +164,10 @@ function capacity(orders:Order[], work:Work) {
     if (task.siteDomain === "flatkey.ai" && !task.deletedAt &&
       (task.kind === "blog" || task.kind === "optimization" && task.pageType === "blog") &&
       ["drafting","review_pending","approved"].includes(task.status)) {
+      // A status from before the editorial calendar is not a live worker.
+      // Keep the row for duplicate checks and require a transactional lease check.
+      if (legacyWriterTask(task) && work.inactiveLegacyIds?.has(task.id) &&
+          !linked.has(task.id) && !orders.some(o=>o.id===task.id || o.priorRefresh?.taskId===task.id)) continue;
       active.add(linked.get(task.id) ?? task.id);
     }
   }

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { hasEditorialEvidence, prewritingApproved, CUTOVER, JP_FROM, agendaSlots, type Agenda, type Order, buildWeeks, category, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
 import { rapidPolicy, rapidSlot, burstSlots, current, validateStory, sourceUrl, approvedJapan } from "../../scripts/lib/flatkey-signals.cjs";
 import { isSeoWorkday } from "./seo-workday";
-import { seoToday, shiftDay, workWeekDateRange } from "./seo-date-range";
+import { collectionDateRange, seoToday, shiftDay, workWeekDateRange } from "./seo-date-range";
 import { WorkflowError, workflowHash } from "./seo-workflow-state";
 import type {WorkflowPlan,WorkflowTask,WorkflowPublication,WorkflowOptimization,WorkflowApproval} from "./seo-workflow";
 import {editorialLabels as copy} from "./editorial-labels";
@@ -87,16 +87,36 @@ const unbooked = schema.omit({taskId:true,intake:true,story:true}).extend({
   state:z.literal("research"),lane:z.enum(["regular","extra","refresh"]),
   japanResearch:japanReservation.optional(),
 });
+const nativeCoverage=z.strictObject({
+  breakdown:z.enum(["query","page"]),source:hash,observedAt:time,
+  visibleRows:z.int().positive().max(1000),pagination:z.strictObject({
+    first:z.literal(1),last:z.int().positive(),total:z.int().positive(),
+  }),
+  finality:z.literal("unknown"),status:z.literal("partial"),fullInventory:z.literal(false),
+});
+const refreshAdmission=z.strictObject({
+  priorResearch:z.strictObject({id,sourceHash:hash}).optional(),
+  keywordId:id,languageHash:hash,
+  cms:z.strictObject({id,version:hash,url:page,language:raw,checkedAt:time,
+    readbackHash:hash,backupHash:hash}),
+  native:z.strictObject({
+    country:market,rawQuery:raw,url:page,start:z.iso.date(),end:z.iso.date(),
+    queryLanguage:z.literal("unknown"),status:z.literal("research_only"),releaseAllowed:z.literal(false),
+    byQuery:hash,byPage:hash,clicks:z.int().nonnegative(),impressions:z.int().positive(),
+    position:z.number().positive(),coverage:z.array(nativeCoverage).length(2),
+  }),
+});
 export const agendaInput=z.discriminatedUnion("action",[
   z.strictObject({...base,action:z.literal("admitOriginal"),planId:id,planVersion:z.int().positive(),
     agendaHash:hash,calendarHash:hash,workDay:z.iso.date(),checkedAt:time,expectedDigest:hash.optional(),
     keywordPlan:z.strictObject({revision:z.int().positive(),digest:hash}),
     order:schema.omit({taskId:true}).extend({
-      id:z.string().regex(/^ed-[a-f0-9]{24}$/),lane:z.enum(["regular","extra"]),
+      id:z.string().regex(/^ed-[a-f0-9]{24}$/),lane:z.enum(["regular","extra","refresh"]),
       state:z.literal("research"),keyword:raw,pageUrl:page,queryLanguage:z.enum(["en","es-ES","pt-BR","ja"]),intake,
     }),
     topicBinding:z.strictObject({keywordId:id,topicId:id}).optional(),
     priorTemplate:z.strictObject({id,sourceHash:hash}).optional(),
+    refresh:refreshAdmission.optional(),
     review:prewritingReview.extend({author:id,sourceHash:hash,orderId:id,proposalHash:hash,
       languageVerified:z.literal(true),distinctIntent:z.literal(true)}),
   }),
@@ -141,6 +161,7 @@ type Graph={
   keywordPlan?:SignalRecord|null;
   plans:WorkflowPlan[];tasks:WorkflowTask[];publications:WorkflowPublication[];
   blogReadback?:BlogReadback;
+  inactiveLegacyIds?:ReadonlySet<string>;
   optimizations?:WorkflowOptimization[];approvals?:WorkflowApproval[];activeTaskIds?:ReadonlySet<string>;
 };
 export function conflict():never {throw new WorkflowError("agenda_conflict",copy.conflict,409);}
@@ -230,6 +251,38 @@ function checkPricingReview(review:z.infer<typeof pricingReview>,order:Order,now
 }
 
 type Admission=Extract<z.infer<typeof agendaInput>,{action:"admitOriginal"}>;
+function checkRefreshAdmission(op:Admission, graph:Graph, originals:Order[]) {
+  const {order:o,refresh,review}=op;
+  if(!refresh || op.topicBinding || op.priorTemplate || o.story || o.model || o.date<=op.workDay) reject();
+  const {cms,native,priorResearch}=refresh;
+  const {intake:e}=o;
+  // The native pair is research only. The intake must be a separate local market observation.
+  if(/\bGSC\b|search console/i.test(e.source) || seoToday(new Date(e.observed))!==op.workDay ||
+    cms.id!==e.originalCmsId || cms.version!==e.currentVersion || cms.url!==o.pageUrl ||
+    cms.language!==locale[o.country] || Date.parse(cms.checkedAt)>Date.parse(review.checkedAt) ||
+    seoToday(new Date(cms.checkedAt))!==op.workDay || native.country!==o.country ||
+    native.rawQuery!==o.keyword || native.url!==o.pageUrl || native.start!==shiftDay(native.end,-27) ||
+    native.end>collectionDateRange(28,new Date(review.checkedAt)).end ||
+    native.clicks>native.impressions || native.byPage===native.byQuery ||
+    new Set([cms.readbackHash,cms.backupHash,native.byQuery,native.byPage,refresh.languageHash,e.sourceReceipt]).size!==6) reject();
+  const directions=new Set(native.coverage.map(c=>c.breakdown));
+  if(directions.size!==2 || native.coverage.some(c=>
+    c.source!==(c.breakdown==="query"?native.byPage:native.byQuery) ||
+    c.visibleRows!==c.pagination.last || c.visibleRows>c.pagination.total ||
+    seoToday(new Date(c.observedAt))!==op.workDay || Date.parse(c.observedAt)>Date.parse(review.checkedAt))) reject();
+  if(priorResearch){
+    const [archived]=originals;
+    if(originals.length!==1 || archived.id!==priorResearch.id || archived.sourceHash!==priorResearch.sourceHash ||
+      !unbooked.safeParse(archived).success || !archived.keyword || !archived.pageUrl ||
+      archived.pageUrl===o.pageUrl || key(o.country,archived.keyword)===key(o.country,o.keyword) ||
+      tasksHaveOriginal(graph,archived.id) || graph.plans.some(p=>p.taskIds.includes(archived.id))) reject();
+  }else if(originals.length) reject();
+  if(graph.tasks.some(t=>t.siteDomain==="flatkey.ai" && !t.deletedAt && t.pageUrl===o.pageUrl &&
+    !["published","verified"].includes(t.status)) ||
+    graph.publications.some(p=>p.siteDomain==="flatkey.ai" && p.pageUrl===o.pageUrl &&
+      !["published","verified"].includes(p.status))) reject();
+}
+
 function admitOriginal(op:Admission, old:Agenda, graph:Graph, existing:Agenda[], now:Date) {
   const today=seoToday(now), {order:o, review:r, priorTemplate:prior}=op;
   const {expectedDigest,...request}=op;
@@ -247,13 +300,18 @@ function admitOriginal(op:Admission, old:Agenda, graph:Graph, existing:Agenda[],
   const selected=plan.report.rows.filter(sameSlot);
   if(selected.length!==1 || selected[0].keyword!==o.keyword || selected[0].target!==o.pageUrl ||
      selected[0].keywordGroup && selected[0].keywordGroup.language!==o.queryLanguage) reject();
+  const group=selected[0].keywordGroup;
+  if(o.lane==="refresh"){
+    if(!group || group.intent!==o.intake.intent || new Set([o.keyword,...group.secondary.map(s=>s.query)]
+      .map(q=>key(o.country,q))).size!==group.secondary.length+1) reject();
+  }else if(op.refresh) reject();
   const identity={date:o.date,country:o.country,lane:o.lane,index:o.index,keyword:o.keyword,
     queryLanguage:o.queryLanguage,pageUrl:o.pageUrl,topicBinding:op.topicBinding};
   // Pin the source before the duplicate check, which itself references sourceHash.
   // The subsequent review covers the whole proposal, including the resulting intake.
   const {sourceHash:_sourceHash,...proposal}=o;
   const binding={identity,plan:op.keywordPlan,agendaHash:op.agendaHash,
-    calendarHash:op.calendarHash,priorTemplate:prior};
+    calendarHash:op.calendarHash,priorTemplate:prior,refresh:op.refresh};
   const proposalHash=workflowHash({...binding,proposal});
   if(o.id!=="ed-"+workflowHash(identity).slice(0,24) || r.proposalHash!==proposalHash ||
      r.orderId!==o.id || r.sourceHash!==o.sourceHash || r.marketHash!==o.intake.sourceReceipt ||
@@ -263,7 +321,9 @@ function admitOriginal(op:Admission, old:Agenda, graph:Graph, existing:Agenda[],
      +now-Date.parse(r.checkedAt)>86400000 ||
      new Set([r.sourceHash,r.reviewHash,r.evidenceHash,r.marketHash,r.duplicateCheckHash,r.proposalHash]).size!==6) reject();
   const source={market:o.country,title:o.title,model:o.model??null,query:o.keyword,queryLanguage:o.queryLanguage,
-    pageUrl:o.pageUrl,source:"topic",review:"research-only",outputHash:workflowHash(binding)};
+    pageUrl:o.pageUrl,source:"topic",review:"research-only",outputHash:workflowHash(binding),
+    ...(op.refresh && {cmsId:op.refresh.cms.id,bodySha256:op.refresh.cms.version,
+      slug:o.pageUrl.split("/").at(-1),language:op.refresh.cms.language})};
   if(workflowHash(source)!==o.sourceHash || !validPage(o) || (o.type==="comparison")!==!!o.comparison ||
      o.type==="tool" || o.type==="template" || o.lane==="regular" && (!op.topicBinding || o.story || o.model) ||
      o.lane==="extra" && (op.topicBinding || o.story?.kind!=="planned_hotspot" || !validateStory(o,now))) reject();
@@ -272,7 +332,9 @@ function admitOriginal(op:Admission, old:Agenda, graph:Graph, existing:Agenda[],
   if(!slot || slot.order || slot.taskId || slot.gpuDeferred || slot.researchOnly ||
      old.orders.some(sameSlot) || baseline?.planIds.length!==1 || baseline.planIds[0]!==op.planId) noVacancy();
   const originals=(old.researchPool??[]).filter(sameSlot);
-  if(prior){
+  if(o.lane==="refresh"){
+    checkRefreshAdmission(op,graph,originals);
+  }else if(prior){
     const [template]=originals;
     if(originals.length!==1 || template.id!==prior.id || template.sourceHash!==prior.sourceHash ||
        template.type!=="template" || template.lane!=="regular" || !template.model ||
@@ -281,6 +343,10 @@ function admitOriginal(op:Admission, old:Agenda, graph:Graph, existing:Agenda[],
   }else if(originals.length) reject();
   if(tasksHaveOriginal(graph,o.id) || graph.plans.some(p=>p.taskIds.includes(o.id))) reject();
   const all=existing.flatMap(a=>[...a.orders,...(a.researchPool??[])]);
+  const cmsId=op.refresh?.cms.id;
+  if(cmsId && all.some(row=>row.pageUrl===o.pageUrl || row.intake?.originalCmsId===cmsId ||
+     row.glossaryApproval?.originalCmsId===cmsId ||
+     row.country===o.country && row.keyword && key(o.country,row.keyword)===key(o.country,o.keyword))) reject();
   if(all.some(row=>row.id===o.id || row.sourceHash===o.sourceHash ||
      row.country===o.country && row.intake && key(row.country,row.intake.intent)===key(o.country,o.intake.intent) ||
      row.japanResearch && (row.japanResearch.pageUrl===o.pageUrl ||
@@ -524,7 +590,8 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       result.orders.push({...o,...chosen});
     }else{
     // Replacements may only change the unclaimed tail. Save a full immutable snapshot at each version.
-    const locked=previous.filter(o=>retiredPosition(o)||o.flexApproval||o.japanResearch||o.glossaryApproval||o.story||o.topicBinding||o.date<today||o.carriedFrom||o.state!=="research"&&o.state!=="assigned"||
+    const locked=previous.filter(o=>retiredPosition(o)||o.flexApproval||o.japanResearch||o.glossaryApproval||o.story||o.topicBinding||
+      o.lane==="refresh"&&o.intake||o.date<today||o.carriedFrom||o.state!=="research"&&o.state!=="assigned"||
       o.taskId&&tasks.get(o.taskId)?.status!=="ready");
     // A carry-only request adds to the existing week. A replacement must cover
     // every mutable original and cannot use a new date to bypass carry checks.
@@ -611,6 +678,8 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
     if(["review","hold"].includes(op.action)&&!validPage(o))reject();
     if(op.action==="claim"){
       if(o.lane!=="rapid"&&!ownsSlot(o))reject();
+      if(o.lane==="refresh" && o.intake && (op.intake?.originalCmsId!==o.intake.originalCmsId ||
+        op.intake?.currentVersion!==o.intake.currentVersion || op.intake?.intent!==o.intake.intent)) reject();
       if(o.glossaryApproval){
         const a=o.glossaryApproval;
         if(!prewritingApproved(o,now) || !op.intake || op.intake.originalCmsId!==a.originalCmsId ||
