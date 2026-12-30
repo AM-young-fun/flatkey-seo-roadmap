@@ -5,7 +5,7 @@ import { directoryQuotes, weeklyBacklinks } from "@/lib/services/backlinks";
 import { loadPanel } from "@/lib/services/platform-panels";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
 import { loadSavedHotspotTopics } from "@/lib/services/growth-hotspots";
-import { backlinkDirectory, validDirectoryWeek, workDirectory } from "@/lib/work-directory";
+import { backlinkDirectory, validDirectoryWeek, workDirectory, proposedWeek } from "@/lib/work-directory";
 import {outreachStats} from "@/lib/outreach-stats";
 
 export const dynamic = "force-dynamic";
@@ -62,6 +62,15 @@ export async function GET(request: Request) {
       }
     }
     const data = workDirectory(snapshot, topics, planWeek, now, knowledge);
+    if (!localPreview && data.schedule && data.schedule.start===planWeek) {
+      try {
+        const {readSignal}=await import("@/lib/services/seo-signals");
+        const record=await readSignal(data.schedule.end,"keyword-plan",13);
+        data.keywordPlan=proposedWeek(data.schedule,record?.report);
+      } catch {
+        warnings.push("关键词排期暂时无法读取");
+      }
+    }
     return Response.json({ ...data, warnings }, { headers: workflowHeaders });
   } catch (error) {
     return workflowErrorResponse(error);

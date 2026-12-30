@@ -1,0 +1,66 @@
+.panel{background:white;border:1px solid var(--edge);border-radius:16px;padding:18px;min-width:0;margin-bottom:22px}
+.panel h2,.actual h2{font-size:17px;line-height:1.4;font-weight:670;color:var(--ink);margin-right:4px}
+.heading,.actual,.filters{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+.heading{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.heading strong{color:var(--violet);font-size:19px}
+.heading button,.filters button{min-height:36px;color:var(--violet);display:inline-flex;gap:5px;align-items:center}
+.heading button{margin-left:auto}
+.heading button[aria-expanded=true] svg{transform:rotate(180deg)}
+.panel .note{font-size:13px;color:var(--muted);margin:4px 0 0;line-height:1.65}
+.days{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(142px,100%),1fr));gap:8px;margin-top:16px}
+.days button{min-height:46px;background:#f8f8fc;border:1px solid var(--edge);border-radius:9px;display:flex;align-items:center;
+  justify-content:space-between;gap:5px;flex-wrap:wrap;padding:9px 12px;font-size:13px;font-variant-numeric:tabular-nums}
+.days button:hover,.actual a:hover{border-color:#b4a5f8;color:var(--violet)}
+.days button[aria-pressed=true]{border-color:var(--violet);color:#5225b9;background:var(--purpleBg)}
+.filters{font-size:13px;gap:8px;margin:14px 0;color:var(--muted)}
+.filters label,.filters select{background:white;border:1px solid var(--edge);border-radius:9px;min-height:38px;padding:7px 10px;color:var(--ink);min-width:0}
+.filters label{display:flex;gap:7px;align-items:center;max-width:360px;flex:1 1 208px}
+.filters input{border:0;outline:0;width:100%;min-width:0;background:transparent}
+.filters label:focus-within{outline:2px solid var(--violet);outline-offset:2px}
+.filters button{padding:0 6px}
+.filters span{margin-left:auto;font-variant-numeric:tabular-nums}
+.results{border:1px solid var(--edge);border-radius:10px;overflow:auto;max-height:min(42vh,380px);font-size:13px}
+.results ul{list-style:none;padding:0}
+.columns,.results li{display:grid;grid-template-columns:minmax(0,1.3fr) 152px 110px minmax(0,1.2fr) minmax(0,1fr);
+  align-items:start;gap:12px;padding:11px 14px;overflow-wrap:anywhere}
+.columns{position:sticky;top:0;background:#f5f5fb;color:var(--muted);font-size:12px;font-weight:600}
+.results li+li{border-top:1px solid var(--edge)}
+.results li:hover{background:#faf9ff}
+.keyword bdi{font-size:14px;font-weight:620}
+.target bdi{color:#454560}
+.results small{margin-top:4px}
+.state span{display:inline-block;background:#f1efff;color:#5939a5;border-radius:5px;font-size:12px;font-weight:600;padding:2px 7px}
+.state [data-stage=vacant]{background:#ececf2;color:#55566c}
+.state [data-stage=held]{background:#fff2df;color:#8c4509}
+.state [data-stage=preapproved]{background:#ebf6ff;color:#175992}
+.state [data-stage=drafting]{background:#e5f6ee;color:#19624d}
+.panel .empty{text-align:center;padding:24px 6px;color:var(--muted)}
+.actual{scroll-margin-top:90px;gap:8px;margin:0 0 12px}
+.actual a{display:inline-flex;align-items:center;min-height:36px;padding:6px 12px;background:white;border:1px solid var(--edge);border-radius:8px;font-size:13px}
+@media(max-width:960px){
+  .days{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .columns{display:none}
+  .results li{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 8px}
+  .keyword,.target,.state{grid-column:1/-1}
+  .state{display:flex;align-items:baseline;gap:7px}
+  .state span{flex:none}
+  .state small{min-width:0}
+}
+@media(max-width:640px){
+  .panel{padding:12px}
+  .heading{gap:4px 9px}
+  .heading small{order:1;flex-basis:100%}
+  .heading button{min-height:44px}
+  .days{gap:6px}
+  .days button{flex-direction:column;justify-content:center;padding:7px 2px;font-size:12px;gap:1px}
+  .filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .filters label,.filters span{grid-column:1/-1;width:100%;max-width:none}
+  .filters label,.filters select,.filters button,.actual a{min-height:44px}
+  .filters button,.actual a{justify-content:center}
+  .filters select{padding:6px 3px}
+  .filters input{font-size:16px}
+  .results{max-height:52vh}
+  .results li{padding:12px;font-size:12px}
+  .actual{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .actual h2{grid-column:1/-1}
+}

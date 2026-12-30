@@ -15,6 +15,7 @@ import {competitorQuery} from "@/lib/competitor-view";
 import {shiftDay} from "@/lib/seo-date-range";
 import {PageHeader} from "./PageHeader";
 import {DirectorySelect} from "./DirectorySelect";
+import {KeywordSchedule} from "./KeywordSchedule";
 import {FolderRow, fmt, Modal, StageTabs} from "./LibraryControls";
 import Link from "./AppLink";
 import {SeoAnchor} from "./SeoAnchor";
@@ -457,6 +458,9 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
         !ready?<div className={s.loader} role="status">正在读取…</div>:<>
           {data.warnings.length>0&&<p className={s.warning}>{data.warnings.join(" · ")}</p>}
           {!work&&<BacklinkStats outreach={data.outreach} rows={data.rows} week={week}/>}
+          {work&&library&&search.get("view")==="plan"&&!selectedType&&!writing&&
+            data.keywordPlan?.week===week&&data.keywordPlan.rows.length>0&&
+            <KeywordSchedule key={week} plan={data.keywordPlan}/>}
           {work&&data.schedule&&!search.get("channel")&&!writing&&<Schedule plan={data.schedule} current={data.current}/>}
           <Content data={data} query={search.toString()} review={!work&&data.ledgerVersion?{busy,save:savePrice,version:data.ledgerVersion}:undefined}/>
         </>}
