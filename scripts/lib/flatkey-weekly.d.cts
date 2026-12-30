@@ -40,7 +40,7 @@ export type Order={
  originalDate?:string;carriedFrom?:string;carryHash?:string;reviewScore?:number;
  reviewHash?:string;reason?:string;runId?:string;reviewRun?:string;updatedAt?:string;
 };
-export type Agenda={start:string;version:number;orders:Order[]};
+export type Agenda={start:string;version:number;orders:Order[];researchPool?:Order[]};
 export type Lane="new"|"refresh"|"tool";
 type Task={siteDomain:string;kind:string;dueAt:string;id:string;country?:string|null;language?:string|null};
 type Plan={weekStart:string;status:string;taskIds:string[];id:string;targets?:unknown};

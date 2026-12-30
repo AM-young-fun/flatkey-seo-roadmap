@@ -77,7 +77,15 @@ const jpTarget=z.strictObject({
  proposal:japanReservation,
 });
 const base={start:z.iso.date(),version:z.int().min(0).max(2147483646),requestId:id};
+// Only unstarted proposals may leave the calendar. Unknown fields can be
+// evidence of a new kind of reservation and are deliberately protected.
+const unbooked = schema.omit({taskId:true,intake:true,story:true}).extend({
+  state:z.literal("research"),lane:z.enum(["regular","extra","refresh"]),
+  japanResearch:japanReservation.optional(),
+});
 export const agendaInput=z.discriminatedUnion("action",[
+  z.strictObject({...base,action:z.literal("replan"),planId:id,planVersion:z.int().positive(),
+    agendaHash:hash,reviewHash:hash,withdraw:z.array(z.strictObject({id,sourceHash:hash})).min(1).max(7*16)}),
   z.strictObject({...base,action:z.literal("approveFlex"),planId:id,planVersion:z.int().positive(),
     agendaHash:hash,id,sourceHash:hash,approval:flexApproval}),
   z.strictObject({...base,action:z.literal("approveGlossary"),planId:id,planVersion:z.int().positive(),
@@ -210,6 +218,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
   if(workWeekDateRange(op.start).start!==op.start||op.start<earliest||op.start>shiftDay(week.start,7))reject();
   const previous=old?.orders||[];
   const result:Agenda={start:op.start,version:op.version+1,orders:structuredClone(previous)};
+  if(old?.researchPool)result.researchPool=structuredClone(old.researchPool);
   const dates=agendaSlots(op.start,previous);
   const tasks=new Map(graph.tasks.map(t=>[t.id,t]));
   const live=new Set(graph.publications.filter(p=>p.siteDomain==="flatkey.ai"&&["published","verified"].includes(p.status)).map(p=>p.pageUrl));
@@ -217,7 +226,32 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
     const plan=graph.plans.find(p=>p.id===op.planId);
     if(!plan||plan.version!==op.planVersion||!("executionRange" in plan.targets)||
       plan.targets.executionRange.start!==op.start||!["reviewed","scheduled"].includes(plan.status))conflict();
-    if(op.action==="recoverReviewedRefresh"){
+    // Only an independently vetted transition may put a withdrawn original
+    // back on its own date. A claim alone cannot restore a research row.
+    if(result.researchPool && (op.action==="approveFlex" || op.action==="approveJapanese" ||
+       op.action==="approveGlossary" || op.action==="bind" && op.intake)){
+      const index=result.researchPool.findIndex(o=>o.id===op.id && o.sourceHash===op.sourceHash);
+      if(index>=0){
+        const [original]=result.researchPool.splice(index,1);
+        if(original.date<today || !unbooked.safeParse(original).success ||
+           existing.some(a=>a.start>op.start && a.orders.some(o=>o.id===original.id))) reject();
+        result.orders.push(original);
+      }
+    }
+    if(op.action==="replan"){
+      if(!old || op.start!==week.start || !isSeoWorkday(now) || workflowHash(old)!==op.agendaHash ||
+         op.requestId!=="replan-"+workflowHash({...op,requestId:""})) conflict();
+      const removed=result.orders.filter(o=>unbooked.safeParse(o).success);
+      if(removed.length!==op.withdraw.length || removed.some((o,i)=>
+        o.id!==op.withdraw[i].id || o.sourceHash!==op.withdraw[i].sourceHash ||
+        tasks.has(o.id) || graph.publications.some(p=>p.taskId===o.id) ||
+        !dates.some(s=>s.date===o.date && s.country===o.country && s.index===o.index && s.lane===o.lane)
+      )) reject();
+      const ids=new Set(removed.map(o=>o.id));
+      if(ids.size!==removed.length || result.orders.some(o=>ids.has(o.id)&&!removed.includes(o))) reject();
+      result.orders=result.orders.filter(o=>!ids.has(o.id));
+      result.researchPool=[...(result.researchPool??[]),...removed];
+    }else if(op.action==="recoverReviewedRefresh"){
       if(!old||op.start!==week.start||!isSeoWorkday(now)||workflowHash(old)!==op.agendaHash||
         op.requestId!=="manual-review-"+workflowHash({...op,requestId:""})||
         new Set(op.rows.map(r=>r.id)).size!==op.rows.length)reject();
@@ -274,7 +308,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
          row.reviewRun || row.reviewEvidenceHash || row.priorRefresh || row.carryHash || row.originalDate ||
          !dates.some(s=>s.date===row.date && s.country===row.country && s.index===row.index && s.lane==="extra") ||
          seoToday(new Date(a.checkedAt))!==today || Date.parse(a.checkedAt)>+now) reject();
-      const all=existing.flatMap(agenda=>agenda.orders);
+      const all=existing.flatMap(agenda=>[...agenda.orders,...(agenda.researchPool??[])]);
       if(all.filter(o=>o.id===op.id).length!==1)reject();
       for(const prior of all){
         const review=prior.flexApproval ?? prior.japanApproval ?? prior.glossaryApproval;
@@ -392,7 +426,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       ?buildWeeks({...graph,agendas:existing,now}).find(w=>w.start===op.start):undefined;
     for(const c of op.carry||[]){
       const source=existing.find(a=>a.start===c.from&&a.version===c.version);
-      const from=source?.orders.find(o=>o.id===c.id);
+      const from=source?.orders.find(o=>o.id===c.id)??source?.researchPool?.find(o=>o.id===c.id);
       // Only unclaimed research can consume a new slot. Never copy attempts, original tasks,
       // stale trends, rejected material, or approvals into a fresh queue.
       if(c.from!==shiftDay(op.start,-7)||!from||from.date>=today||from.state!=="research"||from.taskId||from.story||from.topicBinding||from.glossaryApproval||from.flexApproval||from.japanResearch||
@@ -424,6 +458,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
     }
     result.orders=carryOnly?[...result.orders,...carried]:[...locked,...carried,...op.orders];
     for (const o of op.orders) {
+      if(old?.researchPool && o.state==="research" && !o.story) reject();
       if(o.story&&(o.story.kind==="rapid_hotspot"||!validateStory(o,now)||!o.taskId&&live.has(o.pageUrl!)))reject();
       if(o.date<today||o.date<CUTOVER||!dates.some(d=>d.date===o.date))reject();
       if(o.lane==="tool"){
@@ -509,7 +544,9 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
   if(result.orders.some(o=>o.taskId&&reservedTasks.has(o.taskId)))reject();
   const active=[...existing.filter(a=>a.start!==op.start&&a.start>=shiftDay(week.start,-28)),result];
   const history=new Set(active.flatMap(a=>a.orders.flatMap(o=>o.carriedFrom?[o.carriedFrom+":"+o.id]:[])));
-  for(const o of active.flatMap(a=>a.orders.filter(o=>!history.has(a.start+":"+o.id)))) {
+  // Unscheduled research remains visible to duplicate and carry checks.
+  // It owns its original identity but consumes no executable slot.
+  for(const o of active.flatMap(a=>[...a.orders,...(a.researchPool??[])].filter(o=>!history.has(a.start+":"+o.id)))) {
     for(const k of ["id:"+o.id,"title:"+key(o.country,o.title),o.pageUrl&&"url:"+o.pageUrl,
       o.taskId&&"task:"+o.taskId,o.keyword&&"query:"+key(o.country,o.keyword),o.runId&&"run:"+o.runId].filter(Boolean) as string[]) {
       if(unique.has(k))reject();
@@ -521,6 +558,8 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
         unique.add(k);
       }
     }
+  }
+  for(const o of active.flatMap(a=>a.orders.filter(o=>!history.has(a.start+":"+o.id)))) {
     const slot=[o.date,o.country,o.index].join(":");
     if(seen.has(slot))reject();
     seen.add(slot);
