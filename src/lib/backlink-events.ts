@@ -31,6 +31,8 @@ const eventSchema=z.discriminatedUnion("action",[
     authorization:digest,material:digest}),
   z.strictObject({...common,action:z.literal("inbound"),conversation:digest,message:digest,receipt:replyUpdate.shape.receipt,
     priceChecked:z.literal(true)}),
+  z.strictObject({...common,action:z.literal("historicalReply"),message:digest,sourceDigest:digest,sentAt:stamp,sourceUrl:web,target:web,
+    receipt:replyUpdate.shape.receipt,disposition:z.enum(["reply","rejected"])}),
   z.strictObject({...common,action:z.literal("checked"),conversation:digest}),
   z.strictObject({...common,action:z.literal("failure"),code:z.enum(["source","address","bounce","contact","rejected","optOut",
     "inquiry","submission","limited","acceptance","lost","unreachable"]),reservation:digest.optional(),contactReview:contactReview.optional()}),
@@ -110,7 +112,7 @@ export function flowSnapshot(book:BacklinkBook,version:number,now=new Date()) {
 }
 
 function eventLabel(e:Event):string {
-  return {reserve:"联系结果待核",checked:"收件箱已核对",inbound:"已回复",delivered:"已联系",
+  return {reserve:"联系结果待核",checked:"收件箱已核对",inbound:"已回复",historicalReply:"已回复",delivered:"已联系",
     failure:"跟进",placement:"已核验上线"}[e.action];
 }
 export function recordFlow(book:BacklinkBook,version:number,input:unknown,now:Date,scope?:BacklinkScopeData) {
@@ -170,6 +172,26 @@ export function recordFlow(book:BacklinkBook,version:number,input:unknown,now:Da
         t.nextDate=shiftDay(seoToday(new Date(e.sentAt)),7);
       }
       delete f.pending;
+      break;
+    }
+    case "historicalReply": {
+      // A recovered reply belongs to an existing outreach attempt. Keep it
+      // separate from delivery proofs and never create a conversation.
+      const receipt=e.receipt;
+      requireFact(t.sourceUrl===e.sourceUrl&&t.targetUrl===e.target&&t.stage==="contacted"&&row.bucket==="waiting"&&!row.shared&&!row.reservation&&
+        !row.failure&&!f.conversation&&!f.lastContact&&!currentReply(t)&&!t.publication&&
+        ["editorial","research"].includes(t.channel)&&independentSource(t.sourceUrl));
+      requireFact(receipt.kind==="human"&&receipt.proof===e.proof&&Date.parse(e.sentAt)<=Date.parse(receipt.receivedAt)&&
+        Date.parse(receipt.receivedAt)<=at&&t.history.some(h=>h.label==="已联系"&&Date.parse(h.at)<=Date.parse(receipt.receivedAt)+60000));
+      requireFact(e.proof===sha([e.key,e.family,e.binding,e.message,e.sourceDigest,e.sentAt,e.disposition,
+        receipt.receivedAt,receipt.excerpt,receipt.terms??null,receipt.quote??null]));
+      history.receipt=receipt;
+      if(e.disposition==="rejected"){
+        requireFact(!priceSignal([receipt.excerpt,receipt.terms].join(" "),receipt.quote));
+        f.failure=history.failure="rejected";
+      }
+      t.stage="replied";
+      requireFact(visibleReply({...t,history:[history]}));
       break;
     }
     case "inbound": {
