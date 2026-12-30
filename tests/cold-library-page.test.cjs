@@ -248,8 +248,9 @@ test("a site pool puts actionable rows before receipts and counts each publisher
     reviews: [{site, cutoff: "2026-12-24", rows: [{publisher:"done.org",target,status:"submitted",submissionStatus:"OK"}]}]}};
   const html = await view({result, site});
   assert.match(html, /固定目录池<\/dt><dd>6.*合格目录数<\/dt><dd>待核.*已提交<\/dt><dd>2.*待审核<\/dt><dd>1/);
-  assert.match(html, /可操作<\/dt><dd>2.*暂缓<\/dt><dd>1.*资格待核<\/dt><dd>3.*凭证不全/);
-  assert.match(html, /free\.org.*paid\.org.*missing\.org.*hold\.org.*done\.org.*failed\.org/);
+  assert.match(html, /可操作<\/dt><dd>2.*暂缓<\/dt><dd>1.*资格待核<\/dt><dd>2.*凭证不全/);
+  assert.match(html, /范围核实率<\/dt><dd>66\.7% \(4\/6\).*提交覆盖率<\/dt><dd>25\.0% \(1\/4\).*实际上线率<\/dt><dd>0\.0% \(0\/4\)/);
+  assert.match(html, /free\.org.*missing\.org.*hold\.org.*paid\.org.*done\.org.*failed\.org/);
   assert.equal(html.match(/done\.org/g).length, 1);
   assert.match(await view({result, site, filter: "actionable"}), /匹配 2 条.*free\.org.*paid\.org.*USD 9 7 days/);
   assert.match(await view({result, site, filter: "review"}), /匹配 1 条.*done\.org/);
@@ -259,5 +260,9 @@ test("a site pool puts actionable rows before receipts and counts each publisher
   assert.doesNotMatch(peer, /等待站方审核|USD 9|全部合格项已处理/);
   cycle.rows = [row("done", "submitted", receipt)];
   pool.entries = pool.entries.slice(0, 1);
+  assert.doesNotMatch(await view({result, site}), /全部合格项已处理/);
+  cycle.day = "2026-12-30";
+  cycle.rows = [row("done", "live", {...receipt, observedAt:cycle.observedAt, evidenceHash:"a".repeat(64),
+    listing:"https://done.org/item"})];
   assert.match(await view({result, site}), /合格目录数<\/dt><dd>1.*全部合格项已处理/);
 });

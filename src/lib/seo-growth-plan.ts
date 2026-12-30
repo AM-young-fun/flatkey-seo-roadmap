@@ -11,7 +11,7 @@ import { deliveryWeights, type DeliveryBucket } from "./growth-quarter-planning"
 import { isSeoKeywordLanguage, keywordScopePublications } from "./seo-keyword-scope";
 import { ROUTINE_LANGUAGE_START, isRoutineKeywordTask, routineLanguageProblems } from "./seo-routine-languages";
 import { SATELLITE_QUARTER_SITES, satelliteProductionTask } from "./satellite-quarter";
-import { assertQuarterContentCapacity } from "./seo-quarter-content-capacity";
+import { assertQuarterContentCapacity, retainedDecemberBudget } from "./seo-quarter-content-capacity";
 
 function fail(code: string, message: string): never { throw new WorkflowError(code, message); }
 const day = (task: WorkflowTask) => new Date(task.dueAt).toLocaleDateString("en-CA", { timeZone: "Asia/Shanghai" });
@@ -29,7 +29,7 @@ export function assertGrowthPlan(plan: WorkflowPlan, previous: WorkflowPlan | un
   const workingDays = dates.length;
   // Preserve older approved budgets. A new Friday week uses the positions
   // of that week, independently of either Monday storage key.
-  const fourMarkets=range.start>=JP_FROM;
+  const fourMarkets=range.start>=JP_FROM && !retainedDecemberBudget(plan,previous);
   const slots=fourMarkets?editorialSlots(range.start):[];
   const modern=range.start>=START && !(!fourMarkets&&previous && "executionRange" in previous.targets
     && previous.targets.apiBlogs+previous.targets.gpuBlogs===5*workingDays

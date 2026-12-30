@@ -1,4 +1,6 @@
 import { observationStamp } from "@/lib/reporting-clock";
+import Link from "./AppLink";
+import type { weeklyAssignments } from "@/lib/overview-progress";
 import {Activity, CalendarDays, Files, Layers, RefreshCw, Zap} from "lucide-react";
 import {loopLabels as l} from "@/lib/loop-labels";
 import type {Marker,Channel} from "../../scripts/lib/flatkey-signals.cjs";
@@ -10,6 +12,27 @@ export const channels:Channel[]=["regular","planned_hotspot","planned_model_seri
 const icons={regular:Files,planned_hotspot:Activity,planned_model_series:Layers,rapid_hotspot:Zap,refresh:RefreshCw,tool:CalendarDays,unverified:CalendarDays};
 const format=(v:string)=>observationStamp(v);
 export const planHref=(week?:string,params:Record<string,string>={})=>"/library?"+new URLSearchParams({view:"plan",...(week?{planWeek:week}:{}),...params});
+type Schedule=NonNullable<ReturnType<typeof weeklyAssignments>["schedule"]>;
+export function EditorialCounts({start,counts:c}:{start:string;counts:Schedule}){
+ const channels=[
+   ["regular",l.regular,c.regular,c.regularTarget],
+   ["trending",l.planned_hotspot,c.planned,c.plannedTarget],
+   ["refresh",l.refresh,c.refresh,c.refreshTarget],
+   ["rapid_hotspot",l.rapid_hotspot,c.rapid,"不限篇数"],
+ ] as const;
+ return <>
+   {channels.map(([channel,label,value,target])=><Link key={channel} prefetch={false} href={planHref(start,{channel,stage:"all"})}>
+     {label} <strong>{value}</strong> {typeof target==="number"?"/":"·"} {target}</Link>)}
+   <span>自有 TopicMap 固定选题 <strong>{Math.min(2,c.topicMap)}</strong> / 2</span>
+   <Link prefetch={false} href={planHref(start,{stage:"preapproved"})}>{l.preapproved} <strong>{c.preapproved}</strong></Link>
+   <span>正式可执行排期 <strong>{c.executable}</strong></span>
+   <span>当天可领取 <strong>{c.today}</strong></span>
+   <span>已交稿 <strong>{c.drafted}</strong></span>
+   <span>{l.approval} <strong>{c.held}</strong></span>
+   <span>已发布 <strong>{c.published}</strong></span>
+   <span>已验收 <strong>{c.accepted}</strong></span>
+ </>;
+}
 export function EditorialMarker({item,detail=false,title}:{item?:Marker;detail?:boolean;title?:string}){
  if(!item)return null;
  const {channel,story}=item,Icon=icons[channel];
@@ -17,7 +40,7 @@ export function EditorialMarker({item,detail=false,title}:{item?:Marker;detail?:
   <span className={m.tag} data-kind={channel}><Icon size={13} aria-hidden="true"/>{title??l[channel]}</span>
   {item.expired?<span className={m.gap}>{l.expired}</span>:item.proofMissing?<span className={m.gap}>{l.waiting}</span>:null}
   {detail&&<div className={m.info}>
-    {story&&<><p>{l.origin} · <SeoAnchor href={story.sourceUrl} target="_blank" rel="noreferrer">{l[story.origin]} ↗</SeoAnchor> · {item.burst?l.burst:l.extra}</p>
+    {story&&<><p>{l.origin} · {story.originCountry && <>{story.originCountry} · </>}<SeoAnchor href={story.sourceUrl} target="_blank" rel="noreferrer">{l[story.origin]} ↗</SeoAnchor> · {item.burst?l.burst:l.extra}</p>
      {story.eventAt&&<p>{l.eventAt} · {format(story.eventAt)}</p>}
      <p>{l.checkedAt} · {format(story.observedAt)} · {l.expires} · {format(story.expiresAt)}</p>
      <p>{l.timeNote}</p></>}

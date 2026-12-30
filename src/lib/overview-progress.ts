@@ -1,5 +1,5 @@
 import { channel, current } from "../../scripts/lib/flatkey-signals.cjs";
-import { editorialReady } from "../../scripts/lib/flatkey-weekly.cjs";
+import { allowedToday, editorialReady, JP_FROM, type Slot } from "../../scripts/lib/flatkey-weekly.cjs";
 import type { ReviewSnapshot } from "./flatkey-editorial";
 import type { PlatformPanel } from "./platform-snapshot";
 import { pendingBlogReadbacks } from "./blog-readback";
@@ -19,6 +19,13 @@ const blogLocale = {
 } as const;
 
 export type TaskChannel = "regular"|"trending"|"rapid_hotspot"|"refresh"|"models"|"tool";
+
+// A signed preflight is retained by the shared ledger even before the writer
+// has a claim. Only actual orders enter a modern execution total.
+export function scheduledBlog(slot:Slot, task:Snapshot["tasks"][number]|undefined, now:Date) {
+  return (slot.date<JP_FROM || (slot.order?.state!=="research" && slot.order?.state!=="held")) &&
+    editorialReady(slot,task,now);
+}
 
 // Both the overview counters and directory tabs use the same original orders.
 export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, knowledge:PlatformPanel|null, now:Date) {
@@ -43,6 +50,14 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
       .map(p=>({...p,taskId:p.sourceTaskId})) : []);
   const receipts = [...releases,...history];
   const blogs = {regular:zero(),trending:zero(),rapid:zero(),refresh:zero()};
+  const preapprovedIds:string[]=[];
+  const schedule=week?.agendaVersion && week.start>=JP_FROM ? {
+    regularTarget:week.slots.filter(s=>s.lane==="regular").length,
+    plannedTarget:week.slots.filter(s=>s.lane==="extra").length,
+    refreshTarget:week.slots.filter(s=>s.lane==="refresh").length,
+    regular:0,planned:0,refresh:0,rapid:0,topicMap:0,preapproved:0,
+    executable:0,today:0,drafted:0,held:0,published:0,accepted:0,
+  } : undefined;
   const seen = new Set<string>(), urls = new Set<string>();
   // A real delivery from a deferred slot is visible, but must never fill an active slot.
   const deferred=new Map<string,{channel:TaskChannel;done:boolean}>();
@@ -74,17 +89,42 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
     if(!type)continue;
     const lane=blogs[type==="rapid_hotspot"?"rapid":type];
     const url = order?.pageUrl || task?.pageUrl;
-    const done = live.has(key) || (slot.gpuDeferred && legacyReadbacks.has(key)) || (!!id && !!url && receipts.some(p=>
+    const receipt = id && url ? receipts.find(p=>
       p.taskId===id && p.pageUrl===url && p.country===slot.country &&
       (p.language===slot.language || p.language===slot.language.split("-")[0]) &&
       p.kind===(slot.kind==="refresh"?"optimization":"source_blog") &&
       (!task?.contentVersion || task.contentVersion===p.contentVersion) &&
-      (!order?.draftHash || p.contentVersion.replace(/^sha256:/,"")===order.draftHash)));
+      (!order?.draftHash || p.contentVersion.replace(/^sha256:/,"")===order.draftHash)) : undefined;
+    const done = live.has(key) || (slot.gpuDeferred && legacyReadbacks.has(key)) || !!receipt;
+    if(schedule && !slot.gpuDeferred && order) {
+      if(!done && order.state==="research" && editorialReady(slot,task,now)){
+        preapprovedIds.push(key);
+        schedule.preapproved++;
+      }
+      if(order.draftHash || task?.contentVersion && ["review_pending","approved"].includes(task.status))schedule.drafted++;
+      if(!done && order.state==="held")schedule.held++;
+    }
     // An expired lead is no longer work to do. A proven delivery stays in history.
-    if(!done && !slot.gpuDeferred && !editorialReady(slot,task,now))continue;
+    if(!done && !slot.gpuDeferred && !scheduledBlog(slot,task,now))continue;
     if(!done && ((task && userCancelled(task)) || (order?.story && !current(order,now))))continue;
     seen.add(key);
     const counted=Boolean(done && url && !urls.has(url));
+    if(schedule && !slot.gpuDeferred) {
+      if(done && !counted)continue;
+      if(counted){
+        schedule.published++;
+        if(live.has(key) || receipt && ("verificationState" in receipt
+          ? receipt.verificationState==="live_verified" : receipt.status==="verified"))schedule.accepted++;
+      }else{
+        schedule.executable++;
+        if(slot.date===today && task?.status==="ready" && allowedToday(task,snapshot?.flatkeyWeeks,now))schedule.today++;
+      }
+      if(type==="regular" && (order?.topicBinding || task?.topicId && task.keywordId))schedule.topicMap++;
+      if(type==="regular")schedule.regular++;
+      else if(type==="trending")schedule.planned++;
+      else if(type==="refresh")schedule.refresh++;
+      else schedule.rapid++;
+    }
     if(counted && url)urls.add(url);
     const cohort=slot.gpuDeferred ? deferred : assignments;
     const count=slot.gpuDeferred ? deferredBlogs : lane;
@@ -115,7 +155,7 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
   }
   const progress = {regular:blog(blogs.regular),trending:blog(blogs.trending),rapid:blog(blogs.rapid),
     refresh:blog(blogs.refresh),deferredBlogs:blog(deferredBlogs)};
-  return {assignments,deferred,week,checks,tools,blogs,blog,progress,verified};
+  return {assignments,deferred,week,checks,tools,blogs,blog,progress,verified,schedule,preapprovedIds};
 }
 
 // The collector sees only progress and existing identifiers from the same calculation as the UI.
@@ -137,7 +177,7 @@ export function weeklyProgressReport(range:DateRange,snapshot:Snapshot,knowledge
 
 export function overviewProgress(range:DateRange, snapshot:Snapshot|undefined, knowledge:PlatformPanel|null,
   retirements:PlatformPanel|null, links:number|null, now=new Date()) {
-  const {week,checks,tools,progress,verified}=weeklyAssignments(range,snapshot,knowledge,now);
+  const {week,checks,tools,progress,verified,schedule}=weeklyAssignments(range,snapshot,knowledge,now);
   const inside = (day?:string|null) => !!day && day>=range.start && day<=range.end;
   const today=seoToday(now);
   const inventory = retirements && inside(retirements.sourceDay) && retirements.status!=="absent" &&
@@ -149,7 +189,7 @@ export function overviewProgress(range:DateRange, snapshot:Snapshot|undefined, k
   },0);
   const ctr = knowledge?.ctr;
   return {
-    ...progress,
+    ...progress,...(schedule?{schedule}:{}),
     models:snapshot ? checks.models : empty(), delivery:checks.delivery, growth:checks.growth, hotfix:checks.hotfix,
     links:{done:links,total:2},
     tools:week ? {done:range.start<=today ? tools.size : null,total:week.toolCap} : empty(),

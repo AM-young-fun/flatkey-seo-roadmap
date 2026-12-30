@@ -1,7 +1,7 @@
 const intake = require("./editorial-evidence.cjs");
 const test=require("node:test"),assert=require("node:assert/strict");
 require("./register-ui-modules.cjs");
-const {buildWeeks,allowedToday,editorialSlots,executionMap}=require("../scripts/lib/flatkey-weekly.cjs");
+const {buildWeeks,allowedToday,agendaSlots,editorialSlots,executionMap}=require("../scripts/lib/flatkey-weekly.cjs");
 const {prepareAgenda}=require("../src/lib/editorial-agenda.ts");
 const {workflowSnapshot,workflowHash}=require("../src/lib/seo-workflow-state.ts");
 const {workDirectory,backlinkDirectory}=require("../src/lib/work-directory.ts");
@@ -69,7 +69,8 @@ test("binding an unassigned regular slot preserves research, slot identity and t
 });
 test("rebuilds working days including holiday and partial weeks without changing originals",()=>{
  assert.equal(editorialSlots(start).length,60);
- assert.equal(editorialSlots("2026-12-25").length,75);
+ assert.equal(agendaSlots("2026-12-25",[],true).length,75);
+ assert.equal(editorialSlots("2026-12-25").length,80);
  assert.equal(editorialSlots("2027-01-01").length,64);
  assert.equal(editorialSlots("2027-02-05").length,0);
  const list=editorialSlots(start).map(({date,lane,index,country},i)=>({...order,title:"question "+i,id:"ed-"+i,date,lane,index,country,
@@ -368,14 +369,22 @@ function checkScheduledProjection(graph,agenda,order,clock,kind,channel){
  const snapshot=workflowSnapshot([{kind:"plan",record:graph.plans[0]}],
    {allHistory:true,agendas:[agenda]},"database",clock);
  const work=workDirectory(snapshot,new Map(),start,clock);
- assert.deepEqual(work.schedule.scheduledIds,[order.id]);
+ assert.deepEqual(work.schedule.scheduledIds,[]);
+ assert.deepEqual(work.schedule.preapprovedIds,[order.id]);
+ const counts=work.schedule.breakdown;
+ assert.deepEqual([counts.regularTarget,counts.plannedTarget,counts.refreshTarget,counts.preapproved,counts.executable,counts.today],
+   [20,30,30,1,0,0]);
  const report=weeklyProgressReport(range,snapshot,null,clock);
- assert.deepEqual(report.rows,[{id:order.id,channel,deferred:false,done:null}]);
+ assert.deepEqual(report.rows,[]);
  assert.equal(report.claimAllowed,false);
  assert.equal(report.releaseAllowed,false);
- assert.deepEqual(overviewProgress(range,snapshot,null,null,null,clock)[channel],{total:1,done:null});
+ const progress=overviewProgress(range,snapshot,null,null,null,clock);
+ assert.deepEqual(progress[channel],{total:0,done:0});
+ assert.deepEqual(progress.schedule,counts);
  const view=query=>directoryView(work,new URLSearchParams("view=plan&"+query)).rows.map(row=>row.id);
- assert.deepEqual(view("writing="+kind+"&when=week"),[order.id]);
+ assert.deepEqual(view("writing="+kind+"&when=week"),[]);
+ assert.deepEqual(view("stage=preapproved&channel="+channel),[order.id]);
+ assert.deepEqual(view("stage=pending"),[]);
  assert.deepEqual(view("writing="+kind),[]);
  assert(!view("stage=research").includes(order.id));
  assert.equal(order.state,"research");
@@ -391,11 +400,14 @@ test("Japanese research on approved flexible dates keeps every original position
  const start="2026-12-25",clock=new Date("2026-12-29T15:00:00+08:00");
  const weeks={...plan,weekStart:"2026-12-28",taskIds:[],targets:{...plan.targets,executionRange:{start,end:"2026-12-31"}}};
  const graph={tasks:[],plans:[weeks],publications:[]};
- const orders=editorialSlots(start).map((s,i)=>({
+ const archived=agendaSlots(start,[],true).map((s,i)=>({
    id:"ed-original-"+i,date:s.date,country:s.country,index:s.index,lane:s.lane,type:"tutorial",state:"research",
    sourceHash:workflowHash(s),title:"Research "+i,...(s.lane==="extra"?{model:"model"}:{})
  }));
- const original={start,version:1,orders};
+ const current=editorialSlots(start);
+ const matches=o=>current.some(s=>s.date===o.date&&s.country===o.country&&s.index===o.index&&s.lane===o.lane);
+ const orders=archived.filter(matches),researchPool=archived.filter(o=>!matches(o));
+ const original={start,version:1,orders,researchPool};
  const rows=["2026-12-30","2026-12-31"].map((date,i)=>{
    const slot=orders.find(o=>o.date===date&&o.country===["ES","BR"][i]&&o.index===1);
    return {id:slot.id,slotCountry:slot.country,sourceHash:slot.sourceHash,index:slot.index,
@@ -409,17 +421,18 @@ test("Japanese research on approved flexible dates keeps every original position
  const prepare=(patch={},data=graph,when=clock)=>prepareAgenda(request({...input,...patch}),[original],data,when);
  const saved=prepare();
  assert.equal(saved.version,2);
- assert.equal(saved.orders.length,75);
+ assert.equal(saved.orders.length+saved.researchPool.length,75);
+ assert.deepEqual(saved.researchPool,researchPool);
  assert.deepEqual(saved.orders.map(({japanResearch:_research,...order})=>order),orders);
  assert.deepEqual(saved.orders.filter(o=>o.japanResearch).map(o=>o.japanResearch),rows.map(row=>row.proposal));
  const week=buildWeeks({...graph,agendas:[saved],now:clock})[0];
- assert.equal(week.slots.length,75);
+ assert.equal(week.slots.length,80);
  assert.equal(week.summary.readyNew,0);
  assert.equal(week.summary.readyRefresh,0);
- assert.equal(week.summary.research,75);
+ assert.equal(week.summary.research,orders.length);
  for(const date of ["2026-12-30","2026-12-31"]){
    const day=week.slots.filter(s=>s.date===date);
-   assert.deepEqual([day.length,day.filter(s=>s.lane==="regular").length,day.filter(s=>s.lane==="refresh").length],[15,3,6]);
+   assert.deepEqual([day.length,day.filter(s=>s.lane==="regular").length,day.filter(s=>s.lane==="refresh").length],[16,4,6]);
  }
  assert.throws(()=>prepare({version:0}));
  assert.throws(()=>prepare({planVersion:weeks.version+1}));
@@ -469,13 +482,16 @@ test("Japanese research on approved flexible dates keeps every original position
   assert.equal(active.country,"JP");
   assert.equal(active.sourceHash,originalSlot.sourceHash);
   const projected=buildWeeks({...graph,agendas:[selected],now:clock})[0];
-  assert.equal(projected.slots.length,75);
+  assert.equal(projected.slots.length,80);
   assert.equal(projected.summary.readyNew,1);
-  assert.equal(projected.summary.research,74);
+  assert.equal(projected.summary.research,orders.length-1);
   checkScheduledProjection(graph,selected,active,clock,"new","trending");
-  assert.equal(projected.slots.filter(s=>s.country==="JP").length,1);
-  assert.equal(projected.slots.find(s=>s.country==="JP").order.id,originalSlot.id);
-  assert.equal(projected.slots.filter(s=>s.date===active.date&&s.lane==="regular").length,3);
+  assert.deepEqual(projected.slots.map(({order:_,...slot})=>slot),current);
+  const native=country=>projected.slots.find(s=>s.country===country&&s.date===active.date&&s.index===active.index);
+  assert.equal(native("JP").order.id,originalSlot.id);
+  assert.equal(native("ES").order,undefined);
+  assert.deepEqual(selected.researchPool,researchPool);
+  assert.equal(projected.slots.filter(s=>s.date===active.date&&s.lane==="regular").length,4);
   assert.equal(projected.slots.filter(s=>s.date===active.date&&s.lane==="refresh").length,6);
   for(const patch of [{bodyCount:4},{resultCount:9},{verdict:"hold"},{independent:false},{originalCountry:"US"},
     {originalSourceHash:"0".repeat(64)},{originalModel:"other"},{reviewHash:approval.evidenceHash},
@@ -642,7 +658,7 @@ test("future flex review preserves each original position and requires a fresh o
     sourceHash:workflowHash(s),title:"Research "+i,...(s.lane==="extra"?{model:"previous-model"}:{})
   }));
   for(const [country,index,keyword,queryLanguage,type] of [
-    ["ES",2,"instalar claude code en windows","es","tutorial"],
+    ["ES",1,"instalar claude code en windows","es","tutorial"],
     ["BR",1,"porta ollama","pt","troubleshooting"]]){
     const original=orders.find(o=>o.date===date&&o.country===country&&o.index===index);
     const prior={start,version:6,orders},pageUrl="https://flatkey.ai/"+queryLanguage+"/blog/example";
@@ -669,11 +685,11 @@ test("future flex review preserves each original position and requires a fresh o
     assert.deepEqual(active,expected);
     checkScheduledProjection(graph,saved,active,clock,"new","trending");
     const projected=buildWeeks({...graph,agendas:[saved],now:clock})[0];
-    assert.equal(projected.slots.length,75);
-    assert.equal(projected.summary.research,74);
+    assert.equal(projected.slots.length,80);
+    assert.equal(projected.summary.research,79);
     const rebuilt=resetWeek(saved,graph,clock);
     assert.deepEqual(rebuilt.orders,[active]);
-    assert.equal(rebuilt.researchPool.length,74);
+    assert.equal(rebuilt.researchPool.length,79);
     assert.equal(buildWeeks({...graph,agendas:[rebuilt],now:clock})[0].summary.readyNew,1);
     const vacant=resetWeek(prior,graph,clock);
     const readmitted=prepare({version:vacant.version},vacant);

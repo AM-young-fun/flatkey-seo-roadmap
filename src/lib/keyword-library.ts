@@ -1,7 +1,8 @@
 import {editorialLabels as copy} from "./editorial-labels";
+import {loopLabels} from "./loop-labels";
 import {blogReadbackSchema} from "./blog-readback";
 import {weeklyAssignments} from "./overview-progress";
-import {executionMap,managed,editorialReady} from "../../scripts/lib/flatkey-weekly.cjs";
+import {executionMap,managed,editorialReady,JP_FROM} from "../../scripts/lib/flatkey-weekly.cjs";
 import {toolNeedsResearch} from "../../scripts/lib/flatkey-tool-day.cjs";
 import {pendingNewPage,userCancelled} from "./flatkey-target";
 import {createHash} from "node:crypto";
@@ -280,6 +281,7 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
     const entry=identity(get(o.country,o.keyword));
     setLanguage(entry,o.queryLanguage,"原词证据");
     const preapproved=o.state==="research" && !!w.agendaVersion && !needsProof;
+    const pendingPreflight=preapproved && w.start>=JP_FROM;
     if(marker.expired||s.gpuDeferred) {
       // Only live assignments have a week key. Keep the original date and
       // order marker without treating a held draft as a historical publication.
@@ -287,7 +289,7 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
         ...(s.gpuDeferred?{deferred:true}:{})});
       if(o.taskId)continue;
     } else {
-      const status=o.manualRecovery?"review":needsProof?"research":preapproved?"planned":o.state;
+      const status=o.manualRecovery?"review":needsProof||pendingPreflight?"research":preapproved?"planned":o.state;
       entry.evidence.push({basis:"assignment",marker,taskId:o.id,week:w.start,date:o.date,url:o.pageUrl,status,
         version:o.draftHash?"sha256:"+o.draftHash:undefined,rewrite:o.lane==="refresh"});
       plans.weeks.add(w.start);
@@ -295,7 +297,7 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
       if(o.lane!=="refresh")entry.pendingPages.add(baseUrl(o.pageUrl));
     }
     bind(entry,{taskId:o.id,url:o.pageUrl,language:s.language,date:o.date,version:o.draftHash||"",need:o.title,
-      state:s.gpuDeferred?"GPU · 暂缓":o.state==="held"?"AI 已通过 · 待确认":o.state==="research"&&!preapproved?copy.research:o.state==="blocked"?copy.recheck:"已排期"});
+      state:s.gpuDeferred?"GPU · 暂缓":pendingPreflight?loopLabels.preapproved:o.state==="held"?"AI 已通过 · 待确认":o.state==="research"&&!preapproved?copy.research:o.state==="blocked"?copy.recheck:"已排期"});
     if(o.draftHash)entry.drafts.set(draftKey(o.id,s.language),{at:Date.parse(o.updatedAt||"")||0,reviewed:o.state==="held",url:o.pageUrl});
   }
   const existingTasks = new Set<string>();

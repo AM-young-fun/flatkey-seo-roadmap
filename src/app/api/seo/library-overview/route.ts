@@ -5,11 +5,10 @@ import { readBatch } from "@/lib/services/seo-batch";
 import { buildSignals } from "@/lib/overview-signals";
 import { overviewSources } from "@/lib/services/overview-signals";
 import {overviewForDisplay} from "@/lib/seo-signals";
-import {editorialReady} from "../../../../../scripts/lib/flatkey-weekly.cjs";
 import {readSignal} from "@/lib/services/seo-signals";
 import {dashboardPeriods} from "@/lib/services/dashboard-periods";
 import {overviewPanels} from "@/lib/services/platform-panels";
-import {overviewProgress} from "@/lib/overview-progress";
+import {overviewProgress,scheduledBlog} from "@/lib/overview-progress";
 import {countOpportunities} from "@/lib/backlink-receipts";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
@@ -153,7 +152,7 @@ export async function GET(request: Request) {
         const records=week.slots.flatMap(s=>!s.gpuDeferred&&s.order?[s.order]:[]);
         const orders=records.filter(o=>!o.story||current(o,now));
         const tasks=new Map(snapshot.tasks?.map(task=>[task.id,task]));
-        const executable=week.slots.filter(slot=>slot.order && editorialReady(slot,slot.taskId?tasks.get(slot.taskId):undefined,now));
+        const executable=week.slots.filter(slot=>slot.order && scheduledBlog(slot,slot.taskId?tasks.get(slot.taskId):undefined,now));
         const byChannel:Record<string,number>={};
         for(const {order} of executable)if(order)byChannel[channel(order)]=(byChannel[channel(order)]||0)+1;
         const {newTarget,refreshTarget}=week.summary;
@@ -161,13 +160,16 @@ export async function GET(request: Request) {
         // Standalone rapid additions and tool work have separate capacity.
         const reserved=executable.filter(s=>s.kind!=="tool"&&s.lane!=="rapid").length;
         // A completed review remains held even when the event is no longer actionable.
-        const {readyNew,readyRefresh,research,burst}=week.summary;
+        const {research}=week.summary;
+        const readyRefresh=executable.filter(s=>s.kind==="refresh").length;
+        const readyNew=executable.filter(s=>s.kind==="new"&&s.lane!=="rapid").length;
+        const burst=executable.filter(s=>s.lane==="rapid").length;
         const writing={readyNew,newTarget,readyRefresh,refreshTarget,research,burst};
         return {published,snapshot,writing,editorial:{byChannel,target,reserved,blocked:orders.filter(o=>o.state==="blocked").length,held:records.filter(o=>o.state==="held").length,
           research:research??orders.filter(o=>o.state==="research").length,
           ready:executable.length,
           missing:orders.filter(o=>o.lane==="extra"&&!o.story&&!approvedExtra(o)).length,
-          burst:week.summary.burst??0,rapidEvents:week.summary.rapidEvents??0}};
+          burst,rapidEvents:week.summary.rapidEvents??0}};
       }),
       dashboardPeriods(localPreview,trafficStart<=range.end ? [0,-7].map(offset=>
         ({start:shiftDay(trafficStart,offset),end:shiftDay(range.end,offset)})) : []),

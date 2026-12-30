@@ -46,7 +46,7 @@ test("Weekly projections keep original order fields, dates, IDs and target capac
   assert.equal(first.slots.find(s=>s.order?.id===rows[3].id).gpuDeferred,undefined);
   assert.equal(second.summary.gpuDeferred,0);
   assert.equal(second.summary.topics.GPU,1);
-  assert.equal(second.summary.newTarget,45);
+  assert.equal(second.summary.newTarget,50);
   assert.equal(second.releaseAllowed,false);
 });
 test("the fourth GPU task follows its original date and execution checks",()=>{

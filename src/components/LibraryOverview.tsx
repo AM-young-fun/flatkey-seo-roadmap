@@ -21,7 +21,7 @@ import s from "./LibraryOverview.module.css";
 import m from "./OverviewSignals.module.css";
 import {OverviewRankings} from "./OverviewRankings";
 import {OverviewSignals} from "./OverviewSignals";
-import {planHref} from "./EditorialMarker";
+import {EditorialCounts,planHref} from "./EditorialMarker";
 import {loopLabels as l} from "@/lib/loop-labels";
 import { browserTrafficForDisplay, recentArchive, rollingForDisplay, trafficWeek } from "@/lib/overview-display-scope";
 
@@ -242,11 +242,11 @@ function Schedule({data}:{data:OverviewReport}) {
   const plan = (channel:string)=>planHref(p.start,{channel,stage:"all"});
   const work = (channel:string)=>"/work?"+new URLSearchParams({planWeek:p.start,stage:"all",channel});
   const items = [
-    ["常规博客",q.regular,"已上线 / 排期",plan("regular"),true],
-    ["热点博客",q.trending,"已上线 / 排期 · 含模型选题",plan("trending"),true],
+    [l.regular,q.regular,"已上线 / 排期",plan("regular"),true],
+    [l.planned_hotspot,q.trending,"已上线 / 排期 · 含模型选题",plan("trending"),true],
     ["模型详情",q.models,"已验收 / 任务","/model-details"],
-    ["紧急热点",q.rapid,"已上线 / 排期",plan("rapid_hotspot"),true],
-    ["文章优化",q.refresh,"原页更新 / 排期",plan("refresh"),true],
+    [l.rapid_hotspot,q.rapid,"已上线 / 排期",plan("rapid_hotspot"),true],
+    [l.refresh,q.refresh,"原页更新 / 排期",plan("refresh"),true],
     ["外链建设",q.links,"首次纳入 / 周上限","/backlinks?planWeek="+p.start],
     ["废弃页面回收",q.retirement,"410 生效 / 清单"+(q.retirementDay?" · "+md(q.retirementDay):""),"/retirements?tab=410"],
     ["新增工具",q.tools,"已上线 / 周上限",work("tool")],
@@ -258,10 +258,12 @@ function Schedule({data}:{data:OverviewReport}) {
       <Link className={s.more} href={planHref(p.start)}>查看排期 <ArrowRight size={14} aria-hidden="true"/></Link>
     </div>
     {data.writing && <div className={s.writing}>
+      {q.schedule?<EditorialCounts start={p.start} counts={q.schedule}/>:<>
       <Link href={planHref(p.start,{writing:"new",when:"week"})}>合格新稿 <strong>{fmt(data.writing.readyNew)}</strong> / {fmt(data.writing.newTarget)}</Link>
       <Link href={planHref(p.start,{writing:"refresh",when:"week"})}>合格改写稿 <strong>{fmt(data.writing.readyRefresh)}</strong> / {fmt(data.writing.refreshTarget)}</Link>
+      </>}
       <Link href={planHref(p.start,{stage:"research"})}>待核验调研 <strong>{fmt(data.writing.research)}</strong></Link>
-      {!!data.writing.burst && <span>{l.burst} +{data.writing.burst}</span>}
+      {!q.schedule && !!data.writing.burst && <span>{l.burst} +{data.writing.burst}</span>}
     </div>}
     <div className={s.lanes}>{items.map(([label,item,detail,href,blog])=>
       <Link key={label} prefetch={false} href={href} title={detail}>

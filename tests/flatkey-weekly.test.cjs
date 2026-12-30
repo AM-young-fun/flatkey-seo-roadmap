@@ -76,7 +76,8 @@ test("a carried original keeps one date after it starts, with no backdating or d
  const base=delivery("a","2026-12-24"),later=delivery("b","2026-12-24"),fresh=delivery("c",next);
  const plans=[plan(friday,[base,later]),plan(next,[fresh])];
  const weeks=buildWeeks({plans,tasks:[base,later,fresh],now});
- assert.equal(executionMap(weeks).get("b").date,next);
+ // Unclaimed overflow no longer reserves a slot in the four-market week.
+ assert.equal(executionMap(weeks).get("b").date,null);
  const updated=[{...base,status:"drafting",draftStartedAt:"2026-12-24T10:15:00+08:00"},
    {...later,status:"drafting",draftStartedAt:"2026-12-25T10:15:00+08:00"},fresh];
  const resumed=buildWeeks({plans,tasks:updated,now:new Date("2026-12-25T14:15:00+08:00")});

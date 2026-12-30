@@ -71,9 +71,30 @@ test("49 weekdays excluding holidays and makeup weekends yield 122 API and 123 G
   }
 });
 
-test("January growth plans require four local originals, six refreshes with no separate GPU ceiling", () => {
+test("an unrelated plan edit preserves only the exact approved December budget",()=>{
+  const {assertGrowthPlan}=require("../src/lib/seo-growth-plan.ts");
+  const {plan,days}=sample("2026-12-25");
+  const old=quarterContentDailyMix(start,days,true,true);
+  for(const gap of plan.gaps){
+    if(gap.category==="apiBlogs")gap.count=old.get(gap.date).api;
+    if(gap.category==="gpuBlogs")gap.count=old.get(gap.date).gpu;
+    if(gap.category==="contentRefreshPages")gap.count=6;
+  }
+  const apiBlogs=[...old.values()].reduce((total,row)=>total+row.api,0);
+  Object.assign(plan.targets,{apiBlogs,gpuBlogs:15-apiBlogs,contentRefreshPages:30,
+    blogLanguages:Object.fromEntries(GROWTH_LANGUAGES.map(lang=>[lang,["en","es-ES","pt-BR"].includes(lang)?5:0]))});
+  const previous=structuredClone(plan);
+  const changed={...plan,notes:"reference"};
+  assert.doesNotThrow(()=>assertGrowthPlan(changed,previous,[],now));
+  assert.deepEqual(plan,previous);
+  for(const patch of [{id:"different"},{status:"reviewed"},{taskIds:["extra"]},{gaps:plan.gaps.slice(1)}])
+    assert.throws(()=>assertGrowthPlan({...changed,...patch},previous,[],now),{code:"flatkey_locale_targets"});
+  assert.throws(()=>assertGrowthPlan(plan,undefined,[],now),{code:"flatkey_locale_targets"});
+});
+
+for(const week of ["2026-12-25","2027-01-01"])test(week+" growth plans require four local originals and six refreshes with no separate GPU ceiling", () => {
   const { assertGrowthPlan } = require("../src/lib/seo-growth-plan.ts");
-  const { plan, days } = sample("2027-01-01");
+  const { plan, days } = sample(week);
   const languages = { US: "en", ES: "es-ES", BR: "pt-BR", JP: "ja" };
   const originals = Object.entries(languages).map(([country, language]) => {
     const id = "original-" + country.toLowerCase();
@@ -103,9 +124,9 @@ test("January growth plans require four local originals, six refreshes with no s
   targets.contentRefreshPages++;
   const jpExtra = id => task(id, days[0], { country: "JP", language: "ja", wordLanguage: "ja",
     keyword: "料金 " + id, pageUrl: "https://flatkey.ai/ja/blog/" + id, capacityClass: "authorized_hotspot_extra" });
-  const extras = [jpExtra("first"), jpExtra("second")];
+  const extras = week==="2026-12-25" ? [jpExtra("first")] : [jpExtra("first"), jpExtra("second")];
   assert.doesNotThrow(() => check([...originals, ...extras]));
-  assert.throws(() => check([...originals, ...extras, jpExtra("third")]), { code: "flatkey_locale_capacity" });
+  assert.throws(() => check([...originals, ...extras, jpExtra("overflow")]), { code: "flatkey_locale_capacity" });
   for (const row of originals.slice(0, 3)) row.record.business = "GPU";
   targets.apiBlogs -= 3;
   targets.gpuBlogs = 3;

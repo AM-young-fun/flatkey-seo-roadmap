@@ -1,7 +1,7 @@
 import {FROM as toolFrom} from "../../scripts/lib/flatkey-tool-day.cjs";
 import { z } from "zod";
-import { hasEditorialEvidence, prewritingApproved, CUTOVER, agendaSlots, type Agenda, type Order, buildWeeks, category, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
-import { rapidSlot, current, validateStory, sourceUrl, approvedJapan } from "../../scripts/lib/flatkey-signals.cjs";
+import { hasEditorialEvidence, prewritingApproved, CUTOVER, JP_FROM, agendaSlots, type Agenda, type Order, buildWeeks, category, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
+import { rapidPolicy, rapidSlot, burstSlots, current, validateStory, sourceUrl, approvedJapan } from "../../scripts/lib/flatkey-signals.cjs";
 import { isSeoWorkday } from "./seo-workday";
 import { seoToday, shiftDay, workWeekDateRange } from "./seo-date-range";
 import { WorkflowError, workflowHash } from "./seo-workflow-state";
@@ -19,6 +19,7 @@ const page=z.string().max(450).regex(/^https:\/\/flatkey\.ai\/[a-z0-9/-]+$/);
 const time=z.iso.datetime({offset:true});
 const proof=z.strictObject({
   kind:z.enum(["planned_hotspot","planned_model_series","rapid_hotspot"]),
+  originCountry:z.union([market,z.literal("global")]).optional(),
   origin:z.enum(["gsc","competitor","catalog","vendor","history"]),sourceUrl:z.string().max(450).refine(sourceUrl),
   observedAt:time,expiresAt:time,eventAt:time.optional(),eventId:id.optional(),catalogHash:hash.optional(),
   marketHash:hash,researchHash:hash,localIntentVerified:z.literal(true),uniqueIntent:z.literal(true),
@@ -220,6 +221,17 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
   const result:Agenda={start:op.start,version:op.version+1,orders:structuredClone(previous)};
   if(old?.researchPool)result.researchPool=structuredClone(old.researchPool);
   const dates=agendaSlots(op.start,previous);
+  const ownsSlot=(o:Order)=>dates.some(s=>s.date===o.date&&s.country===o.country&&s.lane===o.lane&&s.index===o.index);
+  const availableJapan=(row:Order)=>ownsSlot({...row,country:"JP"}) &&
+    !result.orders.some(o=>o.date===row.date&&o.country==="JP"&&o.index===row.index);
+  // In the original 75-position week only the second extra (2) or second
+  // refresh (4) per market could drop out of the rotation. Preserve those
+  // exact research records for an unrelated save or explicit withdrawal.
+  // Never reinterpret them as a different market, position or active job.
+  const retiredPosition=(o:Order)=>op.start===JP_FROM && o.country!=="JP" && !ownsSlot(o) &&
+    (o.lane==="extra" && o.index===2 || o.lane==="refresh" && o.index===4) &&
+    dates.some(s=>s.date===o.date && s.country===o.country && s.lane===o.lane) &&
+    unbooked.safeParse(o).success && previous.some(p=>p.id===o.id && workflowHash(p)===workflowHash(o));
   const tasks=new Map(graph.tasks.map(t=>[t.id,t]));
   const live=new Set(graph.publications.filter(p=>p.siteDomain==="flatkey.ai"&&["published","verified"].includes(p.status)).map(p=>p.pageUrl));
   if("planId" in op){
@@ -233,7 +245,9 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       const index=result.researchPool.findIndex(o=>o.id===op.id && o.sourceHash===op.sourceHash);
       if(index>=0){
         const [original]=result.researchPool.splice(index,1);
-        if(original.date<today || !unbooked.safeParse(original).success ||
+        // Keep old, unrotated positions in the archive. A different market
+        // or index cannot inherit the withdrawn ID and its evidence.
+        if(original.date<today || !ownsSlot(original) || !unbooked.safeParse(original).success ||
            existing.some(a=>a.start>op.start && a.orders.some(o=>o.id===original.id))) reject();
         result.orders.push(original);
       }
@@ -245,7 +259,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       if(removed.length!==op.withdraw.length || removed.some((o,i)=>
         o.id!==op.withdraw[i].id || o.sourceHash!==op.withdraw[i].sourceHash ||
         tasks.has(o.id) || graph.publications.some(p=>p.taskId===o.id) ||
-        !dates.some(s=>s.date===o.date && s.country===o.country && s.index===o.index && s.lane===o.lane)
+        !ownsSlot(o) && !retiredPosition(o)
       )) reject();
       const ids=new Set(removed.map(o=>o.id));
       if(ids.size!==removed.length || result.orders.some(o=>ids.has(o.id)&&!removed.includes(o))) reject();
@@ -325,7 +339,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       if(!old||op.start!=="2026-12-25"||!isSeoWorkday(now)||workflowHash(old)!==op.agendaHash||
         op.requestId!=="jp-review-"+workflowHash({...op,requestId:""})||!row||row.date<today||
         row.sourceHash!==op.sourceHash||row.sourceHash!==a.originalSourceHash||row.country!==a.originalCountry||
-        row.title!==a.originalTitle||row.type!==a.originalType||row.model!==a.originalModel||
+        row.title!==a.originalTitle||row.type!==a.originalType||row.model!==a.originalModel||!availableJapan(row)||
         row.state!=="research"||row.lane!=="extra"||row.taskId||row.runId||row.story||row.intake||row.topicBinding||
         row.pageUrl||row.keyword||row.queryLanguage||row.japanApproval||!row.japanResearch||
         workflowHash(row.japanResearch)!==workflowHash(p)||Date.parse(a.checkedAt)>+now||
@@ -352,7 +366,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
           row.index!==target.index||row.sourceHash!==target.sourceHash||row.lane!=="extra"||
           row.state!=="research"||row.taskId||row.story||row.topicBinding||row.runId||row.intake||
           row.keyword||row.queryLanguage||row.pageUrl||row.draftHash||row.evidenceHash||row.carriedFrom||
-          row.japanResearch||!dates.some(s=>s.date===row.date&&s.country===row.country&&s.index===row.index&&s.lane==="extra")||
+          row.japanResearch||!availableJapan(row)||!dates.some(s=>s.date===row.date&&s.country===row.country&&s.index===row.index&&s.lane==="extra")||
           checked>+now||+now-checked>86400000||seoToday(new Date(checked))!==today||
           p.sourceReceipt===p.queueHash||!/[\u3040-\u30ff\u3400-\u9fff]/u.test(p.keyword)||
           !/^https:\/\/flatkey\.ai\/ja\/blog\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(p.pageUrl)||hasBlogYear(p.pageUrl)||
@@ -394,11 +408,15 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       if(op.intake)checkEligibility({...row,intake:op.intake},graph,now,existing);
     }else if(op.action==="rapid"){
       if(op.start!==week.start||!old||op.order.date!==today)reject();
+      const additive=op.start>=JP_FROM;
       const o:Order={...op.order,lane:"extra",index:1};
       const baseline=buildWeeks({...graph,agendas:[old],now}).find(w=>w.start===op.start);
       if(!baseline||baseline.planIds.length!==1)reject();
       const chosen=rapidSlot(o,previous,existing.filter(a=>a.start!==op.start),now,baseline.slots.filter(s=>s.taskId));
-      if("reason" in chosen||chosen.lane!=="extra"||o.type==="tool"||!validPage(o)||live.has(o.pageUrl!)||
+      if("reason" in chosen||(additive?chosen.lane!=="rapid"||chosen.index<rapidPolicy.burstIndex:chosen.lane!=="extra")||
+        additive && previous.some(p=>p.story?.kind==="rapid_hotspot" &&
+          p.story.eventId===op.order.story.eventId && p.story.originCountry!==op.order.story.originCountry)||
+        o.type==="tool"||!validPage(o)||live.has(o.pageUrl!)||
         (o.type==="comparison")!==Boolean(o.comparison)||
         graph.tasks.some(t=>t.siteDomain==="flatkey.ai"&&!t.deletedAt&&!t.loopWork&&
            ["planned","ready","drafting","review_pending","approved"].includes(t.status)&&
@@ -406,7 +424,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       result.orders.push({...o,...chosen});
     }else{
     // Replacements may only change the unclaimed tail. Save a full immutable snapshot at each version.
-    const locked=previous.filter(o=>o.flexApproval||o.japanResearch||o.glossaryApproval||o.story||o.topicBinding||o.date<today||o.carriedFrom||o.state!=="research"&&o.state!=="assigned"||
+    const locked=previous.filter(o=>retiredPosition(o)||o.flexApproval||o.japanResearch||o.glossaryApproval||o.story||o.topicBinding||o.date<today||o.carriedFrom||o.state!=="research"&&o.state!=="assigned"||
       o.taskId&&tasks.get(o.taskId)?.status!=="ready");
     // A carry-only request adds to the existing week. A replacement must cover
     // every mutable original and cannot use a new date to bypass carry checks.
@@ -485,11 +503,14 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
     const o=result.orders.find(row=>row.id===op.id);
     if(!o||o.taskId||o.date>today||op.action==="claim"&&o.date!==today||
       existing.some(a=>a.start>op.start&&a.orders.some(other=>other.id===o.id))||!isSeoWorkday(now)||now.getTime()<Date.parse(today+"T10:15:00+08:00"))reject();
-    // A capacity probe is not an authorization. Historical overflow rows remain readable.
-    if(op.action!=="block"&&(o.lane==="rapid"||o.story&&!current(o,now)))reject();
+    // Only the server's admitted addition is claimable. Keep historical
+    // overflow and expired events readable without granting a new lease.
+    if(op.action!=="block"&&(o.story&&!current(o,now)||o.lane==="rapid"&&
+      (op.start<JP_FROM||!validateStory(o,now)||!burstSlots([o],dates.map(s=>s.date)).some(s=>
+        s.date===o.date&&s.country===o.country&&s.index===o.index&&s.lane===o.lane))))reject();
     if(["review","hold"].includes(op.action)&&!validPage(o))reject();
     if(op.action==="claim"){
-      if(!dates.some(s=>s.date===o.date&&s.country===o.country&&s.index===o.index&&s.lane===o.lane))reject();
+      if(o.lane!=="rapid"&&!ownsSlot(o))reject();
       if(o.glossaryApproval){
         const a=o.glossaryApproval;
         if(!prewritingApproved(o,now) || !op.intake || op.intake.originalCmsId!==a.originalCmsId ||
@@ -584,7 +605,7 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
       if(retained && projected.slots.some(s=>s.order?.id===o.id&&s.researchOnly))continue;
       if(!projected.items.some(i=>i.taskId===o.taskId&&(i.date===o.date||i.reason==="complete"||
           i.reason==="expired"&&retained)))reject();
-    }else if(!projected.slots.some(s=>s.order?.id===o.id))reject();
+    }else if(!projected.slots.some(s=>s.order?.id===o.id) && !retiredPosition(o))reject();
   }
   return result;
 }
