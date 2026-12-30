@@ -44,7 +44,13 @@ export type DirectoryRow = Association & {
   lastAttempt?:string; nextCheck?:string;
   checkResult?: string; publishedDate?: string; history?: { date: string; label: string }[];
 };
+export type KeywordPlanRow={
+  date:string;country:string;lane:"regular"|"extra"|"refresh";index:number;keyword:string;
+  target?:string;topic:string;origin:string;note:string;
+  stage:"proposed"|"preapproved"|"drafting"|"held"|"vacant";
+};
 export type DirectoryData = {
+  keywordPlan?:{week:string;asOf:string;rows:KeywordPlanRow[]};
   view: "work" | "backlinks"; rows: DirectoryRow[]; total: number; menu: string[];
   current: string; planWeek: string; warnings: string[]; today?: string;
   opportunities?:{week:string;used:number;limit:number};
@@ -56,6 +62,33 @@ export type DirectoryData = {
     breakdown?:ReturnType<typeof weeklyAssignments>["schedule"];
   };
 };
+
+// Never infer an order, an approval or a published page from a keyword proposal.
+// Reconcile against today's real slots each time; the live ledger wins.
+export function proposedWeek(schedule:DirectoryData["schedule"],report:import("./seo-signals").Signal | undefined):DirectoryData["keywordPlan"]{
+  if(!schedule||report?.channel!=="keyword-plan"||report.week!==schedule.start)return;
+  const slotKey=(s:{date:string;country:string;lane?:string;index?:number})=>[s.date,s.country,s.lane,s.index].join("|");
+  const candidates=new Map(report.rows.map(row=>[slotKey(row),row]));
+  const reserved=new Set(schedule.slots.flatMap(s=>s.order?.keyword?[s.country+"|"+s.order.keyword.trim().toLowerCase()]:[]));
+  const heldUrls=new Set(schedule.slots.flatMap(s=>s.order?.pageUrl?[s.order.pageUrl]:[]));
+  const rows:KeywordPlanRow[]=[];
+  for(const slot of schedule.slots){
+    const {date,country,lane,index,order}=slot;
+    if(index===undefined||!lane||lane==="tool"||lane==="rapid")continue;
+    const proposal=candidates.get(slotKey(slot));
+    const binding=order?.keyword && proposal?.keyword===order.keyword && order.pageUrl===proposal.target;
+    if(order?.keyword){
+      const stage=order.state==="held"?"held":order.state==="drafting"?"drafting":
+        schedule.preapprovedIds?.includes(order.id)?"preapproved":"proposed";
+      rows.push({date,country,lane,index,keyword:order.keyword,stage,target:order.pageUrl,
+        topic:binding?proposal.topic:order.title,origin:binding?proposal.origin:"原单",note:binding?proposal.note:order.reason??""});
+    }else if(proposal&&!slot.taskId&&!reserved.has(country+"|"+proposal.keyword.trim().toLowerCase())&&
+      !(proposal.target&&heldUrls.has(proposal.target))){
+      rows.push({...proposal,stage:"proposed"});
+    }else rows.push({date,country,lane,index,keyword:"",topic:"",origin:"",stage:"vacant",note:""});
+  }
+  return {week:report.week,asOf:report.observedAt,rows};
+}
 
 function publicUrl(raw?: string) {
   const link = safeHref(raw);

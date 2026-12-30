@@ -650,9 +650,33 @@ function retainModelQuality(old:ModelQuality,next:ModelQuality) {
       throw Error("source_conflict");
   }
 }
-export const signalSchema=z.discriminatedUnion("channel",[modelQuality,modelSearch,modelEvidence,ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior,nativePreview])
+// A planning proposal is a topic and a query, never a permission to write.
+const keywordPlanRow=z.strictObject({
+  date,country:z.enum(["US","ES","BR","JP"]),lane:z.enum(["regular","extra","refresh"]),
+  index:z.int().min(0).max(4),keyword:text,topic:text,origin:text,note:text,
+  target:z.string().max(400).regex(/^https:\/\/flatkey\.ai\/(?:es\/|pt\/|ja\/)?blog\/[a-zA-Z0-9_-]+\/?$/).optional(),
+});
+const keywordPlan=z.strictObject({...base,channel:z.literal("keyword-plan"),week:date,calendarHash:hash,
+  rows:z.array(keywordPlanRow).min(1).max(80)}).refine(r=>{
+  const keys=new Set<string>(),terms=new Set<string>(),urls=new Set<string>();
+  return new Date(r.week).getUTCDay()===5 && r.week>=offset(r.day,-6) && r.week<=offset(r.day,7) &&
+    r.rows.every(row=>{
+      const key=[row.date,row.country,row.index].join("|");
+      const term=row.country+"|"+row.keyword.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu," ");
+      const prefix={US:"",JP:"ja/",BR:"pt/",ES:"es/"}[row.country];
+      if(row.date<r.week||row.date>offset(r.week,6)||keys.has(key)||terms.has(term)||
+         (row.index===0?"regular":row.index<3?"extra":"refresh")!==row.lane||
+         row.lane==="refresh"&&!row.target||
+         row.target&&(!row.target.startsWith("https://flatkey.ai/"+prefix+"blog/")||
+           urls.has(row.target.replace(/\/$/,""))))return false;
+      keys.add(key);terms.add(term);
+      if(row.target)urls.add(row.target.replace(/\/$/,""));
+      return true;
+    });
+});
+export const signalSchema=z.discriminatedUnion("channel",[keywordPlan,modelQuality,modelSearch,modelEvidence,ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior,nativePreview])
   .refine(r=>today(new Date(r.observedAt))===r.day);
-export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["model-quality","model-gsc","model-evidence","ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior","native-preview"])});
+export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["keyword-plan","model-quality","model-gsc","model-evidence","ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior","native-preview"])});
 export const saveSignalArgs=z.strictObject({expectedRevision:count,report:signalSchema});
 export type Signal=z.infer<typeof signalSchema>;
 export type SignalRecord={revision:number;digest:string;report:Signal};
@@ -668,6 +692,7 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
     const old=previous.report;
     if(old.day!==report.day||old.channel!==report.channel||old.source===report.source||
       Date.parse(old.observedAt)>Date.parse(report.observedAt))throw Error("source_conflict");
+    if(old.channel==="keyword-plan"&&report.channel==="keyword-plan"&&old.week!==report.week)throw Error("source_conflict");
     if(old.channel==="behavior"&&report.channel==="behavior")retainBehavior(old,report);
     if(old.channel==="module-traffic"&&report.channel==="module-traffic")retainTraffic(old,report);
     if(old.channel==="model-quality"&&report.channel==="model-quality")retainModelQuality(old,report);
