@@ -158,6 +158,8 @@ test("free coverage includes both markets and GPU research, paid priority is the
   const gpu={...top,keyword:"h100 rental"};
   assert.equal(inCoverage(gpu),true);
   assert.equal(inFocus(gpu),false);
+  assert.equal(paidPriority(gpu),null);
+  assert.equal(paidPriority({...other,url:"https://flatkey.ai/es/compute/gpus/h100"}),null);
   assert.equal(sourcePriority({...item,keyword:gpu.keyword},{targets:[gpu]}),null);
   assert.equal(sourcePriority({...item,channel:"sponsor"},{targets}),null);
   assert.equal(sourcePriority({...item,channel:"editorial"},{targets}),"P0");

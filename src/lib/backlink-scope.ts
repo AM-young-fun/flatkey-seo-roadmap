@@ -95,7 +95,7 @@ export function inFocus(t:BacklinkTarget) {
 }
 
 export function paidPriority(t:BacklinkTarget) {
-  if ((t.market!=="US" && t.market!=="ES") || !inCoverage(t) || t.previousRank || (!t.core && !isTopTen(t))) return null;
+  if ((t.market!=="US" && t.market!=="ES") || !inFocus(t) || t.previousRank || (!t.core && !isTopTen(t))) return null;
   return (t.core && t.token) || isTopTen(t) ? "P0" : "P1";
 }
 
