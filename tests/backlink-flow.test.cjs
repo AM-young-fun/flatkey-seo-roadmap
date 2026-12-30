@@ -42,6 +42,23 @@ test("publisher dates use recorded attempts and the next original workday withou
  a.equal(closed.nextCheck,undefined);
  a.equal(closed.lastAttempt,"2026-12-24");
 });
+test("unconfirmed legacy form attempts stay visible and never become an approved new contact",()=>{
+ const note="Codex · 2026-12-16。已获用户明确授权，在 example.org/submit 使用原稿。提交及复核原字段、补同页证据后的重试均显示 “Submission failed. Check the required fields and URLs, then try again.” 未取得受理回执，未计入已投稿。";
+ const item=row({stage:"approved",channel:"free",history:[
+    {label:"跟进",at:"2026-12-17T09:00:00Z",note:"Internal review"},
+    {label:"跟进",at:"2026-12-16T12:35:00Z",note},
+    {label:"待联系",at:"2026-12-16T12:32:00Z",note:"Approved"}]});
+ const displayed=backlinkDirectory([item],"all",now).rows[0];
+ a.equal(displayed.statusCode,"unconfirmed");
+ a.equal(displayed.flow.bucket,"waiting");
+ a.equal(displayed.lastAttempt,"2026-12-16");
+ a.equal(displayed.nextCheck,"2026-12-28");
+ a.doesNotMatch(JSON.stringify(displayed),/Submission failed/);
+ for(const changed of ["Quoted reference "+note,note.replace("未取得受理回执","已取得受理回执"),"Submission failed."]){
+   const other={...item,history:[{label:"跟进",at,note:changed}]};
+   a.equal(backlinkFlow(other,undefined,now).bucket,"contact");
+ }
+});
 test("only documented publisher stops return a record and operational holds preserve the quote",()=>{
   for(const failure of Object.keys(flowFailures)) {
     for(const item of [row(),priced,live]) {

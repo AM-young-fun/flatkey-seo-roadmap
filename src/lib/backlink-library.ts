@@ -1,6 +1,6 @@
 import { currentReply, visibleReply } from "./backlink-receipts";
 import { currentStatus, statusLabels } from "./backlink-status";
-import { stages, stoppedContact, type Backlink } from "./backlink-types";
+import { legacyOutcome, stages, stoppedContact, type Backlink } from "./backlink-types";
 import { editorialLabels as copy } from "./editorial-labels";
 import { seoToday, workWeekDateRange } from "./seo-date-range";
 import { nextSeoWorkdayDate } from "./seo-workday";
@@ -21,9 +21,11 @@ export function publisherFollowUp(item:Backlink,flow:FlowDisplay,now:Date) {
   const lastAttempt=[item.flow?.lastContact,item.watch?.submittedAt]
     .map(beijing).filter(date=>date&&date<=seoToday(now));
   for(const e of item.history){
-    if(![stages.contacted,"已发出","已投稿","已提交","发送成功","询价已发出","已跟进回复","核实投递"].includes(e.label))continue;
+    const outcome=e.label==="跟进"?e.outcome??legacyOutcome(e.note??""):undefined;
+    if(![stages.contacted,"已发出","已投稿","已提交","发送成功","询价已发出","已跟进回复","核实投递"].includes(e.label)&&
+      !["limited","unconfirmed","bounced","uncertain"].includes(outcome??""))continue;
     const logged=beijing(e.at);
-    const actual=/^(\d{4}-\d\d-\d\d) · /.exec(e.note??"")?.[1];
+    const actual=/^(?:Codex · )?(\d{4}-\d\d-\d\d)(?: · |。)/.exec(e.note??"")?.[1];
     const date=actual&&actual<=logged?beijing(actual):logged;
     if(date&&date<=seoToday(now))lastAttempt.push(date);
   }

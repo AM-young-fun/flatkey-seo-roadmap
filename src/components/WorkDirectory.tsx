@@ -54,6 +54,7 @@ function keywordHref(country:string,keyword:string,week?:string) {
 function replyLabel(r:DirectoryRow) {
   if(r.reply==="human")return "人工回复";
   if(r.reply==="auto")return "自动回复";
+  if(r.statusCode==="unconfirmed"||r.statusCode==="uncertain"||r.statusCode==="limited")return r.status;
   if(!r.contactDate&&r.statusGroup==="pending")return "暂无联系记录";
   if(r.statusCode==="contacted")return "待回复";
   if(r.statusCode==="bounced")return "邮件退回";
