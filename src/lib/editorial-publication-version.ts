@@ -1,0 +1,28 @@
+import type { WorkflowPublication } from "./seo-workflow";
+
+// Verified post-publication internal links that predate the editorial ledger.
+// Keep the archived publication intact. Only advance from an exact before-image.
+const linkEdits = [
+  {
+    evidence: "c4fca9307a18396737fc2f14db2c7e6c3b359ba0ea34944f6e4f2d0a0d59a0ee",
+    appliedAt: "2026-12-08T11:53:14.094270+08:00",
+    publicationId: "seo-20261207-flatkey-br-remover-modelo-ollama-sem-desinstalar:translation:es",
+    taskId: "seo-20261207-flatkey-br-remover-modelo-ollama-sem-desinstalar",
+    version: 1,
+    pageUrl: "https://flatkey.ai/es/blog/remover-modelo-ollama-sem-desinstalar",
+    cmsId: "f3234a13-268d-49e7-ac84-6525014bc0f0",
+    before: "bc1b68b24f742811e0718a2cea916df7da9e7754cb9e26195a077ae1485ec4b3",
+    after: "45f993bd3f0f92447d035af5342416c58c39010c322f20237a8fc77889414378",
+  },
+] as const;
+
+export function publicationBodyVersion(record: WorkflowPublication) {
+  const write = record.automaticWrite;
+  if (!write || !/^(?:sha256:)?[a-f0-9]{64}$/.test(write.contentVersion)) return null;
+  const digest = write.contentVersion.replace(/^sha256:/, "");
+  const edit = linkEdits.find(e => record.siteDomain === "flatkey.ai" && record.status === "verified" &&
+    e.publicationId === record.id && e.version === record.version && e.taskId === record.taskId &&
+    e.pageUrl === record.pageUrl && e.cmsId === write.sourceId && e.before === digest &&
+    Date.parse(record.publishedAt) < Date.parse(e.appliedAt));
+  return edit?.after ?? digest;
+}

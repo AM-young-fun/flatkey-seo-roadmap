@@ -199,6 +199,34 @@ test("refresh admission rejects a competing task, unresolved publication or stal
   assert.throws(()=>prepare());
   graph.publications[0].automaticWrite.contentVersion=op.refresh.cms.version;
   assert.equal(prepare().orders.length,1);
+  const receipt=graph.publications[0].automaticWrite;
+  receipt.contentVersion="sha256:"+op.refresh.cms.version;
+  assert.equal(prepare().orders.length,1);
+  receipt.sourceId="other-cms-id";
+  assert.throws(()=>prepare());
+  receipt.sourceId=op.refresh.cms.id;
+  for(const version of ["sha256:"+hash("other"),"sha256:sha256:"+op.refresh.cms.version,
+    "sha1:"+op.refresh.cms.version,"sha256:"+op.refresh.cms.version+" "]) {
+    receipt.contentVersion=version;
+    assert.throws(()=>prepare());
+  }
+});
+
+test("a verified link edit advances only its historical publication and preserves its original receipt",()=>{
+  const {publicationBodyVersion}=require("../src/lib/editorial-publication-version.ts");
+  const before="bc1b68b24f742811e0718a2cea916df7da9e7754cb9e26195a077ae1485ec4b3";
+  const taskId="seo-20261207-flatkey-br-remover-modelo-ollama-sem-desinstalar";
+  const record={id:taskId+":translation:es",taskId,siteDomain:"flatkey.ai",version:1,status:"verified",
+    publishedAt:"2026-12-07T10:58:01.199105+08:00",
+    pageUrl:"https://flatkey.ai/es/blog/remover-modelo-ollama-sem-desinstalar",
+    automaticWrite:{sourceId:"f3234a13-268d-49e7-ac84-6525014bc0f0",contentVersion:"sha256:"+before}};
+  assert.equal(publicationBodyVersion(record),"45f993bd3f0f92447d035af5342416c58c39010c322f20237a8fc77889414378");
+  assert.equal(record.automaticWrite.contentVersion,"sha256:"+before);
+  for(const delta of [{version:2},{status:"published"},{pageUrl:"other"},{siteDomain:"other"},
+    {taskId:"other"},{id:"other"},{publishedAt:"2026-12-09T12:00:00Z"},
+    {automaticWrite:{...record.automaticWrite,sourceId:"other"}}]){
+    assert.equal(publicationBodyVersion({...record,...delta}),before);
+  }
 });
 
 test("a day-of claim cannot silently replace an admitted refresh's original version",()=>{
@@ -215,4 +243,101 @@ test("a day-of claim cannot silently replace an admitted refresh's original vers
     assert.throws(()=>prepareAgenda({...claim,intake:{...op.order.intake,...delta}},[saved],graph,next));
   }
   assert.equal(prepareAgenda({...claim,intake:op.order.intake},[saved],graph,next).orders[0].state,"drafting");
+});
+
+function nativeFixture(country, changeFilter) {
+  const language=country==="ES"?"es-ES":"ja";
+  const query=country==="ES"?"eliminar modelos de ollama":"b200 b300 違い";
+  const sourceHash=hash("page");
+  const {old,op,graph,prepare}=fixture({country,date:"2026-12-31",lane:"refresh",changeGroup:row=>{
+    const params=new URLSearchParams({
+      resource_id:"sc-domain:flatkey.ai",time_granularity:"DAY",start_date:"20261201",end_date:"20261228",
+      breakdown:"query",country:country==="ES"?"esp":"jpn",metrics:"CLICKS,IMPRESSIONS,CTR,POSITION",
+      page:"!"+row.target,
+    });
+    changeFilter?.(params);
+    row.keywordGroup.secondary[0]={query,sourceHash,need:"Same intent",
+      source:"https://search.google.com/search-console/performance/search-analytics?"+params};
+  }});
+  const secondary={query,language,sourceHash,impressions:5,languageVerified:true,sameIntent:true,noCompetingAssociation:true};
+  op.review.secondaryReview=[secondary];
+  op.requestId="admit-"+hash({...op,requestId:""});
+  return {old,op,graph,prepare,secondary};
+}
+
+test("a native secondary needs the reviewed query, positive count and exact page-side GSC filter",()=>{
+  for(const country of ["ES","JP"]){
+    const {op,graph,prepare,secondary}=nativeFixture(country);
+    assert.deepEqual(prepare().orders,[op.order]);
+    assert.throws(()=>prepare({review:{...op.review,secondaryReview:undefined}}));
+    for(const patch of [{impressions:0},{query:"different"},{language:"en"},{sourceHash:op.refresh.native.byQuery},
+      {sameIntent:false},{languageVerified:false},{noCompetingAssociation:false}]){
+      assert.throws(()=>prepare({review:{...op.review,secondaryReview:[{...secondary,...patch}]}}));
+    }
+    graph.tasks.push({siteDomain:"flatkey.ai",keyword:secondary.query,status:"blocked"});
+    assert.throws(()=>prepare());
+    for(const change of [
+      q=>q.set("country","usa"),q=>q.set("page","!https://flatkey.ai/blog/other"),
+      q=>q.set("breakdown","page"),q=>q.set("end_date","20261227"),
+      q=>q.set("resource_id","sc-domain:other.example"),q=>q.append("country","esp"),
+      q=>q.set("query","!other"),
+    ])assert.throws(()=>nativeFixture(country,change).prepare());
+  }
+});
+
+test("the authenticated editorial route distinguishes an absent secondary from any existing ownership",async t=>{
+  const env={...process.env};
+  t.after(()=>{process.env=env;});
+  process.env.NODE_ENV="production";
+  process.env.VERCEL_ENV="production";
+  process.env.DATABASE_URL="postgresql://unused";
+  t.mock.timers.enable({apis:["Date"],now:+now});
+  const Module=require("node:module");
+  const load=Module._load;
+  const {op,old,graph,prepare,secondary}=nativeFixture("ES");
+  const rows=[
+    {query:op.order.keyword,active:true,keywordId:op.refresh.keywordId,language:op.order.queryLanguage,
+      assignments:[],tasks:[],orders:[]},
+    {query:secondary.query,active:false,keywordId:null,language:null,assignments:[],tasks:[],orders:[]},
+  ];
+  let globalMatches=[];
+  let writes=0;
+  const tx={
+    $executeRaw:async()=>{},
+    seoWorkflowEvent:{findUnique:async()=>null,create:async()=>{writes++;}},
+    seoWorkflowRecord:{findMany:async()=>[{kind:"plan",payload:graph.plans[0]},
+      {kind:"flatkey_editorial_v2",payload:old}],updateMany:async()=>{writes++;return {count:1};}},
+    keyword:{findMany:async({where})=>{assert.deepEqual(where.text.in,[secondary.query]);return globalMatches;}},
+  };
+  t.mock.method(Module,"_load",function(name,...args){
+    if(name==="server-only")return {};
+    if(name==="@/lib/prisma")return {prisma:{$transaction:fn=>fn(tx)}};
+    if(name==="@/lib/services/import-tokens")return {authenticateImportToken:async()=>true};
+    if(name==="@/lib/services/seo-signals")return {readSignal:async()=>graph.keywordPlan};
+    if(name==="@/lib/services/editorial-topics")return {editorialTopicLookup:async(_tx,queries)=>{
+      assert.deepEqual(queries,rows.map(r=>r.query));
+      return {siteActive:true,rows};
+    }};
+    return load.call(this,name,...args);
+  });
+  const {POST}=require("../src/app/api/seo/workflow/editorial/route.ts");
+  const post=body=>POST(new Request("https://seo.example/api/seo/workflow/editorial?preview=1",{
+    method:"POST",headers:{authorization:"Bearer test"},body:JSON.stringify(body),
+  }));
+  const preview=await post(op);
+  assert.equal(preview.status,200);
+  assert.deepEqual(await preview.json(),{...agendaReceipt(prepare()),requestId:op.requestId,preview:true,write:false});
+  const original=rows[1];
+  for(const delta of [{keywordId:"inactive"},{active:true,keywordId:"owned",language:"es-ES"},
+    {language:"en"},{assignments:[{}]},{orders:[{}]},{tasks:[{}]}]){
+    rows[1]={...original,...delta};
+    assert.equal((await post(op)).status,409);
+  }
+  rows[1]=original;
+  globalMatches=[{id:"unattached"}];
+  assert.equal((await post(op)).status,409);
+  globalMatches=[];
+  rows[0].active=false;
+  assert.equal((await post(op)).status,409);
+  assert.equal(writes,0);
 });
