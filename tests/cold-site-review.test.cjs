@@ -227,6 +227,34 @@ test("daily BigQuery receipts bind to a verified review and show only the same-s
   const payload=data=>({record:{...data,digest:workflowHash(data)},expectedRevision:0});
   const args=payload(body);
   assert.equal(await latestSessionCard(site,db,now),null);
+  const publisher="new-directory.org";
+  const key2=createHash("sha256").update(JSON.stringify(["cold-directory",site,publisher])).digest("hex");
+  const claim={sourceKey:key2,proof:hash("8")};
+  const extra={...row,publisher,source:publisher,sourceKey:key2,target:"https://flatkey.ai/",
+    landingPath:"/",placement:"https://new-directory.org/flatkey"};
+  const withExtra=payload({...body,result:{...result,cyclePlacements:[claim],rows:[extra]}});
+  await assert.rejects(saveSessionReceipt(withExtra,now,db));
+  const cycleRow={site,publisher,key:key2,target:extra.target,entry:null,listing:extra.placement,
+    status:"live",reasons:[],next:"closed",observedAt:"2026-12-29T03:00:00Z",
+    sourceHash:hash("5"),evidenceHash:claim.proof,reservation:hash("6"),historyOnly:false,price:null,
+    confirmedSubmission:true,publicationDate:"2026-12-27"};
+  const cycle={schema:"cold-library-cycle-v1",day:"2026-12-29",observedAt:cycleRow.observedAt,
+    inventory:hash("7"),rows:[cycleRow]};
+  const library={schema:"cold-library-v1",asOf:cycle.observedAt,
+    sourceHashes:Object.fromEntries(["ledger","supplement","invoice","history","preview","readback"].map(s=>[s,hash("a")])),
+    sites:["flatkey.ai","rackrate.org","modelfit.cc","rougecue.org","jev-llm.com","mochichatbot.com"].map((site,i)=>({
+      site,policy:i?"free-first-value-review":"paid-review",
+      counts:{directories:null,eligible:null,submitted:null,existing:null,verified:null,submittedLive:null,newLive:null,failed:null,ready:null,pending:null,excluded:null},
+      verifiedRate:null,submissionRate:null,submittedLiveRate:null,holds:["missing-inventory","vendor-report-pending"],rows:[]})),
+    submitDirs:{plan:"Pro",paidUsd:249,promised:105,paidDirectories:20,freeDirectories:85,verified:null,report:null,deduplicated:false,deliveryRate:null},
+    submissionAllowed:false,sendAllowed:false,write:false,paymentAllowed:false,releaseAllowed:false,linkAllowed:false,badgeAllowed:false,
+    cycle:{...cycle,digest:createHash("sha256").update(JSON.stringify(cycle)).digest("hex")}};
+  const digest=createHash("sha256").update(JSON.stringify(library)).digest("hex");
+  records.push({kind:"SEO_COLD_LIBRARY_V1",siteDomain:site,id:"SEO_COLD_LIBRARY_V1:000000000001",
+    payload:{revision:1,report:{...library,digest},digest}});
+  assert.equal((await saveSessionReceipt(withExtra,now,db)).status,"preview");
+  await assert.rejects(saveSessionReceipt(payload({...body,result:{...result,cyclePlacements:[{...claim,proof:hash("9")}],rows:[extra]}}),now,db));
+  records.pop();
   for(const patch of [{share:0.4},{total:4},{assessmentDigest:hash("0")},{rows:[row,row]},
     {rows:[{...row,target:"https://flatkey.ai/other"}]},{rows:[{...row,user_pseudo_id:"example"}]}]){
     await assert.rejects(saveSessionReceipt(payload({...body,result:{...result,...patch}}),now,db));

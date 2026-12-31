@@ -45,6 +45,7 @@ const cycleRow = z.strictObject({
   price:z.strictObject({amount:z.number().nonnegative(),currency:z.string().regex(/^[A-Z]{3}$/),
     duration:z.string().max(120).nullable()}).nullable(),
   confirmedSubmission:z.boolean().optional(),
+  publicationDate:z.iso.date().optional(),
 });
 const shape=z.strictObject({schema:z.literal("cold-library-cycle-v1"),day:z.iso.date(),
   observedAt:z.iso.datetime(),inventory:pin,rows:z.array(cycleRow).max(10000),digest:pin});
@@ -67,6 +68,8 @@ export const coldLibraryCycle=shape.refine(value=>{
       (!r.observedAt || Date.parse(r.observedAt)<=Date.parse(value.observedAt)) &&
       r.historyOnly===(r.target!==homepage) && (!r.historyOnly || reservation && target.origin===homepage.slice(0,-1)) &&
       reservation===!!r.reservation && listing===!!r.listing && (!listing || new URL(r.listing!).pathname!=="/") &&
+      (!r.publicationDate || r.status==="live" && r.confirmedSubmission===true && !!r.observedAt &&
+        r.publicationDate<=value.day) &&
       (r.confirmedSubmission===undefined || reservation && (!["submitted","live"].includes(r.status)||r.confirmedSubmission) &&
         (!r.reasons.includes("submission-failed")||!r.confirmedSubmission)) &&
       (r.status!=="fresh" || r.price===null) && (r.status!=="paid-review" || !!r.price?.amount);
@@ -159,6 +162,7 @@ export function advanceColdLibrary(previous:RecordType|null,input:z.infer<typeof
         const next=rows.get(row.key);
         return !next || next.reservation!==row.reservation || next.target!==row.target ||
           (row.confirmedSubmission===true && next.confirmedSubmission!==true) ||
+          (row.publicationDate!==undefined && next.publicationDate!==row.publicationDate) ||
           (row.listing!==null && next.listing!==row.listing);
       }))throw Error("source_conflict");
     }
