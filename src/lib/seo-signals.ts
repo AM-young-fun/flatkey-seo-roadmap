@@ -23,6 +23,22 @@ const ahrefs = z.strictObject({...base,channel:z.literal("ahrefs"),urUrl:z.liter
       new Set(r.rankings.filter(t=>t.rank<=3).map(t=>t.keyword)).size===r.metrics.top3OrganicKeywords &&
       new Set(r.rankings.map(t=>t.country+"|"+t.keyword)).size===r.rankings.length)) &&
     new Set(r.visibility.platforms.map(p=>p.label)).size===r.visibility.platforms.length);
+// The original three projects have independent, verified Ahrefs scopes.
+export const ahrefsProjects = {
+  "rackrate.org":"10529937", "modelfit.cc":"10529899", "rougecue.org":"10976889"
+} as const;
+export const childSite = z.enum(["rackrate.org","modelfit.cc","rougecue.org"]);
+const siteAhrefs = z.strictObject({...base,channel:z.literal("site-ahrefs"),site:childSite,
+  projectId:z.string().regex(/^\d+$/), scope:z.literal("subdomains"),
+  metrics:z.strictObject({dr:score,ur:score,backlinks:count,referringDomains:count,
+    organicTraffic:count,organicKeywords:count,top3OrganicKeywords:count}),
+  breakdown:z.strictObject({followLinks:count,nonfollowLinks:count,followDomains:count,nonfollowDomains:count}),
+  visibility:z.strictObject({prompts:count,pages:count})
+}).refine(r=>ahrefsProjects[r.site]===r.projectId &&
+  r.metrics.referringDomains<=r.metrics.backlinks && r.metrics.top3OrganicKeywords<=r.metrics.organicKeywords &&
+  r.breakdown.followLinks+r.breakdown.nonfollowLinks===r.metrics.backlinks &&
+  r.breakdown.followDomains+r.breakdown.nonfollowDomains===r.metrics.referringDomains &&
+  r.breakdown.followDomains<=r.breakdown.followLinks && r.breakdown.nonfollowDomains<=r.breakdown.nonfollowLinks);
 const official = new Set(["www.anthropic.com","anthropic.com","ai.google.dev","aistudio.google.com","blog.google","deepmind.google",
   "developers.googleblog.com","openai.com","developers.openai.com","platform.openai.com","api-docs.deepseek.com","x.ai",
   "docs.grok.com","docs.x.ai","www.minimax.io","qwenlm.github.io","mistral.ai","z.ai","www.kimi.com","docs.mistral.ai"]);
@@ -683,9 +699,10 @@ const keywordPlan=z.strictObject({...base,channel:z.literal("keyword-plan"),week
       return true;
     });
 });
-export const signalSchema=z.discriminatedUnion("channel",[keywordPlan,modelQuality,modelSearch,modelEvidence,ahrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior,nativePreview])
+export const signalSchema=z.discriminatedUnion("channel",[keywordPlan,modelQuality,modelSearch,modelEvidence,ahrefs,siteAhrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior,nativePreview])
   .refine(r=>today(new Date(r.observedAt))===r.day);
-export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["keyword-plan","model-quality","model-gsc","model-evidence","ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior","native-preview"])});
+export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["keyword-plan","model-quality","model-gsc","model-evidence","ahrefs","site-ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior","native-preview"]),site:childSite.optional()})
+  .refine(r=>(r.channel==="site-ahrefs")===(r.site!==undefined));
 export const saveSignalArgs=z.strictObject({expectedRevision:count,report:signalSchema});
 export type Signal=z.infer<typeof signalSchema>;
 export type SignalRecord={revision:number;digest:string;report:Signal};
@@ -699,7 +716,7 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
   if((previous?.revision??0)!==expectedRevision)throw Error("revision_conflict");
   if(previous){
     const old=previous.report;
-    if(old.day!==report.day||old.channel!==report.channel||old.source===report.source||
+    if(old.day!==report.day||old.channel!==report.channel||old.site!==report.site||old.source===report.source||
       Date.parse(old.observedAt)>Date.parse(report.observedAt))throw Error("source_conflict");
     if(old.channel==="keyword-plan"&&report.channel==="keyword-plan"&&old.week!==report.week)throw Error("source_conflict");
     if(old.channel==="behavior"&&report.channel==="behavior")retainBehavior(old,report);

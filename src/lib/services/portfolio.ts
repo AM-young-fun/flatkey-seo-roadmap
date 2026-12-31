@@ -9,6 +9,8 @@ import { siteSourceReadiness } from "../seo-cluster-sites";
 import { coldSiteInfo, type LibrarySite } from "../keyword-library-sites";
 import { WORKFLOW_CLUSTER_REPOSITORIES } from "../seo-workflow";
 import { BLOG_MARKETS } from "../flatkey-editorial";
+import { childSite } from "../seo-signals";
+import { readSignal } from "./seo-signals";
 import roster from "../../../scripts/seo-loop/cold-directory-pool.json";
 
 const kind="portfolio-site-v1";
@@ -24,7 +26,8 @@ const allowed=(access:Access,domain:string)=>access.domains.includes(domain);
 const visibleTo=(access:Access,site:Site)=>allowed(access,site.domain) || access.pendingOnly && !site.grant;
 const checkSite=(access:Access,site:Site)=>ensure(visibleTo(access,site),"scope",403);
 const json=(data:unknown)=>JSON.parse(JSON.stringify(data)) as Prisma.InputJsonValue;
-type Store=Pick<Prisma.TransactionClient,"seoWorkflowRecord"|"seoWorkflowEvent">;
+type Store=Pick<Prisma.TransactionClient,"seoWorkflowRecord"|"seoWorkflowEvent"> &
+  Partial<Pick<Prisma.TransactionClient,"seoReportVersion">>;
 async function read(db:Store) {
   const rows=await db.seoWorkflowRecord.findMany({where:{kind},select:{key:true,siteDomain:true,version:true,payload:true}});
   const sites=legacy();
@@ -68,7 +71,7 @@ function summary(site:Site,access:Access,now:Date) {
       ready && Object.values(latest).every(o=>o?.quality==="complete")?"ready":"partial",
     connections:latest,owner:site.owner,permissions,ready};
 }
-function detail(site:Site,access:Access,now:Date,sites:Site[]) {
+async function detail(site:Site,access:Access,now:Date,sites:Site[],db:Store) {
   const grant=grantFor(site,access.grants,now);
   const status=summary(site,access,now);
   const visible=(parent:string|null)=>parent===null || sites.some(p=>p.id===parent && allowed(access,p.domain));
@@ -86,6 +89,13 @@ function detail(site:Site,access:Access,now:Date,sites:Site[]) {
   const repoName=original ? ({...WORKFLOW_CLUSTER_REPOSITORIES,"flatkey.ai":"solvea-plg/flatkey",
     "rougecue.org":"solvea-plg/rouge-cue"} as Record<string,string>)[site.domain] : null;
   const policy=original && site.role!=="monitor" ? sitePolicies[site.domain] : null;
+  // Built-in projects use the same domain access check as the detail view.
+  // External projects continue to use their own grant and property bindings.
+  const child=childSite.safeParse(site.domain);
+  const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"}).format(now);
+  const latest=child.success && !site.revision && allowed(access,site.domain) && db.seoReportVersion
+    ? await readSignal(day,"site-ahrefs",3650,db as Prisma.TransactionClient,undefined,child.data) : null;
+  const ahrefs=latest?.report.channel==="site-ahrefs" ? latest.report : null;
   return {...status,homepage,app,repository:repoName?"https://github.com/"+repoName:repository,
     position:profile?.position??original?.targetPages[0].intent,profile,relations:relations.filter(r=>visible(r.parent)),
     technical:grant?{commit:grant.commit,routes:grant.routes,sitemap:grant.sitemap,preview:grant.preview,
@@ -94,14 +104,14 @@ function detail(site:Site,access:Access,now:Date,sites:Site[]) {
     cadence:policy?.weekly?"weekly":"daily",destination:grant?.destination??null,
     competitors:research?site.competitors:[],changes:research?site.changes:[],
     checks:observe?site.checks:[],candidates:research?site.candidates:[],
-    observations,
+    observations,ahrefs,
     orders:plan?site.orders:[],impacts:observe&&plan?site.impacts.filter(x=>sources.has(x.before) && sources.has(x.after)):[],referrals,placements,
     directories:cold||!site.revision||!site.grant?pool(site):[],directoryVersion:roster.version,
     jobs:site.revision?(Object.keys(jobs) as Job[]).map(job=>({
       job,enabled:status.ready && jobs[job].some(scope=>status.permissions.includes(scope))
     })):null};
 }
-export type Project=ReturnType<typeof detail>;
+export type Project=Awaited<ReturnType<typeof detail>>;
 export async function list(access:Access,id?:string,now=new Date(),db:Store=prisma) {
   const sites=await read(db);
   const allowedSites=sites.filter(s=>visibleTo(access,s));
@@ -109,7 +119,7 @@ export async function list(access:Access,id?:string,now=new Date(),db:Store=pris
   const selected=id?visible.find(s=>s.id===id):null;
   if(id) ensure(selected,"scope",403);
   return {manage:access.manage,sites:visible.map(s=>summary(s,access,now)),
-    selected:selected?detail(selected,access,now,visible):null,
+    selected:selected?await detail(selected,access,now,visible,db):null,
     flow:visible.flatMap(site=>grantFor(site,access.grants,now)?.permissions.includes("observe")?
       site.referrals.filter(r=>visible.some(p=>p.id===r.parent)).map(r=>({from:site.id,to:r.parent,at:r.observedAt})):[])};
 }

@@ -98,7 +98,7 @@ export async function POST(req:Request){
       else if(params?.name==="seo_retrospective_read")value={record:await readRetrospective(params.arguments)};
       else if(params?.name==="seo_signals_read"){
         const args=readSignalArgs.parse(params.arguments);
-        const record=await readSignal(args.day,args.channel);
+        const record=await readSignal(args.day,args.channel,0,undefined,undefined,args.site);
         value={record,...(record?.report.channel==="ctr"?{tasks:await ctrTasks(record.report)}:{})};
       }else {
         if(process.env.VERCEL_ENV!=="production"||!process.env.DATABASE_URL||process.env.SEO_PLATFORM_SNAPSHOT_DIR)throw Error("production_only");

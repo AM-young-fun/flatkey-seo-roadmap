@@ -3,6 +3,26 @@ require("./register-ui-modules.cjs");
 const test=require("node:test"),assert=require("node:assert/strict");
 const {advanceSignal,signalSchema}=require("../src/lib/seo-signals.ts");
 const {buildSignals}=require("../src/lib/overview-signals.ts");
+test("child Ahrefs receipts require a matching site, project and totals",()=>{
+ const {readSignalArgs,ahrefsProjects}=require("../src/lib/seo-signals.ts");
+ const at=new Date("2026-12-31T07:15:00Z"),day="2026-12-31";
+ const rows=Object.entries(ahrefsProjects).map(([site,projectId],i)=>({
+   channel:"site-ahrefs",day,site,projectId,scope:"subdomains",observedAt:at.toISOString(),
+   source:String(i+1).repeat(64),releaseAllowed:false,
+   metrics:{dr:0,ur:0,backlinks:4,referringDomains:3,organicTraffic:0,organicKeywords:0,top3OrganicKeywords:0},
+   breakdown:{followLinks:3,nonfollowLinks:1,followDomains:2,nonfollowDomains:1},visibility:{pages:0,prompts:0}
+ }));
+ const saved=rows.map(report=>advanceSignal(null,{expectedRevision:0,report},at));
+ assert.equal(new Set(saved.map(x=>x.digest)).size,3);
+ for(const r of rows)assert(readSignalArgs.safeParse({day,site:r.site,channel:r.channel}).success);
+ assert(!readSignalArgs.safeParse({day,channel:"site-ahrefs"}).success);
+ assert(!readSignalArgs.safeParse({day,site:rows[0].site,channel:"ahrefs"}).success);
+ assert(!signalSchema.safeParse({...rows[0],projectId:rows[1].projectId}).success);
+ assert(!signalSchema.safeParse({...rows[0],site:"flatkey.ai"}).success);
+ assert(!signalSchema.safeParse({...rows[0],metrics:{...rows[0].metrics,backlinks:5}}).success);
+ assert.throws(()=>advanceSignal(saved[0],{expectedRevision:1,report:rows[1]},at),/source_conflict/);
+ assert.equal(advanceSignal(saved[0],{expectedRevision:0,report:rows[0]},at),saved[0]);
+});
 const hash="a".repeat(64),day="2026-12-24",now=new Date(day+"T07:00:00Z");
 const base={day,observedAt:now.toISOString(),source:hash,site:"flatkey.ai",releaseAllowed:false};
 const item={date:"2026-12-18",sourceHash:hash,sourceUrl:"https://ai.google.dev/gemini-api/docs/changelog",title:"New release"};
