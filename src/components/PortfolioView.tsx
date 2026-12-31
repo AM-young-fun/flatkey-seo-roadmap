@@ -132,8 +132,8 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
     <div className={css.grid}>
       {panel(labels.profile,<>
         {row("site",s.homepage)}{row("repo",s.repository)}{row("app",s.app)}{row("owner",s.owner)}
-        {row("position",s.profile?.position)}{row("audience",s.profile?.audience)}{row("market",s.market)}{row("language",s.language)}
-        {row("quota",s.quota)}{row("permissions",s.permissions.join(" · ")||null)}
+        {row("position",s.position)}{row("audience",s.profile?.audience)}{row("market",s.market)}{row("language",s.language)}
+        {row("quota",s.quota==null?null:(s.cadence==="weekly"?"每周":labels.daily)+" · "+s.quota)}{row("permissions",s.permissions.join(" · ")||null)}
       </>)}
       {panel(labels.technical,<>
         {row("version",s.technical?.commit)}{row("sitemap",s.technical?.sitemap)}
@@ -172,7 +172,7 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
           <p>{o.id} · {o.day} / {o.slot} · {o.market} · {o.language}</p><p>{o.page}</p>
           {row("stage",label(o.stages.at(-1)?.step??"plan"))}{row("version",o.stages.at(-1)?.version??o.baseline)}
           {row("source",o.source)}</div>)}
-        {!s.orders.length && labels.noWork}
+        {!s.revision?<Link href={"/work?site="+s.domain}>{labels.existing} · {labels.orders}</Link>:!s.orders.length && labels.noWork}
       </>)}
       {panel(labels.directories,<>
         {row("version",s.directoryVersion)}{row("assets",s.assets?.version)}{row("rights",s.assets?.rights)}
@@ -186,7 +186,8 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
         {row("traffic",p.traffic)}{row("DR",p.dr)}{row("review",p.score)}{row("linkAttribute",p.attributes)}
         {row("sessions",p.sessions)}{row("source",p.source)}
       </div>))}
-      {panel(labels.tasks,s.jobs.map(j=>row(j.job,j.enabled?labels.enabled:labels.inactive)))}
+      {panel(labels.tasks,s.jobs?s.jobs.map(j=>row(j.job,j.enabled?labels.enabled:labels.inactive)):
+        <Link href="/automations">{labels.existing} · {labels.tasks}</Link>)}
       {panel(labels.history,<>
         {s.relations.map((r,i)=><p key={i}>{parent(r.parent)??label(s.role)} · {r.since??labels.existing}</p>)}
         {s.referrals.map(r=><p key={r.session}>{r.from} → {r.to} · {r.observedAt}</p>)}

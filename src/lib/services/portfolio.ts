@@ -4,7 +4,10 @@ import { prisma } from "../prisma";
 import { apply, command, domainOf, ensure, grantFor, hash, legacy, pool, PortfolioError, siteId,
   type Grant, type Site } from "../portfolio";
 import { jobs, work, type Job } from "../portfolio-jobs";
+import { sitePolicies } from "../../../scripts/seo-loop/cluster-workflow.cjs";
 import { siteSourceReadiness } from "../seo-cluster-sites";
+import { coldSiteInfo, type LibrarySite } from "../keyword-library-sites";
+import { WORKFLOW_CLUSTER_REPOSITORIES } from "../seo-workflow";
 import roster from "../../../scripts/seo-loop/cold-directory-pool.json";
 
 const kind="portfolio-site-v1";
@@ -68,16 +71,22 @@ function detail(site:Site,access:Access,now:Date,sites:Site[]) {
   const sources=new Set(observations.map(o=>o.source));
   const referrals=observe?site.referrals.filter(r=>visible(r.parent)):[];
   const {homepage,app,repository,profile,relations}=site;
-  return {...status,homepage,app,repository,profile,relations:relations.filter(r=>visible(r.parent)),
+  const original=site.revision===0 ? coldSiteInfo[site.domain as LibrarySite] : null;
+  const repoName=original ? ({...WORKFLOW_CLUSTER_REPOSITORIES,"flatkey.ai":"solvea-plg/flatkey",
+    "rougecue.org":"solvea-plg/rouge-cue"} as Record<string,string>)[site.domain] : null;
+  const policy=original && site.role!=="monitor" ? sitePolicies[site.domain] : null;
+  return {...status,homepage,app,repository:repoName?"https://github.com/"+repoName:repository,
+    position:profile?.position??original?.targetPages[0].intent,profile,relations:relations.filter(r=>visible(r.parent)),
     technical:grant?{commit:grant.commit,routes:grant.routes,sitemap:grant.sitemap,preview:grant.preview,
       deployment:grant.deployment,ownership:grant.ownership,repositoryProof:grant.repositoryProof}:null,
-    assets:cold?grant?.assets??null:null,quota:grant?.daily??null,destination:grant?.destination??null,
+    assets:cold?grant?.assets??null:null,quota:grant?.daily??policy?.daily??policy?.weekly??null,
+    cadence:policy?.weekly?"weekly":"daily",destination:grant?.destination??null,
     competitors:research?site.competitors:[],changes:research?site.changes:[],
     checks:observe?site.checks:[],candidates:research?site.candidates:[],
     observations,
     orders:plan?site.orders:[],impacts:observe&&plan?site.impacts.filter(x=>sources.has(x.before) && sources.has(x.after)):[],referrals,placements,
     directories:cold||!site.revision||!site.grant?pool(site):[],directoryVersion:roster.version,
-    jobs:Object.keys(jobs).map(job=>({job,enabled:status.ready && jobs[job as Job].some(scope=>status.permissions.includes(scope))}))};
+    jobs:site.revision?Object.keys(jobs).map(job=>({job,enabled:status.ready && jobs[job as Job].some(scope=>status.permissions.includes(scope))})):null};
 }
 export type Project=ReturnType<typeof detail>;
 export async function list(access:Access,id?:string,now=new Date(),db:Store=prisma) {

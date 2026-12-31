@@ -256,6 +256,16 @@ test("preview, confirmation, replay, stale digest and scoped readback use the ex
   await record(access,{...pause,expectedRevision:p.revision,expectedDigest:p.digest},db,now);
   assert.equal((await list(access,saved.site,now,db)).selected.state,"paused");
 });
+test("existing sites delegate schedules to the original dashboard instead of claiming disabled jobs",async()=>{
+  const {db}=store();
+  const access={manage:true,ingest:false,pendingOnly:true,domains:legacy().map(s=>s.domain),grants:[]};
+  const {selected}=await list(access,siteId("rackrate.org"),now,db);
+  assert.equal(selected.jobs,null);
+  assert.equal(selected.repository,"https://github.com/solvea-plg/rackrate");
+  assert.equal(selected.quota,3);
+  assert.equal(selected.directories.length,72);
+  assert.equal((await list(access,siteId("rougecue.org"),now,db)).selected.cadence,"weekly");
+});
 test("default signed-in workspace can save pending intake without granting any access to execution",async()=>{
   const {db}=store(),{main,child,access:grants}=setup();
   const access={manage:true,ingest:false,pendingOnly:true,domains:legacy().map(s=>s.domain),grants:[]};
