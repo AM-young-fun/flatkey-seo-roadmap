@@ -1,7 +1,7 @@
 import {authorizeWorkflow, workflowErrorResponse, workflowHeaders} from "@/lib/seo-workflow-http";
 import {WorkflowError} from "@/lib/seo-workflow-state";
 import {loadKeywordLibrary} from "@/lib/services/keyword-library";
-import {weeklyBacklinks} from "@/lib/services/backlinks";
+import {keywordLibraryBacklinks} from "@/lib/services/backlinks";
 import {backlinkDirectory} from "@/lib/work-directory";
 import {loadPanel} from "../../../../lib/services/platform-panels";
 import {withExactResearch} from "../../../../lib/keyword-library";
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
     const result=await profileRead(async()=>{
       const [data,links,panel]=await Promise.all([
         timedRead("library",()=>loadKeywordLibrary(localPreview,site,site!=="flatkey.ai" && params.get("collection")==="global",assigned)),
-        withLinks ? timedRead("links",()=>weeklyBacklinks(localPreview).then(book=>backlinkDirectory(book.items).rows)).catch(()=>undefined) : undefined,
+        withLinks ? timedRead("links",()=>keywordLibraryBacklinks(localPreview).then(book=>backlinkDirectory(book.items).rows)).catch(()=>undefined) : undefined,
         research ? timedRead("competitors",()=>loadPanel("competitors",localPreview)).catch(()=>undefined) : null,
       ]);
       return timedRead("page",async()=>{
