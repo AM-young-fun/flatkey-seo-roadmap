@@ -19,6 +19,8 @@ const label=(name:string)=>labels[name as keyof typeof labels]??name;
 const value=(v:unknown)=>v==null?labels.unknown:String(v);
 const href=(id:string)=>"/portfolio?site="+encodeURIComponent(id);
 type Summary=Portfolio["sites"][number];
+// Accept the prior response shape while the production application rolls over.
+const languages=(site:Summary)=>site.editorial?.map(entry=>entry.language)??(site.language?[site.language]:[]);
 type Preview={status:string;site:string;revision:number;digest:string;homepage:string;application:string;
   project:Summary;commands:Command[]};
 async function request(path:string,body?:unknown) {
@@ -35,7 +37,7 @@ function MapView({data}:{data:Portfolio}) {
   const [parent,setParent]=useState("");
   const [flow,setFlow]=useState(false);
   const matches=(s:Summary)=>s.domain.includes(query.toLowerCase()) && (!status || s.status===status) &&
-    (!language || s.language===language) && (!parent || s.parent===parent || s.id===parent);
+    (!language || languages(s).includes(language)) && (!parent || s.parent===parent || s.id===parent);
   const groups=data.sites.filter(s=>s.role==="main").map(main=>({main,children:data.sites.filter(s=>s.parent===main.id)}));
   const visible=groups.filter(g=>matches(g.main)||g.children.some(matches));
   const monitors=data.sites.filter(s=>s.role==="monitor" && matches(s));
@@ -43,7 +45,7 @@ function MapView({data}:{data:Portfolio}) {
   const options=(items:(string|null)[])=>[...new Set(items)].filter(Boolean).map(v=><option key={v} value={v!}>{label(v!)}</option>);
   const node=(s:Summary)=><Link key={s.id} href={href(s.id)} className={css.node} data-role={s.role}>
     <strong>{s.domain}</strong>
-    <span>{label(s.status)} · {s.language??labels.unknown}</span>
+    <span>{label(s.status)}{languages(s).length>0 && " · "+languages(s).join(" / ")}</span>
     <ArrowUpRight size={16} aria-hidden="true"/>
   </Link>;
   const flows=data.flow.filter(r=>data.sites.some(s=>s.id===r.from && matches(s)));
@@ -54,7 +56,7 @@ function MapView({data}:{data:Portfolio}) {
         <option value="">{labels.parent} · {labels.all}</option>{groups.map(({main})=><option key={main.id} value={main.id}>{main.domain}</option>)}
       </select>
       <select aria-label={labels.language} value={language} onChange={e=>setLanguage(e.target.value)}>
-        <option value="">{labels.language} · {labels.all}</option>{options(data.sites.map(s=>s.language))}
+        <option value="">{labels.language} · {labels.all}</option>{options(data.sites.flatMap(languages))}
       </select>
       <select aria-label={labels.status} value={status} onChange={e=>setStatus(e.target.value)}>
         <option value="">{labels.status} · {labels.all}</option>{options(data.sites.map(s=>s.status))}
@@ -139,7 +141,8 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
     <div className={css.grid}>
       {panel(labels.profile,<>
         {row("site",s.homepage)}{row("repo",s.repository)}{row("app",s.app)}{row("owner",s.owner)}
-        {row("position",s.position)}{row("audience",s.profile?.audience)}{row("market",s.market)}{row("language",s.language)}
+        {row("position",s.position)}{row("audience",s.profile?.audience)}{row("market",s.editorial?.map(entry=>entry.market).join(" / ")||s.market)}
+        {row("language",languages(s).join(" / ")||null)}
         {row("quota",s.quota==null?null:(s.cadence==="weekly"?"每周":labels.daily)+" · "+s.quota)}{row("permissions",s.permissions.join(" · ")||null)}
       </>)}
       {panel(labels.technical,<>

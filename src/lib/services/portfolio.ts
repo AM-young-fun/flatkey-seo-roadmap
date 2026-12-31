@@ -8,6 +8,7 @@ import { sitePolicies } from "../../../scripts/seo-loop/cluster-workflow.cjs";
 import { siteSourceReadiness } from "../seo-cluster-sites";
 import { coldSiteInfo, type LibrarySite } from "../keyword-library-sites";
 import { WORKFLOW_CLUSTER_REPOSITORIES } from "../seo-workflow";
+import { BLOG_MARKETS } from "../flatkey-editorial";
 import roster from "../../../scripts/seo-loop/cold-directory-pool.json";
 
 const kind="portfolio-site-v1";
@@ -39,6 +40,15 @@ function observationsFor(site:Site,grant:Grant|null) {
   return site.observations.filter(o=>grant?.permissions.includes("observe") && grant.resources[o.provider]===o.property &&
     (o.provider!=="ga4" || grant.ga4?.stream===o.stream && grant.ga4?.account===o.account && grant.ga4?.timeZone===o.timeZone));
 }
+// Original editorial scopes come from the site registry. A monitoring-only
+// site has no production market, even when its reports include that country.
+function editorialScope(site:Site) {
+  if(site.profile) return [{market:site.profile.market,language:site.profile.language}];
+  if(site.revision || site.role==="monitor") return [];
+  if(site.domain==="flatkey.ai") return Object.entries(BLOG_MARKETS).map(([language,market])=>({market,language}));
+  if(["rackrate.org","modelfit.cc","rougecue.org"].includes(site.domain)) return [{market:"US",language:"en"}];
+  return [];
+}
 function summary(site:Site,access:Access,now:Date) {
   const grant=grantFor(site,access.grants,now);
   const settings=site.revision?null:siteSourceReadiness(site.domain,null);
@@ -51,8 +61,9 @@ function summary(site:Site,access:Access,now:Date) {
   }));
   const ready=!!grant && site.state==="active";
   const permissions=grant?.permissions??[];
+  const editorial=editorialScope(site);
   return {id:site.id,domain:site.domain,role:site.role,parent:site.parent,revision:site.revision,state:site.state,
-    language:site.profile?.language??null,market:site.profile?.market??null,
+    editorial,language:editorial.length===1?editorial[0].language:null,market:editorial.length===1?editorial[0].market:null,
     status:site.role==="monitor"?"monitoring":site.state==="pending"?"pending":site.state==="paused"?"paused":site.state==="rolledBack"?"inactive":
       ready && Object.values(latest).every(o=>o?.quality==="complete")?"ready":"partial",
     connections:latest,owner:site.owner,permissions,ready};
