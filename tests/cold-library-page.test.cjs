@@ -198,9 +198,9 @@ test("new homepage queue rows remain separate from unknown and historical target
   const domain="flatkey.ai";
   const home="https://"+domain+"/";
   const reviewed={site:domain,cutoff:"2026-12-24",rows:[
-    {publisher:"ready.org",target:home,status:"submitted",submissionStatus:"OK"},
-    {publisher:"live.org",target:home,status:"live",listing:"https://live.org/item",bound:true},
-    {publisher:"unverified.org",target:home,status:"live",listing:"https://unverified.org/item",bound:false},
+    {publisher:"ready.org",target:home,status:"submitted",submissionStatus:"OK",source:"https://ready.org/"},
+    {publisher:"live.org",target:home,status:"live",listing:"https://live.org/item",bound:true,source:"https://live.org/"},
+    {publisher:"unverified.org",target:home,status:"live",listing:"https://unverified.org/item",bound:false,source:"https://unverified.org/draft?token=secret"},
     {publisher:"unknown.org",target:null,status:"submitted",submissionStatus:"OK"},
   ],history:[{publisher:"legacy.org",target:home+"gateway"}]};
   const cycle={observedAt:"2026-12-29T07:32:02.724Z",rows:[{site:domain,publisher:"fresh.org",target:home,status:"hold",reasons:["account-required"],
@@ -212,6 +212,9 @@ test("new homepage queue rows remain separate from unknown and historical target
   assert.match(html,/首页 4 条.*目录更新 .*2026-12-29.*目标待核 14 条/);
   assert.match(html,/fresh.org.*暂缓.*需验证账号.*2026-12-29 15:17 北京时间/);
   assert.doesNotMatch(html,/legacy.org|href="https:\/\/unverified.org/);
+  assert.match(html,/href="https:\/\/ready.org\/"/);
+  assert.match(html,/href="https:\/\/live.org\/".*href="https:\/\/live.org\/item"/);
+  assert.doesNotMatch(html,/token=secret/);
   assert.match(await view({result,filter:"submitted"}),/匹配 1 条/);
   assert.match(await view({result,filter:"live"}),/匹配 1 条/);
   cycle.rows[0]={...cycle.rows[0],status:"live",reservation:"a".repeat(64),evidenceHash:"b".repeat(64),listing:"https://fresh.org/item"};
@@ -251,7 +254,8 @@ test("a site pool puts actionable rows before receipts and counts each publisher
   assert.match(html, /可操作<\/dt><dd>2.*暂缓<\/dt><dd>1.*资格待核<\/dt><dd>2.*凭证不全/);
   assert.match(html, /范围核实率<\/dt><dd>66\.7% \(4\/6\).*提交覆盖率<\/dt><dd>25\.0% \(1\/4\).*实际上线率<\/dt><dd>0\.0% \(0\/4\)/);
   assert.match(html, /free\.org.*missing\.org.*hold\.org.*paid\.org.*done\.org.*failed\.org/);
-  assert.equal(html.match(/done\.org/g).length, 1);
+  assert.match(html, /href="https:\/\/missing.org\/submit"/);
+  assert.equal(html.match(/<bdi>done\.org<\/bdi>/g).length, 1);
   assert.match(await view({result, site, filter: "actionable"}), /匹配 2 条.*free\.org.*paid\.org.*USD 9 7 days/);
   assert.match(await view({result, site, filter: "review"}), /匹配 1 条.*done\.org/);
   assert.match(await view({result, site, filter: "submitted"}), /匹配 2 条.*failed\.org.*有提交记录/);
