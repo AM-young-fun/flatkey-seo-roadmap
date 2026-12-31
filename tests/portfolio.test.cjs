@@ -259,7 +259,16 @@ test("preview, confirmation, replay, stale digest and scoped readback use the ex
 test("existing sites delegate schedules to the original dashboard instead of claiming disabled jobs",async()=>{
   const {db}=store();
   const access={manage:true,ingest:false,pendingOnly:true,domains:legacy().map(s=>s.domain),grants:[]};
-  const {selected}=await list(access,siteId("rackrate.org"),now,db);
+  const {selected,sites}=await list(access,siteId("rackrate.org"),now,db);
+  assert.deepEqual(sites.find(s=>s.domain==="flatkey.ai").editorial,[
+    {market:"US",language:"en"},{market:"ES",language:"es-ES"},
+    {market:"BR",language:"pt-BR"},{market:"JP",language:"ja"}
+  ]);
+  for(const site of sites.filter(s=>s.role==="child")) {
+    assert.deepEqual(site.editorial,[{market:"US",language:"en"}]);
+    assert.equal(site.ready,false);
+  }
+  assert.ok(sites.filter(s=>s.role==="monitor").every(s=>!s.editorial.length));
   assert.equal(selected.jobs,null);
   assert.equal(selected.repository,"https://github.com/solvea-plg/rackrate");
   assert.equal(selected.quota,3);
