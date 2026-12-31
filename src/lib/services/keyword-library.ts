@@ -15,7 +15,7 @@ import { catalogWorkspace } from "../growth-keyword-catalog";
 import { NOVEMBER_SECOND_CAPTURE_DAY } from "../serp-periods";
 import { readKeywordHistory } from "./keyword-history";
 import type { ApprovedCaptureRankedWord } from "../approved-weekly-keyword-capture";
-import { loadGrowthDashboardWorkspace, loadGrowthDashboardHistory, loadDashboardPlans } from "./growth-workspace";
+import { loadGrowthDashboardWorkspace, loadGrowthDashboardHistory, loadDashboardPlans, readKeywordCatalogInputs, readCatalogStrategy } from "./growth-workspace";
 import { loadGrowthHotspotView } from "./growth-hotspots";
 import { loadWorkflowSnapshot, readKeywordWorkflowRows } from "./seo-workflow";
 import { loadPanel, keywordPanels } from "./platform-panels";
@@ -127,9 +127,11 @@ async function readCatalog(site:LibrarySite, local:boolean, warnings:string[], h
     const workspace=await loadGrowthDashboardWorkspace(false,new Date(),site,undefined,activePlans,dashboardHistory);
     return {targets:[...workspace.targets,...workspace.opportunities],topics:workspace.topics,asOf:workspace.generatedAt};
   }
+  const now=new Date();
+  const inputs=timedRead("catalog-inputs",readKeywordCatalogInputs);
   const [base,hotspots]=await Promise.all([
-    loadGrowthDashboardWorkspace(false,new Date(),"flatkey.ai",undefined,activePlans,dashboardHistory),
-    loadGrowthHotspotView(false,undefined,"weekly",history,activePlans).catch(()=>null),
+    timedRead("catalog-workspace",()=>loadGrowthDashboardWorkspace(false,now,"flatkey.ai",undefined,activePlans,dashboardHistory,inputs)),
+    timedRead("catalog-hotspots",()=>loadGrowthHotspotView(false,now,"weekly",history,activePlans,readCatalogStrategy(inputs))).catch(()=>null),
   ]);
   if (!hotspots) warnings.push("热点记录未读到");
   const project=(ranked:ApprovedCaptureRankedWord[]):Source=>{
