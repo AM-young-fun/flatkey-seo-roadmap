@@ -327,6 +327,10 @@ function Body({initial,week}:{initial:string;week:string}){
   list.sort();
   const key="/api/seo/keyword-library?"+list;
   const {data:currentData,previousData,error,retry,pending}=useSeoRead<Result>(key,{keepPreviousData:true,showFeedback:false,ttlMs:30000});
+  // Start only after the assigned rows have rendered. The archive may update
+  // the warning, but never replaces the visible rows or resets a filter.
+  const rankingStatus=useSeoRead<{complete:boolean}>(currentData?.historyDeferred ? "/api/seo/keyword-library?historyCheck=1" : null,
+    {showFeedback:false,ttlMs:30000});
   const [dialog,setDialog]=useState<"directory"|"rules"|null>(null);
   const change=useCallback<Change>((delta,replace=false)=>{
     const url=new URL(location.href);
@@ -380,6 +384,8 @@ function Body({initial,week}:{initial:string;week:string}){
     missing:"未见统计行",pending:"语种待核",open:"意图待核",linked:"已绑定页面"};
   const [extra,setExtra]=useState(false);
   const warnings = data?.warnings.filter(warning => warning !== "近期 GSC 数据待更新") ?? [];
+  if(currentData?.historyDeferred && (rankingStatus.error || rankingStatus.data?.complete===false))
+    warnings.push("历史排名记录未读齐");
   const advanced=!!(p.has("channel")||p.has("lang")||p.has("sort")||p.has("group")||p.has("exact")||filter!=="all"&&filter!=="heat");
   const close=()=>setDialog(null);
   const open=(entry:string)=>change({entry});

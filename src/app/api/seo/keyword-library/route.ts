@@ -1,6 +1,6 @@
 import {authorizeWorkflow, workflowErrorResponse, workflowHeaders} from "@/lib/seo-workflow-http";
 import {WorkflowError} from "@/lib/seo-workflow-state";
-import {loadKeywordLibrary} from "@/lib/services/keyword-library";
+import {loadKeywordLibrary,keywordHistoryComplete} from "@/lib/services/keyword-library";
 import {keywordLibraryBacklinks} from "@/lib/services/backlinks";
 import {backlinkDirectory} from "@/lib/work-directory";
 import {loadPanel} from "../../../../lib/services/platform-panels";
@@ -68,13 +68,20 @@ export async function GET(request: Request) {
     if (params.has("entry") && !/^[a-f0-9]{32}$/.test(params.get("entry")||""))
       throw new WorkflowError("invalid_record","请选择有效的原词。",400);
     restrictLibraryScope(params,site);
+    if(params.has("historyCheck")){
+      if(site!=="flatkey.ai" || localPreview || params.get("historyCheck")!=="1" || [...params.keys()].length!==1)
+        throw new WorkflowError("invalid_record","站点参数无效",400);
+      const complete=await keywordHistoryComplete().catch(()=>false);
+      return Response.json({complete},{headers:workflowHeaders});
+    }
     const query=params.get("q")||"";
     const research=params.get("mode")==="research" && params.get("exact")==="1" && !!query && !params.has("collection");
     const withLinks=site==="flatkey.ai" && (params.get("mode")==="active" || research);
     const assigned=params.get("mode")==="active" && (!params.has("collection") || params.get("collection")==="assigned");
+    const listOnly=assigned && !params.has("entry") && params.get("details")!=="page";
     const read=async(revision?:string)=>{
       const [data,links,panel]=await Promise.all([
-        timedRead("library",()=>loadKeywordLibrary(localPreview,site,site!=="flatkey.ai" && params.get("collection")==="global",assigned,revision)),
+        timedRead("library",()=>loadKeywordLibrary(localPreview,site,site!=="flatkey.ai" && params.get("collection")==="global",assigned,revision,listOnly)),
         withLinks ? timedRead("links",()=>keywordLibraryBacklinks(localPreview).then(book=>backlinkDirectory(book.items).rows)).catch(()=>undefined) : undefined,
         research ? timedRead("competitors",()=>loadPanel("competitors",localPreview)).catch(()=>undefined) : null,
       ]);

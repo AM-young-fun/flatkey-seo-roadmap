@@ -83,6 +83,7 @@ export type Library = {
   traffic?: {start:string;end:string;timezone:string;daily:{date:string;sessions:number|null;clicks:number|null;impressions:number|null}[]};
   planWeeks:string[];
   observed: string | null; catalogAt: string | null; warnings: string[]; local: boolean;
+  historyDeferred?:boolean;
 };
 const key = (c:string, q:string) => JSON.stringify([c,q]);
 export const baseUrl = (s:string) => s.split("#",1)[0];

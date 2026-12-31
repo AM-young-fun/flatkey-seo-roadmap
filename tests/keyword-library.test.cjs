@@ -353,7 +353,7 @@ test("production catalog excludes ranking-only aliases from published counts and
      return ["scheduled","reviewed","draft"].map(status=>({recordId:status,status,payload:{id:status,status,taskIds:[]}}));
    }}}},
    "../growth-keyword-catalog":{catalogWorkspace:()=>({targets:expanded,generatedAt:date})},
-   "../approved-weekly-keyword-capture":{},"./approved-weekly-keyword-capture":{loadNovemberSecondKeywordCapture:async()=>null},
+   "./keyword-history":{readKeywordHistory:async()=>null},
    "./growth-workspace":{loadGrowthDashboardWorkspace:async(_local,_now,_site,_tx,plans,history)=>{
      dashboardHistory=await history;
      activePlans=await plans;
@@ -383,7 +383,7 @@ test("a failed full plan read preserves the narrower catalog and its incomplete-
    "server-only":{},"../prisma":{prisma:{$queryRaw:async()=>[],
      seoWorkflowRecord:{findMany:async()=>{throw Error("history unavailable");}}}},
    "../growth-keyword-catalog":{catalogWorkspace:base=>base},
-   "../approved-weekly-keyword-capture":{},"./approved-weekly-keyword-capture":{loadNovemberSecondKeywordCapture:async()=>null},
+   "./keyword-history":{readKeywordHistory:async()=>null},
    "./growth-workspace":{
      loadDashboardPlans:async()=>{fallbackReads++;return [];},
      loadGrowthDashboardWorkspace:async(_local,_now,_site,_tx,plans)=>{await plans;return {targets:[target],generatedAt:date};}
@@ -410,6 +410,43 @@ const published=(id,extra={})=>({id:"pub-"+id,taskId:id,keyword:id,kind:"source_
  country:"US",language:"en",pageUrl:"https://flatkey.ai/blog/"+id,contentVersion:"v1",
  status:"verified",publishedAt:"2024-06-01T00:00:00Z",verifiedAt:"2024-06-01T00:01:00Z",...extra});
 
+test("an expired ranking capture cannot delay the assigned list or change its filters",async t=>{
+ const now=Date.parse("2026-12-31T00:00:00Z");
+ t.mock.method(Date,"now",()=>now);
+ let reads=0,release;
+ const held=new Promise(resolve=>{release=resolve;});
+ const {loadKeywordLibrary,keywordHistoryComplete,canDeferHistory}=withMocks("src/lib/services/keyword-library.ts",{
+   "server-only":{},"../prisma":{prisma:{$queryRaw:async()=>[]}},
+   "../growth-keyword-catalog":{catalogWorkspace:(base,_,ranked)=>({...base,targets:ranked})},
+   "./keyword-history":{readKeywordHistory:async()=>{reads++;return held;}},
+   "./growth-workspace":{loadGrowthDashboardWorkspace:async()=>({targets:[],generatedAt:new Date(now).toISOString()})},
+   "./growth-hotspots":{loadGrowthHotspotView:async()=>({items:[]})},
+   "./platform-panels":{loadPanel:async()=>null},
+   "./seo-workflow":{loadWorkflowSnapshot:async()=>({tasks:[],publications:[published("original")]}),readKeywordWorkflowRows:async()=>[]}
+ });
+ assert.equal(canDeferHistory(),true);
+ const list=await loadKeywordLibrary(false,"flatkey.ai",false,true,"one",true);
+ assert.equal(reads,0);
+ assert.equal(list.historyDeferred,true);
+ const status=keywordHistoryComplete();
+ const details=loadKeywordLibrary(false,"flatkey.ai",false,true,"one");
+ const archived={...target,topicId:null,topicName:null,rank:null,wordLanguage:null,languageStatus:"unknown",membership:"review"};
+ release([{...archived,id:"archive-only",keyword:"rank only"},
+   {...archived,id:"original",keyword:"original",country:"US",language:"en"}]);
+ assert.equal(await status,true);
+ const complete=await details;
+ assert.equal(reads,1);
+ for(const filter of ["","country=US","q=original","stage=made","group=country","filter=linked","page=2"]){
+   const {historyDeferred,...page}=active(list,filter);
+   assert.equal(historyDeferred,true);
+   assert.deepEqual(page,active(complete,filter));
+ }
+ assert.equal(active(list).rows[0].text,"original");
+ assert.equal(active(complete,"entry="+active(complete).rows[0].id).detail.configured[0],"en");
+ assert.equal((await loadKeywordLibrary(false)).terms.some(row=>row.text==="rank only"),true);
+ assert.equal(reads,1);
+});
+
 for (const first of ["assigned","full"]) test(`assigned and observed pages share a snapshot with ${first} first`,async()=>{
  const archive=days(),task=job("original",{dueAt:"2026-12-25T03:00:00Z"});
  const work={tasks:[task],publications:[published("delivered")]};
@@ -428,7 +465,7 @@ for (const first of ["assigned","full"]) test(`assigned and observed pages share
      seoAnalyticsDay:{findMany:async()=>{calls.traffic++;return [];}}
    }},
    "../growth-keyword-catalog":{catalogWorkspace:()=>({targets:[],generatedAt:date})},
-   "../approved-weekly-keyword-capture":{},"./approved-weekly-keyword-capture":{loadNovemberSecondKeywordCapture:async()=>null},
+   "./keyword-history":{readKeywordHistory:async()=>null},
    "./growth-workspace":{loadGrowthDashboardWorkspace:async()=>({targets:[]})},
    "./growth-hotspots":{loadGrowthHotspotView:async()=>({items:[]})},
    "./platform-panels":{loadPanel:async()=>null},
@@ -945,7 +982,7 @@ test("per-site service caches keep concurrent reads, scoped GSC keys and non-goa
        return [{keywordId:"r",keyword:{text:"private research"},topicId:null,topic:null,targetUrls:[]}];
      }},
    }},
-   "../growth-keyword-catalog":{},"../approved-weekly-keyword-capture":{},"./approved-weekly-keyword-capture":{},
+   "../growth-keyword-catalog":{},"./keyword-history":{},
    "./growth-workspace":{loadGrowthDashboardWorkspace:async(local,now,site)=>{
      workspaces.push(site);return {targets:[{...target,site,keyword:"target "+site}],opportunities:[],generatedAt:date};
    }},

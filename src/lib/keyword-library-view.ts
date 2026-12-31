@@ -359,6 +359,7 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
   }
   const {end,start,dates,missing,observed,catalogAt,warnings,local}=data;
   return {
+    ...(data.historyDeferred?{historyDeferred:true}:{}),
     site:data.site,traffic:data.traffic,collection,end,start,dates,missing,observed,catalogAt,warnings,local,plan:scoped.filter(t=>t.recorded&&(!active||atStage(t))).length,
     universe:active?universe.filter(atStage).length:universe.length,scopeTotal:active?scoped.filter(atStage).length:scoped.length,selected,matched:filtered.length,counts,stage:f.stage,stageCounts,
     currentWeek,planWeek,weeks,linkFilter,linkCounts,linksAvailable:!!links,

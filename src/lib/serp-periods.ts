@@ -1,4 +1,5 @@
 export type SerpPeriod = { key: string; label: string; start: string; end: string; dueAt: string };
+export const NOVEMBER_SECOND_CAPTURE_DAY = "2026-11-23";
 const monthText = (year: number, month: number) => `${year}-${String(month).padStart(2, "0")}`;
 
 export function serpPeriodFromKey(key: string): SerpPeriod {
