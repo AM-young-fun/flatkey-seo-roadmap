@@ -62,11 +62,11 @@
   line-height: 1.45;
   background: var(--bg);
 }
-.cards button:hover, .tabs button:hover, .totals button:hover { border-color: #d7cdf8; }
+.cards button:hover, .tabs button:hover, .totals button:hover { border-color: var(--fk-hairline); }
 .cards button[aria-pressed=true], .tabs button[aria-pressed=true], .totals button[aria-pressed=true] {
   color: var(--accent);
   background: var(--wash);
-  border-color: #d3c7fc;
+  border-color: var(--fk-hairline);
 }
 .cards strong, .tabs strong {
   display: block;

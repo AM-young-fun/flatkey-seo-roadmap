@@ -253,14 +253,14 @@ export function PortfolioView({site}:{site?:string}) {
       <h1>{selected?.domain??labels.map}</h1>
       {site && <Link href="/portfolio">{labels.map}</Link>}
       {data?.manage && !site && <button id="add-project" className={css.add} aria-expanded={mode==="add"} disabled={busy} onClick={event=>{
-        setAnimate(event.detail>0);
+        setAnimate(event.detail > 0);
         setMode(mode==="add"?"":"add");
         setPreview(null);
       }}><Plus size={16} aria-hidden="true"/>{labels.add}</button>}
     </div>
     {error && <p role="alert">{error}</p>}
     {data && <>
-      {mode && !preview && <section className={css.panel} data-motion={animate}>
+      {mode && !preview && <section className={css.panel} data-motion={mode==="add" && animate}>
         <div className={css.bar}><h2>{label(mode)}</h2><button onClick={()=>{
           setMode("");
           document.getElementById("add-project")?.focus();

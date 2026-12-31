@@ -57,7 +57,11 @@ export function PageHeader({ active, planWeek }: {
   const week = planWeek ?? new URLSearchParams(query).get("planWeek");
   const context = week && /^(?:past|\d{4}-\d{2}-\d{2})$/.test(week) ? "?planWeek=" + week : "";
   return <header data-seo-workspace className={styles.header} ref={header} onKeyDown={event => {
-    if (event.key === "Escape" && menuOpen) { setPointerMenu(false); setMenuOpen(false); menuButton.current?.focus(); }
+    if (event.key === "Escape" && menuOpen) {
+      setPointerMenu(false);
+      setMenuOpen(false);
+      menuButton.current?.focus();
+    }
   }}>
     <div className={styles.frame}>
       <Link href={"/" + context} className={styles.brand} aria-label="Flatkey SEO 总览" onClick={() => setMenuOpen(false)}>
@@ -68,7 +72,7 @@ export function PageHeader({ active, planWeek }: {
       <button className={styles.menuButton} type="button" ref={menuButton}
         aria-controls="workspace-navigation" aria-expanded={menuOpen}
         aria-label={menuOpen ? "关闭主导航" : "打开主导航"} onClick={event => {
-          setPointerMenu(event.detail>0);
+          setPointerMenu(event.detail > 0);
           setMenuOpen(open => !open);
         }}
         onKeyDown={event => {
