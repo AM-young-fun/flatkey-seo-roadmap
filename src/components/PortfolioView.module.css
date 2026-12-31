@@ -1,0 +1,49 @@
+.root {
+  width: min(1200px, calc(100% - 2 * var(--fk-site-gutter)));
+  margin: 24px auto;
+  overflow-wrap: anywhere;
+}
+.bar, .form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 18px; }
+.bar h1, .bar h2 { margin: 0 auto 0 0; }
+.root h1 { font-size: 24px; }
+.root h2 { font-size: 17px; margin-bottom: 16px; }
+.root :is(input,select,button) {
+  color: var(--text);
+  background: #fff;
+  padding: 8px 12px;
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  max-width: 100%;
+}
+.root button { cursor: pointer; }
+.root button[aria-pressed=true], .root button[type=submit] { background: var(--ui-primary); color: white; }
+.root a:focus-visible, .root button:focus-visible { outline: 3px solid var(--ui-primary); outline-offset: 3px; }
+.form label { flex: 1 1 260px; }
+.form :is(input,select) { display: block; width: 100%; margin-top: 6px; }
+.grid, .groups { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr)); }
+.groups { grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); }
+.panel, .group { background: #fff; border: 1px solid var(--border); border-radius: 14px; min-width: 0; }
+.panel { padding: 18px; margin-bottom: 16px; }
+.panel p { margin: 10px 0; }
+.panel summary { cursor: pointer; }
+.row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.row span { flex-shrink: 0; color: #555c6d; }
+.row strong { text-align: right; font-weight: 500; }
+.group { position: relative; height: 380px; }
+.node {
+  position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column;
+  justify-content: center; align-items: center; padding: 12px; width: 155px; min-height: 65px;
+  background: #f4f8ff; border: 1px solid #b9d2ef; color: #19355a; border-radius: 14px; text-align: center;
+}
+.node[data-role=main] { background: #173966; color: white; border-radius: 30px; }
+.edge { position: absolute; left: 50%; top: 50%; height: 1px; background: #b5c5da; transform-origin: left; }
+.group[data-large=true] { display: grid; height: auto; gap: 12px; padding: 16px; }
+.group[data-large=true] .node { position: static; transform: none; width: 100%; }
+.group[data-large=true] .edge { display: none; }
+@media (max-width: 680px) {
+  .group { display: grid; height: auto; gap: 12px; padding: 16px; }
+  .node { position: static; transform: none; width: 100%; }
+  .edge { display: none; }
+  .bar input { width: 100%; }
+}
