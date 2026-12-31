@@ -23,6 +23,8 @@ function isAuthorizedCron(request: NextRequest): boolean {
 }
 
 export async function proxy(request: NextRequest) {
+  // The portfolio handler checks a separate site-scoped credential or the operator session.
+  if (request.nextUrl.pathname === "/api/seo/portfolio" && ["GET","POST"].includes(request.method)) return NextResponse.next();
   // The loop handler verifies credentials and separates collector imports from human decisions.
   if (request.nextUrl.pathname === "/api/seo/loop" && ["GET", "POST"].includes(request.method)) return NextResponse.next();
   if (["/api/seo/workflow/editorial","/api/seo/workflow/cluster-plan"].includes(request.nextUrl.pathname) &&

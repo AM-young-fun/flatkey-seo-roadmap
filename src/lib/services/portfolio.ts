@@ -1,0 +1,188 @@
+import { Prisma } from "@prisma/client";
+import { z } from "zod";
+import { prisma } from "../prisma";
+import { apply, command, domainOf, ensure, grantFor, hash, legacy, pool, PortfolioError, siteId,
+  type Grant, type Site } from "../portfolio";
+import { jobs, work, type Job } from "../portfolio-jobs";
+import { siteSourceReadiness } from "../seo-cluster-sites";
+import roster from "../../../scripts/seo-loop/cold-directory-pool.json";
+
+const kind="portfolio-site-v1";
+const key=(id:string)=>kind+":"+id;
+const sha=z.string().regex(/^[a-f0-9]{64}$/);
+export const input=z.strictObject({
+  commands:z.array(command).min(1).max(30),
+  expectedRevision:z.int().nonnegative().optional(), expectedDigest:sha.optional()
+}).refine(c=>(c.expectedRevision===undefined)===(c.expectedDigest===undefined));
+export type Input=z.infer<typeof input>;
+export type Access={domains:string[];manage:boolean;ingest:boolean;grants:Grant[]};
+const allowed=(access:Access,domain:string)=>access.domains.includes(domain);
+const checkSite=(access:Access,site:Site)=>ensure(allowed(access,site.domain),"scope",403);
+const json=(data:unknown)=>JSON.parse(JSON.stringify(data)) as Prisma.InputJsonValue;
+type Store=Pick<Prisma.TransactionClient,"seoWorkflowRecord"|"seoWorkflowEvent">;
+async function read(db:Store) {
+  const rows=await db.seoWorkflowRecord.findMany({where:{kind},select:{key:true,siteDomain:true,version:true,payload:true}});
+  const sites=legacy();
+  for(const row of rows) {
+    const site=row.payload as unknown as Site;
+    ensure(site.id===siteId(site.domain) && row.key===key(site.id) && row.siteDomain===site.domain &&
+      row.version===site.revision && !sites.some(s=>s.id===site.id),"failed",503);
+    sites.push(site);
+  }
+  return sites;
+}
+function observationsFor(site:Site,grant:Grant|null) {
+  return site.observations.filter(o=>grant?.permissions.includes("observe") && grant.resources[o.provider]===o.property &&
+    (o.provider!=="ga4" || grant.ga4?.stream===o.stream && grant.ga4?.account===o.account && grant.ga4?.timeZone===o.timeZone));
+}
+function summary(site:Site,access:Access,now:Date) {
+  const grant=grantFor(site,access.grants,now);
+  const settings=site.revision?null:siteSourceReadiness(site.domain,null);
+  const observations=observationsFor(site,grant);
+  const latest=Object.fromEntries(["gsc","ga4","ahrefs"].map(provider=>{
+    const rows=observations.filter(o=>o.provider===provider).sort((a,b)=>Date.parse(b.observedAt)-Date.parse(a.observedAt));
+    const property=grant?.permissions.includes("observe")?grant.resources[provider as keyof Grant["resources"]]:
+      provider==="gsc"?settings?.gscProperty:provider==="ga4"?settings?.sourcePropertyId:null;
+    return [provider,rows[0]??(property?{property,quality:"partial"}:null)];
+  }));
+  const ready=!!grant && site.state==="active";
+  const permissions=grant?.permissions??[];
+  return {id:site.id,domain:site.domain,role:site.role,parent:site.parent,revision:site.revision,state:site.state,
+    language:site.profile?.language??null,market:site.profile?.market??null,
+    status:site.role==="monitor"?"monitoring":site.state==="paused"?"paused":site.state==="rolledBack"?"inactive":
+      ready && Object.values(latest).every(o=>o?.quality==="complete")?"ready":"partial",
+    connections:latest,owner:site.owner,permissions,ready};
+}
+function detail(site:Site,access:Access,now:Date,sites:Site[]) {
+  const grant=grantFor(site,access.grants,now);
+  const status=summary(site,access,now);
+  const visible=(parent:string|null)=>parent===null || sites.some(p=>p.id===parent && allowed(access,p.domain));
+  const research=grant?.permissions.includes("research");
+  const observe=grant?.permissions.includes("observe");
+  const plan=grant?.permissions.includes("plan");
+  const cold=grant?.permissions.includes("cold");
+  const links=grant?.permissions.includes("links");
+  const placements=site.placements.filter(p=>p.channel==="directory"?cold:links);
+  const observations=observationsFor(site,grant);
+  const sources=new Set(observations.map(o=>o.source));
+  const referrals=observe?site.referrals.filter(r=>visible(r.parent)):[];
+  const {homepage,app,repository,profile,relations}=site;
+  return {...status,homepage,app,repository,profile,relations:relations.filter(r=>visible(r.parent)),
+    technical:grant?{commit:grant.commit,routes:grant.routes,sitemap:grant.sitemap,preview:grant.preview,
+      deployment:grant.deployment,ownership:grant.ownership,repositoryProof:grant.repositoryProof}:null,
+    assets:cold?grant?.assets??null:null,quota:grant?.daily??null,destination:grant?.destination??null,
+    competitors:research?site.competitors:[],changes:research?site.changes:[],
+    checks:observe?site.checks:[],candidates:research?site.candidates:[],
+    observations,
+    orders:plan?site.orders:[],impacts:observe&&plan?site.impacts.filter(x=>sources.has(x.before) && sources.has(x.after)):[],referrals,placements,
+    directories:cold||!site.revision?pool(site):[],directoryVersion:roster.version,
+    jobs:Object.keys(jobs).map(job=>({job,enabled:status.ready && jobs[job as Job].some(scope=>status.permissions.includes(scope))}))};
+}
+export type Project=ReturnType<typeof detail>;
+export async function list(access:Access,id?:string,now=new Date(),db:Store=prisma) {
+  const sites=await read(db);
+  const allowedSites=sites.filter(s=>allowed(access,s.domain));
+  const visible=allowedSites.filter(s=>!s.parent || allowedSites.some(p=>p.id===s.parent));
+  const selected=id?visible.find(s=>s.id===id):null;
+  if(id) ensure(selected,"scope",403);
+  return {manage:access.manage,sites:visible.map(s=>summary(s,access,now)),
+    selected:selected?detail(selected,access,now,visible):null,
+    flow:visible.flatMap(site=>grantFor(site,access.grants,now)?.permissions.includes("observe")?
+      site.referrals.filter(r=>visible.some(p=>p.id===r.parent)).map(r=>({from:site.id,to:r.parent,at:r.observedAt})):[])};
+}
+export type Portfolio=Awaited<ReturnType<typeof list>>;
+export async function receipt(access:Access,id:string,digest:string,now=new Date(),db:Store=prisma) {
+  const sites=await read(db);
+  const site=sites.find(s=>s.id===id);
+  ensure(site && allowed(access,site.domain) && (!site.parent || sites.some(p=>p.id===site.parent && allowed(access,p.domain))),"scope",403);
+  const event=await db.seoWorkflowEvent.findUnique({where:{requestId:kind+":"+digest}});
+  ensure(event?.kind===kind && event.recordKey===key(id),"readback",404);
+  const payload=event.payload as {commands:unknown;site:Site;digest:string};
+  ensure(payload.digest===digest && hash(payload.commands)===event.requestHash && payload.site.id===id &&
+    payload.site.revision===event.version && site.revision>=event.version,"readback",503);
+  ensure(grantFor(site,access.grants,now) || access.manage,"scope",403);
+  return {status:"verified",site:id,digest,revision:event.version,currentRevision:site.revision};
+}
+export async function projectRun(access:Access,job:Job,day:string,slot:string,opening:string,now=new Date()) {
+  ensure(access.ingest && Object.hasOwn(jobs,job),"scope",403);
+  const sites=await read(prisma);
+  return sites.filter(s=>s.revision && allowed(access,s.domain) && (!s.parent || sites.some(p=>p.id===s.parent && allowed(access,p.domain))))
+    .map(s=>work(s,access.grants,now,job,day,slot,opening));
+}
+function preview(sites:Site[],data:Input,access:Access,now:Date) {
+  const {commands}=data;
+  const first=commands[0];
+  const id=first.type==="register"?siteId(domainOf(first.homepage)):first.site;
+  const original=sites.find(s=>s.id===id);
+  if(original) checkSite(access,original);
+  const revision=original?.revision??0;
+  let site:Site|undefined;
+  for(const c of commands) {
+    const manage=["register","pause","resume","rollback","profile","competitor","transfer"].includes(c.type);
+    ensure(manage?access.manage:access.ingest,"scope",403);
+    ensure(commands.length===1 || first.type===c.type && ["order","stage","candidate","technical"].includes(c.type),"invalid");
+    ensure(c.type==="register" ? allowed(access,domainOf(c.homepage)) : c.site===id,"scope",403);
+    if(original?.parent) ensure(sites.some(p=>p.id===original.parent && allowed(access,p.domain)),"scope",403);
+    if("parent" in c && c.parent) ensure(sites.some(p=>p.id===c.parent && allowed(access,p.domain)),"scope",403);
+    site=apply(sites,c,access.grants,now);
+    sites=sites.filter(s=>s.id!==site?.id).concat(site);
+  }
+  ensure(site);
+  const digest=hash([kind,id,revision,commands,site.grant,site.parent,site.parent?sites.find(p=>p.id===site?.parent)?.revision:null]);
+  return {revision,digest,site,existing:site.revision===revision};
+}
+export async function record(access:Access,data:Input,db=prisma,now=new Date()) {
+  const commandHash=hash(data.commands);
+  const management=["register","pause","resume","rollback","profile","competitor","transfer"].includes(data.commands[0].type);
+  ensure(management?access.manage:access.ingest,"scope",403);
+  const confirmation=data.expectedDigest;
+  if(!confirmation) {
+    const result=preview(await read(db),data,access,now);
+    return {status:result.existing?"existing":"preview",site:result.site.id,revision:result.revision,digest:result.digest,
+      project:summary(result.site,access,now),application:result.site.app,homepage:result.site.homepage};
+  }
+  const result=await db.$transaction(async tx=>{
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${kind}))`;
+    const sites=await read(tx);
+    const requestId=kind+":"+confirmation;
+    const prior=await tx.seoWorkflowEvent.findUnique({where:{requestId}});
+    if(prior) {
+      const site=sites.find(s=>key(s.id)===prior.recordKey);
+      ensure(site && prior.kind===kind && prior.requestHash===commandHash &&
+        prior.version===data.expectedRevision!+data.commands.length,"conflict",409);
+      checkSite(access,site);
+      ensure(grantFor(site,access.grants,now) || management && ["pause","rollback"].includes(data.commands[0].type),"scope",403);
+      return {site:site.id,revision:prior.version,digest:confirmation,existing:true};
+    }
+    const next=preview(sites,data,access,now);
+    ensure(next.revision===data.expectedRevision && confirmation===next.digest && !next.existing,"conflict",409);
+    const site=next.site;
+    const recordKey=key(site.id);
+    const values={version:site.revision,payload:json(site),status:site.state};
+    if(next.revision===0) {
+      const previous=await tx.seoSite.findFirst({where:{domain:{in:[site.domain,"www."+site.domain]}}});
+      ensure(!previous,"conflict",409);
+      await tx.seoWorkflowRecord.create({data:{key:recordKey,kind,recordId:site.id,siteDomain:site.domain,
+        weekStart:now.toISOString().slice(0,10),...values}});
+    } else {
+      const updated=await tx.seoWorkflowRecord.updateMany({where:{key:recordKey,version:next.revision},data:values});
+      ensure(updated.count===1,"conflict",409);
+    }
+    await tx.seoWorkflowEvent.create({data:{requestId,kind,recordKey,version:site.revision,requestHash:commandHash,
+      payload:json({commands:data.commands,site,previous:next.revision,recordedAt:now.toISOString(),digest:confirmation})}});
+    return {site:site.id,revision:site.revision,digest:confirmation,existing:false};
+  },{isolationLevel:"Serializable",timeout:15000});
+  const receipt=await db.seoWorkflowEvent.findUnique({where:{requestId:kind+":"+confirmation}});
+  const stored=await db.seoWorkflowRecord.findUnique({where:{key:key(result.site)}});
+  ensure(receipt?.requestHash===commandHash && receipt.version===result.revision && stored &&
+    stored.version>=result.revision && (stored.version!==result.revision ||
+      hash(stored.payload)===hash((receipt.payload as {site:unknown}).site)),"readback",503);
+  return {...result,status:"verified"};
+}
+export function failure(error:unknown) {
+  if(error instanceof PortfolioError) return error;
+  if(error instanceof z.ZodError || error instanceof SyntaxError) return new PortfolioError("invalid");
+  if(error instanceof Prisma.PrismaClientKnownRequestError && ["P2002","P2034"].includes(error.code))
+    return new PortfolioError("conflict",409);
+  return new PortfolioError("failed",503);
+}
