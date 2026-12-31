@@ -7,6 +7,7 @@ import { actionable, directoryOrder, poolForSite, progressForSite, progressRow, 
   type DirectoryPool, type ProgressRow } from "@/lib/cold-directory-progress";
 import { coldSiteInfo } from "@/lib/keyword-library-sites";
 import { seoTablePage } from "@/lib/seo-table-page";
+import submitDirs from "@/lib/submitdirs-directories.json";
 import Link from "./AppLink";
 import { DirectorySelect } from "./DirectorySelect";
 import { FeedbackButton } from "./FeedbackButton";
@@ -21,6 +22,7 @@ import s from "./ColdLibrary.module.css";
 type Response = { record: { revision: number; digest: string; report: ColdLibraryReport } | null;
   reviews?: SiteDashboard[]; pool?: DirectoryPool };
 type Site = ColdLibraryReport["sites"][number];
+const submitDirsHosts = new Set(Object.keys(submitDirs));
 const count = (value: number | null) => value == null ? "待核" : value.toLocaleString("zh-CN");
 const stages: Record<string, string> = {
   unsubmitted: "未提交", review: "审核中", submitted: "已提交", paid: "付费目录", existing: "已有条目",
@@ -141,10 +143,7 @@ function entries(domain: string, site?: Site, review?: SiteDashboard, cycle?: Co
     }
     if (!prior && !hasHistory) items.set(publisher, item);
   }
-  const rows = [...items.values()];
-  if (pool) rows.sort((a, b) => directoryOrder(a) - directoryOrder(b));
-  else if (cycle) rows.sort((a, b) => Number(current.has(b.host)) - Number(current.has(a.host)));
-  return { rows, progressRows };
+  return { items, historical, progressRows, current };
 }
 
 const filters = [
@@ -240,7 +239,7 @@ function Directory({ domain, rows, progressRows, cutoff, updatedAt }: {
   return <section aria-labelledby="directory-heading" className={s.panel}>
     {!!progressRows.length && <PoolProgress rows={progressRows} cycleAvailable={!!updatedAt} />}
     <div className={s.toolbar}>
-      <h2 id="directory-heading" tabIndex={-1} ref={heading}><code>https://{domain}/</code> <span role="status">{filtered ? "匹配 " : "首页 "}{count(filtered ? matches.length : home.length)} 条</span>
+      <h2 id="directory-heading" tabIndex={-1} ref={heading}><code>https://{domain}/</code> <span role="status">{filtered ? "匹配 " : "目录 "}{count(filtered ? matches.length : rows.length)} 条</span>
         {updatedAt && <small>目录更新 <time dateTime={updatedAt}>{cycleClock.format(new Date(updatedAt)).slice(0,10)}</time></small>}
         {(cutoff || submitted || live) ? <small>{cutoff && "截至 "+cutoff+" · "}已提交 {submitted} · 已上线 {live}</small> : null}
         {unknown>0&&<small>目标待核 {unknown} 条</small>}</h2>
@@ -267,40 +266,68 @@ function Directory({ domain, rows, progressRows, cutoff, updatedAt }: {
   </section>;
 }
 
-function SiteView({ report, requestedSite, planWeek, reviews, pool }: { report?: ColdLibraryReport;
+function SiteView({ report, requestedSite, planWeek, reviews, pool, includeSubmitDirs }: { report?: ColdLibraryReport;
+  includeSubmitDirs: boolean;
   requestedSite: string; planWeek?: string; reviews?: SiteDashboard[]; pool?: DirectoryPool }) {
   const sites = Object.keys(coldSiteInfo).filter(domain => domain !== "jev-llm.com" && domain !== "mochichatbot.com");
+  const catalog = new Map<string, string | null>();
+  for (const [host, url] of Object.entries(submitDirs)) catalog.set(host, directoryHref(host, url));
   const lists = new Map(sites.map(domain => {
     const site = report?.sites.find(item => item.site === domain);
     const review = reviews?.find(item => item.site === domain);
-    const { rows, progressRows } = entries(domain, site, review, report?.cycle, pool);
-    const total = rows.filter(row=>row.home).length;
-    const current = report?.cycle?.rows.filter(row=>row.site===domain && !row.historyOnly) ?? [];
-    const updated = current.some(row=>row.confirmedSubmission || ["submitted","live"].includes(row.status));
-    const updatedAt = current.length ? report?.cycle?.observedAt : undefined;
+    const { items, historical, progressRows, current } = entries(domain, site, review, report?.cycle, pool);
+    for (const item of items.values()) {
+      if (!catalog.get(item.host)) catalog.set(item.host, item.source ?? null);
+    }
+    const updated = [...current.values()].some(row=>row.confirmedSubmission || ["submitted","live"].includes(row.status));
+    const updatedAt = current.size ? report?.cycle?.observedAt : undefined;
     const cutoff = updated ? undefined : review?.cutoff;
-    return [domain, { rows, progressRows, cutoff, updatedAt, total: rows.length || review ? total : site?.counts.directories ?? null }];
+    return [domain, { items, historical, progressRows, cutoff, updatedAt, current }];
   }));
   const selected = lists.get(requestedSite);
+  const visible = [...catalog].filter(([host]) => includeSubmitDirs || !submitDirsHosts.has(host));
+  const rows: Entry[] = visible.map(([host, source]) => {
+    const item = selected?.items.get(host);
+    if (item) return { ...item, source: item.source ?? source };
+    const historical = !!selected?.historical.has(host);
+    return {host, name:host, source, status:historical ? "历史记录" : "候选", home:!historical,
+      submitted:null, href:null, date:null, notes:historical ? ["历史记录"] : ["待核收录条件"]};
+  });
+  if (pool && selected) {
+    const rank = (row: Entry) => selected.items.has(row.host) ? directoryOrder(row) : 6;
+    rows.sort((a, b) => rank(a) - rank(b));
+  }
+  else if (selected) {
+    const rank = (row: Entry) => selected.current.has(row.host) ? 0 : selected.items.has(row.host) ? 1 : 2;
+    rows.sort((a, b) => rank(a) - rank(b));
+  }
+  const link = (domain: string, include: boolean) => {
+    const params = new URLSearchParams({ site: domain });
+    if (planWeek && /^(?:past|\d{4}-\d{2}-\d{2})$/.test(planWeek)) params.set("planWeek", planWeek);
+    if (include) params.set("submitDirs", "include");
+    return "/cold-library?" + params;
+  };
   return <>
     <nav className={s.sites} aria-label="选择站点">
-      {sites.map(domain => {
-        const params = new URLSearchParams({ site: domain });
-        if (planWeek && /^(?:past|\d{4}-\d{2}-\d{2})$/.test(planWeek)) params.set("planWeek", planWeek);
-        return <Link key={domain} href={"/cold-library?" + params} prefetch={false} scroll={false}
+      {sites.map(domain => <Link key={domain} href={link(domain, includeSubmitDirs)} prefetch={false} scroll={false}
           aria-current={domain === requestedSite ? "page" : undefined}>
-          {coldSiteInfo[domain as keyof typeof coldSiteInfo].label}<span>{count(lists.get(domain)?.total ?? null)}</span>
-        </Link>;
-      })}
+          {coldSiteInfo[domain as keyof typeof coldSiteInfo].label}<span>{count(visible.length)}</span>
+        </Link>)}
     </nav>
+    {selected && <nav className={s.sites} aria-label="SubmitDirs">
+      {[false,true].map(include => <Link key={String(include)} href={link(requestedSite, include)} prefetch={false} scroll={false}
+        aria-current={include === includeSubmitDirs ? "page" : undefined}>
+        {include ? "包含" : "不包含"} SubmitDirs<span>{count(include ? catalog.size : catalog.size - submitDirsHosts.size)}</span>
+      </Link>)}
+    </nav>}
     {!selected ? <div className={s.empty} role="alert">目录库没有这个站点，请从上方选择。</div> :
-      selected.total === null ? <div className={s.empty} role="status">本站暂无目录清单，提交和上线情况待核实。</div> :
-      <Directory key={requestedSite} domain={requestedSite} rows={selected.rows} progressRows={selected.progressRows}
+      !rows.length ? <div className={s.empty} role="status">本站暂无目录清单，提交和上线情况待核实。</div> :
+      <Directory key={requestedSite + includeSubmitDirs} domain={requestedSite} rows={rows} progressRows={selected.progressRows}
         cutoff={selected.cutoff} updatedAt={selected.updatedAt} />}
   </>;
 }
 
-export function ColdLibrary({ site = "flatkey.ai", planWeek }: { site?: string; planWeek?: string }) {
+export function ColdLibrary({ site = "flatkey.ai", planWeek, includeSubmitDirs = false }: { site?: string; planWeek?: string; includeSubmitDirs?: boolean }) {
   const { data, error, loading, refreshing, retry } = useSeoRead<Response>("/api/seo/cold-library", { showFeedback: false });
   const record = data?.record;
   const report = record?.report;
@@ -316,6 +343,6 @@ export function ColdLibrary({ site = "flatkey.ai", planWeek }: { site?: string; 
         <div className={s.empty} role="alert">无法读取目录，请检查登录状态后重试。
           <FeedbackButton onClick={retry}>重试</FeedbackButton>
         </div> :
-        <SiteView report={report} requestedSite={site} planWeek={planWeek} reviews={data?.reviews} pool={data?.pool} />}
+        <SiteView report={report} requestedSite={site} planWeek={planWeek} reviews={data?.reviews} pool={data?.pool} includeSubmitDirs={includeSubmitDirs} />}
   </main>;
 }

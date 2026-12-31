@@ -53,11 +53,27 @@ function sample() {
     submitDirs: { plan: "Pro", paidUsd: 200, promised: 60, paidDirectories: 10, freeDirectories: 50,
       verified: null, report: null, deduplicated: false, deliveryRate: null } };
 }
-async function view({ site, report = sample(), result, filter = "all", search = "", page = 1 } = {}) {
+async function view({ site, report = sample(), result, filter = "all", search = "", page = 1, submitDirs } = {}) {
   state = { filter, search, page };
   response = result ?? { data: { record: { report, revision: 4, digest: "c".repeat(64) } } };
-  return renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ site, planWeek: "2025-01-31" }) }));
+  return renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ site, submitDirs, planWeek: "2025-01-31" }) }));
 }
+
+test("SubmitDirs visibility follows the selected site without copying submission evidence", async () => {
+  const host = "fazier.com";
+  const report = sample();
+  report.sites[0].rows[0].host = host;
+  const flatkey = await view({ report, search:host });
+  assert.match(flatkey, /不包含 SubmitDirs<span>13/);
+  assert.doesNotMatch(flatkey, /<bdi>Sample 0/);
+  const expanded = await view({ report, search:host, submitDirs:"include" });
+  assert.match(expanded, /<bdi>Sample 0/);
+  for (const site of ["rackrate.org", "modelfit.cc", "rougecue.org"]) {
+    const html = await view({ site, report, search:host, submitDirs:"include" });
+    assert.match(html, /<bdi>fazier.com.*候选.*https:\/\/fazier.com\//);
+    assert.doesNotMatch(html, /有提交记录|查看上线页/);
+  }
+});
 
 test("the read-only homepage list shows submission state and safe listing links without evaluations", async () => {
   const html = await view();
@@ -66,7 +82,7 @@ test("the read-only homepage list shows submission state and safe listing links 
   assert.match(html, /独立核实/);
   assert.match(html, /Sample 3.*审核中.*有提交记录/);
   assert.doesNotMatch(html, /href="https:\/\/www.entry-0.example\/item"/);
-  assert.doesNotMatch(html, /<form|type="submit"|同会话|历史报价|价格判断|价值评估|SubmitDirs|[a-f0-9]{64}|\/api\/seo\//);
+  assert.doesNotMatch(html, /<form|type="submit"|同会话|历史报价|价格判断|价值评估|[a-f0-9]{64}|\/api\/seo\//);
 });
 
 test("valuation is hidden with or without an inventory", async()=>{
@@ -74,7 +90,7 @@ test("valuation is hidden with or without an inventory", async()=>{
   for(const record of [null,{report:sample(),revision:4,digest:"c".repeat(64)}]) {
     const html=await view({result:{data:{record,valuation}}});
     assert.doesNotMatch(html,/价值评估|2026-12-24|同会话|历史内页/);
-    assert.equal(html.match(/href="\/cold-library\?site=/g).length,4);
+    assert.equal(html.match(/href="\/cold-library\?site=[^"]+"[^>]*>(?:Flatkey|RackRate|ModelFit|RougeCue)/g).length,4);
   }
 });
 
@@ -82,18 +98,18 @@ test("site links retain week and the same read supports nullable inventory, part
   const report = sample();
   for (const entry of report.sites) {
     const html = await view({ report, site: entry.site });
-    assert.equal(html.match(/href="\/cold-library\?site=/g).length, 4);
+    assert.equal(html.match(/href="\/cold-library\?site=[^"]+"[^>]*>(?:Flatkey|RackRate|ModelFit|RougeCue)/g).length, 4);
     if(["jev-llm.com","mochichatbot.com"].includes(entry.site))assert.doesNotMatch(html,/冷启动首页/);
     else assert.ok(html.includes('href="/cold-library?site=' + entry.site + '&amp;planWeek=2025-01-31" aria-current="page"'));
-    assert.doesNotMatch(html, /SubmitDirs|价值评估/);
+    assert.doesNotMatch(html, /价值评估/);
     if (["jev-llm.com","mochichatbot.com"].includes(entry.site)) {
       assert.match(html, /目录库没有这个站点/);
     } else if (entry.counts.directories === null) {
-      assert.match(html, /本站暂无目录清单/);
-      assert.doesNotMatch(html, /<table|匹配 0 条|0\.00%|<dd/);
+      assert.match(html, /目录 14 条.*候选/);
+      assert.doesNotMatch(html, /有提交记录|已上线|0\.00%|<dd/);
     } else if (entry.site !== "flatkey.ai") {
-      assert.match(html, /待核实/);
-      assert.match(html, /已有提交记录/);
+      assert.match(html, /目标待核 1 条/);
+      assert.match(html, /有提交记录/);
       assert.doesNotMatch(html, /Sample 0|独立核实/);
     }
   }
@@ -101,7 +117,7 @@ test("site links retain week and the same read supports nullable inventory, part
 
 test("site totals remain unchanged across search, filter, no matches and pagination", async () => {
   const first = await view();
-  assert.match(first, /共 13 条 · 第 1 \/ 2 页/);
+  assert.match(first, /共 14 条 · 第 1 \/ 2 页/);
   assert.doesNotMatch(first, /Sample 12/);
   assert.match(await view({ page: 2 }), /Sample 12.*要求互换资源/);
   const match = await view({ search: " ENTRY-12.EXAMPLE ", filter: "all" });
@@ -142,7 +158,7 @@ test("loading, missing records and errors are distinct, with no raw error or sta
 
 test("unknown sites keep the picker but cannot silently show another site's rows or echo arbitrary text", async () => {
   const html = await view({ site: "unknown.example" });
-  assert.equal(html.match(/href="\/cold-library\?site=/g).length, 4);
+  assert.equal(html.match(/href="\/cold-library\?site=[^"]+"[^>]*>(?:Flatkey|RackRate|ModelFit|RougeCue)/g).length, 4);
   assert.match(html, /目录库没有这个站点/);
   assert.doesNotMatch(html, /Sample 0|unknown.example|<dd|<table/);
   const report = sample();
@@ -167,7 +183,7 @@ test("cold-start tabs and target pages come from the shared site registry", asyn
   assert.equal(coldSiteInfo["rackrate.org"].registrationScope, "none");
   const rack = await view({ site: "rackrate.org" });
   assert.match(rack, /https:\/\/rackrate.org\//);
-  assert.doesNotMatch(rack, /SubmitDirs|Flatkey 冷启动价值评估/);
+  assert.doesNotMatch(rack, /Flatkey 冷启动价值评估/);
 });
 
 test("a verified peer review works without the legacy inventory and keeps absent shares unknown", async () => {
@@ -187,7 +203,8 @@ test("a verified peer review works without the legacy inventory and keeps absent
   assert.match(html, /href="https:\/\/devhunt.org\/tool\/rackrate"/);
   assert.doesNotMatch(html, /同会话|历史报价|USD 19\.99|价值评估|注册事件|购买次数/);
   const other = await view({site:"modelfit.cc", result});
-  assert.doesNotMatch(other, /devhunt\.org|USD 19\.99|已核实绑定 1 条/);
+  assert.match(other, /devhunt\.org.*候选/);
+  assert.doesNotMatch(other, /USD 19\.99|已核实绑定 1 条|查看上线页/);
   const combined = await view({site:domain, result:{data:{record:{report: sample(), revision:1}, reviews:[review]}}});
   assert.match(combined, /devhunt\.org.*Archive/);
   review.periods[0] = {...period, total:40, sessions:1, share:0.025, state:"observed"};
@@ -209,7 +226,7 @@ test("new homepage queue rows remain separate from unknown and historical target
   const result={data:{record:{report:{...sample(),cycle}},reviews:[reviewed]}};
   const html=await view({result});
   assert.match(html,/截至 2026-12-24 · 已提交 1 · 已上线 1/);
-  assert.match(html,/首页 4 条.*目录更新 .*2026-12-29.*目标待核 14 条/);
+  assert.match(html,/目录 19 条.*目录更新 .*2026-12-29.*目标待核 14 条/);
   assert.match(html,/fresh.org.*暂缓.*需验证账号.*2026-12-29 15:17 北京时间/);
   assert.doesNotMatch(html,/legacy.org|href="https:\/\/unverified.org/);
   assert.match(html,/href="https:\/\/ready.org\/"/);
@@ -253,9 +270,9 @@ test("a site pool puts actionable rows before receipts and counts each publisher
   assert.match(html, /固定目录池<\/dt><dd>6.*合格目录数<\/dt><dd>待核.*已提交<\/dt><dd>2.*待审核<\/dt><dd>1/);
   assert.match(html, /可操作<\/dt><dd>2.*暂缓<\/dt><dd>1.*资格待核<\/dt><dd>2.*凭证不全/);
   assert.match(html, /范围核实率<\/dt><dd>66\.7% \(4\/6\).*提交覆盖率<\/dt><dd>25\.0% \(1\/4\).*实际上线率<\/dt><dd>0\.0% \(0\/4\)/);
-  assert.match(html, /free\.org.*missing\.org.*hold\.org.*paid\.org.*done\.org.*failed\.org/);
+  assert.match(html, /free\.org.*missing\.org.*hold\.org.*paid\.org/);
   assert.match(html, /href="https:\/\/missing.org\/submit"/);
-  assert.equal(html.match(/<bdi>done\.org<\/bdi>/g).length, 1);
+  assert.equal((await view({result, site, filter:"submitted"})).match(/<bdi>done\.org<\/bdi>/g).length, 1);
   assert.match(await view({result, site, filter: "actionable"}), /匹配 2 条.*free\.org.*paid\.org.*USD 9 7 days/);
   assert.match(await view({result, site, filter: "review"}), /匹配 1 条.*done\.org/);
   assert.match(await view({result, site, filter: "submitted"}), /匹配 2 条.*failed\.org.*有提交记录/);
@@ -275,7 +292,7 @@ test("a site pool puts actionable rows before receipts and counts each publisher
   pool.entries.push({entry:"https://missing.org/submit", sites:[site]});
   const stale = await view({result, site});
   assert.match(stale, /实际上线率<\/dt><dd>0\.0% \(0\/1\)/);
-  assert.match(stale, /missing\.org.*done\.org/);
+  assert.match(stale, /missing\.org/);
   assert.doesNotMatch(stale, /截至 2026-12-24 · 已提交/);
   result.data.reviews[0].rows[0] = {publisher:"done.org", target, status:"live", bound:true,
     listing:"https://done.org/old", submissionStatus:"OK"};
