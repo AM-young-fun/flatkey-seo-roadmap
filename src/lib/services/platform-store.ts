@@ -99,10 +99,54 @@ async function readPacket(db:Pick<Database,"displaySnapshot">,digest:string,base
 export async function snapshotPointer(db:Pick<Database,"displaySnapshot">,base?:string) {
   const row=await db.displaySnapshot.findUnique({where:{key:storage(base)+"active"},select:{revision:true,body:true}});
   if(!row) return null;
+  return parsePointer(row);
+}
+
+function parsePointer(row:{revision:number;body:Uint8Array|null}) {
   if(!row.body) return reject("pointer_invalid",503);
   const pointer=z.object({operationId:z.string().uuid(),digest:hash,previous:hash.nullable(),action:z.enum(["import","rollback"]),day:z.string()})
     .strict().parse(JSON.parse(Buffer.from(row.body).toString("utf8")));
   return {revision:row.revision,...pointer};
+}
+
+// Read both pointer/packet pairs in one PostgreSQL snapshot. The ordinary
+// reader remains the fallback for incomplete, corrupt or changing views.
+export async function keywordDisplayPanels(db:Pick<PrismaClient,"displaySnapshot"|"$queryRaw">) {
+  type Row = {revision:number;body:Uint8Array;packet:Uint8Array|null;
+    observedRevision:number|null;observedBody:Uint8Array|null;observedPacket:Uint8Array|null};
+  try {
+    const [row]=await db.$queryRaw<Row[]>`
+      WITH parent AS (
+        SELECT revision,body,convert_from(body,'UTF8')::jsonb->>'digest' AS digest
+        FROM "DisplaySnapshot" WHERE key = ${storage()+"active"}
+      ), view_pointer AS (
+        SELECT v.revision,v.body,convert_from(v.body,'UTF8')::jsonb->>'digest' AS digest,
+          'seo-observations-v1:' || p.revision::text || '-' || p.digest || ':' AS prefix
+        FROM parent p JOIN "DisplaySnapshot" v
+          ON v.key = 'seo-observations-v1:' || p.revision::text || '-' || p.digest || ':active'
+      )
+      SELECT p.revision,p.body,b.body AS packet,
+        v.revision AS "observedRevision",v.body AS "observedBody",o.body AS "observedPacket"
+      FROM parent p
+      LEFT JOIN "DisplaySnapshot" b ON b.key = ${storage()} || p.digest
+      LEFT JOIN view_pointer v ON true
+      LEFT JOIN "DisplaySnapshot" o ON o.key = v.prefix || v.digest
+    `;
+    if(!row)return null;
+    const unpack=(pointer:ReturnType<typeof parsePointer>,bytes:Uint8Array|null)=>{
+      if(!bytes)return reject("snapshot_missing",503);
+      const packet=decodePanels(bytes);
+      if(id(packet.manifest)!==pointer.digest || pointer.day!==packet.manifest.day)return reject("snapshot_integrity",503);
+      return {...pointer,...packet};
+    };
+    const parent=unpack(parsePointer(row),row.packet);
+    if(row.observedRevision===null)return parent;
+    const observed=unpack(parsePointer({revision:row.observedRevision,body:row.observedBody}),row.observedPacket);
+    checkObservedSources(parent,observed);
+    return observed;
+  } catch {
+    return displayPanels(db);
+  }
 }
 
 export async function currentPanels(db:Pick<Database,"displaySnapshot">,base?:string) {

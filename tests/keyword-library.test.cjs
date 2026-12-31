@@ -134,6 +134,7 @@ test("protected read model rejects collector tokens, invalid sessions, malformed
  let reads=0,actor="human";
  class WorkflowError extends Error{constructor(code,msg,status){super(msg);this.status=status;}}
  const {GET}=withMocks("src/app/api/seo/keyword-library/route.ts",{
+  "../../../../lib/prisma":{},
   "@/lib/seo-workflow-http":{authorizeWorkflow:async()=>({actor,localPreview:true}),workflowErrorResponse:e=>new Response(null,{status:e.status}),
     workflowHeaders:{"Cache-Control":"private, no-store"}},
   "@/lib/seo-workflow-state":{WorkflowError},
@@ -159,6 +160,41 @@ test("protected read model rejects collector tokens, invalid sessions, malformed
  assert.equal((await GET(new Request(url+"?profile=1"))).status,403);
  assert.equal(reads,2);
 });
+test("the default page only reuses a current signed-in result and never serves it to filters or collectors",async t=>{
+ const original=process.env.DATABASE_URL;
+ process.env.DATABASE_URL="postgresql://localhost/fixture";
+ t.after(()=>{if(original===undefined)delete process.env.DATABASE_URL;else process.env.DATABASE_URL=original;});
+ let revision="one",reads=0,actor="human";
+ const cache=new Map();
+ const {GET}=withMocks("src/app/api/seo/keyword-library/route.ts",{
+   "next/cache":{unstable_cache:fn=>async key=>{
+     if(!cache.has(key))cache.set(key,await fn(key));
+     return cache.get(key);
+   }},
+   "../../../../lib/prisma":{prisma:{$queryRaw:async()=>[{revision}]}},
+   "@/lib/seo-workflow-http":{authorizeWorkflow:async()=>({actor,localPreview:false}),workflowErrorResponse:e=>new Response(null,{status:e.status}),workflowHeaders:{"Cache-Control":"private, no-store"}},
+   "@/lib/seo-workflow-state":{WorkflowError:class extends Error{constructor(code,msg,status){super(msg);this.status=status;}}},
+   "@/lib/services/keyword-library":{loadKeywordLibrary:async()=>{reads++;return buildLibrary(days(),source);}},
+   "@/lib/services/backlinks":{keywordLibraryBacklinks:async()=>({items:[]})},
+   "@/lib/work-directory":{backlinkDirectory:()=>({rows:[]})},
+   "@/lib/keyword-library-view":{libraryPage:(_,params)=>({rows:[{text:revision}],linksAvailable:true,warnings:[],missing:[],country:params.get("country")})}
+ });
+ const get=extra=>GET(new Request("https://example.org/api/seo/keyword-library?mode=active&scope=all&stage=all"+extra));
+ const first=await get("");
+ const second=await get("");
+ assert.deepEqual(await second.json(),await first.json());
+ assert.equal(second.headers.get("cache-control"),"private, no-store");
+ assert.match(second.headers.get("server-timing"),/first-page-hit/);
+ assert.equal(reads,1);
+ assert.equal((await (await get("&country=BR")).json()).country,"BR");
+ revision="two";
+ assert.equal((await (await get("")).json()).rows[0].text,"two");
+ assert.equal(reads,3);
+ actor="collector";
+ assert.equal((await get("")).status,403);
+ assert.equal(reads,3);
+});
+
 test("the private importer validates both views, skips unchanged records and never overwrites changed days",async()=>{
  const store=new Map();
  const {importKeywordDay,readKeywordDay}=withMocks("src/lib/services/keyword-day-import.ts",{
@@ -323,17 +359,18 @@ test("production catalog excludes ranking-only aliases from published counts and
      activePlans=await plans;
      return {targets:base};
    }},
-   "./growth-hotspots":hotspots,"./seo-workflow":{loadWorkflowSnapshot}
+   "./growth-hotspots":hotspots,"./seo-workflow":{loadWorkflowSnapshot,
+     readKeywordWorkflowRows:async()=>["scheduled","reviewed","draft"].map(status=>({kind:"plan",recordId:status,status,payload:{id:status,status,taskIds:[]}}))}
  });
  const data=await loadKeywordLibrary(false),page=view(data,"stage=made");
  assert.equal(historyReads,1);
- assert.equal(planReads,1);
+ assert.equal(planReads,0);
  assert.deepEqual(activePlans.map(row=>row.status),["scheduled","reviewed"]);
  assert.deepEqual(hotspotHistory,{tasks:[],publications});
  assert.deepEqual(dashboardHistory,{tasks:[],publications:publications.slice(0,2)});
  await hotspots.loadGrowthHotspotView(false);
  assert.equal(historyReads,2);
- assert.equal(planReads,2);
+ assert.equal(planReads,1);
  assert.deepEqual(page.stageCounts,{all:3,pending:2,made:1,discovered:0});
  assert.equal(page.rows[0].text,"production");assert.equal(page.rows[0].bound,1);
  const other=view(data,"q=rank+only&stage=pending");
@@ -352,7 +389,7 @@ test("a failed full plan read preserves the narrower catalog and its incomplete-
      loadGrowthDashboardWorkspace:async(_local,_now,_site,_tx,plans)=>{await plans;return {targets:[target],generatedAt:date};}
    },
    "./growth-hotspots":{loadGrowthHotspotView:async()=>({items:[]})},
-   "./seo-workflow":{loadWorkflowSnapshot:async()=>({tasks:[],publications:[]})},
+   "./seo-workflow":{loadWorkflowSnapshot:async()=>({tasks:[],publications:[]}),readKeywordWorkflowRows:async()=>{throw Error("history unavailable");}},
    "./platform-panels":{loadPanel:async()=>null}
  });
  const data=await loadKeywordLibrary(false);
@@ -395,7 +432,8 @@ for (const first of ["assigned","full"]) test(`assigned and observed pages share
    "./growth-workspace":{loadGrowthDashboardWorkspace:async()=>({targets:[]})},
    "./growth-hotspots":{loadGrowthHotspotView:async()=>({items:[]})},
    "./platform-panels":{loadPanel:async()=>null},
-   "./seo-workflow":{loadWorkflowSnapshot:async()=>{calls.workflow++;return work;}}
+   "./seo-workflow":{loadWorkflowSnapshot:async()=>{calls.workflow++;return work;},
+     readKeywordWorkflowRows:async()=>plans.map(payload=>({kind:"plan",payload}))}
  });
  const assignedRead=()=>loadKeywordLibrary(false,"flatkey.ai",false,true);
  const fullRead=()=>loadKeywordLibrary(false);
@@ -807,6 +845,7 @@ test("site selection rejects unsupported or ambiguous parameters before loading 
  const calls=[];
  class WorkflowError extends Error{constructor(code,msg,status){super(msg);this.status=status;}}
  const {GET}=withMocks("src/app/api/seo/keyword-library/route.ts",{
+  "../../../../lib/prisma":{},
   "@/lib/seo-workflow-http":{authorizeWorkflow:async()=>({actor:"human",localPreview:true}),
    workflowErrorResponse:e=>new Response(null,{status:e.status}),workflowHeaders:{}},
   "@/lib/seo-workflow-state":{WorkflowError},
@@ -863,6 +902,7 @@ test("competitor panel is read exclusively on exact research links, after author
  let actor="collector";
  class WorkflowError extends Error{constructor(code,msg,status){super(msg);this.status=status;}}
  const {GET}=withMocks("src/app/api/seo/keyword-library/route.ts",{
+   "../../../../lib/prisma":{},
    "@/lib/seo-workflow-http":{authorizeWorkflow:async()=>({actor,localPreview:true}),
      workflowErrorResponse:e=>new Response(null,{status:e.status}),workflowHeaders:{}},
    "@/lib/seo-workflow-state":{WorkflowError},
@@ -909,7 +949,7 @@ test("per-site service caches keep concurrent reads, scoped GSC keys and non-goa
    "./growth-workspace":{loadGrowthDashboardWorkspace:async(local,now,site)=>{
      workspaces.push(site);return {targets:[{...target,site,keyword:"target "+site}],opportunities:[],generatedAt:date};
    }},
-   "./growth-hotspots":{},"./seo-workflow":{loadWorkflowSnapshot:async()=>({tasks:[],publications:[]})}
+   "./growth-hotspots":{},"./seo-workflow":{loadWorkflowSnapshot:async()=>({tasks:[],publications:[]}),readKeywordWorkflowRows:async()=>[]}
  });
  const [rack,model,rouge,repeat]=await Promise.all(["rackrate.org","modelfit.cc","rougecue.org","rackrate.org"]
    .map(site=>loadKeywordLibrary(false,site)));
