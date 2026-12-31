@@ -93,9 +93,14 @@ async function detail(site:Site,access:Access,now:Date,sites:Site[],db:Store) {
   // External projects continue to use their own grant and property bindings.
   const child=childSite.safeParse(site.domain);
   const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"}).format(now);
-  const latest=child.success && !site.revision && allowed(access,site.domain) && db.seoReportVersion
-    ? await readSignal(day,"site-ahrefs",3650,db as Prisma.TransactionClient,undefined,child.data) : null;
-  const ahrefs=latest?.report.channel==="site-ahrefs" ? latest.report : null;
+  const canRead=!site.revision && allowed(access,site.domain) && db.seoReportVersion;
+  const latest=canRead && child.success
+    ? await readSignal(day,"site-ahrefs",3650,db as Prisma.TransactionClient,undefined,child.data)
+    : canRead && site.domain==="flatkey.ai"
+      ? await readSignal(day,"ahrefs",3650,db as Prisma.TransactionClient) : null;
+  const report=latest?.report;
+  const ahrefs=report?.channel==="site-ahrefs" ? report :
+    report?.channel==="ahrefs" ? {...report,projectId:"9956940"} : null;
   return {...status,homepage,app,repository:repoName?"https://github.com/"+repoName:repository,
     position:profile?.position??original?.targetPages[0].intent,profile,relations:relations.filter(r=>visible(r.parent)),
     technical:grant?{commit:grant.commit,routes:grant.routes,sitemap:grant.sitemap,preview:grant.preview,
