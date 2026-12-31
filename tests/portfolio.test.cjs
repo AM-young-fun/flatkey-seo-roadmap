@@ -10,6 +10,28 @@ const {jobs,work}=require("../src/lib/portfolio-jobs.ts");
 const {record,list,input,receipt}=require("../src/lib/services/portfolio.ts");
 const {project}=require("../scripts/seo-loop/portfolio-run.cjs");
 const {prepare}=require("../scripts/seo-loop/portfolio-evidence.cjs");
+test("project details only show the selected authorized site's Ahrefs snapshot",async()=>{
+  const {ahrefsProjects}=require("../src/lib/seo-signals.ts");
+  const {db}=store();
+  const date="2026-12-31",now=new Date(date+"T07:15:00Z");
+  const access={domains:["flatkey.ai","rackrate.org","modelfit.cc"],manage:false,ingest:false,grants:[]};
+  db.seoReportVersion={findFirst:async({where})=>{
+    const site=where.siteDomain;
+    assert.equal(where.kind,"SEO_OVERVIEW_V1_SITE-AHREFS");
+    const payload={day:date,site,projectId:ahrefsProjects[site],channel:"site-ahrefs",
+      scope:"subdomains",releaseAllowed:false,observedAt:now.toISOString(),source:"e".repeat(64),
+      metrics:{dr:0,ur:0,backlinks:0,referringDomains:0,organicTraffic:0,organicKeywords:0,top3OrganicKeywords:0},
+      breakdown:{followLinks:0,nonfollowLinks:0,followDomains:0,nonfollowDomains:0},visibility:{prompts:0,pages:0}};
+    return {id:where.kind+":"+site+":"+date+":0000000001",payload};
+  }};
+  for (const site of ["rackrate.org","modelfit.cc"]) {
+    const {selected}=await list(access,siteId(site),now,db);
+    assert.equal(selected.ahrefs.site,site);
+    assert.equal(selected.ahrefs.projectId,ahrefsProjects[site]);
+  }
+  assert.equal((await list(access,siteId("flatkey.ai"),now,db)).selected.ahrefs,null);
+  await assert.rejects(list(access,siteId("rougecue.org"),now,db),/scope/);
+});
 
 const now=new Date("2026-12-31T06:00:00Z"), day="2026-12-31";
 const domains=["second.example","child.example"];

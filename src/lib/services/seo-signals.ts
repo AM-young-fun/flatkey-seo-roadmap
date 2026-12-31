@@ -9,17 +9,19 @@ import { matchesModelSearch, matchesBehaviorTraffic, advanceSignal, saveSignalAr
 const siteDomain="flatkey.ai";
 type Channel=Signal["channel"];
 const kind=(channel:Channel)=>"SEO_OVERVIEW_V1_"+channel.toUpperCase();
-const key=(r:Signal,revision:number)=>[kind(r.channel),r.day,String(revision).padStart(10,"0")].join(":");
+const key=(r:Signal,revision:number)=>[kind(r.channel),...(r.channel==="site-ahrefs"?[r.site]:[]),r.day,String(revision).padStart(10,"0")].join(":");
 
-export async function readSignal(day:string,channel:Channel,lookback=0,db:Prisma.TransactionClient=prisma,week?:string):Promise<SignalRecord|null>{
+export async function readSignal(day:string,channel:Channel,lookback=0,db:Prisma.TransactionClient=prisma,week?:string,site?:string):Promise<SignalRecord|null>{
+  if((channel==="site-ahrefs")!==(site!==undefined))throw Error("source_conflict");
+  const domain=site??siteDomain;
   const row=await db.seoReportVersion.findFirst({
-    where:{siteDomain,kind:kind(channel),...(week && channel==="keyword-plan"?{payload:{path:["week"],equals:week}}:{}),periodStart:{gte:new Date(shiftDay(day,-lookback)),lte:new Date(day)}},
+    where:{siteDomain:domain,kind:kind(channel),...(week && channel==="keyword-plan"?{payload:{path:["week"],equals:week}}:{}),periodStart:{gte:new Date(shiftDay(day,-lookback)),lte:new Date(day)}},
     orderBy:{id:"desc"},select:{id:true,payload:true}
   });
   if(!row)return null;
   const report=signalSchema.parse(row.payload);
   const revision=Number(row.id.split(":").pop());
-  if(report.day>day||report.day<shiftDay(day,-lookback)||report.channel!==channel||
+  if(report.day>day||report.day<shiftDay(day,-lookback)||report.channel!==channel||report.site!==domain||
     !Number.isSafeInteger(revision)||revision<1||row.id!==key(report,revision))throw Error("invalid_record");
   return {report,revision,digest:signalDigest(report)};
 }
@@ -101,7 +103,8 @@ export async function saveSignal(input:unknown){
 async function persist(args:ReturnType<typeof saveSignalArgs.parse>,db:Prisma.TransactionClient){
   const {report}=args;
   const {day,channel}=report;
-  const previous=await readSignal(day,channel,0,db);
+  const scope=report.channel==="site-ahrefs"?report.site:undefined;
+  const previous=await readSignal(day,channel,0,db,undefined,scope);
   const next=advanceSignal(previous,args);
   if (report.channel === "model-gsc" && next !== previous) {
     const anchor = await readSignal(report.evidenceDay, "model-evidence", 0, db);
@@ -133,13 +136,13 @@ async function persist(args:ReturnType<typeof saveSignalArgs.parse>,db:Prisma.Tr
   if(next!==previous){
     // Appending one revision per channel and day prevents stale or concurrent overwrites.
     await db.seoReportVersion.createMany({data:[{
-      id:key(report,next.revision),siteDomain,kind:kind(channel),periodStart:new Date(day),
+      id:key(report,next.revision),siteDomain:report.site,kind:kind(channel),periodStart:new Date(day),
       periodEnd:new Date(day),payload:next.report
     }],skipDuplicates:true});
   }
-  const stored=await readSignal(day,channel,0,db);
+  const stored=await readSignal(day,channel,0,db,undefined,scope);
   if(stored?.revision!==next.revision||stored.digest!==next.digest)throw Error("revision_conflict");
-  const receipt={day,channel,revision:stored.revision,digest:stored.digest,releaseAllowed:false};
+  const receipt={day,channel,...(scope?{site:scope}:{}),revision:stored.revision,digest:stored.digest,releaseAllowed:false};
   if(report.channel!=="ctr")return receipt;
   const {saveDatabase}=await import("./seo-loop");
   const result=await saveDatabase({action:"publish",report:ctrReport(report)},db);
