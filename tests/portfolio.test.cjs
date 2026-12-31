@@ -17,6 +17,13 @@ test("project details only show the selected authorized site's Ahrefs snapshot",
   const access={domains:["flatkey.ai","rackrate.org","modelfit.cc"],manage:false,ingest:false,grants:[]};
   db.seoReportVersion={findFirst:async({where})=>{
     const site=where.siteDomain;
+    if (site==="flatkey.ai") {
+      assert.equal(where.kind,"SEO_OVERVIEW_V1_AHREFS");
+      return {id:where.kind+":"+date+":0000000001",payload:{day:date,site,channel:"ahrefs",
+        observedAt:now.toISOString(),source:"b".repeat(64),releaseAllowed:false,urUrl:"https://flatkey.ai/",
+        metrics:{dr:0,ur:0,backlinks:0,referringDomains:0,organicTraffic:0,organicKeywords:0,top3OrganicKeywords:0},
+        visibility:{pages:0,prompts:0,platforms:[]}}};
+    }
     assert.equal(where.kind,"SEO_OVERVIEW_V1_SITE-AHREFS");
     const payload={day:date,site,projectId:ahrefsProjects[site],channel:"site-ahrefs",
       scope:"subdomains",releaseAllowed:false,observedAt:now.toISOString(),source:"e".repeat(64),
@@ -29,7 +36,7 @@ test("project details only show the selected authorized site's Ahrefs snapshot",
     assert.equal(selected.ahrefs.site,site);
     assert.equal(selected.ahrefs.projectId,ahrefsProjects[site]);
   }
-  assert.equal((await list(access,siteId("flatkey.ai"),now,db)).selected.ahrefs,null);
+  assert.equal((await list(access,siteId("flatkey.ai"),now,db)).selected.ahrefs.projectId,"9956940");
   await assert.rejects(list(access,siteId("rougecue.org"),now,db),/scope/);
 });
 

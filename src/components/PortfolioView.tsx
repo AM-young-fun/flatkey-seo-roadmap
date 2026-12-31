@@ -157,14 +157,14 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
         <h2>{key.toUpperCase()} · {key==="ahrefs" && s.ahrefs?s.ahrefs.day:o?label(o.quality):labels.missing}</h2>
         {key==="ahrefs" && s.ahrefs && <>
           {row("resources",s.ahrefs.projectId)}
-          {row("observationsDate",s.ahrefs.observedAt)}
+          {row("observationsDate",new Date(s.ahrefs.observedAt).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+" UTC+8")}
           {row("DR",s.ahrefs.metrics.dr)}{row("UR",s.ahrefs.metrics.ur)}
           {row("反向链接",s.ahrefs.metrics.backlinks)}{row("referringDomains",s.ahrefs.metrics.referringDomains)}
           {row("自然搜索关键词",s.ahrefs.metrics.organicKeywords)}{row("前三名",s.ahrefs.metrics.top3OrganicKeywords)}
           {row("月估算自然搜索流量",s.ahrefs.metrics.organicTraffic)}
           {row("source",s.ahrefs.source)}
         </>}
-        {row("resources",o?.property)}
+        {!(key==="ahrefs" && s.ahrefs) && row("resources",o?.property)}
         {o && "observedAt" in o && <>
           {row("observationsDate",o.observedAt)}{row("period",o.start+" – "+o.end)}{row("timeZone",o.timeZone)}
           {row("market",o.market)}{row("filter",o.filter)}{row("coverage",o.coverage)}
