@@ -29,7 +29,7 @@ function defaultPage(params:URLSearchParams) {
     [...params.keys()].every(k=>["mode","scope","stage","profile"].includes(k));
 }
 
-async function firstPage(read:(revision?:string)=>Promise<Response>) {
+async function firstPage(read:(revision?:string)=>Promise<Response>, core:boolean) {
   let produced:Response|undefined;
   try {
     const revision=await timedRead("revision",sourceRevision);
@@ -37,10 +37,10 @@ async function firstPage(read:(revision?:string)=>Promise<Response>) {
       const started=Date.now();
       produced=await read(version);
       const body=await produced.clone().json() as ReturnType<typeof libraryPage>;
-      if(!body.linksAvailable || body.missing.length || body.warnings.some(w=>w!=="近期 GSC 数据待更新" && w!=="历史排名记录未读齐") ||
+      if((!core && !body.linksAvailable) || body.missing.length || body.warnings.some(w=>w!=="近期 GSC 数据待更新" && w!=="历史排名记录未读齐") ||
         !body.rows.length || await sourceRevision()!==version)throw Error("uncacheable_keyword_page");
       return {body,started};
-    },["keyword-library-first-page-v1",process.env.VERCEL_GIT_COMMIT_SHA??"local"],{revalidate:60});
+    },["keyword-library-first-page-v1",core?"core":"full",process.env.VERCEL_GIT_COMMIT_SHA??"local"],{revalidate:60});
     const value=await lookup(revision);
     // Next can return a stale entry during background revalidation. Keep the
     // original one-minute limit even across function instances and deployments.
@@ -68,6 +68,13 @@ export async function GET(request: Request) {
     if (params.has("entry") && !/^[a-f0-9]{32}$/.test(params.get("entry")||""))
       throw new WorkflowError("invalid_record","请选择有效的原词。",400);
     restrictLibraryScope(params,site);
+    const core=params.has("core");
+    if(core){
+      if(params.get("core")!=="1" || params.getAll("core").length!==1 || site!=="flatkey.ai")
+        throw new WorkflowError("invalid_record","站点参数无效",400);
+      params.delete("core");
+      if(!defaultPage(params))throw new WorkflowError("invalid_record","站点参数无效",400);
+    }
     if(params.has("historyCheck")){
       if(site!=="flatkey.ai" || localPreview || params.get("historyCheck")!=="1" || [...params.keys()].length!==1)
         throw new WorkflowError("invalid_record","站点参数无效",400);
@@ -76,7 +83,7 @@ export async function GET(request: Request) {
     }
     const query=params.get("q")||"";
     const research=params.get("mode")==="research" && params.get("exact")==="1" && !!query && !params.has("collection");
-    const withLinks=site==="flatkey.ai" && (params.get("mode")==="active" || research);
+    const withLinks=!core && site==="flatkey.ai" && (params.get("mode")==="active" || research);
     const assigned=params.get("mode")==="active" && (!params.has("collection") || params.get("collection")==="assigned");
     const listOnly=assigned && !params.has("entry") && params.get("details")!=="page";
     const read=async(revision?:string)=>{
@@ -88,11 +95,16 @@ export async function GET(request: Request) {
       return timedRead("page",async()=>{
         const archive=panel===undefined ? {...data,warnings:[...data.warnings,"竞品分析 · 读取失败，请重试"]}
           : withExactResearch(data,panel,query,params.get("country"));
-        return Response.json(libraryPage(archive,params,new Date(),links),{headers:workflowHeaders});
+        const page=libraryPage(archive,params,new Date(),links);
+        // An unread ledger has no numerical counts. The full request returns
+        // a self-contained page, including filters, under its own revision.
+        const result=core ? {...page,linksPending:true,linkCounts:{},
+          rows:page.rows.map(row=>({...row,otherLinks:undefined}))} : page;
+        return Response.json(result,{headers:workflowHeaders});
       });
     };
     const result=await profileRead(()=>!localPreview && process.env.DATABASE_URL && !process.env.SEO_PLATFORM_SNAPSHOT_DIR && defaultPage(params)
-      ? firstPage(read) : read());
+      ? firstPage(read,core) : read());
     const response=result.value;
     response.headers.set("Server-Timing", [...result.phases.map(({phase,durationMs})=>`${phase};dur=${durationMs}`),`total;dur=${result.durationMs}`].join(", "));
     if(params.get("profile")==="1"){
