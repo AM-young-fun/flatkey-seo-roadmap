@@ -35,7 +35,7 @@ const reasons: Record<string, string> = {
 };
 type Entry = {
   host: string; name: string; status: string; submitted: boolean | null;
-  href: string | null; date: string | null; notes: string[]; home: boolean;
+  href: string | null; source?: string | null; date: string | null; notes: string[]; home: boolean;
   progress?: ProgressRow;
 };
 
@@ -77,7 +77,8 @@ function entries(domain: string, site?: Site, review?: SiteDashboard, cycle?: Co
     const status = row.status === "live" && !href ? "待核实" :
       ({candidate:"候选", contacted:"已联系", paused:"暂停"} as Record<string,string>)[row.status] ?? stages[row.status] ?? "待核实";
     const submitted = row.submissionStatus === "OK" || row.status === "submitted" ? true : null;
-    items.set(row.publisher, {host:row.publisher, name:row.publisher, status, submitted, href, home:row.target===home,
+    const source = directoryHref(row.publisher, row.source);
+    items.set(row.publisher, {host:row.publisher, name:row.publisher, status, submitted, href, source, home:row.target===home,
       date:row.placementDate ?? null, notes:[row.target === home && row.bound ? "已核实绑定" : "目标页绑定待核"]});
   }
   for (const row of site?.rows ?? []) {
@@ -110,11 +111,14 @@ function entries(domain: string, site?: Site, review?: SiteDashboard, cycle?: Co
       notes.push([row.price.currency, row.price.amount, row.price.duration].filter(Boolean).join(" "));
     }
     items.delete(row.publisher);
-    items.set(row.publisher, {host:row.publisher,name:prior?.name??row.publisher,home:true,status,submitted,href,
+    const source = directoryHref(row.publisher, row.entry) ?? prior?.source;
+    items.set(row.publisher, {host:row.publisher,name:prior?.name??row.publisher,home:true,status,submitted,href,source,
       date:row.observedAt,notes:[...new Set(notes)]});
   }
   const progressRows: ProgressRow[] = [];
   const roster = pool ? poolForSite(pool, domain) : new Map<string, string | null>();
+  const entriesByHost = new Map(pool?.entries.filter(row => row.sites.includes(domain))
+    .map(row => [new URL(row.entry).hostname.replace(/^www\./, ""), row.entry]));
   for (const [publisher, restriction] of roster) {
     const prior = items.get(publisher);
     const record = current.get(publisher);
@@ -124,6 +128,7 @@ function entries(domain: string, site?: Site, review?: SiteDashboard, cycle?: Co
       home: !hasHistory, date: null, notes: [],
     };
     const progress = progressRow(publisher, restriction, record, { ...item, historical: hasHistory }, cycle?.day);
+    item.source ??= directoryHref(publisher, entriesByHost.get(publisher));
     progressRows.push(progress);
     item.progress = progress;
     if (progress.state === "excluded" && restriction) {
@@ -157,14 +162,19 @@ const filters = [
   { value: "excluded", label: "已排除", matches: (row: Entry) => ["无效", "不适用", "已排除"].includes(row.status) },
 ];
 
-function listingHref(host: string, listingUrl: string | null) {
+function directoryHref(host: string, listingUrl: string | null | undefined) {
   if (!listingUrl) return null;
   try {
     const url = new URL(listingUrl);
     if (url.protocol !== "https:" || url.username || url.password || url.port || url.search || url.hash ||
-        url.pathname === "/" || (url.hostname === "github.com" ? "github.com/"+url.pathname.split("/").slice(1,3).join("/").toLowerCase() : url.hostname.replace(/^www\./, "")) !== host) return null;
+        (url.hostname === "github.com" ? "github.com/"+url.pathname.split("/").slice(1,3).join("/").toLowerCase() : url.hostname.replace(/^www\./, "")) !== host) return null;
     return url.href;
   } catch { return null; }
+}
+
+function listingHref(host: string, listingUrl: string | null) {
+  const href = directoryHref(host, listingUrl);
+  return href && new URL(href).pathname !== "/" ? href : null;
 }
 
 function DirectoryRow({ row }: { row: Entry }) {
@@ -174,7 +184,10 @@ function DirectoryRow({ row }: { row: Entry }) {
       {row.submitted && row.status !== "已提交" && <small>有提交记录</small>}
       {!row.home && <small>目标页待核</small>}
     </td>
-    <td>{row.href && <SeoAnchor href={row.href} target="_blank" rel="noopener noreferrer nofollow" className={s.listing}
+    <td>{row.source && row.source !== row.href && <SeoAnchor href={row.source} target="_blank"
+      rel="noopener noreferrer nofollow" className={s.listing}
+      aria-label={row.host}> {row.host} <ArrowUpRight size={14} aria-hidden /></SeoAnchor>}
+      {row.href && <SeoAnchor href={row.href} target="_blank" rel="noopener noreferrer nofollow" className={s.listing}
       aria-label={`查看 ${row.name} 的上线页（新窗口）`}>查看上线页 <ArrowUpRight size={14} aria-hidden /></SeoAnchor>}
       <details><summary>详情</summary>
         <small>{row.notes.join(" · ")}</small>

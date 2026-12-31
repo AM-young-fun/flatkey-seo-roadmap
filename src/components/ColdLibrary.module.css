@@ -183,6 +183,7 @@
 .table [data-live=false] { font-weight: 500; }
 .listing { display: inline-flex; align-items: center; gap: 3px; min-height: 44px; text-decoration: none; color: var(--violet); }
 .listing:hover { text-decoration: underline; }
+.listing + .listing { margin-left: 12px; }
 .mobile { display: none; }
 .empty { justify-content: center; padding: 40px 16px; color: var(--soft); }
 .empty button { border-radius: 8px; border: 1px solid var(--edge); color: var(--violet); background: white; min-height: 44px; padding: 8px 15px; }

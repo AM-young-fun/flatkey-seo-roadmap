@@ -18,6 +18,7 @@ export function projectSiteReview(site: ColdSite, stored: { id: string; payload:
   const rows = coldSiteRows([card], { site }).map(row => ({
     key: row.key, publisher: row.publisher, target: row.target, status: row.status,
     bound: row.status === "live" && !!row.placementProof && !!row.targetProof && !row.gaps.includes("target"),
+    source: row.source && !new URL(row.source).search ? row.source : null,
     listing: row.listing, placementDate: row.placementDate, lane: row.lane, price: row.price,
     quoteSource: row.terms?.priceCents != null && row.terms.currency ? row.terms.priceUrl : row.quote?.source ?? null,
     historicalQuote: row.terms?.priceCents == null && !!row.quote?.historic,
