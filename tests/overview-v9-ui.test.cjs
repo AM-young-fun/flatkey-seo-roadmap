@@ -94,7 +94,7 @@ test("the native card displays four independent sites and keeps absent, empty an
   assert.equal(details.split(source).length,2);
   assert.match(details,/全站会话数 \/ 自然搜索会话数 \/ Search Console/);
   assert.match(details,/<details><summary>来源哈希 · SHA-256<\/summary>/);
-  assert.doesNotMatch(details,/ ·  · /);
+  assert.doesNotMatch(details,/ · {2}· /);
   assert.match(details,new RegExp(digest));
 });
 const { SeoWorkWorkspace } = require("../src/components/SeoWorkWorkspace.tsx");
