@@ -299,6 +299,13 @@ function More({r,data,week,change}:{r:Detail;data:Result;week:string;change:Chan
     </section>)}
   </div>;
 }
+// Archived, capped native tables. The receipt is bound to the last fully
+// verified day. These observations are separate from keyword and market metrics.
+const discovery = {
+  through:"2026-12-21", start:"2026-12-22", end:"2026-12-29",
+  siteClicks:1077, queryClicks:302, queryRows:8000, pageRows:8000,
+};
+
 function Rules({data}:{data:Result}){
   return <div className={s.more}>
     <h2>制作状态</h2>
@@ -314,6 +321,13 @@ function Rules({data}:{data:Result}){
     <h3>零点击机会</h3><p>28 天内至少 10 次展示，平均位置在第 5 到 30 位，点击为 0。先核对实际页面和用户需要，不凭这一个信号删除页面。</p>
     <h3>国家、分类、话题和意图</h3><p>分组的周变化只比较两周都有可见记录的原词。可比原词占比达到 80% 才标记组别增长。词库按国家和原词精确匹配。业务分类、话题优先读原记录，缺项显示分类建议。目标页优先取同词同国的任务和交付记录，缺失时参考词库关联网址。意图按原词初筛，需结合搜索结果核对。</p>
     <h3>数据范围</h3>{data.site==="flatkey.ai"?<p>GSC 网页搜索按洛杉矶定稿日统计，每日巡检补齐缺日。站点数据按展示加权计算平均位置。页面记录只用于核对落点。</p>:<p>{librarySites[data.site]} · GSC · {loopLabels.country} / {loopLabels.destination} / {loopLabels.query}</p>}
+    {data.site==="flatkey.ai" && data.end===discovery.through && <section className={s.binding}>
+      <h3>GSC 发现期</h3>
+      <p>{discovery.start} 至 {discovery.end} · 洛杉矶时间</p>
+      <p>站点点击 {fmt(discovery.siteClicks)} · 可见查询点击 {fmt(discovery.queryClicks)}</p>
+      <p>查询 {fmt(discovery.queryRows)} 行 · 页面 {fmt(discovery.pageRows)} 行</p>
+      <p>GSC 原始报告中,每张表每天最多显示 1,000 行。数据是否为最终值尚未确认,国家与查询、页面与查询的关联也尚未确认。因此这部分数量单独呈现,不计入正式关键词总量。</p>
+    </section>}
     <p>报告只含 Google 返回的可见行，隐私过滤和缺行会影响覆盖。目标国家和页面语言不能证明原词语种。不同语言的历史记录会保留。</p>
     <p>这些信号只供选题和复盘，不触发发布或付费查询。</p>
     <div className={s.binding}>可见原词与市场组合 {fmt(data.universe)}
