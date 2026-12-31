@@ -12,8 +12,9 @@ import type { LibrarySite } from "../keyword-library-sites";
 import { prisma } from "../prisma";
 import { buildLibrary, type Source, type Library, type KeywordPlan } from "../keyword-library";
 import { catalogWorkspace } from "../growth-keyword-catalog";
-import { approvedCaptureRankedWords } from "../approved-weekly-keyword-capture";
-import { loadNovemberSecondKeywordCapture } from "./approved-weekly-keyword-capture";
+import { NOVEMBER_SECOND_CAPTURE_DAY } from "../serp-periods";
+import { readKeywordHistory } from "./keyword-history";
+import type { ApprovedCaptureRankedWord } from "../approved-weekly-keyword-capture";
 import { loadGrowthDashboardWorkspace, loadGrowthDashboardHistory, loadDashboardPlans } from "./growth-workspace";
 import { loadGrowthHotspotView } from "./growth-hotspots";
 import { loadWorkflowSnapshot, readKeywordWorkflowRows } from "./seo-workflow";
@@ -78,8 +79,20 @@ async function savedCatalog(dir:string,warnings:string[]) {
   if(!source.asOf) warnings.push("目标词库未读到");
   return source;
 }
+type Catalog = Source & { withHistory?: () => Promise<Source | null> };
+
+// The last possible LA observation is before the following UTC day at
+// 08:00. Keep the full path through the end of its 14-day eligibility window.
+export function canDeferHistory() {
+  return Date.now() >= Date.parse(NOVEMBER_SECOND_CAPTURE_DAY+"T00:00:00Z") + 16*86400000;
+}
+
+async function keywordHistory() {
+  return timedRead("capture",readKeywordHistory).catch(()=>null);
+}
+
 async function readCatalog(site:LibrarySite, local:boolean, warnings:string[], history:ReturnType<typeof loadWorkflowSnapshot>,
-  activePlans?:ReturnType<typeof loadDashboardPlans>): Promise<Source> {
+  activePlans?:ReturnType<typeof loadDashboardPlans>): Promise<Catalog> {
   if (local) {
     const dir=previewDir();
     if (site!=="flatkey.ai") {
@@ -114,22 +127,32 @@ async function readCatalog(site:LibrarySite, local:boolean, warnings:string[], h
     const workspace=await loadGrowthDashboardWorkspace(false,new Date(),site,undefined,activePlans,dashboardHistory);
     return {targets:[...workspace.targets,...workspace.opportunities],topics:workspace.topics,asOf:workspace.generatedAt};
   }
-  const [base,hotspots,capture]=await Promise.all([
+  const [base,hotspots]=await Promise.all([
     loadGrowthDashboardWorkspace(false,new Date(),"flatkey.ai",undefined,activePlans,dashboardHistory),
     loadGrowthHotspotView(false,undefined,"weekly",history,activePlans).catch(()=>null),
-    timedRead("capture",()=>loadNovemberSecondKeywordCapture()).catch(()=>null),
   ]);
   if (!hotspots) warnings.push("热点记录未读到");
-  if (!capture?.complete) warnings.push("历史排名记录未读齐");
-  const workspace=catalogWorkspace(base,hotspots?.items||[],capture?.complete?approvedCaptureRankedWords(capture):[]);
-  const all=new Map(base.targets.map(t=>[t.id,t]));
-  // The legacy catalog also calls URLs found in SERPs "published". Only
-  // inventory and delivery evidence from the base workspace proves production.
-  for(const t of workspace.targets) {
-    const original=all.get(t.id);
-    all.set(t.id,{...t, publishedUrls:original?.publishedUrls||[], pageState:original?.pageState||"unmapped"});
+  const project=(ranked:ApprovedCaptureRankedWord[]):Source=>{
+    const workspace=catalogWorkspace(base,hotspots?.items||[],ranked);
+    const all=new Map(base.targets.map(t=>[t.id,t]));
+    // A ranked URL alone never admits a word to the assigned directory.
+    for(const t of workspace.targets) {
+      const original=all.get(t.id);
+      all.set(t.id,{...t, publishedUrls:original?.publishedUrls||[], pageState:original?.pageState||"unmapped"});
+    }
+    return {targets:[...all.values()],topics:workspace.topics,asOf:workspace.generatedAt};
+  };
+  const withHistory=async()=>{
+    const ranked=await keywordHistory();
+    return ranked ? project(ranked) : null;
+  };
+  if(!canDeferHistory()){
+    const full=await withHistory();
+    if(full)return full;
+    warnings.push("历史排名记录未读齐");
+    return project([]);
   }
-  return { targets:[...all.values()], topics:workspace.topics, asOf:workspace.generatedAt };
+  return {...project([]),withHistory};
 }
 // The normal all-history snapshot contains only one Monday plan. Retrieve
 // every plan's membership separately, without sending plan notes to clients.
@@ -270,7 +293,7 @@ async function readInputs(local:boolean,site:LibrarySite,global:boolean) {
   if (plans.status==="rejected") warnings.push("任务与交付记录未读到");
   if (days.status==="rejected") warnings.push("GSC 数据未读到");
   if (catalog.status==="rejected" && workflow.status==="rejected" && days.status==="rejected") throw Error("unavailable");
-  const source:Source=catalog.status==="fulfilled"?catalog.value:{targets:[],asOf:null};
+  const source:Catalog=catalog.status==="fulfilled"?catalog.value:{targets:[],asOf:null};
   source.site=site;
   if(knowledge.status==="fulfilled")source.knowledge=knowledge.value;
   else warnings.push("任务与交付记录未读到");
@@ -287,11 +310,26 @@ type Snapshot = {
   at:number;
   revision?:string;
   inputs:ReturnType<typeof readInputs>;
+  history?:ReturnType<NonNullable<Catalog["withHistory"]>>;
   assigned?:Promise<Library>;
+  list?:Promise<Library>;
   full?:Promise<Library>;
 };
 const cache = new Map<string,Snapshot>();
-export function loadKeywordLibrary(local:boolean,site:LibrarySite="flatkey.ai",global=false,assigned=false,revision?:string) {
+const flatkeyKey=JSON.stringify(["flatkey.ai",false,"database"]);
+
+// The post-render status read and a detail opened during it can share the
+// same promise. Never include the archive or its evidence in the status API.
+export async function keywordHistoryComplete() {
+  const snapshot=cache.get(flatkeyKey);
+  if(snapshot && Date.now()-snapshot.at<60_000){
+    const {source}=await snapshot.inputs;
+    if(source.withHistory)return !!(await (snapshot.history??=source.withHistory()));
+  }
+  return !!(await keywordHistory());
+}
+
+export function loadKeywordLibrary(local:boolean,site:LibrarySite="flatkey.ai",global=false,assigned=false,revision?:string,listOnly=false) {
   const key=JSON.stringify(local ? [site,global,previewDir(),process.env.SEO_WORKFLOW_PREVIEW_DIR,
     process.env.SEO_PLATFORM_PREVIEW_DIR,process.env.SEO_KNOWLEDGE_SNAPSHOT,analyticsDirectory()] : [site,global,"database"]);
   const now=Date.now();
@@ -300,11 +338,19 @@ export function loadKeywordLibrary(local:boolean,site:LibrarySite="flatkey.ai",g
     saved={at:now,inputs:readInputs(local,site,global),revision};
     cache.set(key,saved);
   }
-  const scope=assigned && site==="flatkey.ai" ? "assigned" : "full";
+  const scope=assigned && site==="flatkey.ai" ? listOnly ? "list" : "assigned" : "full";
   if (saved[scope]) return saved[scope];
-  const value=saved.inputs.then(({source,records,propertyDays,warnings})=>{
-    const days=scope==="assigned"?assignedDays(propertyDays,source,records):propertyDays;
-    return timedRead("assemble",async()=>buildLibrary(days,source,records,warnings,local));
+  const snapshot=saved;
+  const value=snapshot.inputs.then(async({source,records,propertyDays,warnings})=>{
+    let catalog:Source=source;
+    if(source.withHistory && scope!=="list"){
+      const historical=await (snapshot.history??=source.withHistory());
+      if(historical)catalog={...source,...historical};
+      else warnings=[...warnings,"历史排名记录未读齐"];
+    }
+    const days=scope==="full"?propertyDays:assignedDays(propertyDays,catalog,records);
+    const result=await timedRead("assemble",async()=>buildLibrary(days,catalog,records,warnings,local));
+    return scope==="list" && source.withHistory ? {...result,historyDeferred:true} : result;
   });
   saved[scope]=value;
   void value.catch(()=>{if(cache.get(key)===saved)cache.delete(key);});

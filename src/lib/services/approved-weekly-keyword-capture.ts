@@ -1,4 +1,4 @@
-import { serpPeriodFromKey } from "@/lib/serp-periods";
+import { serpPeriodFromKey, NOVEMBER_SECOND_CAPTURE_DAY } from "@/lib/serp-periods";
 import { prisma } from "@/lib/prisma";
 import { approvedWeeklyCaptureRunIds, buildApprovedWeeklyKeywordCapture, type ApprovedWeeklyKeywordCaptureInput } from "@/lib/approved-weekly-keyword-capture";
 import { loadApprovedKeywordReview } from "@/lib/services/approved-keyword-review";
@@ -20,7 +20,7 @@ export async function loadApprovedWeeklyKeywordCapture(input: ApprovedWeeklyKeyw
 }
 
 
-export const NOVEMBER_SECOND_CAPTURE_DAY = "2026-11-23";
+export { NOVEMBER_SECOND_CAPTURE_DAY };
 export const NOVEMBER_SECOND_CAPTURE_PERIOD = serpPeriodFromKey("2026-11-17");
 
 export function loadNovemberSecondKeywordCapture(asOf = new Date()) {
