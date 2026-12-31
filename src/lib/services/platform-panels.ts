@@ -17,6 +17,11 @@ async function databasePanels() {
   return displayPanels(prisma);
 }
 
+export async function keywordPanels() {
+  const [{keywordDisplayPanels},{prisma}]=await Promise.all([import("./platform-store"),import("../prisma")]);
+  return keywordDisplayPanels(prisma);
+}
+
 // Share one verified display bundle only within this request.
 export function overviewPanels(localPreview:boolean) {
   let bundle: ReturnType<typeof databasePanels> | undefined;

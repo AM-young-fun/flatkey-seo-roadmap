@@ -3,7 +3,7 @@ const assert=require("node:assert/strict");
 const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 const {createHash,randomUUID}=require("node:crypto"),{gzipSync}=require("node:zlib");
 require("./register-ui-modules.cjs");
-const {changeSnapshot,currentPanels,displayPanels,snapshotReceipt,decodePanels}=require("../src/lib/services/platform-store.ts");
+const {changeSnapshot,currentPanels,displayPanels,keywordDisplayPanels,snapshotReceipt,decodePanels}=require("../src/lib/services/platform-store.ts");
 const {seoToday,shiftDay}=require("../src/lib/seo-date-range.ts");
 const {prepare,reconcile,reconcileObservations}=require("../scripts/seo-loop/platform-import.cjs");
 const sha=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
@@ -185,6 +185,15 @@ test("observations are valid only for the precise active revision, also after ro
  const db=storage(),base=await changeSnapshot(db,cmd(fixture()));
  const binding=base.revision+"-"+base.digest;
  const saved=await changeSnapshot(db,cmd(fixture("new-observation")),binding);
+ const pointer=db.rows.get("seo-panels-v3:active");
+ const prefix="seo-observations-v1:"+binding+":";
+ const observed=db.rows.get(prefix+"active");
+ db.$queryRaw=async()=>[{...pointer,packet:db.rows.get("seo-panels-v3:"+base.digest).body,
+   observedRevision:observed.revision,observedBody:observed.body,observedPacket:db.rows.get(prefix+saved.digest).body}];
+ assert.deepEqual(await keywordDisplayPanels(db),await displayPanels(db));
+ const query=db.$queryRaw;
+ db.$queryRaw=async()=>[{...(await query())[0],observedPacket:Buffer.from("invalid")}];
+ assert.deepEqual(await keywordDisplayPanels(db),await displayPanels(db));
  assert.equal((await displayPanels(db)).digest,saved.digest);
  assert.deepEqual(await snapshotReceipt(db),base);
  await assert.rejects(changeSnapshot(db,cmd(fixture("wrong-read")),binding),/version_conflict/);

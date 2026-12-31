@@ -16,8 +16,8 @@ import { approvedCaptureRankedWords } from "../approved-weekly-keyword-capture";
 import { loadNovemberSecondKeywordCapture } from "./approved-weekly-keyword-capture";
 import { loadGrowthDashboardWorkspace, loadGrowthDashboardHistory, loadDashboardPlans } from "./growth-workspace";
 import { loadGrowthHotspotView } from "./growth-hotspots";
-import { loadWorkflowSnapshot } from "./seo-workflow";
-import { loadPanel } from "./platform-panels";
+import { loadWorkflowSnapshot, readKeywordWorkflowRows } from "./seo-workflow";
+import { loadPanel, keywordPanels } from "./platform-panels";
 import { timedRead } from "../read-profile";
 
 function previewDir() {
@@ -116,7 +116,8 @@ async function readCatalog(site:LibrarySite, local:boolean, warnings:string[], h
   }
   const [base,hotspots,capture]=await Promise.all([
     loadGrowthDashboardWorkspace(false,new Date(),"flatkey.ai",undefined,activePlans,dashboardHistory),
-    loadGrowthHotspotView(false,undefined,"weekly",history,activePlans).catch(()=>null), loadNovemberSecondKeywordCapture().catch(()=>null),
+    loadGrowthHotspotView(false,undefined,"weekly",history,activePlans).catch(()=>null),
+    timedRead("capture",()=>loadNovemberSecondKeywordCapture()).catch(()=>null),
   ]);
   if (!hotspots) warnings.push("热点记录未读到");
   if (!capture?.complete) warnings.push("历史排名记录未读齐");
@@ -244,13 +245,13 @@ function assignedDays(days:KeywordDay[], source:Source, workflow?:Awaited<Return
 async function readInputs(local:boolean,site:LibrarySite,global:boolean) {
   const warnings:string[]=[];
   // Hotspots and the keyword list must use the same all-history snapshot.
-  const history=timedRead("history",()=>loadWorkflowSnapshot({allHistory:true},local,"keyword-library"));
+  const rows=local?undefined:readKeywordWorkflowRows();
+  const history=timedRead("history",()=>loadWorkflowSnapshot({allHistory:true},local,rows));
   // Start the pointer chain before the catalog fans out on the single
   // serverless database connection.
-  const knowledgeRead=site==="flatkey.ai"?timedRead("knowledge",()=>loadPanel("knowledge",local)):null;
-  const allPlans=local?undefined:timedRead("plans",()=>prisma.seoWorkflowRecord.findMany({
-    where:{kind:"plan"},select:{recordId:true,status:true,payload:true},
-  }));
+  const knowledgeRead=site==="flatkey.ai"?timedRead("knowledge",()=>loadPanel("knowledge",local,keywordPanels)):null;
+  const allPlans=rows?.then(records=>records.filter(row=>row.kind==="plan"),
+    ()=>prisma.seoWorkflowRecord.findMany({where:{kind:"plan"},select:{recordId:true,status:true,payload:true}}));
   // The catalog and hotspots need only active plans. An unavailable history
   // must still allow their original, narrower read and a partial result.
   const activePlans=site==="flatkey.ai"||site==="rackrate.org"||site==="modelfit.cc"
@@ -284,18 +285,19 @@ async function readInputs(local:boolean,site:LibrarySite,global:boolean) {
 // search terms reuses the same validated dates instead of querying them again.
 type Snapshot = {
   at:number;
+  revision?:string;
   inputs:ReturnType<typeof readInputs>;
   assigned?:Promise<Library>;
   full?:Promise<Library>;
 };
 const cache = new Map<string,Snapshot>();
-export function loadKeywordLibrary(local:boolean,site:LibrarySite="flatkey.ai",global=false,assigned=false) {
+export function loadKeywordLibrary(local:boolean,site:LibrarySite="flatkey.ai",global=false,assigned=false,revision?:string) {
   const key=JSON.stringify(local ? [site,global,previewDir(),process.env.SEO_WORKFLOW_PREVIEW_DIR,
     process.env.SEO_PLATFORM_PREVIEW_DIR,process.env.SEO_KNOWLEDGE_SNAPSHOT,analyticsDirectory()] : [site,global,"database"]);
   const now=Date.now();
   let saved=cache.get(key);
-  if (!saved || now-saved.at>=60_000) {
-    saved={at:now,inputs:readInputs(local,site,global)};
+  if (!saved || now-saved.at>=60_000 || revision && saved.revision!==revision) {
+    saved={at:now,inputs:readInputs(local,site,global),revision};
     cache.set(key,saved);
   }
   const scope=assigned && site==="flatkey.ai" ? "assigned" : "full";

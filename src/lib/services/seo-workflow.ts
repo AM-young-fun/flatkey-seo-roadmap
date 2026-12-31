@@ -53,7 +53,17 @@ async function readLocal(directory: string): Promise<LocalState> {
 }
 function requireDatabase() { if (!process.env.DATABASE_URL) throw new WorkflowError("storage_unavailable", "执行台账尚未接通数据库，未写入任何生产记录", 503); }
 
-export async function loadWorkflowSnapshot(options: WorkflowSnapshotOptions = {}, localPreview = false, scope?: "keyword-library") {
+export function readKeywordWorkflowRows() {
+  // The catalog and its schedule use exactly the same plan versions.
+  return timedRead("database", () => prisma.seoWorkflowRecord.findMany({
+    where: { kind: { in: ["task", "publication", "plan", "historical_import", agendaKind] } },
+    select: { kind: true, payload: true, recordId: true, status: true },
+    orderBy: { updatedAt: "desc" },
+  }));
+}
+
+export async function loadWorkflowSnapshot(options: WorkflowSnapshotOptions = {}, localPreview = false,
+  keywordRows?: ReturnType<typeof readKeywordWorkflowRows>) {
   const directory = localDirectory(localPreview);
   if (directory) {
     const state = await requestRead(`workflow:local:${directory}`, () => timedRead("local", () => readLocal(directory)));
@@ -65,12 +75,10 @@ export async function loadWorkflowSnapshot(options: WorkflowSnapshotOptions = {}
   // PostgreSQL. The explicit list response is compacted after snapshot rules run.
   // The library uses all weeks, including deleted-task schedule evidence and
   // historical imports. Run logs, approval bodies and issues only feed summaries.
-  const library = scope === "keyword-library" && options.allHistory && !options.operational;
-  const kinds = library ? ["task", "publication", "plan", "historical_import", agendaKind] : readKinds;
-  const rows = await requestRead(library ? "workflow:keyword-library" : "workflow:database", () =>
+  const rows = await (options.allHistory && !options.operational && keywordRows ? keywordRows : requestRead("workflow:database", () =>
     timedRead("database", () => prisma.seoWorkflowRecord.findMany({
-      where: { kind: { in: kinds } }, select: { kind: true, payload: true }, orderBy: { updatedAt: "desc" },
-    })));
+      where: { kind: { in: readKinds } }, select: { kind: true, payload: true }, orderBy: { updatedAt: "desc" },
+    }))));
   options={...options,agendas:editorial(rows),clusterWaitlist:waiting(rows)};
   const records = rows.filter(r=>r.kind!==agendaKind && r.kind!==clusterKind).map(row => ({ kind: row.kind as WorkflowKind, record: row.payload as unknown as WorkflowRecord }));
   if (options.operational) {
