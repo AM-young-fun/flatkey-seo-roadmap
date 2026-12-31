@@ -1,17 +1,17 @@
 :root {
-  --ui-control-height: 36px;
-  --ui-radius: 4px;
-  --ui-font-size: 13px;
-  --ui-border: #d9d6df;
+  --ui-control-height: 38px;
+  --ui-radius: 7px;
+  --ui-font-size: 14px;
+  --ui-border: #cddad5;
   --ui-primary: var(--fk-purple);
-  --ui-primary-hover: #5920c5;
-  --ui-primary-active: #4b1c9f;
-  --ui-focus-ring: 0 0 0 3px rgba(112, 36, 244, .12);
-  --ui-hover-border: #bba3ef;
-  --ui-text: #3b3a42;
+  --ui-primary-hover: #12564f;
+  --ui-primary-active: #0c473f;
+  --ui-focus-ring: 0 0 0 3px rgba(21, 99, 91, .12);
+  --ui-hover-border: #76ac9f;
+  --ui-text: #314442;
   --ui-muted: var(--muted);
-  --ui-disabled-bg: #f4f3f6;
-  --ui-disabled-text: #98959f;
+  --ui-disabled-bg: #edf1ee;
+  --ui-disabled-text: #74827f;
 }
 
 /* Ant Design owns the Select frame and keyboard interaction in every state. */
@@ -26,7 +26,7 @@
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius);
   background: #fff;
-  box-shadow: 0 8px 24px rgba(18, 11, 31, .10);
+  box-shadow: 0 8px 24px rgba(19, 43, 40, .10);
 }
 .uiSelectPopup .ant-select-item {
   border-radius: 4px;
@@ -50,7 +50,6 @@
   font: inherit;
   font-size: var(--ui-font-size);
   line-height: 20px;
-  transition: border-color .15s, box-shadow .15s;
 }
 :where(main input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="submit"], [type="reset"], [type="button"], [role="combobox"], [class*="ant-"]), main textarea:not([class*="ant-"]), .ui-input):hover:not(:disabled) {
   border-color: var(--ui-hover-border);
@@ -67,7 +66,7 @@
   cursor: not-allowed;
   opacity: 1;
 }
-:where(main input, main textarea, .ui-input)::placeholder { color: #84818d; }
+:where(main input, main textarea, .ui-input)::placeholder { color: #657471; }
 
 /* Opt-in button variants avoid changing text links, graph tools and segmented tabs. */
 .ui-button,
@@ -81,14 +80,13 @@
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius);
   background: #fff;
-  color: #3b3a42;
+  color: var(--ui-text);
   font: inherit;
   font-size: var(--ui-font-size);
   font-weight: 500;
   line-height: 20px;
   text-decoration: none;
   cursor: pointer;
-  transition: border-color .15s, background-color .15s, box-shadow .15s;
 }
 .ui-button:hover:not(:disabled) { border-color: var(--ui-hover-border); color: var(--ui-primary); }
 .ui-button:active:not(:disabled) { border-color: var(--ui-primary); background: var(--fk-tint); color: var(--ui-primary-active); }

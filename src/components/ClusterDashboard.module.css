@@ -2,7 +2,7 @@
   margin: 18px auto;
   background: #fff;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--fk-panel-radius);
   padding: var(--inset);
   color: var(--ink);
   min-width: 0;
@@ -95,7 +95,7 @@
   overflow-wrap:anywhere;
   text-align:left;
 }
-.selector:hover, .tabs button:hover { border-color:#c8bcf4; }
+.selector:hover, .tabs button:hover { border-color:var(--fk-hairline); }
 .selector[aria-pressed=true], .tabs button[aria-selected=true] {
   color:var(--accent);
   background:var(--wash);

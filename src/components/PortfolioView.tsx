@@ -1,12 +1,20 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { ArrowUpRight, Boxes, Plus } from "lucide-react";
 import type { Portfolio, Project } from "@/lib/services/portfolio";
 import type { Command } from "@/lib/portfolio";
+import type { Job } from "@/lib/portfolio-jobs";
 import labels from "@/lib/portfolio-labels.json";
 import css from "./PortfolioView.module.css";
 
 const endpoint="/api/seo/portfolio";
+// Keep the original job keys tied to their source-contract labels.
+const jobLabels:Record<Job,string>={
+  day:"总览与转化",write:"制作与重写",launch:"模型与工具机会",prompt:"提示词素材验收",
+  links:"外链新机会",reply:"外链状态与回访",check:"审核与链接验收",research:"关键词与缺口选题",
+  weekly:"增长复盘",plan:"周计划更新",month:"月度规则复核"
+};
 const label=(name:string)=>labels[name as keyof typeof labels]??name;
 const value=(v:unknown)=>v==null?labels.unknown:String(v);
 const href=(id:string)=>"/portfolio?site="+encodeURIComponent(id);
@@ -33,13 +41,14 @@ function MapView({data}:{data:Portfolio}) {
   const monitors=data.sites.filter(s=>s.role==="monitor" && matches(s));
   const domain=(id:string)=>data.sites.find(s=>s.id===id)?.domain;
   const options=(items:(string|null)[])=>[...new Set(items)].filter(Boolean).map(v=><option key={v} value={v!}>{label(v!)}</option>);
-  const node=(s:Summary,x:number,y:number)=><Link key={s.id} href={href(s.id)}
-    className={css.node} style={{left:x+"%",top:y+"%"}} data-role={s.role}>
-    <strong>{s.domain}</strong><small>{label(s.status)} · {s.language??labels.unknown}</small>
+  const node=(s:Summary)=><Link key={s.id} href={href(s.id)} className={css.node} data-role={s.role}>
+    <strong>{s.domain}</strong>
+    <span>{label(s.status)} · {s.language??labels.unknown}</span>
+    <ArrowUpRight size={16} aria-hidden="true"/>
   </Link>;
   const flows=data.flow.filter(r=>data.sites.some(s=>s.id===r.from && matches(s)));
   return <>
-    <div className={css.bar}>
+    <div className={css.filters}>
       <input type="search" aria-label={labels.search} placeholder={labels.search} value={query} onChange={e=>setQuery(e.target.value)}/>
       <select aria-label={labels.parent} value={parent} onChange={e=>setParent(e.target.value)}>
         <option value="">{labels.parent} · {labels.all}</option>{groups.map(({main})=><option key={main.id} value={main.id}>{main.domain}</option>)}
@@ -50,25 +59,23 @@ function MapView({data}:{data:Portfolio}) {
       <select aria-label={labels.status} value={status} onChange={e=>setStatus(e.target.value)}>
         <option value="">{labels.status} · {labels.all}</option>{options(data.sites.map(s=>s.status))}
       </select>
-      <button aria-pressed={!flow} onClick={()=>setFlow(false)}>{labels.relation}</button>
-      <button aria-pressed={flow} onClick={()=>setFlow(true)}>{labels.flow}</button>
+      <div className={css.switch}>
+        <button aria-pressed={!flow} onClick={()=>setFlow(false)}>{labels.relation}</button>
+        <button aria-pressed={flow} onClick={()=>setFlow(true)}>{labels.flow}</button>
+      </div>
     </div>
     {flow?<section className={css.panel}>{flows.length?flows.map((r,i)=><p key={i}>
       <Link href={href(r.from)}>{domain(r.from)}</Link> → <Link href={href(r.to)}>{domain(r.to)}</Link> · {r.at}</p>):labels.noData}</section>:
       <div className={css.groups}>
-        {visible.map(({main,children})=>{
-          const points=children.map((s,i)=>{
-            const angle=2*Math.PI*i/children.length-Math.PI/2;
-            return {s,x:50+31*Math.cos(angle),y:50+34*Math.sin(angle)};
-          }).filter(({s})=>matches(s));
-          return <section key={main.id} className={css.group} data-large={children.length>6}>
-            {points.map(({s,x,y})=><span key={s.id} aria-hidden className={css.edge}
-              style={{width:Math.hypot((x-50)*5.6,(y-50)*3.8),transform:"rotate("+Math.atan2((y-50)*3.8,(x-50)*5.6)+"rad)"}}/>)}
-            {node(main,50,50)}{points.map(({s,x,y})=>node(s,x,y))}
-          </section>;
-        })}
-        {monitors.length>0 && <section className={css.panel}><h2>{labels.monitoring}</h2>
-          {monitors.map(s=><p key={s.id}><Link href={href(s.id)}>{s.domain}</Link></p>)}</section>}
+        {visible.map(({main,children})=><section key={main.id} className={css.group} aria-label={main.domain}>
+          <div className={css.parent}><Boxes size={18} aria-hidden="true"/>{node(main)}</div>
+          {children.some(matches) && <ul className={css.children}>
+            {children.filter(matches).map(child=><li key={child.id}>{node(child)}</li>)}
+          </ul>}
+        </section>)}
+        {monitors.length>0 && <section className={css.monitors}>
+          <h2>{labels.monitoring}</h2>{monitors.map(node)}
+        </section>}
         {!monitors.length && !visible.length && <p>{labels.empty}</p>}
       </div>}
   </>;
@@ -186,8 +193,10 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
         {row("traffic",p.traffic)}{row("DR",p.dr)}{row("review",p.score)}{row("linkAttribute",p.attributes)}
         {row("sessions",p.sessions)}{row("source",p.source)}
       </div>))}
-      {panel(labels.tasks,s.jobs?s.jobs.map(j=>row(j.job,j.enabled?labels.enabled:labels.inactive)):
-        <Link href="/automations">{labels.existing} · {labels.tasks}</Link>)}
+      {panel(labels.tasks,<>
+        {s.jobs?.map(j=>row(jobLabels[j.job],j.enabled?labels.enabled:labels.inactive))}
+        <Link className={css.schedule} href="/automations">{labels.existing} · {labels.tasks}<ArrowUpRight size={15} aria-hidden="true"/></Link>
+      </>)}
       {panel(labels.history,<>
         {s.relations.map((r,i)=><p key={i}>{parent(r.parent)??label(s.role)} · {r.since??labels.existing}</p>)}
         {s.referrals.map(r=><p key={r.session}>{r.from} → {r.to} · {r.observedAt}</p>)}
@@ -200,6 +209,7 @@ export function PortfolioView({site}:{site?:string}) {
   const [data,setData]=useState<Portfolio|null>(null);
   const [error,setError]=useState("");
   const [mode,setMode]=useState("");
+  const [animate,setAnimate]=useState(false);
   const [preview,setPreview]=useState<Preview|null>(null);
   const [busy,setBusy]=useState(false);
   useEffect(()=>{
@@ -242,12 +252,19 @@ export function PortfolioView({site}:{site?:string}) {
     <div className={css.bar}>
       <h1>{selected?.domain??labels.map}</h1>
       {site && <Link href="/portfolio">{labels.map}</Link>}
-      {data?.manage && !site && <button onClick={()=>setMode("add")}>{labels.add}</button>}
+      {data?.manage && !site && <button id="add-project" className={css.add} aria-expanded={mode==="add"} disabled={busy} onClick={event=>{
+        setAnimate(event.detail > 0);
+        setMode(mode==="add"?"":"add");
+        setPreview(null);
+      }}><Plus size={16} aria-hidden="true"/>{labels.add}</button>}
     </div>
     {error && <p role="alert">{error}</p>}
     {data && <>
-      {mode && !preview && <section className={css.panel}>
-        <div className={css.bar}><h2>{label(mode)}</h2><button onClick={()=>setMode("")}>{labels.close}</button></div>
+      {mode && !preview && <section className={css.panel} data-motion={mode==="add" && animate}>
+        <div className={css.bar}><h2>{label(mode)}</h2><button onClick={()=>{
+          setMode("");
+          document.getElementById("add-project")?.focus();
+        }}>{labels.close}</button></div>
         <Fields selected={selected??null} data={data} mode={mode} submit={submit}/>
       </section>}
       {preview && <section className={css.panel} role="status">
@@ -256,7 +273,7 @@ export function PortfolioView({site}:{site?:string}) {
         {preview.project.status==="pending" && <p>{labels.noProof}</p>}
         {preview.project.parent && <p>{labels.parent} · {data.sites.find(s=>s.id===preview.project.parent)?.domain}</p>}
         <p>{labels.version} {preview.revision} · {preview.digest}</p>
-        <div className={css.bar}><button disabled={busy} onClick={()=>confirm(preview)}>{labels.confirm}</button>
+        <div className={css.bar}><button className={css.confirm} disabled={busy} onClick={()=>confirm(preview)}>{labels.confirm}</button>
           <button disabled={busy} onClick={()=>setPreview(null)}>{labels.close}</button></div>
       </section>}
       {selected?<Detail s={selected} data={data} submit={submit} edit={setMode}/>:<MapView data={data}/>}

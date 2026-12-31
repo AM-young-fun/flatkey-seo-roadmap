@@ -1,14 +1,8 @@
-/* Flatkey website subpage chrome, release prod-20261216-8. */
+/* Typography and semantic colors shared by the SEO workspace. */
 @font-face {
-  font-family: "Flatkey Subpage Geist";
-  src: url("/subpage-chrome/geist-light.woff2") format("woff2");
-  font-weight: 300;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Flatkey Subpage Geist";
-  src: url("/subpage-chrome/geist-semibold.woff2") format("woff2");
-  font-weight: 600;
+  font-family: "Instrument Sans";
+  src: url("/fonts/instrument-sans-variable.woff2") format("woff2");
+  font-weight: 400 700;
   font-display: swap;
 }
 @font-face {
@@ -20,23 +14,23 @@
 
 :root {
   color-scheme: light;
-  --fk-font-sans: "Flatkey Subpage Geist", Arial, "PingFang SC", "Microsoft YaHei", "Yu Gothic", Meiryo, sans-serif;
-  --fk-purple: #7024f4;
-  --fk-interactive: #6022d7;
-  --fk-tint: #f6f3ff;
-  --fk-hairline: #c9b8ef;
-  --fk-motion: cubic-bezier(.2, .75, .24, 1);
-  --bg: #f9f9fa;
+  --fk-font-sans: "Instrument Sans", "PingFang SC", "Microsoft YaHei", "Yu Gothic", Meiryo, sans-serif;
+  --fk-purple: #15635b;
+  --fk-interactive: #126058;
+  --fk-tint: #e8f4ef;
+  --fk-hairline: #a4cac0;
+  --fk-motion: cubic-bezier(.23, 1, .32, 1);
+  --bg: #f3f5f2;
   --surface: #fff;
-  --surface-strong: #f9f9fa;
-  --border: #e5e3e9;
-  --text: #120b1f;
-  --muted: #656570;
+  --surface-strong: #f5f7f5;
+  --border: #dbe3df;
+  --text: #172b2a;
+  --muted: #526663;
   --green: #12825d;
   --yellow: #f2c94c;
   --red: #c63742;
   --black: #100e1b;
-  --blue: var(--ui-primary, #7024f4);
+  --blue: var(--ui-primary, #15635b);
   --cyan: #087e76;
   --shadow: none;
 }
@@ -2177,7 +2171,7 @@ a:focus-visible {
 .weeklySummary h2 { margin:0 0 14px; font-size:16px; }
 .weeklySummary > p { margin:0; color:#586f8c; font-size:13px; line-height:2; }
 .reportDiagnosis > div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
-.diagnosisFinding { background:#f8faff; padding:18px; border-radius:10px; border-left:3px solid #93aed7; overflow-wrap:anywhere; }
+.diagnosisFinding { background:var(--surface-strong); padding:18px; border-radius:var(--fk-panel-radius); border:1px solid var(--border); overflow-wrap:anywhere; }
 .diagnosisFinding.issue { background:#fff8f5; border-left-color:#df8d6d; }
 .diagnosisFinding.unresolved { background:#f8fafc; border-left-color:#bdc9d9; }
 .diagnosisFinding h3 { margin:0 0 8px; font-size:13px; }

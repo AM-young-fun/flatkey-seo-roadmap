@@ -27,6 +27,7 @@ export function PageHeader({ active, planWeek }: {
   const preview = usePreviewMode();
   const [query, setQuery] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pointerMenu, setPointerMenu] = useState(false);
   const header = useRef<HTMLElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
 
@@ -56,7 +57,11 @@ export function PageHeader({ active, planWeek }: {
   const week = planWeek ?? new URLSearchParams(query).get("planWeek");
   const context = week && /^(?:past|\d{4}-\d{2}-\d{2})$/.test(week) ? "?planWeek=" + week : "";
   return <header data-seo-workspace className={styles.header} ref={header} onKeyDown={event => {
-    if (event.key === "Escape" && menuOpen) { setMenuOpen(false); menuButton.current?.focus(); }
+    if (event.key === "Escape" && menuOpen) {
+      setPointerMenu(false);
+      setMenuOpen(false);
+      menuButton.current?.focus();
+    }
   }}>
     <div className={styles.frame}>
       <Link href={"/" + context} className={styles.brand} aria-label="Flatkey SEO 总览" onClick={() => setMenuOpen(false)}>
@@ -66,7 +71,10 @@ export function PageHeader({ active, planWeek }: {
       </Link>
       <button className={styles.menuButton} type="button" ref={menuButton}
         aria-controls="workspace-navigation" aria-expanded={menuOpen}
-        aria-label={menuOpen ? "关闭主导航" : "打开主导航"} onClick={() => setMenuOpen(open => !open)}
+        aria-label={menuOpen ? "关闭主导航" : "打开主导航"} onClick={event => {
+          setPointerMenu(event.detail > 0);
+          setMenuOpen(open => !open);
+        }}
         onKeyDown={event => {
           if (event.key === "Tab" && !event.shiftKey && menuOpen) {
             event.preventDefault();
@@ -75,11 +83,11 @@ export function PageHeader({ active, planWeek }: {
         }}>
         {menuOpen ? <X size={21} aria-hidden="true" /> : <Menu size={21} aria-hidden="true" />}
       </button>
-      <nav id="workspace-navigation" className={styles.nav} data-open={menuOpen} aria-label="主导航">
+      <nav id="workspace-navigation" className={styles.nav} data-open={menuOpen} data-motion={pointerMenu} aria-label="主导航">
         {workspaceLinks.map(([key, path, label, Icon]) => <Link key={key} href={["overview", "opportunities", "backlinks"].includes(key) ? path + context : path}
           className={styles.navLink} aria-current={activeWork === key ? "page" : undefined}
           onClick={() => setMenuOpen(false)}>
-          <Icon size={17} aria-hidden="true" /><span>{label}</span>
+          <Icon size={18} aria-hidden="true" /><span>{label}</span>
         </Link>)}
       </nav>
       <div className={styles.utilities}>

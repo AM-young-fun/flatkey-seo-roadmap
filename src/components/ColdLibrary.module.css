@@ -1,9 +1,9 @@
 .shell {
-  --edge: #e5e3ec;
-  --ink: #211c30;
-  --soft: #625f71;
+  --edge: var(--border);
+  --ink: var(--text);
+  --soft: var(--muted);
   --violet: var(--fk-interactive, #6022d7);
-  --tint: #f1edff;
+  --tint: var(--fk-tint);
   overflow-wrap: anywhere;
 }
 .heading, .policy, .toolbar, .controls, .empty {
@@ -25,15 +25,20 @@
   gap: 4px;
   padding: 5px;
   border: 1px solid var(--edge);
-  border-radius: 14px;
-  background: #f1eff6;
+  border-radius: var(--fk-panel-radius);
+  background: var(--surface);
 }
+.sites[aria-label="SubmitDirs"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  font-size: 13px;
+}
+.sites[aria-label="SubmitDirs"] a { min-height: 40px; font-weight: 500; flex-wrap: wrap; }
 .sites a {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  min-height: 44px;
+  min-height: 48px;
   padding: 8px 12px;
   border: 1px solid transparent;
   border-radius: 8px;
@@ -42,8 +47,8 @@
   text-decoration: none;
 }
 .sites a span { font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 500; }
-.sites a:hover { color: var(--violet); background: #ffffffa8; }
-.sites a[aria-current] { color: var(--violet); background: white; box-shadow: 0 1px 4px #23124b14; }
+.sites a:hover { color: var(--violet); background: var(--surface-strong); }
+.sites a[aria-current] { color: var(--violet); background: var(--fk-tint); border-color: var(--fk-hairline); }
 .sites a:focus-visible, .sessionPeriod summary:focus-visible { outline: 2px solid var(--violet); outline-offset: -3px; }
 .policy { margin: 18px 0 12px; }
 .policy h2 small { color: var(--soft); font-size: 13px; font-weight: 400; }
@@ -54,7 +59,7 @@
 .targetHeading h2 { margin: 0; font-size: 18px; }
 .targetHeading span { color: var(--soft); font-size: 12px; }
 .panel > .reviewMetrics {
-  background: #faf9fd;
+  background: var(--surface-strong);
   border-radius: 0;
   border-inline: 0;
   font-variant-numeric: tabular-nums;
@@ -82,7 +87,7 @@
 .sessionPeriod summary[data-source=true] {
   grid-template-columns: minmax(215px, 1.5fr) repeat(3, minmax(0, 1fr)) 18px;
 }
-.sessionPeriod summary:hover, .sessionPeriod[open] summary { background: #f9f7ff; }
+.sessionPeriod summary:hover, .sessionPeriod[open] summary { background: var(--surface-strong); }
 .sessionPeriod[open] summary { border-radius: 9px 9px 0 0; }
 .sessionPeriod summary svg { color: var(--soft); }
 .sessionPeriod[open] summary svg { transform: rotate(180deg); }
@@ -107,7 +112,7 @@
 .sessionDetails dd { font-size: 16px; margin: 4px 0 0; font-weight: 600; }
 .sessionNote { margin: 0; padding: 0 16px 14px; color: #79501b; font-size: 12px; }
 .directoryToolbar { border-top: 1px solid var(--edge); }
-.table tbody tr:hover { background: #faf9fd; }
+.table tbody tr:hover { background: var(--surface-strong); }
 .reviewPeriod { padding: 12px 18px; border-top: 1px solid var(--edge); }
 .reviewPeriod summary { cursor: pointer; line-height: 1.6; }
 .reviewPeriod .metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); margin-top: 10px; }
@@ -135,7 +140,7 @@
   gap: 10px 22px;
   margin: 16px 0;
   padding: 12px 18px;
-  background: #f3f1fa;
+  background: var(--surface-strong);
   border-radius: 10px;
 }
 .vendor strong { display: flex; gap: 6px; align-items: center; margin-bottom: 2px; color: var(--ink); }
@@ -165,6 +170,7 @@
 .toolbar h2 { scroll-margin-top: 16px; }
 .toolbar span[role=status] { margin-left: 6px; }
 .controls { gap: 8px; min-width: 0; max-width: 100%; }
+@media (min-width: 761px) { .controls { flex-wrap: nowrap; } }
 .controls label { position: relative; min-width: 0; }
 .controls svg { vertical-align: middle; }
 .controls label svg { position: absolute; top: 50%; left: 10px; transform: translateY(-50%); color: var(--soft); }
@@ -176,8 +182,8 @@
 .table :is(td, th):first-child { width: 45%; padding-left: 20px; }
 .table :is(td, th):nth-child(2) { width: 28%; }
 .table thead th:last-child { text-align: right; }
-.table thead th { color: #575671; background: #f7f7fb; font-weight: 550; }
-.table tbody tr + tr > * { border-top: 1px solid #eeeef5; }
+.table thead th { color: var(--muted); background: var(--surface-strong); font-weight: 550; }
+.table tbody tr + tr > * { border-top: 1px solid var(--border); }
 .table small { display: block; margin-top: 3px; }
 .table [data-live=true] { color: #007450; }
 .table [data-live=false] { font-weight: 500; }

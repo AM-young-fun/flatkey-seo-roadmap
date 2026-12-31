@@ -1,9 +1,10 @@
-/* The public Flatkey subpage frame, with denser table and form spacing. */
+/* Shared workspace frame and keyboard focus rules. */
 :root {
-  --fk-site-max-width: 1432px;
-  --fk-site-gutter: clamp(20px, 3.333vw, 48px);
+  --workspace-rail: 224px;
+  --fk-site-max-width: 1480px;
+  --fk-site-gutter: clamp(20px, 2.4vw, 40px);
   --fk-header-height: 68px;
-  --fk-panel-radius: 6px;
+  --fk-panel-radius: 10px;
 }
 html:has([data-seo-workspace]) { scroll-padding-top: calc(var(--fk-header-height) + 18px); }
 main:has(> [data-seo-workspace]) {
@@ -13,7 +14,7 @@ main:has(> [data-seo-workspace]) {
   min-height: 100vh;
   margin: 0 auto;
   padding: var(--fk-header-height) var(--fk-site-gutter) 48px;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.55;
   color: var(--text);
 }
@@ -22,14 +23,13 @@ main:has(> [data-seo-workspace]) h1 {
   color: var(--text);
   font-size: clamp(24px, 2vw, 30px);
   line-height: 1.35;
-  letter-spacing: -.035em;
-  font-weight: 600;
+  letter-spacing: -.025em;
+  font-weight: 620;
   text-wrap: pretty;
 }
 main:has(> [data-seo-workspace]) h2 { color: var(--text); font-size: 16px; line-height: 1.5; font-weight: 600; }
 main:has(> [data-seo-workspace]) :where(th, td, strong, dd, time) { font-variant-numeric: tabular-nums; }
-main:has(> [data-seo-workspace]) :where(tbody tr) { transition: background-color .18s var(--fk-motion); }
-main:has(> [data-seo-workspace]) :where(tbody tr:hover) { background: rgb(112 36 244 / 4%); }
+main:has(> [data-seo-workspace]) :where(tbody tr:hover) { background: rgb(21 99 91 / 4%); }
 main:has(> [data-seo-workspace]) :where(a, button, summary, select, [tabindex]):focus-visible {
   outline: 2px solid var(--fk-interactive);
   outline-offset: 3px;
@@ -40,9 +40,6 @@ main:has(> [data-seo-workspace]) :where(details, table, td, th, a, code, bdi) { 
 main:has(> [data-seo-workspace]) :where([role=alert], [role=status]) { overflow-wrap:anywhere; }
 @media (max-width:760px) {
   main:has(> [data-seo-workspace]) :where(summary) { min-height:40px; align-content:center; }
-}
-main:has(> [data-seo-workspace]) :where(a, button):not(:disabled) {
-  transition: background-color .18s var(--fk-motion), color .18s var(--fk-motion), border-color .18s var(--fk-motion);
 }
 main:has(> [data-seo-workspace]) :where(.dailyPanel,.trendPanel,.graphPanel,.visualSerpOverview,.seoMetricGrid article,.pageTrafficHeading) {
   border-radius: var(--fk-panel-radius);
@@ -55,7 +52,16 @@ main:has(> [data-seo-workspace]) .seoMetricGrid { gap: 12px; margin-top: 18px; }
 main:has(> [data-seo-workspace]) .seoMetricGrid article { padding: 18px; }
 main:has(> [data-seo-workspace]) .seoMetricGrid strong { font-size: 27px; }
 main:has(> [data-seo-workspace]) .pageTrafficHeading { padding: 16px 20px; }
-@media (max-width: 900px) {
+@media (min-width:1121px) {
+  :root { --fk-header-height: 0px; }
+  main:has(> [data-seo-workspace]) {
+    width: calc(100% - var(--workspace-rail));
+    margin-inline: var(--workspace-rail) auto;
+    padding-block-start: 8px;
+  }
+  main:has(> [data-seo-workspace]) > :not([data-seo-workspace]) { min-width: 0; }
+}
+@media (max-width: 1120px) {
   :root { --fk-header-height: 60px; }
   main:has(> [data-seo-workspace]) { padding-bottom: 32px; }
 }
@@ -64,6 +70,27 @@ main:has(> [data-seo-workspace]) .pageTrafficHeading { padding: 16px 20px; }
   main:has(> [data-seo-workspace]) { padding-bottom: 24px; }
   main:has(> [data-seo-workspace]) h1 { font-size: 22px; }
   main:has(> [data-seo-workspace]) :where(.dailyPanel,.trendPanel) { padding: 16px; }
+}
+main:has(> [data-seo-workspace]) {
+  --accent: var(--fk-interactive);
+  --violet: var(--fk-interactive);
+  --wash: var(--fk-tint);
+  --ink: var(--text);
+  --line: var(--border);
+  --edge: var(--border);
+  --purpleBg: var(--fk-tint);
+  background: var(--bg);
+  font-family: var(--fk-font-sans);
+}
+main:has(> [data-seo-workspace]) :where(table) { font-variant-numeric: tabular-nums; }
+main:has(> [data-seo-workspace]) :where(th) { font-weight: 600; }
+main:has(> [data-seo-workspace]) :where(a) { text-underline-offset: 4px; }
+main:has(> [data-seo-workspace]) :where(input,textarea) { caret-color: var(--ui-primary); }
+main:has(> [data-seo-workspace]) ::selection { background: #c8eadf; color: #163936; }
+main:has(> [data-seo-workspace]) :where(a,button,summary,select,[tabindex]):focus-visible { scroll-margin: 16px; }
+main:has(> [data-seo-workspace]) :where(input,textarea):focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+@media (max-width: 530px) {
+  main:has(> [data-seo-workspace]) :where(input:not([type=checkbox],[type=radio]),textarea,select) { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
   main:has(> [data-seo-workspace]) :is(a, button, tbody tr, [data-seo-workspace] *) { transition: none; }

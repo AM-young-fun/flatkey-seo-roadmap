@@ -86,7 +86,9 @@ function detail(site:Site,access:Access,now:Date,sites:Site[]) {
     observations,
     orders:plan?site.orders:[],impacts:observe&&plan?site.impacts.filter(x=>sources.has(x.before) && sources.has(x.after)):[],referrals,placements,
     directories:cold||!site.revision||!site.grant?pool(site):[],directoryVersion:roster.version,
-    jobs:site.revision?Object.keys(jobs).map(job=>({job,enabled:status.ready && jobs[job as Job].some(scope=>status.permissions.includes(scope))})):null};
+    jobs:site.revision?(Object.keys(jobs) as Job[]).map(job=>({
+      job,enabled:status.ready && jobs[job].some(scope=>status.permissions.includes(scope))
+    })):null};
 }
 export type Project=ReturnType<typeof detail>;
 export async function list(access:Access,id?:string,now=new Date(),db:Store=prisma) {

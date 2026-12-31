@@ -1,7 +1,16 @@
 .detailFrame { min-width:0; margin:0; border:0; padding:0 }
 .detailFrame:disabled :is(button,input,textarea):disabled { opacity:.6; cursor:wait }
-.grid { display:grid;grid-template-columns:minmax(284px,2.5fr) repeat(4,minmax(130px,1fr));gap:12px;margin:0 0 18px }
+.grid { display:grid;grid-template-columns:minmax(284px,2.5fr) repeat(4,minmax(130px,1fr));gap:0;margin:0 0 18px }
 .budget,.stat,.panel { border:1px solid var(--border);background:white;border-radius:var(--fk-panel-radius);min-width:0 }
+.grid {
+  background:white;
+  border:1px solid var(--border);
+  border-radius:var(--fk-panel-radius);
+  overflow:hidden;
+}
+.grid :is(.budget,.stat) { border:0; border-radius:0; }
+.grid .stat { border-left:1px solid var(--border); }
+.grid .stat:focus-visible { outline-offset:-3px; }
 .budget,.stat { display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;padding:16px 18px;gap:9px }
 .row,.caption,.amount { display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0 }
 .row strong,.actions,.month,.filters,.text { display:flex;align-items:center;gap:8px;flex-wrap:wrap }
@@ -17,10 +26,10 @@
 .bar i { display:block;background:var(--ui-primary) }
 .bar i+i { background:var(--ui-hover-border) }
 .bar em { position:absolute;top:-3px;bottom:-3px;width:2px;background:#7a8ca6 }
-.stat { font-weight:500;color:#53647c;transition:border-color .15s;align-items:flex-start }
+.stat { font-weight:500;color:#53647c;align-items:flex-start }
 .stat:hover { border-color:var(--ui-hover-border) }
 .grid small,.history small,.caption,.table small { color:var(--muted);font-size:12px;font-weight:400;line-height:1.6 }
-.stat[aria-pressed="true"] { border-color:var(--ui-hover-border);background:#faf8ff }
+.stat[aria-pressed="true"] { border-color:var(--ui-hover-border);background:var(--fk-tint) }
 .stat[aria-pressed="true"] b { color:var(--fk-interactive) }
 .panel { padding:0 18px 10px }
 .tabs { display:flex;align-items:center;gap:clamp(14px,2vw,25px);border-bottom:1px solid var(--border);white-space:nowrap }
@@ -61,7 +70,7 @@
 .reviewTable .screening,.table .reason { white-space:normal }
 .discovery { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 12px }
 .discovery button { cursor:pointer; font:inherit; font-size:13px; padding:6px 10px; border-radius:6px; color:#52627a; background:white; border:1px solid #e4e9f1 }
-.discovery button[aria-pressed=true] { color:var(--fk-interactive); border-color:var(--ui-hover-border); background:#f5f0ff }
+.discovery button[aria-pressed=true] { color:var(--fk-interactive); border-color:var(--ui-hover-border); background:var(--fk-tint) }
 .discovery button:hover { border-color:var(--ui-hover-border) }
 .discovery button b { font-size:12px; font-variant-numeric:tabular-nums }
 .origin { font-size:12px; font-weight:500; color:#475b76; margin-top:5px }
@@ -117,12 +126,12 @@ main > .error, main > .success { top:calc(var(--fk-header-height) + 6px) }
 .visitLog .history { margin-bottom:10px;padding-top:10px }
 @media(max-width:1280px) {
   .budget,.stat { padding:14px }
-  .grid { gap:9px;grid-template-columns:minmax(265px,2.4fr) repeat(4,minmax(105px,1fr)) }
+  .grid { grid-template-columns:minmax(265px,2.4fr) repeat(4,minmax(105px,1fr)) }
   .table th,.table td { padding-inline:7px }
 }
 @media(max-width:840px) {
   .grid { grid-template-columns:repeat(4,minmax(0,1fr)) }
-  .budget { grid-column:1/-1 }
+  .budget { grid-column:1/-1; border-bottom:1px solid var(--border) }
   .table,.table tbody { display:block }
   .table thead { display:none }
   .table tr { display:grid;position:relative;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:8px;row-gap:6px;border-top:1px solid var(--border);padding:14px 0 }
@@ -148,6 +157,7 @@ main > .error, main > .success { top:calc(var(--fk-header-height) + 6px) }
 }
 @media(max-width:570px) {
   .grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .grid .stat:nth-child(n+4) { border-top:1px solid var(--border) }
   .stat { display:grid;grid-template-columns:auto auto;padding:10px 12px;gap:4px;align-items:center }
   .stat small { grid-column:1/-1 }
   .stat b { font-size:21px;text-align:right }
