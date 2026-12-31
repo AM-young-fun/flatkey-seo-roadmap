@@ -23,6 +23,8 @@ import { timedRead } from "@/lib/read-profile";
 import { reservedOriginalIdentity } from "@/lib/reserved-original-keyword";
 import { loadReservedOriginalAdmissions } from "./reserved-original-keyword";
 import { canClaimMoeBlogContinuation, moeBlogPlanId, moeBlogResearchId, moeBlogRunId, moeBlogRunStage, moeBlogTaskId } from "@/lib/moe-blog-continuation";
+import { workflowRunEvidenceAppendSchema } from "@/lib/seo-workflow";
+import { prepareRunEvidenceAppend } from "@/lib/workflow-run-evidence";
 
 import { clusterKind, claimId, type Disposition } from "../cluster-disposition";
 import { editorialLabels } from "../editorial-labels";
@@ -180,6 +182,38 @@ async function saveLocalWorkflow(input: unknown, actor: WorkflowActor, directory
     await rename(temporary, join(directory, "workflow.json"));
     return { stored: true, replay: false, kind: prepared.kind, record: prepared.record, storage: "local_preview" as const };
   } finally { await rm(temporary, { force: true }); await rm(lock, { recursive: true, force: true }); }
+}
+
+export async function appendWorkflowRunEvidence(input: unknown, actor: WorkflowActor, localPreview = false) {
+  if (localPreview) throw new WorkflowError("production_only", "A run evidence supplement requires the original production record.", 403);
+  requireDatabase();
+  const request = workflowRunEvidenceAppendSchema.parse(input);
+  const requestHash = workflowHash({ action: "append_run_evidence", ...request });
+  return prisma.$transaction(async tx => {
+    // Match the normal writer's lock order; concurrent execution or evidence
+    // updates cannot race the version check or acquire a different run lease.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('flatkey-seo-workflow-v1'))`;
+    const replay = await tx.seoWorkflowEvent.findUnique({ where: { requestId: request.requestId } });
+    if (replay) {
+      if (replay.requestHash !== requestHash) throw new WorkflowError("idempotency_conflict", "The request ID already belongs to different content.");
+      return { stored: true, replay: true, kind: "run" as const, record: replay.payload as unknown as WorkflowRun, storage: "database" as const };
+    }
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('flatkey-seo-workflow-claims-v1'))`;
+    const key = `run:${request.runId}`;
+    const saved = await tx.seoWorkflowRecord.findUnique({ where: { key } });
+    const lease = await tx.seoWorkflowLease.findUnique({ where: { runId: request.runId } });
+    const original = saved?.payload as unknown as WorkflowRun | undefined;
+    if (!original || !lease || lease.status !== "completed" || lease.stage !== original.stage ||
+        lease.owner !== original.owner || lease.scheduledFor.getTime() !== Date.parse(original.scheduledFor)) {
+      throw new WorkflowError("run_evidence_lease", "The original completed execution and settled lease must match.");
+    }
+    const prepared = prepareRunEvidenceAppend(request, original, new Date(), actor);
+    // Only the payload/version change. Execution columns and lease are untouched.
+    await tx.seoWorkflowRecord.update({ where: { key }, data: { version: prepared.record.version, payload: json(prepared.record) } });
+    await tx.seoWorkflowEvent.create({ data: { requestId: request.requestId, requestHash, recordKey: key,
+      kind: "run", version: prepared.record.version, payload: json(prepared.record) } });
+    return { stored: true, replay: false, kind: "run" as const, record: prepared.record, storage: "database" as const };
+  }, { maxWait: 10_000, timeout: 15_000 });
 }
 
 export async function saveWorkflowMutation(input: unknown, actor: WorkflowActor, localPreview = false) {

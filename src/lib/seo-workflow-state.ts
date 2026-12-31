@@ -709,6 +709,9 @@ export function prepareWorkflowMutation(input: unknown, all: WorkflowStoredRow[]
   if (kind === "run") { const run = parsed as WorkflowRun; if (run.completedAt && Date.parse(run.completedAt) < Date.parse(run.startedAt)) reject("run_time_order", "完成时间不能早于开始时间"); }
   const previous = all.find(row => row.kind === kind && row.record.id === parsed.id)?.record;
   if ((previous?.version ?? 0) !== mutation.expectedVersion) reject("version_conflict", "记录已被其他任务修改；请重新读取并保留人工变更");
+  if (kind === "run" && !same((parsed as WorkflowRun).evidenceSupplements ?? [], (previous as WorkflowRun | undefined)?.evidenceSupplements ?? [])) {
+    reject("run_evidence_managed", "Use the original run's dedicated evidence supplement operation.");
+  }
   // A linked refresh keeps its original baseline for audit. Only the agenda
   // order may run the update, even after the old plan reaches its due date.
   if (agendas?.length) {

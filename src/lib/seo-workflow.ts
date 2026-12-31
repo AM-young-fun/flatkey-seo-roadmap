@@ -418,6 +418,19 @@ export const workflowIssueSchema = z.object({
   status: z.enum(["open", "investigating", "blocked", "resolved"]), owner: z.string().min(1).max(200), taskId: id.nullable(), firstSeenAt: stamp,
   impact: z.string().min(1).max(3000), nextAction: z.string().max(3000), evidence, resolvedAt: stamp.nullable(), resolutionEvidence: evidence,
 }).strict().superRefine((value, ctx) => { if (value.status === "resolved" && (!value.resolvedAt || !value.resolutionEvidence.length)) ctx.addIssue({ code: "custom", message: "问题关闭需要恢复验证证据" }); });
+export const workflowRunEvidenceSchema = z.object({
+  id, inputVersion: z.string().min(1).max(200), inputSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  observedAt: stamp, summary: z.string().min(1).max(3000), evidence: evidence.min(1),
+  checks: z.array(z.object({ id, status: z.enum(["verified", "not_verified"]), reason: z.string().min(1).max(3000) }).strict()).min(1).max(100),
+}).strict().superRefine((value, ctx) => {
+  if (new Set(value.checks.map(check => check.id)).size !== value.checks.length) ctx.addIssue({ code: "custom", message: "Evidence check IDs must be unique." });
+});
+export const workflowRunEvidenceAppendSchema = z.object({
+  requestId: id, runId: id, expectedVersion: z.number().int().positive(), supplement: workflowRunEvidenceSchema,
+}).strict();
+const storedRunEvidenceSchema = workflowRunEvidenceSchema.safeExtend({
+  baseVersion: z.number().int().positive(), recordedAt: stamp, recordedBy: z.enum(["human", "collector"]), status: z.enum(["verified", "not_verified"]),
+});
 export const workflowRunSchema = z.object({
   id, weekStart: workflowWeekSchema, stage: z.string().regex(/^[A-Z0-9_]+$/).max(100), scheduledFor: stamp, startedAt: stamp, completedAt: stamp.nullable(),
   status: z.enum(["running", "completed", "partial", "blocked", "failed"]), owner: z.string().min(1).max(200), taskIds: z.array(id).max(500),
@@ -425,6 +438,7 @@ export const workflowRunSchema = z.object({
   checkedItems: z.number().int().nonnegative(), completedItems: z.number().int().nonnegative(), costMicros: z.number().int().nonnegative().nullable(),
   coverage: z.enum(["full", "partial", "unknown"]), sourceDates: z.record(z.string().max(100), z.iso.date().nullable()),
   weeklyGrowthReview: weeklyGrowthReviewSchema.optional(),
+  evidenceSupplements: z.array(storedRunEvidenceSchema).max(100).optional(),
 }).strict().superRefine((value, ctx) => {
   if (value.completedItems > value.checkedItems) ctx.addIssue({ code: "custom", message: "完成数量不能超过核查数量" });
   if (value.status === "completed" && (!value.completedAt || !value.evidence.length || value.coverage !== "full")) ctx.addIssue({ code: "custom", message: "完成回执需要时间、完整覆盖和证据" });
