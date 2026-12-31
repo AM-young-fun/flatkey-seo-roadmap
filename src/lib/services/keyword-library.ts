@@ -14,7 +14,7 @@ import { buildLibrary, type Source, type Library, type KeywordPlan } from "../ke
 import { catalogWorkspace } from "../growth-keyword-catalog";
 import { approvedCaptureRankedWords } from "../approved-weekly-keyword-capture";
 import { loadNovemberSecondKeywordCapture } from "./approved-weekly-keyword-capture";
-import { loadGrowthDashboardWorkspace, loadDashboardPlans } from "./growth-workspace";
+import { loadGrowthDashboardWorkspace, loadGrowthDashboardHistory, loadDashboardPlans } from "./growth-workspace";
 import { loadGrowthHotspotView } from "./growth-hotspots";
 import { loadWorkflowSnapshot } from "./seo-workflow";
 import { loadPanel } from "./platform-panels";
@@ -105,12 +105,17 @@ async function readCatalog(site:LibrarySite, local:boolean, warnings:string[], h
       pageState:"planned",publishedUrls:[],rank:null,rankSource:null,checkedAt:null,rankUrl:null,
     }))};
   }
+  // Match the dashboard query's publication filter. The snapshot already
+  // applies its task deletion filter and the same stable chronological order.
+  const dashboardHistory = history.then(({tasks,publications}) => ({
+    tasks, publications: publications.filter(row => row.status === "published" || row.status === "verified"),
+  }), () => loadGrowthDashboardHistory(false));
   if (site!=="flatkey.ai") {
-    const workspace=await loadGrowthDashboardWorkspace(false,new Date(),site,undefined,activePlans);
+    const workspace=await loadGrowthDashboardWorkspace(false,new Date(),site,undefined,activePlans,dashboardHistory);
     return {targets:[...workspace.targets,...workspace.opportunities],topics:workspace.topics,asOf:workspace.generatedAt};
   }
   const [base,hotspots,capture]=await Promise.all([
-    loadGrowthDashboardWorkspace(false,new Date(),"flatkey.ai",undefined,activePlans),
+    loadGrowthDashboardWorkspace(false,new Date(),"flatkey.ai",undefined,activePlans,dashboardHistory),
     loadGrowthHotspotView(false,undefined,"weekly",history,activePlans).catch(()=>null), loadNovemberSecondKeywordCapture().catch(()=>null),
   ]);
   if (!hotspots) warnings.push("热点记录未读到");
@@ -239,7 +244,10 @@ function assignedDays(days:KeywordDay[], source:Source, workflow?:Awaited<Return
 async function readInputs(local:boolean,site:LibrarySite,global:boolean) {
   const warnings:string[]=[];
   // Hotspots and the keyword list must use the same all-history snapshot.
-  const history=timedRead("history",()=>loadWorkflowSnapshot({allHistory:true},local));
+  const history=timedRead("history",()=>loadWorkflowSnapshot({allHistory:true},local,"keyword-library"));
+  // Start the pointer chain before the catalog fans out on the single
+  // serverless database connection.
+  const knowledgeRead=site==="flatkey.ai"?timedRead("knowledge",()=>loadPanel("knowledge",local)):null;
   const allPlans=local?undefined:timedRead("plans",()=>prisma.seoWorkflowRecord.findMany({
     where:{kind:"plan"},select:{recordId:true,status:true,payload:true},
   }));
@@ -254,7 +262,7 @@ async function readInputs(local:boolean,site:LibrarySite,global:boolean) {
       ? {propertyDays:await readDays(local,warnings),pageDays:[]}
       : {propertyDays:[],pageDays:await readPageDays(site,local,warnings,global)}),
     allPlans?allPlans.then(rows=>({plans:rows.map(row=>row.payload as unknown as KeywordPlan)})):timedRead("plans",()=>readPreviewPlans(site)),
-    site==="flatkey.ai"?timedRead("knowledge",()=>loadPanel("knowledge",local)):null,
+    knowledgeRead,
   ]);
   if (catalog.status==="rejected") warnings.push("目标词库未读到");
   if (workflow.status==="rejected") warnings.push("任务与交付记录未读到");
@@ -294,7 +302,7 @@ export function loadKeywordLibrary(local:boolean,site:LibrarySite="flatkey.ai",g
   if (saved[scope]) return saved[scope];
   const value=saved.inputs.then(({source,records,propertyDays,warnings})=>{
     const days=scope==="assigned"?assignedDays(propertyDays,source,records):propertyDays;
-    return buildLibrary(days,source,records,warnings,local);
+    return timedRead("assemble",async()=>buildLibrary(days,source,records,warnings,local));
   });
   saved[scope]=value;
   void value.catch(()=>{if(cache.get(key)===saved)cache.delete(key);});

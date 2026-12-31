@@ -138,7 +138,7 @@ test("protected read model rejects collector tokens, invalid sessions, malformed
     workflowHeaders:{"Cache-Control":"private, no-store"}},
   "@/lib/seo-workflow-state":{WorkflowError},
   "@/lib/services/keyword-library":{loadKeywordLibrary:async()=>{reads++;return buildLibrary(days(),source);}},
-  "@/lib/services/backlinks":{weeklyBacklinks:async()=>({items:[]})},
+  "@/lib/services/backlinks":{keywordLibraryBacklinks:async()=>({items:[]})},
   "@/lib/work-directory":{backlinkDirectory:()=>({rows:[]})},
   "@/lib/keyword-library-view":{libraryPage}
  });
@@ -303,8 +303,9 @@ test("production catalog excludes ranking-only aliases from published counts and
    {...target,id:"b",keyword:"plan",plannedUrls:[rankUrl],pageState:"planned"}];
  const expanded=[...base,{...target,id:"c",keyword:"rank only"}].map(t=>({...t,rankUrl,
    publishedUrls:[...t.publishedUrls,rankUrl],pageState:"published",workState:"completed"}));
- let historyReads=0,hotspotHistory,planReads=0,activePlans;
- const loadWorkflowSnapshot=async()=>{historyReads++;return {tasks:[],publications:[]};};
+ let historyReads=0,hotspotHistory,planReads=0,activePlans,dashboardHistory;
+ const publications=["published","verified","draft"].map(status=>({status}));
+ const loadWorkflowSnapshot=async()=>{historyReads++;return {tasks:[],publications};};
  const hotspots=withMocks("src/lib/services/growth-hotspots.ts",{
    "server-only":{},"@/lib/prisma":{prisma:{seoWorkflowRecord:{findMany:async()=>{planReads++;return [];}}}},
    "@/lib/growth-hotspots":{buildGrowthHotspotView:(_,history)=>{hotspotHistory=history;return {items:[]};}},
@@ -317,7 +318,8 @@ test("production catalog excludes ranking-only aliases from published counts and
    }}}},
    "../growth-keyword-catalog":{catalogWorkspace:()=>({targets:expanded,generatedAt:date})},
    "../approved-weekly-keyword-capture":{},"./approved-weekly-keyword-capture":{loadNovemberSecondKeywordCapture:async()=>null},
-   "./growth-workspace":{loadGrowthDashboardWorkspace:async(_local,_now,_site,_tx,plans)=>{
+   "./growth-workspace":{loadGrowthDashboardWorkspace:async(_local,_now,_site,_tx,plans,history)=>{
+     dashboardHistory=await history;
      activePlans=await plans;
      return {targets:base};
    }},
@@ -327,7 +329,8 @@ test("production catalog excludes ranking-only aliases from published counts and
  assert.equal(historyReads,1);
  assert.equal(planReads,1);
  assert.deepEqual(activePlans.map(row=>row.status),["scheduled","reviewed"]);
- assert.deepEqual(hotspotHistory,{tasks:[],publications:[]});
+ assert.deepEqual(hotspotHistory,{tasks:[],publications});
+ assert.deepEqual(dashboardHistory,{tasks:[],publications:publications.slice(0,2)});
  await hotspots.loadGrowthHotspotView(false);
  assert.equal(historyReads,2);
  assert.equal(planReads,2);
@@ -771,6 +774,35 @@ test("research priority links complete recent market/topic/intent evidence witho
  assert.equal(view(data).counts.priority,0);
 });
 
+test("warm keyword reads reuse only the current backlink revision and recover from missing or invalid ledgers",async()=>{
+ let row={version:1,payload:{items:[{id:"original"}]}};
+ const versions=[];
+ const {keywordLibraryBacklinks}=withMocks("src/lib/services/backlinks.ts",{
+   "server-only":{},
+   "@/lib/prisma":{prisma:{
+     seoWorkflowRecord:{findUnique:async()=>row},
+     $queryRaw:async(_sql,version,key)=>{
+       assert.equal(key,"backlink_book:flatkey.ai");
+       versions.push(version);
+       return row?[{version:row.version,payload:row.version===version?null:row.payload}]:[];
+     },
+   }},
+   "@/lib/backlinks":{readBacklinkBook:value=>value??{items:[]}},
+   "@/lib/seo-workflow-state":{WorkflowError:Error},
+   "@/lib/backlink-scope":{},"@/lib/backlink-types":{},"@/lib/seo-date-range":{},"@/lib/seo-workflow":{},
+   "./backlink-evidence":{},"./cold-library":{},"./cold-valuation":{},"./cold-site-receipts":{},"./backlink-targets":{},
+ });
+ const original=await keywordLibraryBacklinks(false);
+ assert.equal(await keywordLibraryBacklinks(false),original);
+ row={version:2,payload:{items:[{id:"changed"}]}};
+ assert.deepEqual(await keywordLibraryBacklinks(false),row.payload);
+ row={version:3,payload:null};
+ await assert.rejects(keywordLibraryBacklinks(false));
+ row=null;
+ assert.deepEqual(await keywordLibraryBacklinks(false),{items:[]});
+ assert.deepEqual(versions,[1,1,2,2]);
+});
+
 test("site selection rejects unsupported or ambiguous parameters before loading data or Flatkey backlinks",async()=>{
  const calls=[];
  class WorkflowError extends Error{constructor(code,msg,status){super(msg);this.status=status;}}
@@ -779,7 +811,7 @@ test("site selection rejects unsupported or ambiguous parameters before loading 
    workflowErrorResponse:e=>new Response(null,{status:e.status}),workflowHeaders:{}},
   "@/lib/seo-workflow-state":{WorkflowError},
   "@/lib/services/keyword-library":{loadKeywordLibrary:async(local,site)=>{calls.push(site);return buildLibrary([],{...source,site});}},
-  "@/lib/services/backlinks":{weeklyBacklinks:async()=>{calls.push("links");return {items:[]};}},
+  "@/lib/services/backlinks":{keywordLibraryBacklinks:async()=>{calls.push("links");return {items:[]};}},
   "@/lib/work-directory":{backlinkDirectory:()=>({rows:[]})},"@/lib/keyword-library-view":{libraryPage}
  });
  const get=params=>GET(new Request("https://example.org/api/seo/keyword-library?mode=active&"+params));
@@ -877,7 +909,7 @@ test("per-site service caches keep concurrent reads, scoped GSC keys and non-goa
    "./growth-workspace":{loadGrowthDashboardWorkspace:async(local,now,site)=>{
      workspaces.push(site);return {targets:[{...target,site,keyword:"target "+site}],opportunities:[],generatedAt:date};
    }},
-   "./growth-hotspots":{},"./seo-workflow":{loadWorkflowSnapshot:async()=>({})}
+   "./growth-hotspots":{},"./seo-workflow":{loadWorkflowSnapshot:async()=>({tasks:[],publications:[]})}
  });
  const [rack,model,rouge,repeat]=await Promise.all(["rackrate.org","modelfit.cc","rougecue.org","rackrate.org"]
    .map(site=>loadKeywordLibrary(false,site)));

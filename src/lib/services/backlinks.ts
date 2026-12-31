@@ -415,6 +415,33 @@ export async function directoryQuotes(book:BacklinkBook, now:Date, preview:boole
 }
 
 // Authenticated read-only weekly projection. Never expose contact details or outreach drafts.
+let libraryLedger: Snapshot | undefined;
+
+// A warm library read only needs the ledger version unless a write changed it.
+// Compare and fetch in one statement so a concurrent write cannot mix versions.
+export async function keywordLibraryBacklinks(localPreview: boolean) {
+  if (localPreview) return weeklyBacklinks(true);
+  const cached = libraryLedger;
+  if (!cached) {
+    const snapshot = await readSnapshot(null);
+    libraryLedger = snapshot;
+    return snapshot.book;
+  }
+  const [row] = await prisma.$queryRaw<{ version: number; payload: unknown }[]>`
+    SELECT version, CASE WHEN version <> ${cached.version} THEN payload END AS payload
+    FROM "SeoWorkflowRecord" WHERE key = ${key}
+  `;
+  if (!row) {
+    libraryLedger = undefined;
+    return readBacklinkBook(null);
+  }
+  if (row.version === cached.version) return cached.book;
+  if (!row.payload) throw new WorkflowError("backlinks_unavailable", "外链台账读取失败，请稍后重试。", 503);
+  const book = readBacklinkBook(row.payload);
+  libraryLedger = { version: row.version, book };
+  return book;
+}
+
 export async function weeklyBacklinks(localPreview:boolean, outreachAt?:Date) {
   const {version,book}=await readSnapshot(localPreview ? previewDirectory() : null);
   return {...book,ledgerVersion:version, ...(outreachAt ? {outreach:outreachSummary(book,outreachAt)} : {})};
