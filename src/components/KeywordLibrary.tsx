@@ -22,12 +22,12 @@ import s from "./KeywordLibrary.module.css";
 import {EditorialMarker,channels,planHref} from "./EditorialMarker";
 import {loopLabels} from "@/lib/loop-labels";
 
-type Result=LibraryPage;
+type Result=LibraryPage & {linksPending?:boolean};
+const firstPage="/api/seo/keyword-library?mode=active&scope=all&stage=all";
 // Start the initial document's request as soon as the library bundle runs.
 // The hook joins the same private, session-scoped read during hydration.
 if(typeof window!=="undefined" && location.pathname==="/library" && !location.search){
-  const key="/api/seo/keyword-library?mode=active&scope=all&stage=all";
-  void clientReadCache.read<Result>(key,false,30000,60000).catch(()=>{});
+  void clientReadCache.read<Result>(firstPage+"&core=1",false,30000,60000).catch(()=>{});
 }
 type Raw=Result["rows"][number];
 type Group=Result["groups"][number];
@@ -347,10 +347,17 @@ function Body({initial,week}:{initial:string;week:string}){
   if (p.get("mode") === "research") list.set("details","page");
   list.sort();
   const key="/api/seo/keyword-library?"+list;
-  const {data:currentData,previousData,error,retry,pending}=useSeoRead<Result>(key,{keepPreviousData:true,showFeedback:false,ttlMs:30000,waitForInitialRead:true});
+  const core=key===firstPage;
+  const initialPage=useSeoRead<Result>(core?key+"&core=1":key,{keepPreviousData:true,showFeedback:false,ttlMs:30000,waitForInitialRead:true});
+  const complete=useSeoRead<Result>(core && initialPage.data?.linksPending ? key : null,{showFeedback:false,ttlMs:30000});
+  // Replace the entire result once the verified ledger arrives, so stale
+  // statuses cannot be attached to a new page, filter, site or revision.
+  const currentData=complete.data??initialPage.data;
+  const {previousData,error,pending}=initialPage;
+  const retry=initialPage.data?.linksPending?complete.retry:initialPage.retry;
   // Start only after the assigned rows have rendered. The archive may update
   // the warning, but never replaces the visible rows or resets a filter.
-  const rankingStatus=useSeoRead<{complete:boolean}>(currentData?.historyDeferred ? "/api/seo/keyword-library?historyCheck=1" : null,
+  const rankingStatus=useSeoRead<{complete:boolean}>(currentData?.historyDeferred && !currentData.linksPending ? "/api/seo/keyword-library?historyCheck=1" : null,
     {showFeedback:false,ttlMs:30000});
   const [dialog,setDialog]=useState<"directory"|"rules"|null>(null);
   const change=useCallback<Change>((delta,replace=false)=>{
@@ -440,7 +447,7 @@ function Body({initial,week}:{initial:string;week:string}){
         !data?<div className={s.loader} role="status" aria-busy={pending}>正在读取原词和最近四周的表现…</div>:<>
           {currentData&&(warnings.length>0||data.missing.length>0)&&<p className={s.warning} role="status">
             {warnings.join(" · ")}{data.missing.length>0?" 近 28 天缺 "+data.missing.length+" 天，暂不汇总全期。":""}</p>}
-          {currentData&&primary&&!data.linksAvailable&&<p className={s.warning}>外链状态暂时无法读取。<button className={s.textLink} onClick={retry}>重试</button></p>}
+          {currentData&&primary&&!data.linksAvailable&&(!currentData.linksPending||complete.error)&&<p className={s.warning}>外链状态暂时无法读取。<button className={s.textLink} onClick={retry}>重试</button></p>}
           <div className={research?undefined:s.layout}>
             {!research&&<aside className={s.side} aria-label="词库目录" inert={waiting}><Directory data={data} p={p} change={change}/></aside>}
             <section className={s.panel} aria-busy={waiting}>

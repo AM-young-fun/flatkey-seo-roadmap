@@ -160,6 +160,39 @@ test("protected read model rejects collector tokens, invalid sessions, malformed
  assert.equal((await GET(new Request(url+"?profile=1"))).status,403);
  assert.equal(reads,2);
 });
+test("the first screen can render while the ledger is pending, without inventing counts or bypassing link filters",async()=>{
+ let reads=0;
+ const {GET}=withMocks("src/app/api/seo/keyword-library/route.ts",{
+   "next/cache":{},"../../../../lib/prisma":{},
+   "@/lib/seo-workflow-http":{authorizeWorkflow:async()=>({actor:"human",localPreview:true}),workflowErrorResponse:e=>new Response(null,{status:e.status}),workflowHeaders:{"Cache-Control":"private, no-store"}},
+   "@/lib/seo-workflow-state":{WorkflowError:class extends Error{constructor(code,msg,status){super(msg);this.status=status;}}},
+   "@/lib/services/keyword-library":{loadKeywordLibrary:async()=>buildLibrary(days(),{targets:[],asOf:null},{tasks:[],publications:[published("original")]})},
+   "@/lib/services/backlinks":{keywordLibraryBacklinks:async()=>{reads++;return {items:[]};}},
+   "@/lib/work-directory":{backlinkDirectory:()=>({rows:[]})},
+   "@/lib/keyword-library-view":{libraryPage}
+ });
+ const get=extra=>GET(new Request("https://example.org/api/seo/keyword-library?mode=active&scope=all&stage=all"+extra));
+ const first=await get("&core=1");
+ assert.equal(first.headers.get("cache-control"),"private, no-store");
+ const page=await first.json();
+ assert.equal(reads,0);
+ assert.equal(page.linksPending,true);
+ assert.equal(page.linksAvailable,false);
+ assert.deepEqual(page.linkCounts,{});
+ assert.equal(page.rows[0].links,null);
+ assert.ok(!Object.hasOwn(page.rows[0],"otherLinks"));
+ for(const bad of ["&links=none","&page=2","&details=page","&country=US","&site=modelfit.cc","&core=1"])
+   assert.equal((await get("&core=1"+bad)).status,400);
+ const full=await (await get("")).json();
+ assert.equal(reads,1);
+ assert.equal(full.linksAvailable,true);
+ assert.equal(full.total,page.total);
+ assert.equal(full.rows[0].id,page.rows[0].id);
+ assert.deepEqual(full.rows[0].stats,page.rows[0].stats);
+ assert.equal((await (await get("&links=none")).json()).total,full.total);
+ assert.equal(reads,2);
+});
+
 test("the default page only reuses a current signed-in result and never serves it to filters or collectors",async t=>{
  const original=process.env.DATABASE_URL;
  process.env.DATABASE_URL="postgresql://localhost/fixture";
