@@ -12,6 +12,7 @@ import styles from "./PageHeader.module.css";
 
 const workspaceLinks = [
   ["overview", "/", "总览", LayoutDashboard],
+  ["portfolio", "/portfolio", "项目地图", Boxes],
   ["opportunities", "/library", "总词库", Library],
   ["backlinks", "/backlinks", "外链库", Link2],
   ["cold-library", "/cold-library", "冷启动库", FolderSearch],
@@ -21,7 +22,7 @@ const workspaceLinks = [
 ] as const;
 export function PageHeader({ active, planWeek }: {
   planWeek?: string;
-  active: "loading" | "overview" | "keywords" | "manage" | "traffic" | "pages" | "records" | "clusters" | "daily-seo-work-items" | "work" | "approvals" | "opportunities" | "rankings" | "deliveries" | "optimizations" | "issues" | "runs" | "credentials" | "automations" | "optimization-effects" | "backlinks" | "cold-library" | "competitors" | "model-details" | "retirements" | "knowledge" | "results" | "retrospectives";
+  active: "portfolio" | "loading" | "overview" | "keywords" | "manage" | "traffic" | "pages" | "records" | "clusters" | "daily-seo-work-items" | "work" | "approvals" | "opportunities" | "rankings" | "deliveries" | "optimizations" | "issues" | "runs" | "credentials" | "automations" | "optimization-effects" | "backlinks" | "cold-library" | "competitors" | "model-details" | "retirements" | "knowledge" | "results" | "retrospectives";
 }) {
   const preview = usePreviewMode();
   const [query, setQuery] = useState("");

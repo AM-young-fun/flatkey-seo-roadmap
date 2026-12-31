@@ -76,7 +76,7 @@ function entries(domain: string, site?: Site, review?: SiteDashboard, cycle?: Co
     const href = row.status==="live" && row.target===home && row.bound ? listingHref(row.publisher,row.listing) : null;
     const status = row.status === "live" && !href ? "待核实" :
       ({candidate:"候选", contacted:"已联系", paused:"暂停"} as Record<string,string>)[row.status] ?? stages[row.status] ?? "待核实";
-    const submitted = row.submissionStatus === "OK" || row.status === "submitted" || !!href ? true : null;
+    const submitted = row.submissionStatus === "OK" || row.status === "submitted" ? true : null;
     items.set(row.publisher, {host:row.publisher, name:row.publisher, status, submitted, href, home:row.target===home,
       date:row.placementDate ?? null, notes:[row.target === home && row.bound ? "已核实绑定" : "目标页绑定待核"]});
   }
@@ -101,9 +101,10 @@ function entries(domain: string, site?: Site, review?: SiteDashboard, cycle?: Co
     current.set(row.publisher, row);
     const prior=items.get(row.publisher);
     const href=row.status==="live" && row.reservation && row.evidenceHash ? listingHref(row.publisher,row.listing) : null;
-    if(prior?.home && (prior.href || prior.submitted && !row.reservation))continue;
+    if(prior?.home && !row.reservation && (prior.href || prior.submitted))continue;
     const status=row.status==="live"&&!href?"待核实":cycleStatus[row.status];
-    const submitted=href || row.status==="submitted" || row.confirmedSubmission ? true : prior?.home ? prior.submitted : null;
+    const submitted=row.status==="submitted" || row.confirmedSubmission === true ||
+      (href && row.status==="live" && row.confirmedSubmission === undefined) ? true : prior?.home ? prior.submitted : null;
     const notes=row.reasons.map(reason=>cycleReason[reason]??reasons[reason]??"待核实");
     if (row.price && row.price.amount > 0) {
       notes.push([row.price.currency, row.price.amount, row.price.duration].filter(Boolean).join(" "));

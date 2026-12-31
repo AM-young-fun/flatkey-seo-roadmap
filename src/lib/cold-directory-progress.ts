@@ -7,6 +7,7 @@ export type DirectoryPool = {
 };
 
 type CycleRow = ColdLibraryCycle["rows"][number];
+const beijingDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" });
 type State = "free-ready" | "paid-review" | "unknown" | "held" | "excluded" | "submitted" |
   "review" | "confirmation-pending" | "uncertain" | "existing" | "live" | "rejected" | "manual" | "expired";
 
@@ -33,14 +34,16 @@ export function progressRow(publisher: string, restriction: string | null, cycle
   previous?: { status: string; submitted: boolean | null; home: boolean; href: string | null; historical?: boolean },
   cycleDay?: string): ProgressRow {
   const confirmed = !!(cycle?.confirmedSubmission || cycle?.status === "submitted" ||
-    cycle?.status === "live" && previous?.href ||
     previous?.home && previous.submitted);
   let state: State = "unknown";
-  if (previous?.href) state = cycle?.status === "live" && cycle.observedAt?.slice(0,10) === cycleDay ? "live" : "expired";
-  else if (cycle?.reservation) {
+  if (cycle?.reservation && cycle.status !== "live") {
     if (cycle.status === "submitted") state = "review";
     else if (cycle.status === "confirmation-pending" || cycle.status === "uncertain" ||
       cycle.status === "existing" || cycle.status === "rejected") state = cycle.status;
+  } else if (previous?.href) {
+    const current = cycle?.status === "live" && cycle.observedAt &&
+      beijingDay.format(new Date(cycle.observedAt)) === cycleDay;
+    state = current ? "live" : "expired";
   } else if (confirmed) state = "submitted";
   else if (previous?.historical || previous?.status === "已有条目" || cycle?.status === "existing") state = "existing";
   else if (restriction || previous?.status === "已排除") state = "excluded";
@@ -49,7 +52,7 @@ export function progressRow(publisher: string, restriction: string | null, cycle
   else if (cycle?.reasons.some(r => /account|human-verification|email-required|verification-required/.test(r))) state = "manual";
   else if (cycle?.status === "hold" || cycle?.status === "status-only" || previous?.status === "暂停") state = "held";
 
-  const eligible = confirmed || ["free-ready", "paid-review", "live", "uncertain", "confirmation-pending"].includes(state) ? true :
+  const eligible = confirmed || ["free-ready", "paid-review", "live", "expired", "uncertain", "confirmation-pending"].includes(state) ? true :
     state === "excluded" || state === "rejected" ? false : null;
   return { publisher, state, confirmed, eligible };
 }
@@ -83,6 +86,7 @@ export function progressForSite(rows: ProgressRow[]) {
 }
 
 export function directoryOrder(row: { progress?: ProgressRow; status: string; submitted: boolean | null }) {
+  if (row.submitted || row.progress?.confirmed || row.progress?.state === "existing" || row.progress?.state === "expired") return 7;
   if (row.progress) {
     if (row.progress.state === "free-ready") return 0;
     if (row.progress.state === "unknown") return 1;
@@ -92,8 +96,7 @@ export function directoryOrder(row: { progress?: ProgressRow; status: string; su
     if (unfinished(row.progress)) return 5;
   }
   if (row.status === "待核对表单" || row.status === "待审核报价") return 0;
-  if (row.status === "暂缓" && !row.submitted) return 2;
-  if (!row.submitted && ["候选", "未提交", "曾核实免费", "付费目录"].includes(row.status)) return 3;
-  if (row.submitted || row.progress?.state === "existing") return 7;
+  if (row.status === "暂缓") return 2;
+  if (["候选", "未提交", "曾核实免费", "付费目录"].includes(row.status)) return 3;
   return 6;
 }

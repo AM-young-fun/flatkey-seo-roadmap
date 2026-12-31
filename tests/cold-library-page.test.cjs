@@ -208,24 +208,24 @@ test("new homepage queue rows remain separate from unknown and historical target
     {site:domain,publisher:"legacy.org",target:home+"gateway",status:"live",historyOnly:true,reasons:[]}]};
   const result={data:{record:{report:{...sample(),cycle}},reviews:[reviewed]}};
   const html=await view({result});
-  assert.match(html,/截至 2026-12-24 · 已提交 2 · 已上线 1/);
+  assert.match(html,/截至 2026-12-24 · 已提交 1 · 已上线 1/);
   assert.match(html,/首页 4 条.*目录更新 .*2026-12-29.*目标待核 14 条/);
   assert.match(html,/fresh.org.*暂缓.*需验证账号.*2026-12-29 15:17 北京时间/);
   assert.doesNotMatch(html,/legacy.org|href="https:\/\/unverified.org/);
-  assert.match(await view({result,filter:"submitted"}),/匹配 2 条/);
+  assert.match(await view({result,filter:"submitted"}),/匹配 1 条/);
   assert.match(await view({result,filter:"live"}),/匹配 1 条/);
   cycle.rows[0]={...cycle.rows[0],status:"live",reservation:"a".repeat(64),evidenceHash:"b".repeat(64),listing:"https://fresh.org/item"};
   const updated=await view({result});
-  assert.match(updated,/已提交 3 · 已上线 2/);
+  assert.match(updated,/已提交 2 · 已上线 2/);
   assert.doesNotMatch(updated,/截至 2026-12-24/);
   cycle.rows[0]={...cycle.rows[0],publisher:"ready.org",status:"rejected",listing:null};
   const rejected=await view({result});
-  assert.match(rejected,/已提交 2 · 已上线 1/);
+  assert.match(rejected,/已提交 1 · 已上线 1/);
   assert.match(rejected,/ready.org.*未通过.*有提交记录/);
   cycle.rows[0]={...cycle.rows[0],publisher:"new.org",confirmedSubmission:true};
-  assert.match(await view({result,filter:"submitted"}),/匹配 3 条.*new.org.*未通过.*有提交记录/);
+  assert.match(await view({result,filter:"submitted"}),/匹配 2 条.*new.org.*未通过.*有提交记录/);
   cycle.rows[0].confirmedSubmission=false;
-  assert.match(await view({result,filter:"submitted"}),/匹配 2 条/);
+  assert.match(await view({result,filter:"submitted"}),/匹配 1 条/);
 });
 
 test("a site pool puts actionable rows before receipts and counts each publisher once", async () => {
@@ -265,4 +265,16 @@ test("a site pool puts actionable rows before receipts and counts each publisher
   cycle.rows = [row("done", "live", {...receipt, observedAt:cycle.observedAt, evidenceHash:"a".repeat(64),
     listing:"https://done.org/item"})];
   assert.match(await view({result, site}), /合格目录数<\/dt><dd>1.*全部合格项已处理/);
+  cycle.rows[0].observedAt = "2026-12-29T16:02:00Z";
+  assert.match(await view({result, site}), /实际上线率<\/dt><dd>100\.0% \(1\/1\)/);
+  cycle.rows[0].observedAt = "2026-12-29T15:59:00Z";
+  pool.entries.push({entry:"https://missing.org/submit", sites:[site]});
+  const stale = await view({result, site});
+  assert.match(stale, /实际上线率<\/dt><dd>0\.0% \(0\/1\)/);
+  assert.match(stale, /missing\.org.*done\.org/);
+  assert.doesNotMatch(stale, /截至 2026-12-24 · 已提交/);
+  result.data.reviews[0].rows[0] = {publisher:"done.org", target, status:"live", bound:true,
+    listing:"https://done.org/old", submissionStatus:"OK"};
+  cycle.rows[0] = row("done", "submitted", receipt);
+  assert.match(await view({result, site, filter:"review"}), /匹配 1 条.*done\.org/);
 });
