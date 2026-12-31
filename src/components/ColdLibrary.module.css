@@ -1,9 +1,9 @@
 .shell {
-  --edge: #e5e3ec;
-  --ink: #211c30;
-  --soft: #625f71;
+  --edge: var(--border);
+  --ink: var(--text);
+  --soft: var(--muted);
   --violet: var(--fk-interactive, #6022d7);
-  --tint: #f1edff;
+  --tint: var(--fk-tint);
   overflow-wrap: anywhere;
 }
 .heading, .policy, .toolbar, .controls, .empty {
@@ -25,15 +25,15 @@
   gap: 4px;
   padding: 5px;
   border: 1px solid var(--edge);
-  border-radius: 14px;
-  background: #f1eff6;
+  border-radius: var(--fk-panel-radius);
+  background: var(--surface);
 }
 .sites a {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  min-height: 44px;
+  min-height: 48px;
   padding: 8px 12px;
   border: 1px solid transparent;
   border-radius: 8px;
@@ -176,7 +176,7 @@
 .table :is(td, th):first-child { width: 45%; padding-left: 20px; }
 .table :is(td, th):nth-child(2) { width: 28%; }
 .table thead th:last-child { text-align: right; }
-.table thead th { color: #575671; background: #f7f7fb; font-weight: 550; }
+.table thead th { color: #575671; background: var(--surface-strong); font-weight: 550; }
 .table tbody tr + tr > * { border-top: 1px solid #eeeef5; }
 .table small { display: block; margin-top: 3px; }
 .table [data-live=true] { color: #007450; }

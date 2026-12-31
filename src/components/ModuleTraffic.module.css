@@ -24,7 +24,7 @@
 .inline {gap:6px 22px;font-size:13px;color:var(--muted);padding:14px 0 2px}
 .inline b {color:var(--ink)}
 .figures {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px}
-.figures div {background:#f8f8fc;border-radius:10px;padding:14px;min-width:0}
+.figures div {background:var(--bg);border-radius:10px;padding:14px;min-width:0}
 .figures dt {font-size:13px;color:var(--muted)}
 .figures dd {font-size:clamp(21px,2.1vw,29px);font-weight:650;letter-spacing:-.02em;line-height:1.6}
 .figures div:last-child {background:var(--wash)}
@@ -34,7 +34,7 @@
 .callout {background:var(--wash);border-radius:9px;padding:12px 16px}
 .panel table {border-collapse:collapse;width:100%;text-align:right;font-size:13px;table-layout:fixed;margin:12px 0}
 .panel th,.panel td {border-bottom: 1px solid var(--line);padding:10px 6px;font-variant-numeric:tabular-nums;text-align:right}
-.panel thead th {background:#f8f9fc;color:var(--muted);font-weight:500}
+.panel thead th {background:var(--bg);color:var(--muted);font-weight:500}
 .panel th:first-child {text-align:left;width:32%;font-weight:550}
 .panel table td:last-child,.panel table th:last-child {width:21%}
 @media(max-width:850px){

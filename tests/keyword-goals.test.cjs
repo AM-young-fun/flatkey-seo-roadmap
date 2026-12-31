@@ -27,6 +27,7 @@ test('navigation includes backlink management and legacy analysis deep links rem
  const links=[...nav.matchAll(/\[\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*(\w+)\s*\]/g)].map(match=>match.slice(1));
  assert.deepEqual(links,[
   ['overview','/','总览','LayoutDashboard'],
+  ['portfolio','/portfolio','项目地图','Boxes'],
   ['opportunities','/library','总词库','Library'],
   ['backlinks','/backlinks','外链库','Link2'],
   ['cold-library','/cold-library','冷启动库','FolderSearch'],

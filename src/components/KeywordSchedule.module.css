@@ -8,7 +8,7 @@
 .heading button[aria-expanded=true] svg{transform:rotate(180deg)}
 .panel .note{font-size:13px;color:var(--muted);margin:4px 0 0;line-height:1.65}
 .days{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(142px,100%),1fr));gap:8px;margin-top:16px}
-.days button{min-height:46px;background:#f8f8fc;border:1px solid var(--edge);border-radius:9px;display:flex;align-items:center;
+.days button{min-height:46px;background:var(--bg);border:1px solid var(--edge);border-radius:9px;display:flex;align-items:center;
   justify-content:space-between;gap:5px;flex-wrap:wrap;padding:9px 12px;font-size:13px;font-variant-numeric:tabular-nums}
 .days button:hover,.actual a:hover{border-color:#b4a5f8;color:var(--violet)}
 .days button[aria-pressed=true]{border-color:var(--violet);color:#5225b9;background:var(--purpleBg)}

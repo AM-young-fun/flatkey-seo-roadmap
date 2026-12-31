@@ -20,8 +20,7 @@ export default function RootLayout({
   return (
     <html lang="zh-CN">
       <head>
-        <link rel="preload" as="font" href="/subpage-chrome/geist-light.woff2" type="font/woff2" crossOrigin="anonymous" />
-        <link rel="preload" as="font" href="/subpage-chrome/geist-semibold.woff2" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" as="font" href="/fonts/instrument-sans-variable.woff2" type="font/woff2" crossOrigin="anonymous" />
       </head>
       <body>
         <UiProvider>
