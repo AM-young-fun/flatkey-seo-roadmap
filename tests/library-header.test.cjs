@@ -25,6 +25,9 @@ try {
     return original.call(this, name, parent, ...args);
   };
   library = require("../src/app/library/page.tsx").default;
+  // The schedule is imported on demand. Resolve its CSS and navigation
+  // dependencies while the same test loader is installed.
+  require("../src/components/WorkDirectory.tsx");
   Competitors = require("../src/components/PlatformKnowledgePage.tsx").Competitors;
 } finally { Module._load = original; }
 

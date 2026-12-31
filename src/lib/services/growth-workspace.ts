@@ -12,7 +12,7 @@ import { corroborateReviewedPages, type GrowthCollectionState, REVIEWED_DECEMBER
 import { serpPeriod, type SerpPeriod } from "@/lib/serp-periods";
 import { HOTSPOT_CONFIRMED_REVIEW_STATUS, HOTSPOT_KEYWORD_CONFIRMED } from "@/lib/growth-hotspot-admission";
 import { buildGrowthHotspotView, publishedGrowthHotspotTaskIds } from "@/lib/growth-hotspots";
-import { growthStrategyStoredSchema } from "@/lib/growth-strategy";
+import { emptyGrowthStrategy, GROWTH_STRATEGY_KEY, growthStrategyStoredSchema } from "@/lib/growth-strategy";
 import { satelliteQuarterAppliedAt, satelliteQuarterBound, satelliteQuarterCounts } from "@/lib/satellite-quarter";
 import { HUMAN_WORD_LANGUAGE_SOURCE_ID, PRE_FREEZE_IDENTITY_AUDIT, auditedHumanWordLanguages, type IdentityAudit, type IdentitySourceRow } from "@/lib/pre-freeze-market-identities";
 import { projectAppliedQuarterManifestTopics } from "@/lib/applied-quarter-manifest";
@@ -286,8 +286,8 @@ export async function loadDashboardPlans(db: Prisma.TransactionClient = prisma) 
 
 export function loadGrowthDashboardWorkspace(localPreview = false, now = new Date(), selectedSite?: string,
   transaction?: { db: Prisma.TransactionClient; workflow: WorkflowSnapshot }, plans?: ReturnType<typeof loadDashboardPlans>,
-  dashboardHistory?: Promise<DashboardHistory>) {
-  return readGrowthWorkspace(localPreview, now, selectedSite, { view: "dashboard", transaction, plans, dashboardHistory });
+  dashboardHistory?: Promise<DashboardHistory>, catalog?: ReturnType<typeof readKeywordCatalogInputs>) {
+  return readGrowthWorkspace(localPreview, now, selectedSite, { view: "dashboard", transaction, plans, dashboardHistory, catalog });
 }
 
 /** Paid manifests need exact task/publication/QA and all saved SERP evidence,
@@ -321,10 +321,12 @@ export function loadGrowthWorkspace(localPreview = false, now = new Date(), sele
   return readGrowthWorkspace(localPreview, now, selectedSite, { transaction });
 }
 
-async function savedHumanWordLanguages(db: Prisma.TransactionClient, sites: string[]) {
+type WordIdentity = { sources: IdentitySourceRow[]; audits: IdentityAudit[]; hotspots: GrowthWordLanguageEvidence[] };
+
+function wordIdentityQuery(sites: string[]) {
   // The serverless pool serves one database request at a time. Read the source
   // snapshots and their distinct audit receipts together.
-  const [data] = await db.$queryRaw<{ sources: IdentitySourceRow[]; audits: IdentityAudit[]; hotspots: GrowthWordLanguageEvidence[] }[]>(Prisma.sql`
+  return Prisma.sql`
     WITH sources AS (
       SELECT "siteDomain", "sourceId", "rowKey", "snapshotHash", snapshot
       FROM "KeywordSourceRow"
@@ -352,7 +354,10 @@ async function savedHumanWordLanguages(db: Prisma.TransactionClient, sites: stri
       COALESCE((SELECT jsonb_agg(to_jsonb(sources)) FROM sources), '[]'::jsonb) AS sources,
       COALESCE((SELECT jsonb_agg(to_jsonb(audits)) FROM audits), '[]'::jsonb) AS audits,
       COALESCE((SELECT jsonb_agg(to_jsonb(hotspots)) FROM hotspots), '[]'::jsonb) AS hotspots
-  `);
+  `;
+}
+
+function verifiedLanguages(data: WordIdentity) {
   return [...data.hotspots, ...auditedHumanWordLanguages(data.sources, data.audits)];
 }
 
@@ -362,10 +367,10 @@ type GrowthCoreRows = {
     topicAssignments: { topicId: string }[]; keyword: { text: string; active: boolean } }[];
 };
 
-async function readGrowthCore(db: Prisma.TransactionClient, sites: string[]): Promise<GrowthCoreRows> {
+function growthCoreQuery(sites: string[]) {
   // Prisma's separate nested relation reads otherwise queue on the same
   // serverless connection. Return both sets with their existing relationships.
-  const [rows] = await db.$queryRaw<GrowthCoreRows[]>(Prisma.sql`
+  return Prisma.sql`
     WITH topics AS (
       SELECT t.id, t.text, t.active, t."parentId",
         COALESCE((SELECT jsonb_agg(jsonb_build_object('parentId', r."parentId"))
@@ -383,11 +388,62 @@ async function readGrowthCore(db: Prisma.TransactionClient, sites: string[]): Pr
     )
     SELECT COALESCE((SELECT jsonb_agg(to_jsonb(topics)) FROM topics), '[]'::jsonb) AS topics,
       COALESCE((SELECT jsonb_agg(to_jsonb(members)) FROM members), '[]'::jsonb) AS members
-  `);
-  return rows;
+  `;
 }
 
-async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSite: string | undefined, { view = "full", transaction, plans: sharedPlans, dashboardHistory }: {
+type CatalogInputs = {
+  core: GrowthCoreRows;
+  identity: WordIdentity;
+  assignments: {siteDomain:string;rowKey:string;snapshot:unknown}[];
+  inventory: {url:string;lastSeen:string}[];
+  sites: {domain:string;active:boolean;ga4PropertyId:string|null}[];
+  quarter: {payload:unknown}|null;
+  audit: unknown;
+};
+
+// A keyword list only needs one site's members and inventory. Keep the
+// signed quarter audit intact and validate it with the normal projection.
+// Independent subqueries avoid multiplying members by inventory or audits.
+export async function readKeywordCatalogInputs() {
+  const site = "flatkey.ai";
+  const [row] = await prisma.$queryRaw<CatalogInputs[]>(Prisma.sql`
+    SELECT
+      (SELECT to_jsonb(core) FROM (${growthCoreQuery([site])}) core) AS core,
+      (SELECT to_jsonb(identity) FROM (${wordIdentityQuery([site])}) identity) AS identity,
+      COALESCE((SELECT jsonb_agg(jsonb_build_object('siteDomain',"siteDomain",'rowKey',"rowKey",'snapshot',snapshot))
+        FROM "KeywordSourceRow" WHERE "siteDomain"=${site} AND "sourceId"=${MARKET_ASSIGNMENT_SOURCE_ID}), '[]'::jsonb) AS assignments,
+      COALESCE((SELECT jsonb_agg(jsonb_build_object('url',url,'lastSeen',"lastSeen"))
+        FROM "SeoPageInventory" WHERE url LIKE 'https://flatkey.ai/%' OR url LIKE 'https://www.flatkey.ai/%'), '[]'::jsonb) AS inventory,
+      COALESCE((SELECT jsonb_agg(jsonb_build_object('domain',domain,'active',active,'ga4PropertyId',"ga4PropertyId"))
+        FROM "SeoSite" WHERE domain=${site}), '[]'::jsonb) AS sites,
+      (SELECT jsonb_build_object('payload',payload) FROM "SeoWorkflowRecord" WHERE key=${GROWTH_STRATEGY_KEY}) AS quarter,
+      (SELECT to_jsonb(audit) FROM (SELECT id,"siteDomain",status,"payloadHash",before,after,summary,"appliedAt","restoredAt"
+        FROM "KeywordCurationAudit" WHERE status=${QUARTER_MEMBERSHIP_STATUS} ORDER BY "appliedAt" DESC LIMIT 1) audit) AS audit
+  `);
+  return row;
+}
+
+export async function readCatalogStrategy(inputs: ReturnType<typeof readKeywordCatalogInputs>) {
+  const {quarter} = await inputs;
+  return quarter ? growthStrategyStoredSchema.parse(quarter.payload) : emptyGrowthStrategy();
+}
+
+async function dashboardInputs(db: Prisma.TransactionClient, sites: string[]) {
+  const [[core], assignments, inventory, savedSites, quarter, audit, [identity]] = await Promise.all([
+    timedRead("keyword-core", () => db.$queryRaw<GrowthCoreRows[]>(growthCoreQuery(sites))),
+    db.keywordSourceRow.findMany({ where: { siteDomain: { in: sites }, sourceId: MARKET_ASSIGNMENT_SOURCE_ID }, select: { siteDomain: true, rowKey: true, snapshot: true } }),
+    db.seoPageInventory.findMany({ select: { url: true, lastSeen: true } }),
+    db.seoSite.findMany({ select: { domain: true, active: true, ga4PropertyId: true } }),
+    db.seoWorkflowRecord.findUnique({ where: { key: GROWTH_STRATEGY_KEY }, select: { payload: true } }),
+    db.keywordCurationAudit.findFirst({ where: { status: QUARTER_MEMBERSHIP_STATUS }, orderBy: { appliedAt: "desc" },
+      select: { id: true, siteDomain: true, status: true, payloadHash: true, before: true, after: true, summary: true, appliedAt: true, restoredAt: true } }),
+    timedRead("word-identity", () => db.$queryRaw<WordIdentity[]>(wordIdentityQuery(sites))),
+  ]);
+  return {core, assignments, inventory:inventory.map(row=>({url:row.url,lastSeen:row.lastSeen.toISOString()})), sites:savedSites, quarter, audit, identity};
+}
+
+async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSite: string | undefined, { view = "full", transaction, plans: sharedPlans, dashboardHistory, catalog }: {
+  catalog?: ReturnType<typeof readKeywordCatalogInputs>;
   dashboardHistory?: Promise<DashboardHistory>;
   view?: "dashboard" | "catalog" | "collection" | "full";
   transaction?: { db: Prisma.TransactionClient; workflow: WorkflowSnapshot };
@@ -397,22 +453,16 @@ async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSit
   const db = transaction?.db ?? prisma;
   const goalSites = GROWTH_SITES.filter(site => site.keywordGoals).map(site => site.domain);
   const dashboard = view === "dashboard", collection = view === "collection";
-  const keywordCore = timedRead("keyword-core", () => readGrowthCore(db, goalSites));
-  const [{ topics, members }, assignments, inventory, workflow, savedSites, planRows, quarterRow, membershipAudit, optional, humanLanguages] = await Promise.all([
-    keywordCore,
-    db.keywordSourceRow.findMany({ where: { siteDomain: { in: goalSites }, sourceId: MARKET_ASSIGNMENT_SOURCE_ID }, select: { siteDomain: true, rowKey: true, snapshot: true } }),
-    db.seoPageInventory.findMany({ select: { url: true, lastSeen: true } }),
+  const [inputs, workflow, planRows, optional] = await Promise.all([
+    catalog ?? dashboardInputs(db, goalSites),
     transaction?.workflow ?? dashboardHistory ?? timedRead("workflow", () => collection || view === "full" ? loadGrowthHistoricalInputs(localPreview, view === "full") : loadGrowthDashboardHistory(localPreview)),
-    db.seoSite.findMany({ select: { domain: true, active: true, ga4PropertyId: true } }),
     sharedPlans ?? loadDashboardPlans(db),
-    db.seoWorkflowRecord.findUnique({ where: { key: "growth-strategy:2026-close" }, select: { payload: true } }),
-    db.keywordCurationAudit.findFirst({ where: { status: QUARTER_MEMBERSHIP_STATUS }, orderBy: { appliedAt: "desc" },
-      select: { id: true, siteDomain: true, status: true, payloadHash: true, before: true, after: true, summary: true, appliedAt: true, restoredAt: true } }),
     Promise.allSettled([timedRead("saved-serp", () => savedSerpEvidence(db, dashboard ? now : undefined)),
       dashboard ? Promise.resolve([]) : timedRead("saved-discovery", () => view === "catalog" || collection ? projectedDiscoveryEvidence(goalSites) : savedDiscoveryEvidence(db)),
       dashboard ? Promise.resolve([]) : timedRead("saved-page-observations", () => db.keywordPageObservation.findMany({ where: { siteDomain: { in: goalSites }, rank: { gte: 1, lte: 100 } }, select: { keywordId: true, keyword: { select: { text: true } }, siteDomain: true, region: true, source: true, rank: true, url: true, dataUpdatedAt: true } }))]),
-    timedRead("word-identity", () => savedHumanWordLanguages(db, goalSites)),
   ]);
+  const {core:{topics,members},assignments,inventory,sites:savedSites,quarter:quarterRow,audit:membershipAudit}=inputs;
+  const humanLanguages=verifiedLanguages(inputs.identity);
   const sources: GrowthWorkspace["reconciliation"]["sources"] = [{ name: "TopicMap／站点成员／真实页面库存／跨周原任务", available: true, reason: null }];
   const plans=planRows.flatMap(row=>{const plan=object(row.payload);return plan.id===row.recordId&&plan.status===row.status&&Array.isArray(plan.taskIds)&&plan.taskIds.every(id=>typeof id==="string")?[{id:row.recordId,status:row.status,taskIds:plan.taskIds as string[]}]:[];});
   sources.push({name:"原全历史正式计划与原市场源交付",available:true,reason:`只读核验${plans.length}条scheduled/reviewed原计划；DB研究池不改，无对应证据保留待核`});
@@ -443,7 +493,7 @@ async function readGrowthWorkspace(localPreview: boolean, now: Date, selectedSit
   const input: GrowthWorkspaceInput = { generatedAt: now.toISOString(), topics: topics.map(topic => ({ id: topic.id, text: topic.text, active: topic.active, parentId: topic.parentId, parentIds: topic.childEdges.map(edge => edge.parentId), sites: topic.sites.map(site => site.siteDomain) })),
     memberships: members.map(row => ({ site: row.siteDomain, keywordId: row.keywordId, keyword: row.keyword.text, keywordActive: row.keyword.active, active: row.active, topicId: row.topicId, topicIds: row.topicAssignments.map(assignment => assignment.topicId), pool: row.pool, origin: row.origin,
       targetUrls: row.targetUrls, sourceUrl: row.sourceUrl, mappingStatus: row.mappingStatus, marketAssignment: assignmentById.get(`${row.siteDomain}:keyword:${row.keywordId}`) })),
-    inventory: inventory.map(row => ({ url: row.url, lastSeen: row.lastSeen.toISOString() })), tasks: workflow.tasks, publications: workflow.publications, plans,wordLanguageEvidence:[...approvedDiagnosticWordLanguages(), ...humanLanguages, ...satelliteLanguages],ranks, sources };
+    inventory, tasks: workflow.tasks, publications: workflow.publications, plans,wordLanguageEvidence:[...approvedDiagnosticWordLanguages(), ...humanLanguages, ...satelliteLanguages],ranks, sources };
   const currentTopics = projectAppliedQuarterManifestTopics(input, membershipAudit, savedSites);
   sources.push({ name: "当前季度已应用人审主话题清单", available: Boolean(currentTopics.applied),
     reason: currentTopics.applied

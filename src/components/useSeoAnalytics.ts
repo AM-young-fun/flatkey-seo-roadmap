@@ -33,8 +33,10 @@ export type SeoAnalytics = DateRange & {
   pages: PagePerformance[];
 };
 
-export function useSeoRead<T>(url: string | null, { showFeedback = true, timeoutMs = 60_000, keepPreviousData = false, ttlMs = 60_000 }: { showFeedback?: boolean; timeoutMs?: number; keepPreviousData?: boolean; ttlMs?: number } = {}) {
-  const revision = useSyncExternalStore(clientReadCache.subscribe, clientReadCache.revision, () => 0);
+export function useSeoRead<T>(url: string | null, { showFeedback = true, timeoutMs = 60_000, keepPreviousData = false, ttlMs = 60_000, waitForInitialRead = false }: { showFeedback?: boolean; timeoutMs?: number; keepPreviousData?: boolean; ttlMs?: number; waitForInitialRead?: boolean } = {}) {
+  // A preloaded result must not change the server's first render. Once
+  // hydrated, React reads the actual cache generation before passive effects.
+  const revision = useSyncExternalStore(clientReadCache.subscribe, clientReadCache.revision, () => waitForInitialRead ? -1 : 0);
   const [result, setResult] = useState<{ url: string; revision: number; attempt: number; data: T | null; error: string | null } | null>(null);
   const [refresh, setRefresh] = useState({ url, id: 0 });
   const [readState, setReadState] = useState<{ url: string; revision: number; pending: boolean } | null>(null);
@@ -43,7 +45,7 @@ export function useSeoRead<T>(url: string | null, { showFeedback = true, timeout
   useEffect(() => {
     const force = refresh.url === url && refresh.id > consumedRefresh.current;
     consumedRefresh.current = refresh.id;
-    if (!url) return;
+    if (!url || revision < 0) return;
     let active = true, pending = false;
     let finishRead: (() => void) | undefined;
     async function read(force = false) {

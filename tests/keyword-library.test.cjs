@@ -354,7 +354,7 @@ test("production catalog excludes ranking-only aliases from published counts and
    }}}},
    "../growth-keyword-catalog":{catalogWorkspace:()=>({targets:expanded,generatedAt:date})},
    "./keyword-history":{readKeywordHistory:async()=>null},
-   "./growth-workspace":{loadGrowthDashboardWorkspace:async(_local,_now,_site,_tx,plans,history)=>{
+   "./growth-workspace":{readKeywordCatalogInputs:async()=>({}),readCatalogStrategy:async()=>({}),loadGrowthDashboardWorkspace:async(_local,_now,_site,_tx,plans,history)=>{
      dashboardHistory=await history;
      activePlans=await plans;
      return {targets:base};
@@ -385,6 +385,7 @@ test("a failed full plan read preserves the narrower catalog and its incomplete-
    "../growth-keyword-catalog":{catalogWorkspace:base=>base},
    "./keyword-history":{readKeywordHistory:async()=>null},
    "./growth-workspace":{
+     readKeywordCatalogInputs:async()=>({}),readCatalogStrategy:async()=>({}),
      loadDashboardPlans:async()=>{fallbackReads++;return [];},
      loadGrowthDashboardWorkspace:async(_local,_now,_site,_tx,plans)=>{await plans;return {targets:[target],generatedAt:date};}
    },
@@ -419,7 +420,7 @@ test("an expired ranking capture cannot delay the assigned list or change its fi
    "server-only":{},"../prisma":{prisma:{$queryRaw:async()=>[]}},
    "../growth-keyword-catalog":{catalogWorkspace:(base,_,ranked)=>({...base,targets:ranked})},
    "./keyword-history":{readKeywordHistory:async()=>{reads++;return held;}},
-   "./growth-workspace":{loadGrowthDashboardWorkspace:async()=>({targets:[],generatedAt:new Date(now).toISOString()})},
+   "./growth-workspace":{readKeywordCatalogInputs:async()=>({}),readCatalogStrategy:async()=>({}),loadGrowthDashboardWorkspace:async()=>({targets:[],generatedAt:new Date(now).toISOString()})},
    "./growth-hotspots":{loadGrowthHotspotView:async()=>({items:[]})},
    "./platform-panels":{loadPanel:async()=>null},
    "./seo-workflow":{loadWorkflowSnapshot:async()=>({tasks:[],publications:[published("original")]}),readKeywordWorkflowRows:async()=>[]}
@@ -466,7 +467,7 @@ for (const first of ["assigned","full"]) test(`assigned and observed pages share
    }},
    "../growth-keyword-catalog":{catalogWorkspace:()=>({targets:[],generatedAt:date})},
    "./keyword-history":{readKeywordHistory:async()=>null},
-   "./growth-workspace":{loadGrowthDashboardWorkspace:async()=>({targets:[]})},
+   "./growth-workspace":{readKeywordCatalogInputs:async()=>({}),readCatalogStrategy:async()=>({}),loadGrowthDashboardWorkspace:async()=>({targets:[]})},
    "./growth-hotspots":{loadGrowthHotspotView:async()=>({items:[]})},
    "./platform-panels":{loadPanel:async()=>null},
    "./seo-workflow":{loadWorkflowSnapshot:async()=>{calls.workflow++;return work;},

@@ -1,6 +1,7 @@
 "use client";
 import { observationDay, observationStamp } from "@/lib/reporting-clock";
 import {useCallback, useEffect, useState} from "react";
+import {clientReadCache} from "@/lib/client-read-cache";
 import {useSearchParams} from "next/navigation";
 import {ResearchTaskLink} from "./ResearchTaskLink";
 import {competitorQuery} from "@/lib/competitor-view";
@@ -22,6 +23,12 @@ import {EditorialMarker,channels,planHref} from "./EditorialMarker";
 import {loopLabels} from "@/lib/loop-labels";
 
 type Result=LibraryPage;
+// Start the initial document's request as soon as the library bundle runs.
+// The hook joins the same private, session-scoped read during hydration.
+if(typeof window!=="undefined" && location.pathname==="/library" && !location.search){
+  const key="/api/seo/keyword-library?mode=active&scope=all&stage=all";
+  void clientReadCache.read<Result>(key,false,30000,60000).catch(()=>{});
+}
 type Raw=Result["rows"][number];
 type Group=Result["groups"][number];
 type Detail=NonNullable<Result["detail"]>;
@@ -326,7 +333,7 @@ function Body({initial,week}:{initial:string;week:string}){
   if (p.get("mode") === "research") list.set("details","page");
   list.sort();
   const key="/api/seo/keyword-library?"+list;
-  const {data:currentData,previousData,error,retry,pending}=useSeoRead<Result>(key,{keepPreviousData:true,showFeedback:false,ttlMs:30000});
+  const {data:currentData,previousData,error,retry,pending}=useSeoRead<Result>(key,{keepPreviousData:true,showFeedback:false,ttlMs:30000,waitForInitialRead:true});
   // Start only after the assigned rows have rendered. The archive may update
   // the warning, but never replaces the visible rows or resets a filter.
   const rankingStatus=useSeoRead<{complete:boolean}>(currentData?.historyDeferred ? "/api/seo/keyword-library?historyCheck=1" : null,
