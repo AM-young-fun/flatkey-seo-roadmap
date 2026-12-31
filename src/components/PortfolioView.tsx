@@ -122,7 +122,7 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
       {s.parent && <Link href={href(s.parent)}>{parent(s.parent)}</Link>}
       {!s.revision && <Link href={"/clusters?site="+s.domain}>{labels.existing} · {labels.details}</Link>}
       {data.manage && s.revision>0 && <>
-        {s.state==="active"?action("pause"):action("resume")}
+        {s.state==="active"?action("pause"):s.state!=="pending" && action("resume")}
         {s.state!=="rolledBack" && action("rollback")}
         {s.state==="paused" && s.role==="child" && <button onClick={()=>edit("transfer")}>{labels.transfer}</button>}
         {s.ready && <button onClick={()=>edit("profile")}>{labels.edit} · {labels.profile}</button>}
@@ -252,6 +252,7 @@ export function PortfolioView({site}:{site?:string}) {
       {preview && <section className={css.panel} role="status">
         <h2>{labels.preview} · {label(preview.commands[0].type)}</h2>
         <p>{preview.homepage} · {preview.application} · {label(preview.project.role)} · {preview.project.owner}</p>
+        {preview.project.status==="pending" && <p>{labels.noProof}</p>}
         {preview.project.parent && <p>{labels.parent} · {data.sites.find(s=>s.id===preview.project.parent)?.domain}</p>}
         <p>{labels.version} {preview.revision} · {preview.digest}</p>
         <div className={css.bar}><button disabled={busy} onClick={()=>confirm(preview)}>{labels.confirm}</button>

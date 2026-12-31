@@ -15,9 +15,10 @@ export const input=z.strictObject({
   expectedRevision:z.int().nonnegative().optional(), expectedDigest:sha.optional()
 }).refine(c=>(c.expectedRevision===undefined)===(c.expectedDigest===undefined));
 export type Input=z.infer<typeof input>;
-export type Access={domains:string[];manage:boolean;ingest:boolean;grants:Grant[]};
+export type Access={domains:string[];manage:boolean;ingest:boolean;grants:Grant[];pendingOnly?:boolean};
 const allowed=(access:Access,domain:string)=>access.domains.includes(domain);
-const checkSite=(access:Access,site:Site)=>ensure(allowed(access,site.domain),"scope",403);
+const visibleTo=(access:Access,site:Site)=>allowed(access,site.domain) || access.pendingOnly && !site.grant;
+const checkSite=(access:Access,site:Site)=>ensure(visibleTo(access,site),"scope",403);
 const json=(data:unknown)=>JSON.parse(JSON.stringify(data)) as Prisma.InputJsonValue;
 type Store=Pick<Prisma.TransactionClient,"seoWorkflowRecord"|"seoWorkflowEvent">;
 async function read(db:Store) {
@@ -49,7 +50,7 @@ function summary(site:Site,access:Access,now:Date) {
   const permissions=grant?.permissions??[];
   return {id:site.id,domain:site.domain,role:site.role,parent:site.parent,revision:site.revision,state:site.state,
     language:site.profile?.language??null,market:site.profile?.market??null,
-    status:site.role==="monitor"?"monitoring":site.state==="paused"?"paused":site.state==="rolledBack"?"inactive":
+    status:site.role==="monitor"?"monitoring":site.state==="pending"?"pending":site.state==="paused"?"paused":site.state==="rolledBack"?"inactive":
       ready && Object.values(latest).every(o=>o?.quality==="complete")?"ready":"partial",
     connections:latest,owner:site.owner,permissions,ready};
 }
@@ -75,13 +76,13 @@ function detail(site:Site,access:Access,now:Date,sites:Site[]) {
     checks:observe?site.checks:[],candidates:research?site.candidates:[],
     observations,
     orders:plan?site.orders:[],impacts:observe&&plan?site.impacts.filter(x=>sources.has(x.before) && sources.has(x.after)):[],referrals,placements,
-    directories:cold||!site.revision?pool(site):[],directoryVersion:roster.version,
+    directories:cold||!site.revision||!site.grant?pool(site):[],directoryVersion:roster.version,
     jobs:Object.keys(jobs).map(job=>({job,enabled:status.ready && jobs[job as Job].some(scope=>status.permissions.includes(scope))}))};
 }
 export type Project=ReturnType<typeof detail>;
 export async function list(access:Access,id?:string,now=new Date(),db:Store=prisma) {
   const sites=await read(db);
-  const allowedSites=sites.filter(s=>allowed(access,s.domain));
+  const allowedSites=sites.filter(s=>visibleTo(access,s));
   const visible=allowedSites.filter(s=>!s.parent || allowedSites.some(p=>p.id===s.parent));
   const selected=id?visible.find(s=>s.id===id):null;
   if(id) ensure(selected,"scope",403);
@@ -94,7 +95,7 @@ export type Portfolio=Awaited<ReturnType<typeof list>>;
 export async function receipt(access:Access,id:string,digest:string,now=new Date(),db:Store=prisma) {
   const sites=await read(db);
   const site=sites.find(s=>s.id===id);
-  ensure(site && allowed(access,site.domain) && (!site.parent || sites.some(p=>p.id===site.parent && allowed(access,p.domain))),"scope",403);
+  ensure(site && visibleTo(access,site) && (!site.parent || sites.some(p=>p.id===site.parent && visibleTo(access,p))),"scope",403);
   const event=await db.seoWorkflowEvent.findUnique({where:{requestId:kind+":"+digest}});
   ensure(event?.kind===kind && event.recordKey===key(id),"readback",404);
   const payload=event.payload as {commands:unknown;site:Site;digest:string};
@@ -106,7 +107,7 @@ export async function receipt(access:Access,id:string,digest:string,now=new Date
 export async function projectRun(access:Access,job:Job,day:string,slot:string,opening:string,now=new Date()) {
   ensure(access.ingest && Object.hasOwn(jobs,job),"scope",403);
   const sites=await read(prisma);
-  return sites.filter(s=>s.revision && allowed(access,s.domain) && (!s.parent || sites.some(p=>p.id===s.parent && allowed(access,p.domain))))
+  return sites.filter(s=>s.revision && s.grant && allowed(access,s.domain) && (!s.parent || sites.some(p=>p.id===s.parent && allowed(access,p.domain))))
     .map(s=>work(s,access.grants,now,job,day,slot,opening));
 }
 function preview(sites:Site[],data:Input,access:Access,now:Date) {
@@ -121,10 +122,10 @@ function preview(sites:Site[],data:Input,access:Access,now:Date) {
     const manage=["register","pause","resume","rollback","profile","competitor","transfer"].includes(c.type);
     ensure(manage?access.manage:access.ingest,"scope",403);
     ensure(commands.length===1 || first.type===c.type && ["order","stage","candidate","technical"].includes(c.type),"invalid");
-    ensure(c.type==="register" ? allowed(access,domainOf(c.homepage)) : c.site===id,"scope",403);
+    ensure(c.type==="register" ? access.pendingOnly || allowed(access,domainOf(c.homepage)) : c.site===id,"scope",403);
     if(original?.parent) ensure(sites.some(p=>p.id===original.parent && allowed(access,p.domain)),"scope",403);
     if("parent" in c && c.parent) ensure(sites.some(p=>p.id===c.parent && allowed(access,p.domain)),"scope",403);
-    site=apply(sites,c,access.grants,now);
+    site=apply(sites,c,access.grants,now,access.pendingOnly);
     sites=sites.filter(s=>s.id!==site?.id).concat(site);
   }
   ensure(site);
@@ -151,7 +152,8 @@ export async function record(access:Access,data:Input,db=prisma,now=new Date()) 
       ensure(site && prior.kind===kind && prior.requestHash===commandHash &&
         prior.version===data.expectedRevision!+data.commands.length,"conflict",409);
       checkSite(access,site);
-      ensure(grantFor(site,access.grants,now) || management && ["pause","rollback"].includes(data.commands[0].type),"scope",403);
+      ensure(grantFor(site,access.grants,now) || management && (access.pendingOnly && !site.grant ||
+        ["pause","rollback"].includes(data.commands[0].type)),"scope",403);
       return {site:site.id,revision:prior.version,digest:confirmation,existing:true};
     }
     const next=preview(sites,data,access,now);

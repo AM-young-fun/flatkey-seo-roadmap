@@ -256,6 +256,28 @@ test("preview, confirmation, replay, stale digest and scoped readback use the ex
   await record(access,{...pause,expectedRevision:p.revision,expectedDigest:p.digest},db,now);
   assert.equal((await list(access,saved.site,now,db)).selected.state,"paused");
 });
+test("default signed-in workspace can save pending intake without granting any access to execution",async()=>{
+  const {db}=store(),{main,child,access:grants}=setup();
+  const access={manage:true,ingest:false,pendingOnly:true,domains:legacy().map(s=>s.domain),grants:[]};
+  const save=async(command,principal=access)=>{
+    const data=input.parse({commands:[command]});
+    const preview=await record(principal,data,db,now);
+    return record(principal,{...data,expectedRevision:preview.revision,expectedDigest:preview.digest},db,now);
+  };
+  const saved=await save(main.register);
+  const pending=(await list(access,saved.site,now,db)).selected;
+  assert.equal(pending.status,"pending");
+  assert.equal(pending.directories.length,46);
+  assert.equal(pending.owner,null);
+  assert.equal(pending.jobs.some(j=>j.enabled),false);
+  await assert.rejects(save(child.register),/scope/);
+  await assert.rejects(save({type:"resume",site:saved.site}),/noProof/);
+  const approved={manage:true,ingest:false,domains,grants};
+  await save({type:"resume",site:saved.site},approved);
+  assert.equal((await list(approved,saved.site,now,db)).selected.state,"active");
+  await assert.rejects(list(access,saved.site,now,db),/scope/);
+  assert.equal((await save(child.register,approved)).status,"verified");
+});
 test("normal API enforces the scoped collector and operator boundary on every request",async t=>{
   const {db}=store(),{access:grants,main}=setup();
   const {prisma}=require("../src/lib/prisma.ts");
@@ -291,6 +313,11 @@ test("normal API enforces the scoped collector and operator boundary on every re
   const collector={authorization:"Bearer "+token};
   const post=(body,headers={origin:"https://test.example"})=>api.POST(new Request(endpoint,{method:"POST",headers,body:JSON.stringify(body)}));
   const register={commands:[main.register]};
+  const configured=process.env.SEO_PORTFOLIO_ACCESS;
+  delete process.env.SEO_PORTFOLIO_ACCESS;
+  assert.equal((await (await api.GET(new Request(endpoint))).json()).sites.length,6);
+  assert.equal((await (await post(register)).json()).project.status,"pending");
+  process.env.SEO_PORTFOLIO_ACCESS=configured;
   assert.equal((await post(register,collector)).status,403);
   assert.equal((await post(register,{origin:"https://foreign.example"})).status,403);
   const preview=await (await post(register)).json();

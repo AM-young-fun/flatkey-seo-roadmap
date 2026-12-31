@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { authorizeAnalyticsRead, privateAnalyticsHeaders } from "@/lib/seo-analytics-access";
 import { readWorkflowBody } from "@/lib/seo-workflow-http";
-import { ensure, grants } from "@/lib/portfolio";
+import { ensure, grants, legacy } from "@/lib/portfolio";
 import { failure, input, list, projectRun, receipt, record, type Access } from "@/lib/services/portfolio";
 import { jobs, type Job } from "@/lib/portfolio-jobs";
 
@@ -15,7 +15,9 @@ const acl=z.strictObject({
 });
 const respond=(data:unknown,status=200)=>Response.json(data,{status,headers:privateAnalyticsHeaders});
 async function authorize(request:Request):Promise<Access> {
-  const {browser,collectors,grants}=acl.parse(JSON.parse(process.env.SEO_PORTFOLIO_ACCESS??'{"browser":{"domains":[],"manage":false},"collectors":[],"grants":[]}'));
+  const configured=process.env.SEO_PORTFOLIO_ACCESS;
+  const {browser,collectors,grants}=configured?acl.parse(JSON.parse(configured)):
+    {browser:{domains:legacy().map(s=>s.domain),manage:true},collectors:[],grants:[]};
   const origin=request.headers.get("origin");
   const token=request.headers.get("authorization");
   if(token) {
@@ -27,7 +29,7 @@ async function authorize(request:Request):Promise<Access> {
   }
   ensure(!!process.env.LOGIN_PWD && await authorizeAnalyticsRead(request) && browser.domains.length>0 &&
     (origin?origin===new URL(request.url).origin:request.method==="GET"),"scope",403);
-  return {...browser,ingest:false,grants};
+  return {...browser,ingest:false,grants,pendingOnly:!configured};
 }
 const run=z.strictObject({job:z.string().refine(k=>Object.hasOwn(jobs,k)),day:z.iso.date(),slot:z.string().regex(/^\d\d:\d\d$/),
   opening:z.string().regex(/^[0-9a-f]{64}$/)});

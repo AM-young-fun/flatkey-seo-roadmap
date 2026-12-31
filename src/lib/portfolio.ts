@@ -108,7 +108,7 @@ type Event<T extends Command["type"]> = Extract<Command,{type:T}>;
 type Order = Event<"order"> & {stages:Event<"stage">[]};
 export type Site = {
   id:string; domain:string; homepage:string; name:string; role:"main"|"child"|"monitor"; parent:string|null;
-  repository:string|null; app:string|null; revision:number; state:"active"|"paused"|"rolledBack";
+  repository:string|null; app:string|null; revision:number; state:"active"|"paused"|"rolledBack"|"pending";
   owner:string|null; profile:Pick<Event<"profile">,"position"|"audience"|"market"|"language">|null;
   grant:string|null; relations:{parent:string|null;since:string|null}[];
   competitors:(Event<"competitor">&{id:string})[]; changes:Event<"change">[];
@@ -233,10 +233,10 @@ function compare(s:Site,c:Event<"impact">) {
 }
 const privileges = {connection:"observe",order:"plan",competitor:"research",change:"research",technical:"observe",candidate:"research",
   placement:"links",referral:"observe",impact:"observe",stage:"draft"} as const;
-export function apply(sites:Site[],c:Command,grants:Grant[],now:Date) {
+export function apply(sites:Site[],c:Command,grants:Grant[],now:Date,allowPending=false) {
   const current=sites.find(s=>s.id===("site" in c?c.site:siteId(domainOf(c.homepage))));
   if(c.type==="register" && current) {
-    ensure(current.revision && grantFor(current,grants,now),"scope",403);
+    ensure(current.revision && (grantFor(current,grants,now) || allowPending && !current.grant),"scope",403);
     ensure(current.repository===repository(c.repository) && current.role===c.role &&
       current.parent===c.parent && (!c.app || current.app===c.app),"conflict",409);
     return current;
@@ -256,15 +256,22 @@ export function apply(sites:Site[],c:Command,grants:Grant[],now:Date) {
     else ensure(c.parent===null);
     const repo=repository(c.repository);
     const matches=grants.filter(g=>g.domain===domain && repository(g.repository)===repo && (!c.app || g.app===c.app));
-    ensure(matches.length===1,"noProof",403);
+    const pending=allowPending && !grants.some(g=>g.domain===domain);
+    ensure(matches.length===1 || pending,"noProof",403);
     const g=matches[0];
-    Object.assign(s,{id:siteId(domain),domain,name:domain,homepage:g.homepage,repository:repo,app:g.app,
-      owner:g.owner,role:c.role,parent:c.parent,relations:[{parent:c.parent,since:now.toISOString()}]});
-    ensure(!sites.some(x=>x.repository===repo && (x.app==="." || g.app==="." || x.app===g.app ||
-      x.app?.startsWith(g.app+"/") || g.app.startsWith(x.app+"/"))),"conflict",409);
-    ensure(grantFor(s,grants,now) && g.permissions.includes("observe"),"noProof",403);
-    s.profile=profileOf(c,g);
-    s.grant=hash(g);
+    const application=g?.app??c.app??null;
+    Object.assign(s,{id:siteId(domain),domain,name:domain,homepage:g?.homepage??new URL(c.homepage).href,repository:repo,
+      app:application,owner:g?.owner??null,role:c.role,parent:c.parent,relations:[{parent:c.parent,since:now.toISOString()}]});
+    ensure(!sites.some(x=>x.repository===repo && (!application || !x.app || x.app==="." || application==="." ||
+      x.app===application || x.app.startsWith(application+"/") || application.startsWith(x.app+"/"))),"conflict",409);
+    if(pending) {
+      s.state="pending";
+      s.profile={market:c.market,language:c.language,position:c.position,audience:c.audience};
+    } else {
+      ensure(grantFor(s,grants,now) && g.permissions.includes("observe"),"noProof",403);
+      s.profile=profileOf(c,g);
+      s.grant=hash(g);
+    }
   } else {
     ensure(current && current.revision>0,"scope",403);
     if(c.type==="pause" || c.type==="rollback") {
@@ -277,6 +284,16 @@ export function apply(sites:Site[],c:Command,grants:Grant[],now:Date) {
         parent(c.parent);
         s.parent=c.parent;
         s.relations.push({parent:c.parent,since:now.toISOString()});
+      }
+      if(!s.grant && c.type==="resume") {
+        const matches=grants.filter(g=>g.domain===s.domain && repository(g.repository)===s.repository &&
+          (!s.app || s.app===g.app) && g.role===s.role && g.parent===s.parent);
+        ensure(matches.length===1 && matches[0].permissions.includes("observe"),"noProof",403);
+        const g=matches[0];
+        s.owner=g.owner;
+        s.app=g.app;
+        s.homepage=g.homepage;
+        ensure(s.profile && g.markets.includes(s.profile.market) && g.languages.includes(s.profile.language),"scope",403);
       }
       const g=grantFor(s,grants,now);
       ensure(g,"noProof",403);
