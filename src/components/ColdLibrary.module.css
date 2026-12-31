@@ -28,6 +28,11 @@
   border-radius: var(--fk-panel-radius);
   background: var(--surface);
 }
+.sites[aria-label="SubmitDirs"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  font-size: 13px;
+}
+.sites[aria-label="SubmitDirs"] a { min-height: 40px; font-weight: 500; flex-wrap: wrap; }
 .sites a {
   display: flex;
   align-items: center;
