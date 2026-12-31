@@ -16,6 +16,7 @@ test("project details only show the selected authorized site's Ahrefs snapshot",
   const date="2026-12-31",now=new Date(date+"T07:15:00Z");
   const access={domains:["flatkey.ai","rackrate.org","modelfit.cc"],manage:false,ingest:false,grants:[]};
   db.seoReportVersion={findFirst:async({where})=>{
+    if(where.kind==="SEO_OVERVIEW_V1_NATIVE-PREVIEW")return null;
     const site=where.siteDomain;
     if (site==="flatkey.ai") {
       assert.equal(where.kind,"SEO_OVERVIEW_V1_AHREFS");
@@ -38,6 +39,44 @@ test("project details only show the selected authorized site's Ahrefs snapshot",
   }
   assert.equal((await list(access,siteId("flatkey.ai"),now,db)).selected.ahrefs.projectId,"9956940");
   await assert.rejects(list(access,siteId("rougecue.org"),now,db),/scope/);
+});
+
+test("detail scopes native metrics to the requested site and preserves empty, zero and missing values",async()=>{
+  const {db}=store();
+  const access={domains:["flatkey.ai","rackrate.org","modelfit.cc","jev-llm.com"],manage:false,ingest:false,grants:[]};
+  const observedAt="2026-12-31T03:00:00.000Z";
+  const source="d".repeat(64);
+  const date="2026-12-29",day="2026-12-31",timezone="America/Los_Angeles";
+  const total={metric:"totalSessions",sessions:7,quality:"intraday",coverage:100,sampled:false,observedAt,source};
+  const sites=[
+    {site:"flatkey.ai",property:"541304395",ga4Timezone:timezone,rows:[{...total,sessions:999}]},
+    {site:"rackrate.org",property:"558899190",ga4Timezone:"Asia/Shanghai",rows:[
+      total,{...total,metric:"organicSessions",quality:"empty",sessions:null}
+    ],search:{property:"https://rackrate.org/",type:"web",status:"partial",clicks:0,impressions:5,position:27,source,observedAt}},
+    {site:"modelfit.cc",property:"558978062",ga4Timezone:"Asia/Shanghai",rows:[]},
+    {site:"rougecue.org",property:"565596386",ga4Timezone:timezone,rows:[]}
+  ];
+  const payload={site:"flatkey.ai",day,date,timezone,source,observedAt,channel:"native-preview",releaseAllowed:false,sites};
+  db.seoReportVersion={findFirst:async({where})=>{
+    if(where.kind!=="SEO_OVERVIEW_V1_NATIVE-PREVIEW")return null;
+    assert.equal(where.siteDomain,"flatkey.ai");
+    return {id:where.kind+":"+day+":0000000002",payload};
+  }};
+  const read=async(domain,at)=> (await list(access,siteId(domain),new Date(at),db)).selected.native;
+  const later="2026-12-31T11:00:00Z";
+  const rack=await read("rackrate.org",later);
+  assert.equal(rack.site,"rackrate.org");
+  assert.equal(rack.date,date);
+  assert.equal(rack.pendingDate,"2026-12-30");
+  assert.equal(rack.revision,2);
+  assert.deepEqual(rack.rows.map(r=>[r.sessions,r.quality]),[[7,"intraday"],[null,"empty"]]);
+  assert.equal(rack.search.clicks,0);
+  assert.equal(rack.search.status,"partial");
+  assert.ok(!JSON.stringify(rack).includes("flatkey.ai"));
+  assert.equal((await read("modelfit.cc",later)).search,undefined);
+  assert.equal(await read("jev-llm.com",later),null);
+  assert.equal(await read("rackrate.org","2026-12-31T02:00:00Z"),null);
+  await assert.rejects(read("rougecue.org",later),/scope/);
 });
 
 const now=new Date("2026-12-31T06:00:00Z"), day="2026-12-31";

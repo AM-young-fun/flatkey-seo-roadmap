@@ -11,6 +11,7 @@ import { WORKFLOW_CLUSTER_REPOSITORIES } from "../seo-workflow";
 import { BLOG_MARKETS } from "../flatkey-editorial";
 import { childSite } from "../seo-signals";
 import { readSignal } from "./seo-signals";
+import { nativePreviewForDisplay } from "../native-preview";
 import roster from "../../../scripts/seo-loop/cold-directory-pool.json";
 
 const kind="portfolio-site-v1";
@@ -94,10 +95,18 @@ async function detail(site:Site,access:Access,now:Date,sites:Site[],db:Store) {
   const child=childSite.safeParse(site.domain);
   const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Shanghai"}).format(now);
   const canRead=!site.revision && allowed(access,site.domain) && db.seoReportVersion;
-  const latest=canRead && child.success
-    ? await readSignal(day,"site-ahrefs",3650,db as Prisma.TransactionClient,undefined,child.data)
-    : canRead && site.domain==="flatkey.ai"
-      ? await readSignal(day,"ahrefs",3650,db as Prisma.TransactionClient) : null;
+  const originalSite=canRead && (child.success || site.domain==="flatkey.ai");
+  const [latest,record]=originalSite ? await Promise.all([
+    readSignal(day,child.success?"site-ahrefs":"ahrefs",3650,db as Prisma.TransactionClient,undefined,child.data),
+    readSignal(day,"native-preview",3650,db as Prisma.TransactionClient)
+  ]) : [null,null];
+  // The native ledger contains four sites. Only project the authorized domain,
+  // and preserve the LA observation date even after the next day closes.
+  const preview=nativePreviewForDisplay(record?.report,now);
+  const readings=preview?.sites?.find(entry=>entry.site===site.domain);
+  const native=readings && record && preview ? {
+    ...readings,date:preview.date,timezone:preview.timezone,pendingDate:preview.pendingDate,revision:record.revision
+  } : null;
   const report=latest?.report;
   const ahrefs=report?.channel==="site-ahrefs" ? report :
     report?.channel==="ahrefs" ? {...report,projectId:"9956940"} : null;
@@ -109,7 +118,7 @@ async function detail(site:Site,access:Access,now:Date,sites:Site[],db:Store) {
     cadence:policy?.weekly?"weekly":"daily",destination:grant?.destination??null,
     competitors:research?site.competitors:[],changes:research?site.changes:[],
     checks:observe?site.checks:[],candidates:research?site.candidates:[],
-    observations,ahrefs,
+    observations,ahrefs,native,
     orders:plan?site.orders:[],impacts:observe&&plan?site.impacts.filter(x=>sources.has(x.before) && sources.has(x.after)):[],referrals,placements,
     directories:cold||!site.revision||!site.grant?pool(site):[],directoryVersion:roster.version,
     jobs:site.revision?(Object.keys(jobs) as Job[]).map(job=>({

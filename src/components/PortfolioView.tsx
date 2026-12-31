@@ -120,6 +120,35 @@ function Fields({data,selected,mode,submit}:{data:Portfolio;selected:Project|nul
     <button type="submit">{labels.preview}</button>
   </form>;
 }
+function NativeConnection({provider,native}:{provider:"ga4"|"gsc";native:NonNullable<Project["native"]>}) {
+  const field=(name:string,content:unknown)=>
+    <div className={css.row} key={name}><span>{name}</span><strong>{value(content)}</strong></div>;
+  const sessions=(metric:"totalSessions"|"organicSessions")=>{
+    const reading=native.rows.find(item=>item.metric===metric);
+    if(!reading) return "待核";
+    if(reading.quality==="empty") return "没有数据";
+    return value(reading.sessions)+" · "+(reading.quality==="intraday"?"日内数据":"每日数据");
+  };
+  const {search}=native;
+  const ctr=search?.impressions ? (search.clicks/search.impressions).toLocaleString("zh-CN",{
+    style:"percent",maximumFractionDigits:2
+  }) : null;
+  return <>
+    {field(labels.period,native.date+" · 洛杉矶时间")}
+    {provider==="ga4" ? <>
+      {field("全站会话数",sessions("totalSessions"))}
+      {field("自然搜索会话数",sessions("organicSessions"))}
+      {native.ga4Timezone==="Asia/Shanghai" && <p>GA4 资源使用北京时间，按小时对齐洛杉矶日期</p>}
+    </> : <>
+      {field("Search Console 网页搜索",search ? (search.status==="partial"?"部分数据":"已观测") : "待核")}
+      {field("点击次数",search?.clicks)}{field("展示次数",search?.impressions)}
+      {field("点击率",ctr)}{field("平均排名",search?.position)}
+    </>}
+    {field(labels.version, native.revision)}
+    {native.pendingDate && <p>{native.pendingDate} 待核</p>}
+  </>;
+}
+
 function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command)=>void;edit:(mode:string)=>void}) {
   const parent=(id:string|null)=>data.sites.find(p=>p.id===id)?.domain;
   const row=(key:string,v:unknown)=><div className={css.row} key={key}><span>{label(key)}</span><strong>{value(v)}</strong></div>;
@@ -154,7 +183,8 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
         {s.checks.map(c=><p key={c.source}>{c.page} · HTTP {c.http} · {c.issues.join(" · ")} · {c.source}</p>)}
       </>)}
       {Object.entries(s.connections).map(([key,o])=><section key={key} className={css.panel}>
-        <h2>{key.toUpperCase()} · {key==="ahrefs" && s.ahrefs?s.ahrefs.day:o?label(o.quality):labels.missing}</h2>
+        <h2>{key.toUpperCase()} · {key==="ahrefs" && s.ahrefs?s.ahrefs.day:
+          key!=="ahrefs" && s.native?labels.preview:o?label(o.quality):labels.missing}</h2>
         {key==="ahrefs" && s.ahrefs && <>
           {row("resources",s.ahrefs.projectId)}
           {row("observationsDate",new Date(s.ahrefs.observedAt).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+" UTC+8")}
@@ -165,6 +195,7 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
           {row("source",s.ahrefs.source)}
         </>}
         {!(key==="ahrefs" && s.ahrefs) && row("resources",o?.property)}
+        {s.native && (key==="ga4" || key==="gsc") && <NativeConnection provider={key} native={s.native}/>}
         {o && "observedAt" in o && <>
           {row("observationsDate",o.observedAt)}{row("period",o.start+" – "+o.end)}{row("timeZone",o.timeZone)}
           {row("market",o.market)}{row("filter",o.filter)}{row("coverage",o.coverage)}
