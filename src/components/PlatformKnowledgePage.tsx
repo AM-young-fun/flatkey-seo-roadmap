@@ -768,6 +768,8 @@ export function Retirements({data, initialTab}: {data: PlatformPanel; initialTab
   const groups = useMemo(() => lifecycleLists(data),[data]);
   const items = groups[tab];
   const processed = groups["410"].filter(item=>item.state==="effective").length;
+  const observations = row(data.mergeObservations);
+  const observedAt = observationStamp(value(observations.checkedAt, ""), "");
   const activate = (id: ActionTab) => {
     setTab(id);
     const url = new URL(location.href);
@@ -791,8 +793,12 @@ export function Retirements({data, initialTab}: {data: PlatformPanel; initialTab
     {actionTabs.map(([id,label])=><div key={id} hidden={tab!==id} role="tabpanel" id={"panel-"+id} aria-labelledby={"tab-"+id}>
       {tab===id && <div className={s.stack}>
         {id==="410" ? <Metrics data={{total:items.length,pending:items.length-processed,done:processed}} items={[["总量","total"],["待处理","pending"],["已处理","done"]]}/> :
-          <Card title="301 合并观察 · 7 / 14 / 28 天"><Metrics data={row(row(data.mergeObservations).counts)}
-            items={[["未到期","notDue"],["已读回","read"],["待补","pending"],["待核流量","checkTraffic"]]}/></Card>}
+          <Card title="301 合并观察 · 7 / 14 / 28 天">
+            <p className={s.note}>{observedAt ? "观察时间 · 洛杉矶 " + observedAt : "观察时间待核"}
+              {data.issues?.includes("stale") && " · 快照已过期，当前到期状态待核"}</p>
+            <Metrics data={row(observations.counts)}
+              items={[["观察时未到期","notDue"],["已读回","read"],["待补","pending"],["待核流量","checkTraffic"]]}/>
+          </Card>}
         {id==="410" && <p className={s.note}>按网址去重，仅生产核验返回 HTTP 410 才计入已处理。核验日期使用洛杉矶时间。
           {!!data.externalCoverage && " 外链根据 Ahrefs 和 GSC 报表核对，未检出仍需确认。"}
         </p>}

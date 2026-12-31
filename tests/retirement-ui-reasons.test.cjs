@@ -5,6 +5,18 @@ const {lifecycleLists}=require("../src/lib/retirement-view.ts");
 const {parsePlatformPanel}=require("../src/lib/platform-snapshot.ts");
 const {Retirements}=require("../src/components/PlatformKnowledgePage.tsx");
 const {renderToStaticMarkup}=require("react-dom/server"); const {createElement}=require("react");
+test("301 windows are dated by the LA observation, even when the archive is stale",()=>{
+ const data={kind:"retirements",sourceDay:"2026-12-23",issues:["stale"],rows:[],
+   mergeObservations:{checkedAt:"2026-12-23T05:11:24.256Z",counts:{notDue:150,read:0,pending:0,checkTraffic:0}}};
+ const html=renderToStaticMarkup(createElement(Retirements,{data}));
+ assert.match(html,/洛杉矶 2026-12-22 21:11/);
+ assert.match(html,/当前到期状态待核/);
+ assert.match(html,/>150<\/b><span>观察时未到期/);
+ assert.doesNotMatch(html,/>未到期</);
+ const missing=renderToStaticMarkup(createElement(Retirements,{data:{...data,mergeObservations:null}}));
+ assert.match(missing,/观察时间待核/);
+ assert.match(missing,/>—<\/b><span>观察时未到期/);
+});
 test("410 admits mature archived blogs for evidence checks but drops young tools and old batches",()=>{
  const data={kind:"retirements",window:{start:"2026-10-22",end:"2026-12-20"},
   rows:[
