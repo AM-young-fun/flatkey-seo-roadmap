@@ -7,6 +7,7 @@ import { coldTargets, type ColdSite } from "../cold-site-review";
 import { parseSiteReview, siteReviewKind } from "./cold-site-receipts";
 import { seoToday } from "../seo-date-range";
 import { workflowHash } from "../seo-workflow-state";
+import { coldRecord } from "../cold-library";
 
 const pin = z.string().regex(/^[a-f0-9]{64}$/);
 const count = z.int().nonnegative();
@@ -30,6 +31,7 @@ const result = identity.extend({
   sessions:count.nullable(),shareScope:z.literal("same-session-keyed-site"),
   coverage:z.enum(["known-placements","no-dated-placements"]),share:z.number().min(0).max(1).nullable(),
   sourceOnly:count,unknown:count,unknownStarts:count,...outcomes,rows:z.array(row).min(1).max(5000),
+  cyclePlacements:z.array(z.strictObject({sourceKey:pin,proof:pin})).min(1).max(10000).optional(),
 });
 const receipt = identity.extend({
   day:date,observedAt:z.iso.datetime(),revision:count.positive(),previousDigest:pin.nullable(),result,digest:pin,
@@ -61,7 +63,22 @@ async function validate(record:Receipt, db:Db, now:Date) {
   const report=parseSiteReview(site,stored,now);
   const proof=stored.payload as {digest:string};
   if (r.assessmentDigest!==proof.digest || r.property!==report.property) bad();
-  const eligible=report.rows.some(p=>p.status==="live" && p.placementDate && p.placementDate<=cutoff);
+  const extra=new Map<string,{listing:string;target:string;placementDate:string}>();
+  if(r.cyclePlacements){
+    const storedLibrary=await db.seoReportVersion.findFirst({
+      where:{siteDomain:"flatkey.ai",kind:"SEO_COLD_LIBRARY_V1"},orderBy:{id:"desc"},select:{id:true,payload:true},
+    });
+    const cycle=coldRecord.parse(storedLibrary?.payload).report.cycle;
+    for(const claim of r.cyclePlacements){
+      const item=cycle?.rows.find(x=>x.site===site && x.key===claim.sourceKey && x.evidenceHash===claim.proof);
+      if(!item || item.status!=="live" || !item.confirmedSubmission || item.historyOnly ||
+          !item.publicationDate || item.publicationDate>cutoff || !item.listing || !item.observedAt ||
+          Date.parse(item.observedAt)>+stamp || extra.has(item.publisher) ||
+          report.rows.some(x=>x.publisher===item.publisher && x.status==="live")) throw Error("source_conflict");
+      extra.set(item.publisher,{listing:item.listing,target:item.target,placementDate:item.publicationDate});
+    }
+  }
+  const eligible=extra.size>0 || report.rows.some(p=>p.status==="live" && p.placementDate && p.placementDate<=cutoff);
   const matched=r.rows.filter(p=>p.attribution==="placement");
   const groups=new Set<string>();
   for(const p of r.rows){
@@ -74,14 +91,16 @@ async function validate(record:Receipt, db:Db, now:Date) {
       if (p.publisher || p.sourceKey || p.target || p.placement || p.providerCampaign) bad();
       continue;
     }
-    const entry=report.rows.find(e=>e.publisher===p.publisher && e.status==="live");
-    if(!entry || !entry.targetProof || !entry.placementProof || p.sourceKey!==hash(["cold-directory",site,p.publisher])) bad();
+    const prior=report.rows.find(e=>e.publisher===p.publisher && e.status==="live");
+    const entry=prior ?? extra.get(p.publisher??"");
+    if(!entry || prior && (!prior.targetProof || !prior.placementProof) || p.sourceKey!==hash(["cold-directory",site,p.publisher])) bad();
     if (p.attribution==="source-only"){
       if(p.target || p.placement || p.providerCampaign) bad();
       continue;
     }
     if(!entry?.placementDate || entry.placementDate>cutoff || !entry.target || !p.target || entry.listing!==p.placement) bad();
     const target=new URL(p.target!);
+    if(!prior && (target.href!==entry!.target || p.providerCampaign))bad();
     if (target.origin!=="https://"+site || target.username || target.password || target.hash ||
         target.pathname!==p.landingPath || target.origin+target.pathname!==entry!.target) bad();
   }
