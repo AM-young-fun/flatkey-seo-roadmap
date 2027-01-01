@@ -25,6 +25,7 @@ import { loadReservedOriginalAdmissions } from "./reserved-original-keyword";
 import { canClaimMoeBlogContinuation, moeBlogPlanId, moeBlogResearchId, moeBlogRunId, moeBlogRunStage, moeBlogTaskId } from "@/lib/moe-blog-continuation";
 import { workflowRunEvidenceAppendSchema } from "@/lib/seo-workflow";
 import { prepareRunEvidenceAppend } from "@/lib/workflow-run-evidence";
+import { retainTaskIntake } from "./content-work-intake";
 
 import { clusterKind, claimId, type Disposition } from "../cluster-disposition";
 import { editorialLabels } from "../editorial-labels";
@@ -418,6 +419,7 @@ export async function saveWorkflowMutation(input: unknown, actor: WorkflowActor,
     const data = { kind: prepared.kind, recordId: prepared.record.id, weekStart: prepared.record.weekStart, siteDomain: "siteDomain" in prepared.record ? prepared.record.siteDomain : null, status: prepared.record.status, version: prepared.record.version, payload: json(prepared.record) };
     await tx.seoWorkflowRecord.upsert({ where: { key: prepared.key }, create: { key: prepared.key, ...data }, update: data });
     await tx.seoWorkflowEvent.create({ data: { requestId: request.requestId, requestHash, recordKey: prepared.key, kind: prepared.kind, version: prepared.record.version, payload: json(prepared.record) } });
+    if(prepared.kind==="task") await retainTaskIntake(tx,prepared.record as WorkflowTask,now,leasedArticleId===prepared.record.id?true:undefined);
     const marketTasks: WorkflowTask[] = prepared.kind === "task" && (prepared.record as WorkflowTask).status === "approved" ? [prepared.record as WorkflowTask]
       : prepared.kind === "plan" && isExecutableWorkflowPlan(prepared.record.status) ? all.filter(row => row.kind === "task" && (prepared.record as WorkflowPlan).taskIds.includes(row.record.id)).map(row => row.record as WorkflowTask) : [];
     for (const task of marketTasks) if (task.keywordId && task.keyword && task.country && task.language && task.evidence.length) {

@@ -15,6 +15,7 @@ import { JP_FROM, type Agenda } from "../../../../../../scripts/lib/flatkey-week
 import { authenticateImportToken } from "@/lib/services/import-tokens";
 import { authorizedBrRecovery, brRecoveryDigest, legacyWriterTask, verifiedBrHistory } from "@/lib/br-writer-recovery";
 import { displayPanels } from "@/lib/services/platform-store";
+import {retainOrderIntake} from "@/lib/services/content-work-intake";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -218,6 +219,13 @@ export async function POST(request:Request){
       else if((await tx.seoWorkflowRecord.updateMany({where:{key,version:input.version},data})).count!==1)conflict();
       await tx.seoWorkflowEvent.create({data:{requestId,requestHash,kind:agendaKind,recordKey:key,version,
         payload:{input,saved} as unknown as Prisma.InputJsonValue}});
+      const originalIds=new Set(agendas.flatMap(a=>[...a.orders,...a.researchPool??[]].map(o=>o.id)));
+      for(const order of saved.orders) {
+        const group=input.action==="admitOriginal" && input.order.id===order.id && keywordPlan?.report.channel==="keyword-plan"
+          ? keywordPlan.report.rows.find(r=>r.date===order.date && r.country===order.country && r.lane===order.lane && r.index===order.index)?.keywordGroup:null;
+        await retainOrderIntake(tx,order,saved.version,new Date(),!originalIds.has(order.id),
+          input.action==="claim" && order.id===input.id?true:undefined,group?.secondary.map(s=>s.query)??[]);
+      }
       return agendaReceipt(saved);
     },{isolationLevel:"Serializable",timeout:20000});
     return respond(receipt);

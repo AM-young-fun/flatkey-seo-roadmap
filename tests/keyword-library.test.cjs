@@ -1050,3 +1050,30 @@ test("inline details match direct links and include only visible, sanitized, siz
  assert.deepEqual(view(data,"group=country&details=page").details,{});
  assert.ok(Buffer.byteLength(JSON.stringify(page.details))<256*1024);
 });
+
+
+test("growth source queries retain original review links without creating membership or assignments",()=>{
+ const url="https://flatkey.ai/blog/deepseek-api-access";
+ const review={id:"seo-improve-growth-existing",siteDomain:"flatkey.ai",country:"US",keyword:null,
+  pageUrl:url,status:"researching",loopWork:{group:"growth",signals:[
+   {title:"deepseek api key · US",kind:"展示增长",day:"2027-01-01",note:"",next:"Verify intent"},
+   {title:"wrong market · ES",kind:"展示增长",day:"2027-01-01",note:"",next:"Do not bind"}]}};
+ const data=buildLibrary([],{targets:[],asOf:date},{tasks:[review],publications:[],plans:[]});
+ assert.equal(data.terms.length,1);
+ const term=data.terms[0];assert.equal(term.text,"deepseek api key");assert.equal(term.country,"US");
+ assert.equal(term.language,"");assert.equal(term.source.catalog,false);
+ assert.equal(term.source.evidence.length,0);assert.equal(term.source.planned.size,0);
+ assert.equal(term.source.bindings.size,1);
+ assert.equal([...term.source.bindings.values()][0].taskId,review.id);
+ assert.equal([...term.source.bindings.values()][0].followup,true);
+ const withdrawn=buildLibrary([],{targets:[],asOf:date},{tasks:[{...review,loopWork:{...review.loopWork,withdrawn:true}}],publications:[],plans:[]});
+ assert.equal(withdrawn.terms.length,0);
+ const delivered=buildLibrary([],{targets:[{...target,keyword:"deepseek api key",country:"US",language:"en",wordLanguage:"en",publishedUrls:[url],plannedUrls:[url],maintenancePublishedUrls:[url],membership:"formal",keywordId:"original-keyword",pageState:"published"}],asOf:date},
+  {tasks:[review],publications:[],plans:[]});
+ const termView=view(delivered,"mode=active&scope=all");
+ assert.equal(termView.rows.length,1);
+ const detail=view(delivered,"mode=active&scope=all&entry="+termView.rows[0].id).detail;
+ assert(detail.bindings.some(b=>b.followup&&b.taskId===review.id));
+ assert.equal(termView.rows[0].stage,"made");
+
+});

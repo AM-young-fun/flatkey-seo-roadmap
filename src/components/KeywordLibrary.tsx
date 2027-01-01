@@ -21,6 +21,7 @@ import Link from "./AppLink";
 import s from "./KeywordLibrary.module.css";
 import {EditorialMarker,channels,planHref} from "./EditorialMarker";
 import {loopLabels} from "@/lib/loop-labels";
+import {ContentWorkIntakePanel} from "./ContentWorkIntakePanel";
 
 type Result=LibraryPage & {linksPending?:boolean};
 const firstPage="/api/seo/keyword-library?mode=active&scope=all&stage=all";
@@ -443,6 +444,7 @@ function Body({initial,week}:{initial:string;week:string}){
           <button onClick={()=>setDialog("rules")} disabled={!currentData}><CircleHelp size={15}/>数据口径</button></div></div>
       </header>
       {!research&&<SitePicker value={site} collection={p.get("collection")} change={change}/>}
+      {!research&&site&&<ContentWorkIntakePanel key={site} site={site}/>}
       {error?<div className={s.warning} role="alert">词库读取失败，请检查登录状态。<button onClick={retry}>重试</button></div>:
         !data?<div className={s.loader} role="status" aria-busy={pending}>正在读取原词和最近四周的表现…</div>:<>
           {currentData&&(warnings.length>0||data.missing.length>0)&&<p className={s.warning} role="status">
