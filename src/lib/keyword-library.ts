@@ -26,7 +26,7 @@ export type Signal = "growth" | "hot" | "steady" | "opportunity";
 export type Stage = "pending" | "made" | "discovered" | "cancelled" | "research" | "deferred";
 export type Delivery = "none" | "draft" | "reviewed" | "published";
 export type TermSignal = { hot: boolean; growth: boolean; steady: boolean; opportunity: boolean };
-type Binding = { taskId: string; url: string; version: string; language: string; state: string; date: string; need: string; taskLink?: boolean; previous?: boolean; cancelled?: boolean;
+type Binding = { taskId: string; url: string; version: string; language: string; state: string; date: string; need: string; taskLink?: boolean; previous?: boolean; cancelled?: boolean; followup?: boolean;
   research?: { volume: number | null; difficulty: number | null; observedAt: string };
   review?: { reviewedAt: string; topTen: number; openedFirstFive: number; duplicateCount: number };
 };
@@ -302,6 +302,21 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
     if(o.draftHash)entry.drafts.set(draftKey(o.id,s.language),{at:Date.parse(o.updatedAt||"")||0,reviewed:o.state==="held",url:o.pageUrl});
   }
   const existingTasks = new Set<string>();
+  // Page-level growth reviews deliberately have no primary keyword. Retain
+  // each explicitly market-bound source query and its original review link;
+  // this is discovery/follow-up, never a keyword membership or a writer slot.
+  for (const t of tasks) {
+    if (t.siteDomain!==site || t.deletedAt || t.loopWork?.withdrawn || t.loopWork?.group!=="growth") continue;
+    const url=owned(site,t.pageUrl);
+    if (!url) continue;
+    for (const s of t.loopWork.signals) {
+      const match=/^(.+) · (US|ES|BR|JP)$/.exec(s.title);
+      if (!match || match[2]!==t.country || match[1].trim()!==match[1]) continue;
+      const entry=identity(get(match[2],match[1]));
+      bind(entry,{taskId:t.id,taskLink:knownTasks.has(t.id),url,version:"",language:"",followup:true,
+        state:s.kind,date:s.day,need:s.note||s.next});
+    }
+  }
   for (const t of tasks) {
     if (t.siteDomain !== site || !t.keyword?.trim() || t.deletedAt || t.loopWork?.withdrawn || t.channel === "github" || t.channel === "product") continue;
     const entry = identity(get(t.country,t.keyword));
@@ -409,7 +424,7 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
   return [...plans.weeks].sort();
 }
 export function primaryUrls(entry: Identity | null) {
-  const bindings=Array.from(entry?.bindings.values() || [], b=>b.previous||b.cancelled?"":b.url).filter(Boolean);
+  const bindings=Array.from(entry?.bindings.values() || [], b=>b.previous||b.cancelled||b.followup?"":b.url).filter(Boolean);
   return new Set((bindings.length ? bindings : [...(entry?.planned||[]),...(entry?.delivered||[])]).map(baseUrl));
 }
 // This is a read-only projection. Keep the much larger evidence archive
@@ -438,7 +453,8 @@ export function activeTerm(t:Term, week:string):Term|null {
   const evidence=made ? [...delivered,...approved.map(({assignment})=>({...assignment,basis:"review" as const}))] : [...delivered,...planned];
   const termIds=new Set(evidence.map(p=>p.taskId).filter(Boolean));
   const urls=new Set(evidence.map(p=>p.url));
-  const bindings=new Map([...src.bindings].filter(([,b])=>termIds.has(b.taskId) && urls.has(b.url)));
+  const bindings=new Map([...src.bindings].filter(([,b])=>b.followup || termIds.has(b.taskId) && urls.has(b.url)));
+  for (const b of bindings.values()) if(b.followup) termIds.add(b.taskId);
   const source={...src,evidence,termIds,bindings,planned:new Set(planned.map(p=>p.url)),delivered:new Set(delivered.map(p=>p.url))};
   const delivery=made?(delivered.length?"published":"reviewed"):
     drafts.some(d=>d.assignment.week===week)?"draft":"none";
