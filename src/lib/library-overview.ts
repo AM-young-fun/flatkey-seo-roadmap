@@ -289,6 +289,7 @@ export function buildOverview(window: OverviewPeriod, source: Evidence) {
 }
 
 export type OverviewReport = ReturnType<typeof buildOverview> & {
+  goals?: import("./growth-goals").GoalProgress | null;
   moduleTraffic?: import("./traffic-display").TrafficDisplay;
   moduleArchive?: import("./behavior-display").ModuleArchive | null;
   behavior?: import("./behavior-display").BehaviorDisplay;

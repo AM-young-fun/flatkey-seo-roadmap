@@ -3,6 +3,7 @@
 import { useOverviewRead } from "./useSeoAnalytics";
 import { blogDeliveryValue, displayTrafficCard } from "@/lib/library-overview";
 import { useState } from "react";
+import { GrowthGoals } from "./GrowthGoals";
 import { OverviewDaily, OverviewFocus } from "./OverviewFocus";
 import { DirectorySelect } from "./DirectorySelect";
 import { Weeks } from "./OverviewWeeks";
@@ -314,6 +315,7 @@ function Summary({ data }: { data: OverviewReport }) {
   const prior = recentArchive(p,data.rolling?.range) ?? recentArchive(p,data.moduleTraffic?.[0]);
   return <>
     {current && <OverviewFocus data={data}/>}
+    {current && data.goals && <GrowthGoals report={data.goals}/>}
     {data.unavailable.length > 0 && <p role="alert">{data.unavailable.join(" · ")} 读取失败，请重试。</p>}
     <div className={s.sections} role="group" aria-label="总览">
       {sections.map(([id,title])=><button type="button" key={id} aria-pressed={section===id}
