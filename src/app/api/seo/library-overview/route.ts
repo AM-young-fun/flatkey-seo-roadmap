@@ -9,6 +9,8 @@ import {readSignal} from "@/lib/services/seo-signals";
 import {dashboardPeriods} from "@/lib/services/dashboard-periods";
 import {overviewPanels} from "@/lib/services/platform-panels";
 import {overviewProgress,scheduledBlog} from "@/lib/overview-progress";
+import { overviewTasks } from "@/lib/directory-view";
+import { workDirectory } from "@/lib/work-directory";
 import {countOpportunities} from "@/lib/backlink-receipts";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
@@ -247,6 +249,14 @@ export async function GET(request: Request) {
     const feed=await signals;
     if(feed)unavailable.push(...feed.missing);
     else if(live&&!localPreview)unavailable.push("近期热门话题与搜索表现");
+    const knowledge = evidence.status === "fulfilled" ? evidence.value : null;
+    const now = new Date();
+    const progress = overviewProgress(window, archive, knowledge,
+      retirements.status === "fulfilled" ? retirements.value : null,
+      backlinks.status === "fulfilled" ? backlinks.value : null, now);
+    const tasks = live && archive && progress.schedule
+      ? overviewTasks(workDirectory(archive, new Map(), window.start, now, knowledge))
+      : undefined;
     return Response.json({
       ...buildOverview(window, source), registrationWindow, keywordPlan, moduleTraffic, moduleArchive:archiveTraffic, behavior, browserOverview:browserDayLA(await latest,observations.flatMap(r=>r.parent?[r.parent]:[])), research:(await research)?.report ?? null, unavailable, latestClosed, rolling, landingPages, conversions,
       signals:feed?buildSignals(window,archive,evidence.status==="fulfilled"?evidence.value:null,feed):null,
@@ -254,9 +264,7 @@ export async function GET(request: Request) {
       published: workflow.status === "fulfilled" && window.start <= window.today ? workflow.value.published : null,
       editorial:workflow.status==="fulfilled"?workflow.value.editorial:undefined,
       writing:workflow.status==="fulfilled"?workflow.value.writing:undefined,
-      progress:overviewProgress(window,workflow.status==="fulfilled"?workflow.value.snapshot:undefined,
-        evidence.status==="fulfilled"?evidence.value:null, retirements.status==="fulfilled"?retirements.value:null,
-        backlinks.status==="fulfilled"?backlinks.value:null),
+      progress, tasks,
     }, { headers: workflowHeaders });
   } catch (error) { return workflowErrorResponse(error); }
 }

@@ -264,6 +264,16 @@ test("writing links select only eligible blog orders, with today's execution gat
   const pendingReview = {...data, rows:data.rows.map(row=>({...row,verification:true})),
     schedule:{...data.schedule,approvalIds:["order-first"]}};
   assert.deepEqual(select("stage=approval",pendingReview),["first"]);
+  const { overviewTasks } = require("../src/lib/directory-view.ts");
+  for (const source of [data, pendingReview]) {
+    const tasks = overviewTasks(source);
+    for (const stage of ["today", "approval", "research"]) {
+      assert.equal(tasks[stage], select("stage=" + stage, source).length);
+    }
+    assert.equal(tasks.researchTypes.length, 1);
+    const [type] = tasks.researchTypes;
+    assert.equal(type.count, select("stage=research&channel=" + type.channel, source).length);
+  }
   assert.deepEqual(select("stage=approval",{...pendingReview,planWeek:"all"}),[]);
   assert.deepEqual(select("stage=all&channel=regular"),["first","later"]);
   assert.deepEqual(select("stage=all&channel=regular&search=research"),[]);
@@ -295,6 +305,8 @@ test("the week research target cannot fall back to all pending work or include e
   assert.deepEqual(result.rows.map(row=>row.id),["research"]);
   assert.equal(result.counts.research,1);
   assert.equal(result.counts.all,2);
+  const { overviewTasks } = require("../src/lib/directory-view.ts");
+  assert.equal(overviewTasks(scoped).research, 1);
   assert.ok(!directoryView(scoped,new URLSearchParams("stage=pending")).rows.some(row=>row.id==="research"));
   assert.equal(directoryView(scoped,new URLSearchParams("stage=check")).counts.research,1);
 });

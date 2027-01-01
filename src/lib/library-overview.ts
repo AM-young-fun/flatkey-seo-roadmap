@@ -301,6 +301,7 @@ export type OverviewReport = ReturnType<typeof buildOverview> & {
   research?: import("./seo-batch").Batch | null;
   signals?: import("./overview-signals").OverviewSignals | null;
   progress: ReturnType<typeof import("./overview-progress").overviewProgress>;
+  tasks?: ReturnType<typeof import("./directory-view").overviewTasks>;
   registrationWindow?:{start:string;end:string;all:number;organic:number}|null;
   keywordPlan?: {total:number;filled:number;regular:number;extra:number;refresh:number;proposed:number};
   writing?: { readyNew?:number; newTarget?:number; readyRefresh?:number; refreshTarget?:number; research?:number; burst?:number };

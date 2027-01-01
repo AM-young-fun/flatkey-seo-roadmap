@@ -92,6 +92,22 @@ export function matchesChannel(row:DirectoryRow,channel:string){
   return taskChannel(row)===channel;
 }
 
+// The overview links to these filtered lists. Count visible orders, not reserved slots.
+export function overviewTasks(data: DirectoryData) {
+  const filter = new URLSearchParams({ view: "plan", planWeek: data.planWeek, stage: "research" });
+  const { rows, counts } = directoryView(data, filter);
+  const researchTypes = Object.entries(taskTypes).flatMap(([channel, label]) => {
+    const count = rows.filter(row => matchesChannel(row, channel)).length;
+    return count ? [{ channel, label, count }] : [];
+  }).sort((a, b) => b.count - a.count);
+  return {
+    approval: counts.approval,
+    today: counts.today,
+    research: rows.length,
+    researchTypes: researchTypes.reduce((sum, item) => sum + item.count, 0) === rows.length ? researchTypes : [],
+  };
+}
+
 export function directoryView(data:DirectoryData, params:URLSearchParams) {
   const work=data.view==="work";
   const kind=params.get("writing");
