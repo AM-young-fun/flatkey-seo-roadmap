@@ -1,7 +1,7 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),ts=require("typescript");
 require.extensions[".ts"]=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
 const {mergeContentPush,intakeBuckets,intakeId,beijingDay,mergeIntakeAlias}=require("../src/lib/content-work-intake.ts");
-const {retainContentPush,retainOrderIntake,taskIntakeStatus}=require("../src/lib/services/content-work-intake.ts");
+const {retainContentPush,retainOrderIntake,retainTaskIntake,taskIntakeStatus}=require("../src/lib/services/content-work-intake.ts");
 const now="2027-01-01T16:01:00.000Z";
 const push={site:"flatkey.ai",originalId:"original-1",originalTaskId:"original-1",primary:"deepseek api key",secondary:[],country:"US",language:"en",url:"https://flatkey.ai/blog/deepseek-api-access",originalDate:"2027-01-02",dueDate:"2027-01-02",carryReason:null,source:{tag:"manual",ref:"original-1:v1",eventAt:"2027-01-01T15:00:00Z"},status:"researching",claimed:false,firstEventAt:"2027-01-01T16:00:00Z",missing:[]};
 test("all origins merge on the same original identity and retain each exact source",()=>{
@@ -76,4 +76,10 @@ test("a bound editorial order retains the actual production stage instead of reo
  await retainOrderIntake(tx,order,3,new Date("2027-01-01T16:02:00Z"),false,undefined,[],true);
  const saved=rows.get("content_work_intake_v1:"+original.id).payload;assert.equal(saved.status,"verified");assert.equal(saved.sourceStatus,"verified");assert(!intakeBuckets(saved,"2027-01-03").overdue);
  assert(saved.sources.some(s=>s.ref.startsWith("ed-bound:agenda-v3")&&s.eventAt===null&&s.eventKind==="reconciliation"));
+});
+
+test("the existing explicit user cancellation stays outside overdue and claimed work while preserving raw original status",async()=>{
+ let saved;const tx={seoWorkflowRecord:{findUnique:async()=>null,create:async({data})=>{saved=data.payload;return data;}}};
+ await retainTaskIntake(tx,{id:"cancelled-original",siteDomain:"flatkey.ai",title:"【用户已取消】Original tool",kind:"blog",source:"human",version:2,status:"blocked",keyword:"original query",keywordId:"verified-keyword",country:"US",wordLanguage:"en",pageUrl:"https://flatkey.ai/blog/original",dueAt:"2026-12-25T12:00:00+08:00",updatedAt:"2026-12-30T00:00:00Z",evidence:[]},new Date(now),true);
+ assert.equal(saved.status,"cancelled");assert.equal(saved.sourceStatus,"blocked");assert(!saved.claimed);assert(!intakeBuckets(saved,"2027-01-02").overdue);
 });

@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import {createHash} from "node:crypto";
 import type { WorkflowTask } from "../seo-workflow";
 import { beijingDay, intakeId, mergeContentPush, mergeIntakeAlias, type ContentIntake, type ContentPush } from "../content-work-intake";
+import {userCancelled} from "../flatkey-target";
 import type {Order} from "../../../scripts/lib/flatkey-weekly.cjs";
 
 export const contentIntakeKind="content_work_intake_v1";
@@ -98,12 +99,12 @@ export async function retainTaskIntake(tx:Prisma.TransactionClient,task:Workflow
     ...(!task.wordLanguage?["query-language-unverified"]:[]),...(!task.pageUrl?["target-unverified"]:[]),
     ...(!task.keywordId?["keyword-membership-unverified"]:[]),
     ...(prior && prior.dueDate!==dueDate?["carry-reason-unverified"]:[])];
-  const disposition=taskIntakeStatus(task),observing=disposition==="observing";
+  const disposition=userCancelled(task)?"cancelled":taskIntakeStatus(task),inactive=["observing","cancelled"].includes(disposition);
   const push:ContentPush={site:task.siteDomain,originalId:task.id,originalTaskId:task.id,
     primary:task.keyword,secondary:[],country:task.country,language:task.wordLanguage??null,url:task.pageUrl,
     originalDate:prior?.originalDate??(task.version===1?dueDate:null),dueDate,carryReason:prior?.dueDate===dueDate?prior.carryReason:null,
     source:{tag:task.loopWork?.group??task.source,ref:task.id+":v"+task.version,eventAt:task.updatedAt},
-    status:disposition,sourceStatus:task.status,claimed:observing||["published","verified"].includes(task.status)?false:claimed??prior?.claimed??false,
+    status:disposition,sourceStatus:task.status,claimed:inactive||["published","verified"].includes(task.status)?false:claimed??prior?.claimed??false,
     firstEventAt:prior?.firstEventAt??(task.version===1?task.updatedAt:null),missing};
   const pushes=[push];
   if(task.sourceRowId) pushes.push({...push,source:{tag:task.source,
