@@ -699,9 +699,38 @@ const keywordPlan=z.strictObject({...base,channel:z.literal("keyword-plan"),week
       return true;
     });
 });
-export const signalSchema=z.discriminatedUnion("channel",[keywordPlan,modelQuality,modelSearch,modelEvidence,ahrefs,siteAhrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior,nativePreview])
+// The private goal plan is data, never part of a public client bundle.
+// Only native whole-interval readings can represent cumulative acquisition.
+const goalPoint = z.strictObject({
+  metric: z.enum(["organicSessions", "newUsers"]), start: date, end: date,
+  value: count, quality: z.enum(["observed", "intraday"]), ...capture,
+});
+const growthGoals = z.strictObject({
+  ...base, channel: z.literal("growth-goals"), timezone: z.literal("America/Los_Angeles"),
+  property: z.literal("541304395"), start: date,
+  scope: z.literal("entry-session-start-organic+property-all-new-users-v1"),
+  months: z.array(z.strictObject({ end: date, organicSessions: count.positive(), newUsers: count.positive() })).min(1).max(12),
+  readings: z.array(goalPoint).max(64),
+}).refine(r => {
+  if (!r.start.endsWith("-01")) return false;
+  let next = r.start, cumulative = 0;
+  for (const m of r.months) {
+    if (m.end < next || m.end.slice(0,7) !== next.slice(0,7) || !offset(m.end,1).endsWith("-01") ||
+        m.newUsers < cumulative) return false;
+    next = offset(m.end,1);
+    cumulative = m.newUsers;
+  }
+  const keys = r.readings.map(p => p.metric + p.end);
+  return new Set(keys).size === keys.length && r.readings.every(p =>
+    p.start <= p.end && p.end < next && p.end < laDate.format(new Date(p.at)) &&
+    Date.parse(p.at) <= Date.parse(r.observedAt) &&
+    (p.metric === "organicSessions" ? p.start === offset(p.end,-6) && p.end >= offset(r.start,-14) : p.start === r.start));
+});
+export type GrowthGoals = z.infer<typeof growthGoals>;
+
+export const signalSchema=z.discriminatedUnion("channel",[keywordPlan,modelQuality,modelSearch,modelEvidence,ahrefs,siteAhrefs,topics,ctr,registration,overview,coldReview,clusterBaseline,moduleTraffic,behavior,nativePreview,growthGoals])
   .refine(r=>today(new Date(r.observedAt))===r.day);
-export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["keyword-plan","model-quality","model-gsc","model-evidence","ahrefs","site-ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior","native-preview"]),site:childSite.optional()})
+export const readSignalArgs=z.strictObject({day:date,channel:z.enum(["keyword-plan","model-quality","model-gsc","model-evidence","ahrefs","site-ahrefs","topics","ctr","registration","overview","cold-start","cluster-baseline","module-traffic","behavior","native-preview","growth-goals"]),site:childSite.optional()})
   .refine(r=>(r.channel==="site-ahrefs")===(r.site!==undefined));
 export const saveSignalArgs=z.strictObject({expectedRevision:count,report:signalSchema});
 export type Signal=z.infer<typeof signalSchema>;
@@ -718,6 +747,12 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
     const old=previous.report;
     if(old.day!==report.day||old.channel!==report.channel||old.site!==report.site||old.source===report.source||
       Date.parse(old.observedAt)>Date.parse(report.observedAt))throw Error("source_conflict");
+    if(old.channel==="growth-goals" && report.channel==="growth-goals"){
+      if(old.start!==report.start || JSON.stringify(old.months)!==JSON.stringify(report.months) ||
+        old.readings.some(r=>!report.readings.some(p=>JSON.stringify(r)===JSON.stringify(p) ||
+          (p.metric===r.metric && p.end===r.end && r.quality==="intraday" && p.quality==="observed" &&
+            p.source!==r.source && Date.parse(p.at)>Date.parse(r.at)))))throw Error("source_conflict");
+    }
     if(old.channel==="keyword-plan"&&report.channel==="keyword-plan"&&old.week!==report.week)throw Error("source_conflict");
     if(old.channel==="behavior"&&report.channel==="behavior")retainBehavior(old,report);
     if(old.channel==="module-traffic"&&report.channel==="module-traffic")retainTraffic(old,report);

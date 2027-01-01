@@ -1,3 +1,4 @@
+import {goalProgress} from "@/lib/growth-goals";
 import {browserDayLA} from "@/lib/cluster-reporting";
 import {moduleArchive,selectObservations} from "@/lib/behavior-display";
 import {trafficDisplay} from "@/lib/traffic-display";
@@ -138,6 +139,9 @@ export async function GET(request: Request) {
           return readSignal(day,"overview").then(r=>overviewForDisplay(r,range.end)).catch(()=>null);
         })).then(rows=>rows.find(r=>r!==null)??null)
       : null;
+    const goals = live && !localPreview ? readSignal(window.today, "growth-goals", 365)
+      .then(row => row?.report.channel === "growth-goals" ? row.report : null)
+      .catch(() => undefined) : null;
     const planSignal=localPreview?null:readSignal(window.end,"keyword-plan",13,undefined,window.start).catch(()=>null);
     const research = live && !localPreview ? readBatch(window.today).catch(()=>null) : null;
     const registration = !localPreview && trafficStart<=range.end ? readSignal(shiftDay(range.end,2),"registration",6).catch(()=>null) : null;
@@ -246,6 +250,8 @@ export async function GET(request: Request) {
           refresh:count("refresh"),proposed:selected.filter(r=>!bound.has([r.date,r.country,r.index].join("|"))).length};
       }
     }
+    const goalPlan = await goals;
+    if (goalPlan === undefined) unavailable.push("增长目标");
     const feed=await signals;
     if(feed)unavailable.push(...feed.missing);
     else if(live&&!localPreview)unavailable.push("近期热门话题与搜索表现");
@@ -258,6 +264,7 @@ export async function GET(request: Request) {
       ? overviewTasks(workDirectory(archive, new Map(), window.start, now, knowledge))
       : undefined;
     return Response.json({
+      goals: goalPlan ? goalProgress(goalPlan, source, latestClosed) : null,
       ...buildOverview(window, source), registrationWindow, keywordPlan, moduleTraffic, moduleArchive:archiveTraffic, behavior, browserOverview:browserDayLA(await latest,observations.flatMap(r=>r.parent?[r.parent]:[])), research:(await research)?.report ?? null, unavailable, latestClosed, rolling, landingPages, conversions,
       signals:feed?buildSignals(window,archive,evidence.status==="fulfilled"?evidence.value:null,feed):null,
       priorConversions: priorConversions ? {...priorConversions,paths:[]} : null,
