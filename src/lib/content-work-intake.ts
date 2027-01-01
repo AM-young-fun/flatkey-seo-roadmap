@@ -7,7 +7,7 @@ export type ContentPush = {
   primary: string | null; secondary: string[]; country: string | null; language: string | null;
   url: string | null; originalDate: string | null; dueDate: string | null; carryReason: string | null;
   carriedFrom?: string;
-  source: { tag: string; ref: string; eventAt: string | null; label?: string };
+  source: { tag: string; ref: string; eventAt: string | null; label?: string; eventKind?: "business"|"reconciliation" };
   status: string; sourceStatus?: string; claimed: boolean; firstEventAt: string | null; missing: string[];
 };
 export type ContentIntake = Omit<ContentPush,"source"> & {
@@ -46,6 +46,7 @@ export function mergeContentPush(previous: ContentIntake | null, push: ContentPu
   if(existing) {
     check(existing.eventAt===source.eventAt && (!existing.label || !source.label || existing.label===source.label));
     if(!existing.label && source.label)existing.label=source.label;
+    if(!existing.eventKind && source.eventKind)existing.eventKind=source.eventKind;
   }
   else sources.push({...source,intakeAt:now});
   return {...fields,id,originalTaskId:push.originalTaskId??previous?.originalTaskId??null,

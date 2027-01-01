@@ -72,7 +72,8 @@ test("a bound editorial order retains the actual production stage instead of reo
  const rows=new Map([["content_work_intake_v1:"+original.id,{key:"content_work_intake_v1:"+original.id,siteDomain:push.site,kind:"content_work_intake_v1",weekStart:"2026-12-28",version:1,payload:original}]]);
  const tx={seoWorkflowRecord:{findUnique:async({where})=>rows.get(where.key)||null,create:async({data})=>rows.set(data.key,data),updateMany:async({where,data})=>{const row=rows.get(where.key);if(!row||row.version!==where.version)return{count:0};rows.set(where.key,{...row,...data});return{count:1};}}};
  const order={id:"ed-bound",taskId:push.originalId,keyword:push.primary,country:push.country,queryLanguage:push.language,pageUrl:push.url,originalDate:push.originalDate,date:push.dueDate,state:"assigned",lane:"regular",sourceHash:"original-hash"};
- await retainOrderIntake(tx,order,3,new Date(now),false);
+ await retainOrderIntake(tx,order,3,new Date(now),false,undefined,[],true);
+ await retainOrderIntake(tx,order,3,new Date("2027-01-01T16:02:00Z"),false,undefined,[],true);
  const saved=rows.get("content_work_intake_v1:"+original.id).payload;assert.equal(saved.status,"verified");assert.equal(saved.sourceStatus,"verified");assert(!intakeBuckets(saved,"2027-01-03").overdue);
- assert(saved.sources.some(s=>s.ref.startsWith("ed-bound:agenda-v3")));
+ assert(saved.sources.some(s=>s.ref.startsWith("ed-bound:agenda-v3")&&s.eventAt===null&&s.eventKind==="reconciliation"));
 });

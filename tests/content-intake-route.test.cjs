@@ -47,6 +47,8 @@ test("historical editorial reconciliation retains the original order without all
  const read=await(await route.GET(new Request("https://platform.example/api/seo/content-intake?site=flatkey.ai&day=2026-12-31"))).json();
  const row=read.rows.find(r=>r.originalId===order.id);assert(row);assert.equal(row.originalTaskId,null);assert.equal(row.firstEventAt,null);
  assert.equal(row.originalDate,order.originalDate);assert.equal(row.dueDate,order.date);assert(row.buckets.deferredToday);assert(!row.buckets.claimed);assert(!row.buckets.newToday);
+ assert(row.sources.every(s=>s.eventAt===null&&s.eventKind==="reconciliation"));
+ const again=await(await route.POST(request("preview",body))).json();assert.equal((await route.POST(request("confirm",{...body,expectedDigest:again.digest}))).status,200);
  assert.equal(tasks.length,3);agendas=[];
 });
 
