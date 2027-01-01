@@ -1,7 +1,7 @@
 const test=require("node:test"),assert=require("node:assert/strict"),Module=require("node:module"),path=require("node:path"),fs=require("node:fs"),ts=require("typescript"),crypto=require("node:crypto");
 require.extensions[".ts"]=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
 let rows=new Map(),agendas=[],local=false,failAt=0,writes=0,transactions=0;
-const task=(id,site="flatkey.ai")=>({id,siteDomain:site,version:2,source:"manual",keyword:"exact query "+id,keywordId:"known-"+id,country:"US",wordLanguage:"en",language:"en",pageUrl:"https://"+site+"/blog/"+id,dueAt:"2027-01-02T10:15:00+08:00",updatedAt:"2026-12-31T00:00:00Z",kind:"blog",status:"researching"});
+const task=(id,site="flatkey.ai")=>({id,siteDomain:site,version:2,source:"human",weekStart:"2026-12-28",title:"Original content work",business:"API",pageType:"blog",owner:"original owner",dependencies:[],evidence:[],nextAction:"Review the original evidence",contentVersion:null,artifactUrl:null,acceptanceCriteria:["Verify original output"],research:null,approval:null,sourceRowId:null,fallbackReason:null,failureReason:null,keyword:"exact query "+id,keywordId:"known-"+id,country:"US",wordLanguage:"en",language:"en",pageUrl:"https://"+site+"/blog/"+id,dueAt:"2027-01-02T10:15:00+08:00",updatedAt:"2026-12-31T00:00:00Z",recordedAt:"2026-12-30T00:00:00Z",kind:"blog",status:"researching"});
 const tasks=[task("original-a"),task("original-b"),task("other-site","rackrate.org")];
 const model={findUnique:async({where})=>rows.get(where.key)||null,
  findMany:async({where})=>where.kind==="task"?tasks.filter(t=>t.siteDomain===where.siteDomain&&where.recordId.in.includes(t.id)).map(t=>({recordId:t.id,version:t.version,payload:t})):where.kind==="flatkey_editorial_v2"?agendas:[...rows.values()].filter(r=>r.siteDomain===where.siteDomain),
@@ -14,7 +14,6 @@ Module._load=function(id,parent,isMain){
  if(id==="@/lib/prisma")return {prisma};
  if(id==="@/lib/seo-workflow-http")return {authorizeWorkflow:async()=>({localPreview:local}),workflowHeaders:{},readWorkflowBody:r=>r.json(),workflowErrorResponse:e=>Response.json({code:e.code||e.message},{status:e.status||500})};
  if(id==="@/lib/seo-workflow-state")return {WorkflowError,workflowHash:v=>crypto.createHash("sha256").update(JSON.stringify(v)).digest("hex")};
- if(id==="@/lib/seo-workflow")return {workflowTaskSchema:{parse:x=>x}};
  if(id.startsWith("@/"))return original.call(this,path.resolve(__dirname,"../src",id.slice(2)),parent,isMain);
  return original.call(this,id,parent,isMain);
 };
@@ -49,4 +48,10 @@ test("historical editorial reconciliation retains the original order without all
  const row=read.rows.find(r=>r.originalId===order.id);assert(row);assert.equal(row.originalTaskId,null);assert.equal(row.firstEventAt,null);
  assert.equal(row.originalDate,order.originalDate);assert.equal(row.dueDate,order.date);assert(row.buckets.deferredToday);assert(!row.buckets.claimed);assert(!row.buckets.newToday);
  assert.equal(tasks.length,3);agendas=[];
+});
+
+test("stored record metadata is validated separately from the strict original task input",async()=>{
+ const preview=await route.POST(request("preview",{taskIds:["original-a"]}));assert.equal(preview.status,200);
+ const saved=tasks[0].recordedAt;delete tasks[0].recordedAt;
+ assert.notEqual((await route.POST(request("preview",{taskIds:["original-a"]}))).status,200);tasks[0].recordedAt=saved;
 });
