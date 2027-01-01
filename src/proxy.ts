@@ -27,6 +27,10 @@ export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === "/api/seo/portfolio" && ["GET","POST"].includes(request.method)) return NextResponse.next();
   // The loop handler verifies credentials and separates collector imports from human decisions.
   if (request.nextUrl.pathname === "/api/seo/loop" && ["GET", "POST"].includes(request.method)) return NextResponse.next();
+  // The exact metadata handler validates the existing collector credential,
+  // same-origin human writes and preview/confirmation digest itself.
+  if (request.nextUrl.pathname === "/api/seo/content-intake" && ["GET","POST"].includes(request.method) &&
+      request.headers.has("authorization") && !request.headers.has("origin")) return NextResponse.next();
   if (["/api/seo/workflow/editorial","/api/seo/workflow/cluster-plan"].includes(request.nextUrl.pathname) &&
       ["GET","POST"].includes(request.method) && request.headers.has("authorization") && !request.headers.has("origin"))
     return NextResponse.next();

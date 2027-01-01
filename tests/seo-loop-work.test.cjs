@@ -19,6 +19,11 @@ function client(db) {
       db.locked = true;
     },
     seoWorkflowRecord: {
+      async create({data}) {
+        assert.ok(db.locked);
+        if(data.kind===failAt)throw Error("intake write failed");
+        assert.ok(!db.rows.has(data.key));db.rows.set(data.key,copy(data));return copy(data);
+      },
       async findUnique({ where }) { return copy(db.rows.get(where.key)); },
       async findMany({ where }) {
         assert.equal(where.siteDomain, "flatkey.ai");
@@ -126,10 +131,16 @@ test("MCP signal commit and the linked growth task roll back together, then reco
   failAt="events";
   await assert.rejects(saveSignal(input),/event write failed/);
   assert(!state.signal);assert.equal(tasks().length,0);
+  failAt="content_work_intake_v1";
+  await assert.rejects(saveSignal(input),/intake write failed/);
+  assert(!state.signal);assert.equal(state.rows.size,0);
   failAt=null;
   const ack=await saveSignal(input);
   assert.equal(ack.tasks[0].id,tasks()[0].id);assert.equal(ack.tasks[0].status,"researching");
   assert.equal(ack.revision,1);assert.equal(ack.taskChanged,true);
+  const intake=rows(state,"content_work_intake_v1")[0].payload;
+  assert.equal(intake.originalTaskId,tasks()[0].id);assert.equal(intake.primary,null);
+  assert(intake.sources.some(s=>s.ref.includes("#")));assert.equal(intake.claimed,false);
   const again=await saveSignal(input);
   assert.equal(again.taskChanged,false);assert.deepEqual(again.tasks,ack.tasks);
   assert.equal(tasks().length,1);assert.equal(state.events.size,1);

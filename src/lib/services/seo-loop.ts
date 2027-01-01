@@ -10,6 +10,7 @@ import { seoToday, shiftDay } from "@/lib/seo-date-range";
 import { workScopes, prepareLoopWork } from "@/lib/seo-loop-work";
 import { workflowWeek, type WorkflowTask } from "@/lib/seo-workflow";
 import { WorkflowError, workflowHash } from "@/lib/seo-workflow-state";
+import { retainTaskIntake } from "./content-work-intake";
 
 const kind = "seo_loop";
 const rankKind = "seo_loop_rankings";
@@ -160,6 +161,7 @@ async function mirrorWork(tx: Prisma.TransactionClient, next: Row, previous?: Ro
       if (updated.count!==1) conflict();
     }
     events.push({requestId:mutation.requestId,requestHash,recordKey:key,kind,version:record.version,payload:data.payload});
+    await retainTaskIntake(tx,record as WorkflowTask,now);
   }
   if (creates.length) await tx.seoWorkflowRecord.createMany({data:creates});
   if (events.length) await tx.seoWorkflowEvent.createMany({data:events});
