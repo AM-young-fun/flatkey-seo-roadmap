@@ -3,7 +3,8 @@
 import { useOverviewRead } from "./useSeoAnalytics";
 import { blogDeliveryValue, displayTrafficCard } from "@/lib/library-overview";
 import { useState } from "react";
-import { OverviewFocus } from "./OverviewFocus";
+import { OverviewDaily, OverviewFocus } from "./OverviewFocus";
+import { DirectorySelect } from "./DirectorySelect";
 import { Weeks } from "./OverviewWeeks";
 import { BehaviorPanel } from "./BehaviorPanel";
 import { ModuleTraffic } from "./ModuleTraffic";
@@ -303,26 +304,33 @@ function Schedule({data}:{data:OverviewReport}) {
 
 function Summary({ data }: { data: OverviewReport }) {
   const { window: p } = data;
-  const [section, setSection] = useState("traffic");
+  const current = p.start === p.current;
+  const [section, setSection] = useState(current ? "daily" : "traffic");
   const sections = [
+    ...(current ? [["daily", "每日数据"]] : []),
     ["traffic","流量与转化"], ["progress","周进度"], ["sites","站点表现"],
     ["signals","网站指标"], ["rankings","关键词排名"],
   ] as const;
   const prior = recentArchive(p,data.rolling?.range) ?? recentArchive(p,data.moduleTraffic?.[0]);
   return <>
+    {current && <OverviewFocus data={data}/>}
     {data.unavailable.length > 0 && <p role="alert">{data.unavailable.join(" · ")} 读取失败，请重试。</p>}
-    {p.start===p.current && <OverviewFocus data={data}/>}
-    {p.closed < trafficWeek(p).start && <p role="status" className={s.note}>
-      本周还没有完整的洛杉矶统计日。渠道与入口分析单独标注统计区间。
-      {prior && <Link className={s.more} href={"/?planWeek="+prior.planWeek}>
-        查看上一完整统计周 {rangeText(prior.range)} <ArrowRight size={14} aria-hidden="true"/>
-      </Link>}
-    </p>}
     <div className={s.sections} role="group" aria-label="总览">
       {sections.map(([id,title])=><button type="button" key={id} aria-pressed={section===id}
         onClick={()=>setSection(id)}>{title}</button>)}
     </div>
+    <div className={s.mobileSections}>
+      <DirectorySelect label="总览" options={sections.map(([value, label]) => ({ value, label }))}
+        value={section} onChange={setSection}/>
+    </div>
+    {current && <div hidden={section!=="daily"}><OverviewDaily week={p.start}/></div>}
     <div hidden={section!=="traffic"}>
+      {p.closed < trafficWeek(p).start && <p role="status" className={s.note}>
+        本周还没有完整的洛杉矶统计日。渠道与入口分析单独标注统计区间。
+        {prior && <Link className={s.more} href={"/?planWeek="+prior.planWeek}>
+          查看上一完整统计周 {rangeText(prior.range)} <ArrowRight size={14} aria-hidden="true"/>
+        </Link>}
+      </p>}
       <div className={s.layout}><Traffic data={data} /></div>
       {data.latestClosed&&p.start===p.current&&data.moduleTraffic?.[0]&&data.moduleTraffic[0].end<data.latestClosed&&
         <p role="status">截至 {data.latestClosed} 的数据尚在核对。下方渠道与入口分析保留上次已核实的时段。</p>}

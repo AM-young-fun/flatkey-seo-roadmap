@@ -191,6 +191,8 @@
   .legend span::before { width: 12px; }
 }
 @media (max-width: 400px) {
+  .weekPicker [role=combobox] > span[aria-hidden] { display: none; }
+  .weekPicker [role=combobox] { padding-inline: 6px; gap: 3px; }
   .legend, .day span, .gridline span { font-size: 10px; }
   .cards strong, .tabs strong { font-size: 21px; }
 }
@@ -421,9 +423,11 @@
 .sections button[aria-pressed=true] { color: var(--text); border-bottom-color: currentColor; font-weight: 600; }
 .sections button:focus-visible { outline-offset: -3px; }
 .sections button:hover { color: var(--fk-interactive); }
+.mobileSections { display: none; }
 .morePages { margin-top: 14px; border-top: 1px solid var(--border); }
 .morePages > summary { padding-top: 14px; color: var(--fk-interactive); }
-@media(max-width:600px) {
-  .sections { gap: 18px; }
-  .sections button { font-size: 14px; }
+@media(max-width:660px) {
+  .sections { display: none; }
+  .mobileSections { display: block; margin-bottom: 12px; }
+  .mobileSections > * { width: 100%; max-width: none; }
 }

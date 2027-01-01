@@ -9,7 +9,7 @@ import {useEffect, useMemo, useRef, useState} from "react";
 import {useSearchParams} from "next/navigation";
 import {ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Filter, Search, X} from "lucide-react";
 import type {DirectoryData, DirectoryRow} from "@/lib/work-directory";
-import {actionStages, taskTypes, directoryRecord, directoryUrl, directoryView, market, stageLabels, stageOf, targetLabel} from "@/lib/directory-view";
+import {actionStages, taskChannel, taskTypes, directoryRecord, directoryUrl, directoryView, market, stageLabels, stageOf, targetLabel} from "@/lib/directory-view";
 import {firstWeek} from "@/lib/weekly-board";
 import {competitorQuery} from "@/lib/competitor-view";
 import {shiftDay} from "@/lib/seo-date-range";
@@ -143,9 +143,25 @@ function Target({url}:{url?:string}) {
   </SeoAnchor>;
 }
 
-function Rows({work,rows,open,selectTerm}:{
-  work:boolean; rows:DirectoryRow[]; open:(r:DirectoryRow)=>void; selectTerm:SelectTerm;
+function Rows({work,rows,open,selectTerm,research}:{
+  work:boolean; rows:DirectoryRow[]; open:(r:DirectoryRow)=>void; selectTerm:SelectTerm; research:boolean;
 }) {
+  if (research) return <table className={d.research}>
+    <thead><tr>
+      <th scope="col">工作内容</th><th scope="col">下一步</th><th scope="col">详情</th>
+    </tr></thead>
+    <tbody>{rows.map(row => {
+      const type = taskChannel(row);
+      return <tr key={row.id} onClick={() => open(row)}>
+        <td>
+          <button type="button" dir="auto" onClick={event => { event.stopPropagation(); open(row); }}>{row.name}</button>
+          <small>{market(row.country)} · {type ? taskTypes[type] : row.action}</small>
+        </td>
+        <td>{row.gaps?.length ? "核实" + gapLabels[row.gaps[0]] : row.statusReason || copy.research}</td>
+        <td><ChevronRight size={17} aria-hidden/></td>
+      </tr>;
+    })}</tbody>
+  </table>;
   const headers=work?["工作内容","关键词","国家与业务","计划日期","状态"]:
     ["来源网站","关键词","外链状态","回复情况","目标页面"];
   return <table className={d.rows} data-view={work?"work":"backlinks"}>
@@ -338,8 +354,8 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
   return <>
     {work&&!writing&&<ChannelPicker items={channelItems} value={p.get("channel")||""}
       onChange={channel=>update({channel,stage:active,record:""})}/>}
-    <div className={s.layout}>
-    <aside className={s.side} aria-label={label}>{directory}</aside>
+    <div className={focusedList ? d.focused : s.layout}>
+    {!focusedList && <aside className={s.side} aria-label={label}>{directory}</aside>}
     <section className={s.panel}>
       {writing?<div className={d.scope}>
         {current&&<button type="button" aria-pressed={today} onClick={()=>update({...reset,writing})}>今日可执行</button>}
@@ -352,7 +368,7 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
         active={active} counts={counts} change={stage=>update({stage})}/>}
       <div className={s.toolsRow}>
         <div className={s.crumbs}>
-          <button className={s.mobile} onClick={()=>show(true)}><Filter size={15}/>目录</button>
+          <button className={focusedList ? undefined : s.mobile} onClick={()=>show(true)}><Filter size={15}/>目录</button>
           {focusedList && <DirectorySelect label="任务状态" value={active}
             options={Object.entries(stages).map(([value,label])=>({value,label:label+" · "+fmt(counts[value])}))}
             onChange={stage=>update({stage,record:""})}/>}
@@ -380,7 +396,8 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
           ? today?"今日无可执行的博客工单":"本周无可写的博客工单" : <>没有符合条件的记录。
           <button className={s.textLink} onClick={()=>update(resetFilters)}>重置筛选</button></>}
         </div>:
-        <Rows work={work} open={r=>update({record:r.id})} selectTerm={selectTerm} rows={rows.slice((page-1)*pageSize,page*pageSize)}/>}
+        <Rows work={work} research={focusedList && active==="research"} open={r=>update({record:r.id})}
+          selectTerm={selectTerm} rows={rows.slice((page-1)*pageSize,page*pageSize)}/>}
       {(!writing||available)&&<div className={s.footer}><span role="status">{p.get("search")||path.length?"筛选结果 · ":""}{fmt(rows.length)} 条记录</span>
         {pages>1&&<div className={s.pager}>
           <button aria-label="上一页" disabled={page<=1} onClick={()=>update({index:String(page-1)})}><ChevronLeft size={16}/></button>
@@ -456,6 +473,7 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
         <div><h1>{title??(library?l.plan:work?"工作任务":"外链库")}</h1>
           <div className={s.sub}>
             {library?<Link href={/^\d{4}-\d\d-\d\d$/.test(week)?"/library?planWeek="+week:"/library"}>返回总词库</Link>:null}
+            {focus && !writing && <Link href="/">返回总览</Link>}
             {focus && !writing && <Link href={planHref(week)}>查看排期</Link>}
           </div>
         </div>

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
-import Link from "next/link";
+import Link from "./SeoLink";
 import { ArrowLeft, ArrowUpRight, ChartNoAxesColumn, ChevronDown, Globe, Link2, Network, Plus, Search } from "lucide-react";
 import type { Portfolio, Project } from "@/lib/services/portfolio";
 import type { Command } from "@/lib/portfolio";
