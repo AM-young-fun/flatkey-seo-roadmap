@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "./SeoLink";
 import { ArrowLeft, ArrowUpRight, ChartNoAxesColumn, ChevronDown, Globe, Link2, Network, Plus, Search } from "lucide-react";
 import type { Portfolio, Project } from "@/lib/services/portfolio";
+import type { ProjectQueue } from "@/lib/services/portfolio-intake";
 import type { Command } from "@/lib/portfolio";
 import type { Job } from "@/lib/portfolio-jobs";
 import labels from "@/lib/portfolio-labels.json";
@@ -154,6 +155,54 @@ function NativeConnection({provider,native}:{provider:"ga4"|"gsc";native:NonNull
   </>;
 }
 
+const queues={newToday:"今日新增",deferredToday:"历史顺延"} as const;
+const progress:Record<string,string>={
+  planned:labels.plan,researching:"调研中",ready:"待领取",drafting:"制作中",optimizing:"优化中",
+  review_pending:labels.reviewPending,review:labels.reviewPending,held:labels.reviewPending,
+  approved:"审核通过",assigned:"已关联原制作单",blocked:"受阻",failed:"失败"
+};
+const gapLabels:Record<string,string>={
+  "primary-query-unverified":"原词","market-unverified":labels.market,"query-language-unverified":"查询语种",
+  "target-unverified":"目标页","keyword-membership-unverified":"关键词入库","carry-reason-unverified":"顺延原因",
+  "admission-evidence-unverified":"入组证据","original-date-unverified":"原定日期","secondary-unverified":"同意图次词"
+};
+const sourceTime=new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",dateStyle:"short",timeStyle:"short"});
+function OrderQueue({site}:{site:Project}) {
+  const queue=site.queue;
+  return <section className={css.queue} aria-label="内容任务">
+    <nav aria-label="内容任务">
+      {Object.entries(queues).map(([key,title])=>
+        <Link key={key} prefetch={false} aria-current={queue?.bucket===key?"page":undefined}
+          href={href(site.id)+"&queue="+key}>{title}</Link>)}
+      {queue && <Link href={href(site.id)}>{labels.close}</Link>}
+    </nav>
+    {queue && <>
+      <div className={css.day}>{queue.day} · 北京时间</div>
+      {!queue.rows.length && <p role="status">{labels.noWork}</p>}
+      {queue.rows.map(row=><details key={row.id}>
+        <summary>
+          <strong dir="auto">{row.primary??"原词待核"}</strong>
+          <span>{[row.country,row.language].filter(Boolean).join(" · ")}</span>
+          <span>{row.claimed?"已领取":progress[row.status]??labels.pending}{row.missing && " · 待核实"}</span>
+          <ChevronDown size={16} aria-hidden/>
+        </summary>
+        <div>
+          {row.gaps.length>0 && <p>待核实 · {row.gaps.map(gap=>gapLabels[gap]??labels.evidence).join("、")}</p>}
+          <p>原任务 · {row.taskHref ? <Link prefetch={false} href={row.taskHref}>{row.id}</Link> : row.id}</p>
+          {row.termHref && <Link prefetch={false} href={row.termHref}>原词详情 <ArrowUpRight size={14} aria-hidden/></Link>}
+          {!!row.secondary.length && <p>同意图次词 · {row.secondary.join(" · ")}</p>}
+          <p>{labels.destination} · {value(row.target)}</p>
+          <p>原定日期 {value(row.originalDate)} · 执行日期 {value(row.dueDate)}</p>
+          {row.reason && <p>{row.reason}</p>}
+          {row.source.map(source=><p key={JSON.stringify([source.tag,source.ref])}>
+            {labels.source} · {source.tag} · {source.ref} · {source.eventAt ? sourceTime.format(new Date(source.eventAt)) : labels.unknown}
+          </p>)}
+        </div>
+      </details>)}
+    </>}
+  </section>;
+}
+
 function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command)=>void;edit:(mode:string)=>void}) {
   const parent=(id:string|null)=>data.sites.find(p=>p.id===id)?.domain;
   const row=(key:string,v:unknown)=><div className={css.row} key={key}><span>{label(key)}</span><strong>{value(v)}</strong></div>;
@@ -176,6 +225,7 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
         {s.ready && s.permissions.includes("research") && <button onClick={()=>edit("competitor")}>{labels.add} · {labels.competitor}</button>}
       </>}
     </div>
+    {s.canReadQueue && <OrderQueue site={s}/>}
     <div className={css.connections}>
       {Object.entries(s.connections).map(([key,o])=><section key={key} className={css.panel}>
         <h2>
@@ -274,7 +324,7 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
     </div>
   </>;
 }
-export function PortfolioView({site}:{site?:string}) {
+export function PortfolioView({site,queue}:{site?:string;queue?:ProjectQueue}) {
   const [data,setData]=useState<Portfolio|null>(null);
   const [error,setError]=useState("");
   const [mode,setMode]=useState("");
@@ -284,10 +334,15 @@ export function PortfolioView({site}:{site?:string}) {
   useEffect(()=>{
     let alive=true;
     setData(null);setMode("");setError("");setPreview(null);
-    request(endpoint+(site?"?site="+encodeURIComponent(site):"")).then(result=>{if(alive)setData(result);})
+    const params=site?new URLSearchParams({site,...(queue?{queue}:{})}):null;
+    request(endpoint+(params?"?"+params:"")).then(result=>{
+      if((result.selected?.id??null)!==(site??null)) throw Error(labels.readback);
+      if(queue && (result.selected?.queue?.site!==site || result.selected?.queue?.bucket!==queue)) throw Error(labels.readback);
+      if(alive)setData(result);
+    })
       .catch(e=>{if(alive)setError(e.message);});
     return ()=>{alive=false;};
-  },[site]);
+  },[site,queue]);
   async function submit(c:Command) {
     setBusy(true);setError("");
     try {

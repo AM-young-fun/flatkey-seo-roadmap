@@ -282,7 +282,8 @@ function store() {
   const db={
     $executeRaw:async()=>1,seoSite:{findFirst:async()=>null},
     seoWorkflowRecord:{
-      findMany:async()=>Array.from(records.values()),
+      findMany:async({where})=>Array.from(records.values()).filter(r=>r.kind===where.kind &&
+        (!where.siteDomain || r.siteDomain===where.siteDomain)),
       findUnique:async({where})=>records.get(where.key),
       create:async({data})=>{assert.ok(!records.has(data.key));records.set(data.key,structuredClone(data));},
       updateMany:async({where,data})=>{
@@ -292,6 +293,7 @@ function store() {
       }
     },
     seoWorkflowEvent:{
+      findMany:async({where})=>Array.from(events.values()).filter(r=>r.recordKey===where.recordKey),
       findUnique:async({where})=>events.get(where.requestId),
       create:async({data})=>{assert.ok(!events.has(data.requestId));events.set(data.requestId,data);}
     }
@@ -299,6 +301,202 @@ function store() {
   db.$transaction=async callback=>callback(db);
   return {db,records,events};
 }
+async function intakeFixture() {
+  const {db,records,events}=store();
+  const {main,child,access:grants,sites}=setup();
+  const access={manage:true,ingest:true,domains,grants};
+  async function confirm(command,at=now){
+    const body=input.parse({commands:[command]});
+    const p=await record(access,body,db,at);
+    const request={...body,expectedRevision:p.revision,expectedDigest:p.digest};
+    const result=await record(access,request,db,at);
+    assert.equal(result.status,"verified");
+    assert.equal((await record(access,request,db,at)).existing,true);
+    return result;
+  }
+  await confirm(main.register);
+  await confirm(child.register);
+  const intake=(site,id)=>{
+    const {intakeId}=require("../src/lib/content-work-intake.ts");
+    return records.get("content_work_intake_v1:"+intakeId(site.domain,id))?.payload;
+  };
+  return {db,records,events,access,sites:sites.slice(-2),confirm,intake};
+}
+
+function signedOrder(site,kind,slot){
+  const order=entry(site,kind,slot);
+  const deferred=kind==="refresh";
+  return {...order,intake:{tag:"site",ref:order.source,queryLanguage:"en",
+    originalDate:deferred?"2026-12-30":day,...(deferred?{carryReason:"original approval pending"}:{}),
+    secondary:[{keyword:kind+" on "+site.domain,intent:kind,evidence:hash([site.domain,kind])}]}};
+}
+
+test("same original IDs in two projects retain separate keywords, evidence and Beijing intake buckets",async()=>{
+  const {intakeBuckets}=require("../src/lib/content-work-intake.ts");
+  const {db,records,access,sites,confirm,intake}=await intakeFixture();
+  for(const [index,site] of sites.entries()) {
+    for(const [slot,kind] of [[1,"original"],[2,"refresh"]]){
+      const order=signedOrder(site,kind,slot);
+      access.grants[index].approvedOrders.push(hash(order));
+      const preview=await record(access,{commands:[order]},db,now);
+      assert.equal(preview.status,"preview");
+      assert.equal(intake(site,order.id),undefined);
+      const saved=await confirm(order);
+      assert.equal((await receipt(access,site.id,saved.digest,now,db)).status,"verified");
+      const row=intake(site,order.id);
+      assert.deepEqual([row.site,row.originalId,row.originalTaskId,row.url,row.primary,row.secondary],
+        [site.domain,order.id,null,order.page,order.keyword,[kind+" on "+site.domain]]);
+      assert.deepEqual(row.sources,[{tag:"site",ref:order.source,eventAt:order.observedAt,intakeAt:now.toISOString()}]);
+      assert.equal(row.dueDate,order.day);
+      assert.equal(row.originalDate,order.intake.originalDate);
+      assert.equal(intakeBuckets(row,day).newToday,true);
+      assert.equal(intakeBuckets(row,day).deferredToday,kind==="refresh");
+      assert.equal(intakeBuckets(row,"2027-01-01").overdue,true);
+      assert.deepEqual(row.missing,[]);
+      assert.equal(row.claimed,false);
+    }
+  }
+  assert.equal(records.size,6);
+  const a=intake(sites[0],"original-1"),b=intake(sites[1],"original-1");
+  assert.notEqual(a.id,b.id);
+  assert.notDeepEqual(a.sources,b.sources);
+});
+
+test("project queues filter by Beijing event and due day and enforce both parent and plan access",async()=>{
+  const {db,access,sites,confirm,intake}=await intakeFixture();
+  for(const [index,site] of sites.entries()){
+    for(const [slot,kind] of [[1,"original"],[2,"refresh"]]){
+      const order=signedOrder(site,kind,slot);
+      order.observedAt=slot===1?"2026-12-30T16:00:00Z":"2026-12-30T15:59:59Z";
+      access.grants[index].approvedOrders.push(hash(order));
+      await confirm(order);
+    }
+    for(const [bucket,kind] of [["newToday","original"],["deferredToday","refresh"]]){
+      const {queue}= (await list(access,site.id,now,db,bucket)).selected;
+      assert.deepEqual([queue.site,queue.day,queue.bucket],[site.id,day,bucket]);
+      assert.deepEqual(queue.rows.map(r=>r.id),[kind+"-1"]);
+      assert.equal(queue.rows[0].termHref,null);
+      assert.equal(queue.rows[0].target,site.homepage+kind);
+      assert.ok(!JSON.stringify(queue).includes(sites[1-index].domain));
+    }
+  }
+  const child=sites[1];
+  const limited={...access,grants:access.grants.map(g=>({...g,permissions:["observe"]}))};
+  assert.equal((await list(limited,child.id,now,db)).selected.canReadQueue,false);
+  await assert.rejects(list(limited,child.id,now,db,"newToday"),/scope/);
+  await assert.rejects(list({...access,domains:[child.domain]},child.id,now,db,"newToday"),/scope/);
+  await assert.rejects(list(access,undefined,now,db,"newToday"),/scope/);
+  const expiredParent=structuredClone(access);
+  expiredParent.grants[0].expiresAt=now.toISOString();
+  await assert.rejects(list(expiredParent,child.id,now,db,"newToday"),/scope/);
+  await confirm({type:"pause",site:child.id});
+  await assert.rejects(list(access,child.id,now,db,"deferredToday"),/scope/);
+  await confirm({type:"resume",site:child.id});
+  assert.equal((await list(access,child.id,now,db,"deferredToday")).selected.queue.rows.length,1);
+  intake(child,"original-1").site=sites[0].domain;
+  await assert.rejects(list(access,child.id,now,db,"newToday"),/readback/);
+});
+
+test("legacy library links preserve the literal local query, country and site; monitors cannot participate",async()=>{
+  const {retainContentPush}=require("../src/lib/services/content-work-intake.ts");
+  const {db,records}=store(),domain="modelfit.cc";
+  const access={domains:legacy().map(s=>s.domain),manage:true,ingest:false,grants:[]};
+  const push={site:domain,originalId:"same-order",originalTaskId:"same-order",status:"ready",claimed:false,missing:[],
+    primary:"A+B & GPUs",secondary:[],country:"US",language:"en",url:"https://modelfit.cc/page",
+    originalDate:day,dueDate:day,carryReason:null,firstEventAt:now.toISOString(),
+    source:{tag:"automation",ref:"task:v1",eventAt:now.toISOString()}};
+  await retainContentPush(db,push,now);
+  await retainContentPush(db,{...push,site:"flatkey.ai",url:"https://flatkey.ai/page",primary:"other"},now);
+  records.set("task:same-order",{kind:"task",recordId:"same-order",siteDomain:"flatkey.ai"});
+  const foreign=(await list(access,siteId(domain),now,db,"newToday")).selected.queue;
+  assert.equal(foreign.rows[0].taskHref,null);
+  records.get("task:same-order").siteDomain=domain;
+  const {queue}=(await list(access,siteId(domain),now,db,"newToday")).selected;
+  assert.equal(queue.rows.length,1);
+  assert.equal(queue.rows[0].taskHref,"/work/same-order");
+  const link=new URL(queue.rows[0].termHref,"https://example.org");
+  assert.equal(link.pathname,"/library");
+  assert.deepEqual(Object.fromEntries(link.searchParams),{site:domain,mode:"research",scope:"all",country:"US",q:push.primary,exact:"1"});
+  await assert.rejects(list(access,siteId("jev-llm.com"),now,db,"newToday"),/scope/);
+  await assert.rejects(list({...access,ingest:true},siteId(domain),now,db,"newToday"),/scope/);
+  await retainContentPush(db,{...push,status:"verified"},now);
+  assert.deepEqual((await list(access,siteId(domain),now,db,"newToday")).selected.queue.rows,[]);
+});
+
+test("additional approved sources reuse a single order and never change draft approval or live gates",async()=>{
+  const {db,access,sites,confirm,intake}=await intakeFixture();
+  const site=sites[0],order=signedOrder(site,"original",1),grant=access.grants[0];
+  grant.approvedOrders.push(hash(order));
+  await confirm(order);
+  const extra={...observation(site,"orderSource",2),order:order.id,orderHash:hash(order),
+    tag:"topic-map",ref:"topic-one",secondary:[{keyword:"one more",intent:order.intent,evidence:hash("lookup")}]};
+  await assert.rejects(record(access,{commands:[extra]},db,now),/hold/);
+  grant.approvedOrders.push(hash(extra));
+  await confirm(extra);
+  const row=intake(site,order.id);
+  assert.equal(row.sources.length,2);
+  assert.deepEqual(row.secondary,["original on second.example","one more"]);
+  const selected=(await list(access,site.id,now,db)).selected;
+  assert.equal(selected.orders.length,1);
+  assert.deepEqual(selected.orders[0],{...order,stages:[]});
+  const version=hash("article"),stage={order:order.id,page:order.page,language:"en",destination:order.destination,version};
+  await confirm({...observation(site,"stage",3),...stage,step:"draft"});
+  assert.equal(intake(site,order.id).status,"drafting");
+  await confirm({...observation(site,"stage",4),...stage,step:"review",reviewer:"editor",score:96,readback:hash("review")});
+  assert.equal(intake(site,order.id).status,"approved");
+  const verified={...observation(site,"stage",5),...stage,step:"verified",liveVersion:version,canonical:order.page,
+    http:200,cmsId:"record",readback:hash("verified")};
+  await assert.rejects(record(access,{commands:[verified]},db,now),/hold/);
+  grant.approvedVersions.push(hash([order.id,order.page,version,order.destination]));
+  await confirm(verified);
+  assert.equal(intake(site,order.id).status,"verified");
+  assert.deepEqual((await list(access,site.id,now,db,"newToday")).selected.queue.rows,[]);
+  assert.deepEqual(intake(site,order.id).sources,row.sources);
+  assert.deepEqual(intake(site,order.id).secondary,row.secondary);
+});
+
+test("unproven intent, primary duplicates, bad deferrals and another site's source cannot attach",async()=>{
+  const {db,access,sites,confirm}=await intakeFixture();
+  const [main,child]=sites;
+  const order=signedOrder(main,"original",1);
+  for(const changes of [{intent:"other"},{keyword:"ORIGINAL"}]){
+    const bad=structuredClone(order);
+    Object.assign(bad.intake.secondary[0],changes);
+    access.grants[0].approvedOrders.push(hash(bad));
+    await assert.rejects(record(access,{commands:[bad]},db,now),/conflict/);
+  }
+  for(const date of ["2026-12-30","2027-01-01"]){
+    const bad={...order,intake:{...order.intake,originalDate:date}};
+    access.grants[0].approvedOrders.push(hash(bad));
+    await assert.rejects(record(access,{commands:[bad]},db,now),/hold/);
+  }
+  access.grants[0].approvedOrders.push(hash(order));
+  await confirm(order);
+  const other=signedOrder(child,"original",1);
+  access.grants[1].approvedOrders.push(hash(other));
+  await confirm(other);
+  const wrong={...observation(child,"orderSource",2),order:order.id,orderHash:hash(order),tag:"site",ref:"source",secondary:[]};
+  access.grants[1].approvedOrders.push(hash(wrong));
+  await assert.rejects(record(access,{commands:[wrong]},db,now),/hold/);
+  await assert.rejects(record({...access,ingest:false},{commands:[order]},db,now),/scope/);
+});
+
+test("legacy approvals retain the exact signed fields and original server time when the next stage arrives",async()=>{
+  const {records,access,sites,confirm,intake}=await intakeFixture();
+  const site=sites[0],order=entry(site,"original",1);
+  access.grants[0].approvedOrders.push(hash(order));
+  await confirm(order);
+  const row=intake(site,order.id);
+  assert.equal(row.language,null);
+  assert.equal(row.originalDate,null);
+  assert.ok(row.missing.includes("secondary-unverified"));
+  records.delete("content_work_intake_v1:"+row.id);
+  await confirm({...observation(site,"stage",3),order:order.id,page:order.page,language:"en",
+    destination:order.destination,step:"draft",version:hash("draft")},new Date(+now+3600000));
+  assert.equal(intake(site,order.id).firstIntakeAt,now.toISOString());
+  assert.equal(intake(site,order.id).status,"drafting");
+});
+
 test("preview, confirmation, replay, stale digest and scoped readback use the existing workflow tables",async()=>{
   const {db,records,events}=store(),{main,child,access:grants}=setup();
   const access={manage:true,ingest:false,domains,grants};
@@ -367,6 +565,7 @@ test("default signed-in workspace can save pending intake without granting any a
 });
 test("normal API enforces the scoped collector and operator boundary on every request",async t=>{
   const {db}=store(),{access:grants,main}=setup();
+  grants[0].expiresAt="2100-01-01T00:00:00Z";
   const {prisma}=require("../src/lib/prisma.ts");
   const {createHash}=require("node:crypto");
   const token="test-only-token".repeat(3);
@@ -383,7 +582,7 @@ test("normal API enforces the scoped collector and operator boundary on every re
     if(name==="server-only")return {};
     if(name==="next/headers")return {cookies:async()=>({get:()=>undefined})};
     if(name==="@/lib/seo-analytics-access"||name==="./seo-analytics-access")
-      return {authorizeAnalyticsRead:async()=>true,privateAnalyticsHeaders:{"Cache-Control":"private, no-store"}};
+      return {authorizeAnalyticsRead:async()=>true,analyticsLocalPreview:()=>false,privateAnalyticsHeaders:{"Cache-Control":"private, no-store"}};
     return load.call(this,name,...args);
   };
   t.after(()=>{
@@ -414,8 +613,28 @@ test("normal API enforces the scoped collector and operator boundary on every re
   const response=await api.GET(new Request(endpoint+"?site="+confirmed.site,{headers:collector}));
   assert.equal(response.status,200);
   assert.equal((await response.json()).selected.domain,domains[0]);
+  const queueUrl=endpoint+"?site="+confirmed.site+"&queue=newToday";
+  const queue=await api.GET(new Request(queueUrl));
+  assert.equal(queue.status,200);
+  assert.equal(queue.headers.get("cache-control"),"private, no-store");
+  assert.equal((await queue.json()).selected.queue.site,confirmed.site);
+  assert.equal((await api.GET(new Request(queueUrl+"&site="+siteId(domains[1])))).status,422);
+  assert.equal((await api.GET(new Request(queueUrl.replace("newToday","all")))).status,422);
+  assert.equal((await api.GET(new Request(queueUrl.replace(confirmed.site,siteId(domains[1])),{headers:collector}))).status,403);
   assert.equal((await api.GET(new Request(endpoint+"?site="+siteId(domains[1]),{headers:collector}))).status,403);
   assert.equal((await api.GET(new Request(endpoint,{headers:{...collector,origin:"https://test.example"}}))).status,403);
+  const intake=require("../src/app/api/seo/content-intake/route.ts");
+  const shared=domain=>intake.GET(new Request("https://test.example/api/seo/content-intake?site="+domain));
+  assert.equal((await shared(domains[0])).status,200);
+  assert.equal((await shared(domains[1])).status,403);
+  const restricted=JSON.parse(configured);
+  restricted.grants[0].permissions=["observe"];
+  process.env.SEO_PORTFOLIO_ACCESS=JSON.stringify(restricted);
+  const blocked=await shared(domains[0]);
+  assert.equal(blocked.status,403);
+  assert.equal((await blocked.json()).rows,undefined);
+  delete process.env.SEO_PORTFOLIO_ACCESS;
+  assert.equal((await shared(domains[0])).status,403);
 });
 test("local Git inspection binds approved ownership and exact app, rejecting a different host",t=>{
   const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),"portfolio-evidence-")));

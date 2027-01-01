@@ -74,10 +74,17 @@ const connection = z.strictObject({type:z.literal("connection"),...observation, 
   pages:z.array(url).max(1000).optional(),queries:z.array(text).max(1000).optional(),
   rank:z.number().positive().nullable().optional(), referringDomains:z.int().nonnegative().nullable().optional(),
   allowance:z.int().nonnegative().nullable().optional(), cost:money.optional()});
+const keywordSource = {
+  tag:id, ref:z.union([id,url]),
+  secondary:z.array(z.strictObject({keyword:text,intent:text,evidence:proof})).max(30)
+};
 const order = z.strictObject({type:z.literal("order"),...observation, id, kind:z.enum(["original","refresh"]),
   keyword:text, keywordId:id, topicId:id, market, language, page:url, intent:text, owner:id,
+  intake:z.strictObject({...keywordSource,queryLanguage:language,originalDate:day,carryReason:text.optional()}).optional(),
   baseline:proof.optional(), cmsId:id.optional(), destination:id, day, slot:z.int().min(1), calendar:proof,
   review:proof, reviewer:id, score:z.int().min(90).max(100), inventory:proof, localResults:proof});
+const orderSource = z.strictObject({type:z.literal("orderSource"),...observation,...keywordSource,
+  order:id,orderHash:proof});
 const stage = z.strictObject({type:z.literal("stage"), ...observation, order:id,
   step:z.enum(["draft","review","verified"]), version:proof, reviewer:id.optional(),score:z.int().min(90).max(100).optional(),
   page:url, language, destination:id, cmsId:id.optional(), canonical:url.optional(), liveVersion:proof.optional(),
@@ -99,7 +106,7 @@ const referral = z.strictObject({type:z.literal("referral"),...observation, pare
   session:proof, arrival:proof, conversions:z.int().nonnegative().nullable()});
 const impact = z.strictObject({type:z.literal("impact"),...observation,order:id,days:z.union([z.literal(7),z.literal(14),z.literal(28)]),
   before:proof, after:proof, control:proof.optional(), decision:z.enum(["scale","retest","stop","investigate"]),reason:text});
-export const command = z.discriminatedUnion("type",[registration,connection,order,stage,competitor,technical,candidate,change,placement,referral,impact,
+export const command = z.discriminatedUnion("type",[registration,connection,order,orderSource,stage,competitor,technical,candidate,change,placement,referral,impact,
   z.strictObject({type:z.literal("profile"),...bound,...profile}),
   z.strictObject({type:z.literal("transfer"),...bound,parent:id}),
   z.strictObject({type:z.enum(["pause","resume","rollback"]),...bound})]);
@@ -189,12 +196,26 @@ function checkObservation(s:Site,c:Event<"connection">,g:Grant,sites:Site[]) {
     o.filter===c.filter && o.market===c.market && o.observedAt>=c.observedAt),"conflict",409);
   s.observations.push(c);
 }
+function checkTerms(primary:Event<"order">,source:z.infer<typeof orderSource> | NonNullable<Order["intake"]>) {
+  const normalize=(term:string)=>term.normalize("NFKC").toLowerCase().replace(/\s+/gu," ");
+  const seen=new Set([normalize(primary.keyword)]);
+  for(const term of source.secondary) {
+    const key=normalize(term.keyword);
+    ensure(term.intent===primary.intent && !seen.has(key),"conflict",409);
+    seen.add(key);
+  }
+}
 function admit(s:Site,c:Event<"order">,g:Grant,now:Date) {
   ensure(g.approvedOrders?.includes(hash(c)) && g.permissions.includes("draft") && g.destination,"hold");
   ensure(c.owner===s.owner && c.reviewer!==c.owner && c.destination===g.destination &&
     g.markets.includes(c.market) && g.languages.includes(c.language) &&
     c.day>=localDay(now,"Asia/Shanghai") && isSeoWorkday(new Date(c.day+"T04:00:00Z")) && c.slot<=g.daily,"hold");
   ensure(c.kind==="refresh" ? c.baseline && c.cmsId : !c.baseline && !c.cmsId && !/20\d{2}/.test(c.page));
+  if(c.intake) {
+    const {originalDate,carryReason}=c.intake;
+    ensure(originalDate<=c.day && (originalDate<c.day)===!!carryReason,"hold");
+    checkTerms(c,c.intake);
+  }
   ensure(!s.orders.some(o=>o.id===c.id || o.day===c.day && o.slot===c.slot ||
     o.page===c.page && (c.kind==="original" || o.stages.at(-1)?.step!=="verified") ||
     o.market===c.market && o.language===c.language && (o.intent===c.intent || o.keywordId===c.keywordId) && o.page!==c.page),"conflict",409);
@@ -231,7 +252,7 @@ function compare(s:Site,c:Event<"impact">) {
   ensure(c.decision!=="scale" && !c.control,"hold");
   s.impacts.push({...c,delta,residual:delta,estimate:null});
 }
-const privileges = {connection:"observe",order:"plan",competitor:"research",change:"research",technical:"observe",candidate:"research",
+const privileges = {connection:"observe",order:"plan",orderSource:"plan",competitor:"research",change:"research",technical:"observe",candidate:"research",
   placement:"links",referral:"observe",impact:"observe",stage:"draft"} as const;
 export function apply(sites:Site[],c:Command,grants:Grant[],now:Date,allowPending=false) {
   const current=sites.find(s=>s.id===("site" in c?c.site:siteId(domainOf(c.homepage))));
@@ -321,6 +342,13 @@ export function apply(sites:Site[],c:Command,grants:Grant[],now:Date,allowPendin
           s.candidates.push(c);
         }
         if(c.type==="order") {ensure(own(c.page));admit(s,c,g,now);}
+        if(c.type==="orderSource") {
+          const original=s.orders.find(o=>o.id===c.order);
+          ensure(original && original.site===s.id && own(original.page),"scope",403);
+          const signed=order.parse(Object.fromEntries(Object.entries(original).filter(([key])=>key!=="stages")));
+          ensure(hash(signed)===c.orderHash && g.approvedOrders?.includes(hash(c)),"hold");
+          checkTerms(signed,c);
+        }
         if(c.type==="stage") advance(s,c,g,now);
         if(c.type==="impact") compare(s,c);
         if(c.type==="competitor") {

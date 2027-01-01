@@ -11,6 +11,8 @@ import { WORKFLOW_CLUSTER_REPOSITORIES } from "../seo-workflow";
 import { BLOG_MARKETS } from "../flatkey-editorial";
 import { childSite } from "../seo-signals";
 import { readSignal } from "./seo-signals";
+import { projectQueue, retainPortfolioIntake, type ProjectQueue } from "./portfolio-intake";
+import { portfolioScope, type Access } from "../portfolio-access";
 import { nativePreviewForDisplay } from "../native-preview";
 import roster from "../../../scripts/seo-loop/cold-directory-pool.json";
 
@@ -22,14 +24,14 @@ export const input=z.strictObject({
   expectedRevision:z.int().nonnegative().optional(), expectedDigest:sha.optional()
 }).refine(c=>(c.expectedRevision===undefined)===(c.expectedDigest===undefined));
 export type Input=z.infer<typeof input>;
-export type Access={domains:string[];manage:boolean;ingest:boolean;grants:Grant[];pendingOnly?:boolean};
+export type { Access } from "../portfolio-access";
 const allowed=(access:Access,domain:string)=>access.domains.includes(domain);
 const visibleTo=(access:Access,site:Site)=>allowed(access,site.domain) || access.pendingOnly && !site.grant;
 const checkSite=(access:Access,site:Site)=>ensure(visibleTo(access,site),"scope",403);
 const json=(data:unknown)=>JSON.parse(JSON.stringify(data)) as Prisma.InputJsonValue;
 type Store=Pick<Prisma.TransactionClient,"seoWorkflowRecord"|"seoWorkflowEvent"> &
   Partial<Pick<Prisma.TransactionClient,"seoReportVersion">>;
-async function read(db:Store) {
+async function read(db:Pick<Store,"seoWorkflowRecord">) {
   const rows=await db.seoWorkflowRecord.findMany({where:{kind},select:{key:true,siteDomain:true,version:true,payload:true}});
   const sites=legacy();
   for(const row of rows) {
@@ -39,6 +41,31 @@ async function read(db:Store) {
     sites.push(site);
   }
   return sites;
+}
+function canReadQueue(site:Site,access:Access,sites:Site[],now:Date) {
+  if(site.role==="monitor" || !allowed(access,site.domain) || site.state!=="active") return false;
+  if(site.parent) {
+    const parent=sites.find(p=>p.id===site.parent && p.role==="main");
+    if(!parent || !allowed(access,parent.domain) || parent.state!=="active") return false;
+    if(parent.revision && !grantFor(parent,access.grants,now)) return false;
+  }
+  return site.revision ? !!grantFor(site,access.grants,now)?.permissions.includes("plan") : !access.ingest;
+}
+
+// The shared workflow has already authenticated the request. Its global
+// credentials alone do not convey a custom site's planning permission.
+export async function canReadProjectIntake(request:Request,domain:string,db:Pick<Store,"seoWorkflowRecord">,now=new Date()) {
+  let access:Access;
+  try {
+    access=portfolioScope(request);
+  } catch(error) {
+    if(error instanceof PortfolioError && error.code==="scope") return false;
+    throw error;
+  }
+  if(!allowed(access,domain)) return false;
+  const sites=await read(db);
+  const site=sites.find(row=>row.domain===domain);
+  return !!site && canReadQueue(site,access,sites,now);
 }
 function observationsFor(site:Site,grant:Grant|null) {
   return site.observations.filter(o=>grant?.permissions.includes("observe") && grant.resources[o.provider]===o.property &&
@@ -72,13 +99,15 @@ function summary(site:Site,access:Access,now:Date) {
       ready && Object.values(latest).every(o=>o?.quality==="complete")?"ready":"partial",
     connections:latest,owner:site.owner,permissions,ready};
 }
-async function detail(site:Site,access:Access,now:Date,sites:Site[],db:Store) {
+async function detail(site:Site,access:Access,now:Date,sites:Site[],db:Store,bucket?:ProjectQueue) {
   const grant=grantFor(site,access.grants,now);
   const status=summary(site,access,now);
   const visible=(parent:string|null)=>parent===null || sites.some(p=>p.id===parent && allowed(access,p.domain));
   const research=grant?.permissions.includes("research");
   const observe=grant?.permissions.includes("observe");
   const plan=grant?.permissions.includes("plan");
+  const queueAllowed=canReadQueue(site,access,sites,now);
+  if(bucket) ensure(queueAllowed,"scope",403);
   const cold=grant?.permissions.includes("cold");
   const links=grant?.permissions.includes("links");
   const placements=site.placements.filter(p=>p.channel==="directory"?cold:links);
@@ -118,7 +147,7 @@ async function detail(site:Site,access:Access,now:Date,sites:Site[],db:Store) {
     cadence:policy?.weekly?"weekly":"daily",destination:grant?.destination??null,
     competitors:research?site.competitors:[],changes:research?site.changes:[],
     checks:observe?site.checks:[],candidates:research?site.candidates:[],
-    observations,ahrefs,native,
+    observations,ahrefs,native,canReadQueue:queueAllowed,queue:bucket?await projectQueue(db,site,bucket,now):null,
     orders:plan?site.orders:[],impacts:observe&&plan?site.impacts.filter(x=>sources.has(x.before) && sources.has(x.after)):[],referrals,placements,
     directories:cold||!site.revision||!site.grant?pool(site):[],directoryVersion:roster.version,
     jobs:site.revision?(Object.keys(jobs) as Job[]).map(job=>({
@@ -126,14 +155,14 @@ async function detail(site:Site,access:Access,now:Date,sites:Site[],db:Store) {
     })):null};
 }
 export type Project=Awaited<ReturnType<typeof detail>>;
-export async function list(access:Access,id?:string,now=new Date(),db:Store=prisma) {
+export async function list(access:Access,id?:string,now=new Date(),db:Store=prisma,bucket?:ProjectQueue) {
   const sites=await read(db);
   const allowedSites=sites.filter(s=>visibleTo(access,s));
   const visible=allowedSites.filter(s=>!s.parent || allowedSites.some(p=>p.id===s.parent));
   const selected=id?visible.find(s=>s.id===id):null;
-  if(id) ensure(selected,"scope",403);
+  if(id || bucket) ensure(selected,"scope",403);
   return {manage:access.manage,sites:visible.map(s=>summary(s,access,now)),
-    selected:selected?await detail(selected,access,now,visible,db):null,
+    selected:selected?await detail(selected,access,now,visible,db,bucket):null,
     flow:visible.flatMap(site=>grantFor(site,access.grants,now)?.permissions.includes("observe")?
       site.referrals.filter(r=>visible.some(p=>p.id===r.parent)).map(r=>({from:site.id,to:r.parent,at:r.observedAt})):[])};
 }
@@ -167,7 +196,7 @@ function preview(sites:Site[],data:Input,access:Access,now:Date) {
   for(const c of commands) {
     const manage=["register","pause","resume","rollback","profile","competitor","transfer"].includes(c.type);
     ensure(manage?access.manage:access.ingest,"scope",403);
-    ensure(commands.length===1 || first.type===c.type && ["order","stage","candidate","technical"].includes(c.type),"invalid");
+    ensure(commands.length===1 || first.type===c.type && ["order","orderSource","stage","candidate","technical"].includes(c.type),"invalid");
     ensure(c.type==="register" ? access.pendingOnly || allowed(access,domainOf(c.homepage)) : c.site===id,"scope",403);
     if(original?.parent) ensure(sites.some(p=>p.id===original.parent && allowed(access,p.domain)),"scope",403);
     if("parent" in c && c.parent) ensure(sites.some(p=>p.id===c.parent && allowed(access,p.domain)),"scope",403);
@@ -216,6 +245,7 @@ export async function record(access:Access,data:Input,db=prisma,now=new Date()) 
       const updated=await tx.seoWorkflowRecord.updateMany({where:{key:recordKey,version:next.revision},data:values});
       ensure(updated.count===1,"conflict",409);
     }
+    await retainPortfolioIntake(tx,site,data.commands,now);
     await tx.seoWorkflowEvent.create({data:{requestId,kind,recordKey,version:site.revision,requestHash:commandHash,
       payload:json({commands:data.commands,site,previous:next.revision,recordedAt:now.toISOString(),digest:confirmation})}});
     return {site:site.id,revision:site.revision,digest:confirmation,existing:false};

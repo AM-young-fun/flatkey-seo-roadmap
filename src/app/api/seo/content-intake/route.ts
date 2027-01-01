@@ -7,6 +7,9 @@ import { WorkflowError, workflowHash } from "@/lib/seo-workflow-state";
 import { workflowTaskSchema, type WorkflowTask } from "@/lib/seo-workflow";
 import { intakeBuckets, beijingDay, type ContentIntake } from "@/lib/content-work-intake";
 import { contentIntakeKind, retainTaskIntake, retainOrderIntake, contentTaskEligible } from "@/lib/services/content-work-intake";
+import { librarySite } from "@/lib/keyword-library-sites";
+import { canReadProjectIntake } from "@/lib/services/portfolio";
+import labels from "@/lib/portfolio-labels.json";
 
 import {agendaKind} from "@/lib/editorial-agenda";
 import type {Agenda} from "../../../../../scripts/lib/flatkey-weekly.cjs";
@@ -21,6 +24,8 @@ export async function GET(request:Request) {
   try {
     const {localPreview}=await authorizeWorkflow(request);
     const params=new URL(request.url).searchParams,domain=site.parse(params.get("site"));
+    if(!localPreview && !librarySite(domain) && !await canReadProjectIntake(request,domain,prisma))
+      throw new WorkflowError("scope",labels.scope,403);
     const day=params.get("day")??beijingDay(new Date().toISOString());z.iso.date().parse(day);
     const stored=localPreview
       ? (JSON.parse(await readFile(join(process.env.SEO_WORKFLOW_PREVIEW_DIR??join(process.cwd(),".local/seo-workflow"),"content-intake.json"),"utf8")) as ContentIntake[])
