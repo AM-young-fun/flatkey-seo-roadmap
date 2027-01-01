@@ -61,10 +61,10 @@ export function PageChart({ points, metric, label, launchDay }: {
     void import("@/lib/charts").then(({ init }) => {
       if (disposed) return;
       chart = init(target);
-      chart.setOption({ animation: false, color: ["#3473bd"], tooltip: { trigger: "axis", confine: true, renderMode: "richText", valueFormatter: (value: unknown) => typeof value === "number" && metric === "ctr" ? (value * 100).toFixed(2) + "%" : String(value ?? "—") },
+      chart.setOption({ animation: false, color: ["#89b7ff"], tooltip: { trigger: "axis", confine: true, renderMode: "richText", valueFormatter: (value: unknown) => typeof value === "number" && metric === "ctr" ? (value * 100).toFixed(2) + "%" : String(value ?? "—") },
         grid: { left: 42, right: 18, top: 20, bottom: 32 },
-        xAxis: { type: "category", data: points.map(point => point.date), axisLabel: { hideOverlap: true, formatter: (date: string) => date.slice(5) }, axisTick: { show: false }, axisLine: { lineStyle: { color: "#e5e7eb" } } },
-        yAxis: { type: "value", min: 0, ...(metric === "ctr" ? { axisLabel: { formatter: (value: number) => (value * 100).toLocaleString("zh-CN") + "%" } } : { minInterval: 1 }), splitLine: { lineStyle: { color: "#eef0f3" } } },
+        xAxis: { type: "category", data: points.map(point => point.date), axisLabel: { hideOverlap: true, formatter: (date: string) => date.slice(5) }, axisTick: { show: false }, axisLine: { lineStyle: { color: "#34363d" } } },
+        yAxis: { type: "value", min: 0, ...(metric === "ctr" ? { axisLabel: { formatter: (value: number) => (value * 100).toLocaleString("zh-CN") + "%" } } : { minInterval: 1 }), splitLine: { lineStyle: { color: "#34363d" } } },
         series: [{ type: "line", name: chartLabels[metric], data: points.map(point => point[metric] ?? null), connectNulls: false, symbolSize: 5, lineStyle: { width: 2 }, ...(launchDay && points.some(point => point.date === launchDay) ? { markLine: { silent: true, symbol: "none", label: { formatter: "上线" }, data: [{ xAxis: launchDay }] } } : {}) }],
       });
       setFailed(false); observer = new ResizeObserver(() => chart?.resize()); observer.observe(target);

@@ -71,7 +71,7 @@ export function DailySeoTrafficTrend({ start, end, expanded = false }: {start?:s
     const byDate = new Map(data.points.map(point => [point.date, point]));
     const option: echarts.EChartsOption = {
       animation: false, color: ["#4385ff", "#ed9645"],
-      legend: { top: 4, left: 0, textStyle: { color: "#70819a", fontSize: 12 } },
+      legend: { top: 4, left: 0, textStyle: { color: "#acafb8", fontSize: 12 } },
       grid: { left: 48, right: 20, top: 56, bottom: 34 },
       tooltip: { trigger: "axis", renderMode: "richText", confine: true, formatter: (raw: unknown) => {
         const values = raw as { axisValue: string }[];
@@ -82,10 +82,10 @@ export function DailySeoTrafficTrend({ start, end, expanded = false }: {start?:s
           `报告时区：${data.timezone}`, "采集时间为洛杉矶时间"].join("\n");
       } },
       xAxis: { type: "category", boundaryGap: false, data: data.points.map(point => point.date),
-        axisLabel: { formatter: (date: string) => date.slice(5), color: "#8795a9", hideOverlap: true },
-        axisLine: { lineStyle: { color: "#e5eaf2" } } },
-      yAxis: { type: "value", min: 0, minInterval: 1, name: "人数", axisLabel: { color: "#8795a9" },
-        splitLine: { lineStyle: { color: "#eef2f7" } } },
+        axisLabel: { formatter: (date: string) => date.slice(5), color: "#acafb8", hideOverlap: true },
+        axisLine: { lineStyle: { color: "#34363d" } } },
+      yAxis: { type: "value", min: 0, minInterval: 1, name: "人数", axisLabel: { color: "#acafb8" },
+        splitLine: { lineStyle: { color: "#34363d" } } },
       series: [
         { type: "line", name: "自然搜索新用户", data: data.points.map(point => point.newUsers), connectNulls: false,
           symbolSize: 5, showSymbol: true, lineStyle: { width: 2.5 }, areaStyle: { opacity: .04 } },

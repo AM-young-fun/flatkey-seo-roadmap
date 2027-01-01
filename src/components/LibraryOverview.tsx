@@ -3,6 +3,7 @@
 import { useOverviewRead } from "./useSeoAnalytics";
 import { blogDeliveryValue, displayTrafficCard } from "@/lib/library-overview";
 import { useState } from "react";
+import { OverviewFocus } from "./OverviewFocus";
 import { Weeks } from "./OverviewWeeks";
 import { BehaviorPanel } from "./BehaviorPanel";
 import { ModuleTraffic } from "./ModuleTraffic";
@@ -65,7 +66,8 @@ function Trend({ daily, metric }: { daily: OverviewReport["daily"]; metric: Metr
         </g>)}
       </svg>
       {daily.map((d, i) => <button type="button" key={d.date} className={s.day} style={{left: x(i) + "%"}}
-        onClick={() => setIndex(i)} onMouseEnter={() => setIndex(i)} onFocus={() => setIndex(i)} onBlur={() => setIndex(null)}
+        onClick={() => setIndex(i)} onMouseEnter={() => setIndex(i)}
+        onFocus={() => setIndex(i)} onBlur={() => setIndex(null)}
         aria-label={labels[metric] + " " + d.date + " " + fmt(d.current[metric]) + " 对比 " + d.previousDate + " " + fmt(d.previous[metric])}
         data-current={index === i}>
         {(["previous", "current"] as const).map(key => {
@@ -115,7 +117,6 @@ function LandingPages({pages,conversions}:{pages:OverviewLandingPages;conversion
   const paths = new Map(conversions?.paths?.map(item=>[item.path,item]));
   return <div className={ot.section}>
     <div className={s.heading}>
-      <h3>自然搜索热门着陆页</h3>
       {pages && <span className={s.sub}>{rangeText(pages.range)} · {pages.partial ? "仅有 "+pages.days+" 天数据" : "按会话数排序"}</span>}
     </div>
     {!pages?.items.length ? <p className={ot.note}>本期暂无可核实的着陆页数据。</p> : <>
@@ -151,7 +152,7 @@ function Traffic({ data }: { data: OverviewReport }) {
     <ObservationSwitch label="流量数据时间范围" showCurrent={!archived} onChange={value=>setArchived(!value)}
       current={md(latest.cutoff)+" 快报"} prior={md(end)+" 归档趋势"}/>:null;
   if(latest?.week&&(!end||(switcher&&!archived)))return <section className={s.panel+" "+ot.traffic}>
-      <div className={s.heading}><h2>流量与转化</h2>
+      <div className={s.heading}><h2>Flatkey · 流量与转化</h2>
         <Link className={s.more} href={"/?"+new URLSearchParams({view:"analysis",planWeek:p.start,start:shiftDay(latest.cutoff,-6),end:latest.cutoff})}>
           查看趋势 <ArrowRight size={14} aria-hidden="true"/>
         </Link>
@@ -170,7 +171,7 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
   const range = rolling?.range ?? trafficWeek(p);
   const closed = data.latestClosed ?? p.closed;
   if (range.start > closed || rolling && range.end > closed) {
-    return <section className={s.panel}><h2>流量与转化</h2>
+    return <section className={s.panel}><h2>Flatkey · 流量与转化</h2>
       <p className={ot.note}>{currentWeek ? "本周统计从 "+range.start+" 开始。洛杉矶当天结束后，按实际收到的数据更新。" : "该周还没有完整统计日。"}</p>
     </section>;
   }
@@ -188,18 +189,21 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
     return recorded.length + "/" + daily.length + " 天" +
       (recorded.length && recorded.length<daily.length ? "，截至 "+md(recorded.at(-1)!.date) : "");
   };
+  const hasValues = cards.some(key => metrics[key].current != null || daily.some(day => day.current[key] != null));
   const more = "/?view=analysis&planWeek="+p.start+"&start="+matched.start+"&end="+matched.end;
   return <section className={s.panel+" "+ot.traffic}>
     <div className={s.heading}>
-      <h2>流量与转化</h2>
+      <h2>Flatkey · 流量与转化</h2>
       <Link href={more} className={s.more}>查看趋势 <ArrowRight size={14} aria-hidden="true" /></Link>
     </div>
     {switcher}
-    <p className={s.range}>{currentWeek && <strong>{rolling?"最近 7 天 ":"本周已结束日期 "}</strong>}{rangeText(matched)}
-      {" · "}对比 {rangeText(previous)} · 洛杉矶时间
-    </p>
-    <p className={s.range}>逐日数据覆盖 · GA4 {coverage("organicSessions")} · GSC {coverage("clicks")}</p>
-    <div className={s.cards}>
+    {hasValues ? <>
+      <p className={s.range}>{currentWeek && <strong>{rolling?"最近 7 天 ":"本周已结束日期 "}</strong>}{rangeText(matched)}
+        {" · "}对比 {rangeText(previous)} · 洛杉矶时间
+      </p>
+      <p className={s.range}>逐日数据覆盖 · GA4 {coverage("organicSessions")} · GSC {coverage("clicks")}</p>
+    </> : <p role="status" className={ot.note}>{rangeText(matched)} · 洛杉矶时间 · 暂无统计记录</p>}
+    {hasValues && <div className={s.cards}>
       {cards.map(key => {
         const { current, previous, range, days, partial } = displayTrafficCard(daily,key,metrics[key]);
         return <button key={key} type="button" aria-pressed={key === metric} onClick={() => setMetric(key)}>
@@ -211,11 +215,11 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
           {!currentWeek && range && <small>{rangeText(range)}</small>}
         </button>;
       })}
-    </div>
-    <div className={s.heading}>
-      <h3>{labels[metric]}</h3>
-    </div>
-    <Trend daily={daily} metric={metric} />
+    </div>}
+    {hasValues && daily.length > 1 && <>
+      <div className={s.heading}><h3>{labels[metric]}</h3></div>
+      <Trend daily={daily} metric={metric} />
+    </>}
     {!currentWeek && <div className={s.totals}>
       {(["organicRegistrations","totalRegistrations"] as const).map(key =>
         <button key={key} type="button" aria-pressed={key === metric} onClick={() => setMetric(key)}>
@@ -235,7 +239,10 @@ function ArchivedTraffic({data,rolling,switcher}:{data:OverviewReport;rolling?:O
       <p className={ot.note}>Flatkey · {rangeText(data.metrics.totalRegistrations.range)} · {labels.totalRegistrations} {fmt(data.metrics.totalRegistrations.current)}
         {" · "}{labels.organicRegistrations} {fmt(data.metrics.organicRegistrations.current)}</p>}
     {(rolling || current) && <Conversions current={current} previous={prior} separateRevenue={!!data.moduleTraffic?.[0]?.organic && sameRange(data.moduleTraffic[0],matched)}/>}
-    {(currentWeek || pages) && <LandingPages pages={pages ?? null} conversions={current}/>}
+    {((currentWeek && hasValues) || pages) && <details className={s.morePages}>
+      <summary>自然搜索热门着陆页</summary>
+      <LandingPages pages={pages ?? null} conversions={current}/>
+    </details>}
   </section>;
 }
 
@@ -296,27 +303,40 @@ function Schedule({data}:{data:OverviewReport}) {
 
 function Summary({ data }: { data: OverviewReport }) {
   const { window: p } = data;
+  const [section, setSection] = useState("traffic");
+  const sections = [
+    ["traffic","流量与转化"], ["progress","周进度"], ["sites","站点表现"],
+    ["signals","网站指标"], ["rankings","关键词排名"],
+  ] as const;
   const prior = recentArchive(p,data.rolling?.range) ?? recentArchive(p,data.moduleTraffic?.[0]);
   return <>
-    <Schedule data={data}/>
     {data.unavailable.length > 0 && <p role="alert">{data.unavailable.join(" · ")} 读取失败，请重试。</p>}
+    {p.start===p.current && <OverviewFocus data={data}/>}
     {p.closed < trafficWeek(p).start && <p role="status" className={s.note}>
       本周还没有完整的洛杉矶统计日。渠道与入口分析单独标注统计区间。
       {prior && <Link className={s.more} href={"/?planWeek="+prior.planWeek}>
         查看上一完整统计周 {rangeText(prior.range)} <ArrowRight size={14} aria-hidden="true"/>
       </Link>}
     </p>}
-    <div className={m.signals}>
-      <OverviewSignals key={p.start} data={data.signals}/>
+    <div className={s.sections} role="group" aria-label="总览">
+      {sections.map(([id,title])=><button type="button" key={id} aria-pressed={section===id}
+        onClick={()=>setSection(id)}>{title}</button>)}
     </div>
-    <div className={s.layout}><Traffic data={data} /></div>
-    <ClusterSummary unified week={p.start} primary={data}/>
-    {data.latestClosed&&p.start===p.current&&data.moduleTraffic?.[0]&&data.moduleTraffic[0].end<data.latestClosed&&
-      <p role="status">截至 {data.latestClosed} 的数据尚在核对。下方渠道与入口分析保留上次已核实的时段。</p>}
-    <ModuleTraffic windows={data.moduleTraffic} behavior={data.behavior}/>
-    <BehaviorPanel report={data.behavior} preliminary={data.browserOverview ?? null}/>
-    <div className={s.layout}><OverviewRankings key={p.start} signals={data.signals} week={p} latestEnd={p.closed}/></div>
-
+    <div hidden={section!=="traffic"}>
+      <div className={s.layout}><Traffic data={data} /></div>
+      {data.latestClosed&&p.start===p.current&&data.moduleTraffic?.[0]&&data.moduleTraffic[0].end<data.latestClosed&&
+        <p role="status">截至 {data.latestClosed} 的数据尚在核对。下方渠道与入口分析保留上次已核实的时段。</p>}
+      <ModuleTraffic windows={data.moduleTraffic} behavior={data.behavior}/>
+      <BehaviorPanel report={data.behavior} preliminary={data.browserOverview ?? null}/>
+    </div>
+    <div hidden={section!=="progress"}><Schedule data={data}/></div>
+    <div hidden={section!=="sites"}><ClusterSummary unified week={p.start} primary={data}/></div>
+    <div hidden={section!=="signals"}>
+      <div className={m.signals}><OverviewSignals key={p.start} data={data.signals}/></div>
+    </div>
+    <div hidden={section!=="rankings"}>
+      <div className={s.layout}><OverviewRankings key={p.start} signals={data.signals} week={p} latestEnd={p.closed}/></div>
+    </div>
   </>;
 }
 

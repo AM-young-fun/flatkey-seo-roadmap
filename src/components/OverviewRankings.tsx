@@ -82,7 +82,7 @@ function Timeline({data,counts,index,select,label}:{data:RankingTimeline;counts:
                 if(n==null||prev==null||!current||!prior||shiftDay(prior.periodKey,14)!==current.periodKey)return null;
                 const split=changed(current,prior);
                 return <line key={i} x1={x(i-1)} y1={y(prev)} x2={x(i)} y2={y(n)} vectorEffect="non-scaling-stroke"
-                  stroke={split?"#8773c6":"var(--accent)"} strokeDasharray={split?"5 4":undefined} strokeWidth={2.5}/>;
+                  stroke={split?"#c4a9ff":"var(--accent)"} strokeDasharray={split?"5 4":undefined} strokeWidth={2.5}/>;
               })}
             </svg>
             {periods.map((p,i)=>{

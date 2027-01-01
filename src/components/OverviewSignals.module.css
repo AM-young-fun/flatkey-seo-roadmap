@@ -8,7 +8,7 @@
 :is(.signals,.cases) .note,.metrics dt { font-size:13px; color:var(--muted); font-weight:400 }
 :is(.signals,.cases) .note { margin-top:8px }
 .tag { display:inline-block; color:var(--accent); background:var(--wash); border-radius:5px; padding:2px 7px; font-size:12px; font-weight:500; white-space:nowrap }
-.tag[data-live=true] { color:#127058; background:#ebf9f4 }
+.tag[data-live=true] { color:var(--green); background:var(--surface-strong) }
 .signals .metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:12px 0 0; flex:1 }
 .metrics div { display:grid; align-content:center; padding:14px 0; border-bottom:1px solid var(--line) }
 .metrics div:nth-last-child(-n+4) { border-bottom:0 }
@@ -17,8 +17,8 @@
 }
 .metrics dd { font-size:24px; font-weight:600; letter-spacing:-.025em }
 .metrics dd.delta { font-size:13px;font-weight:500;color:var(--muted);margin:4px 0 0 }
-.metrics dd[data-trend="up"] { color:#117054 }
-.metrics dd[data-trend="down"] { color:#ad3f25 }
+.metrics dd[data-trend="up"] { color:var(--green) }
+.metrics dd[data-trend="down"] { color:var(--red) }
 @media(max-width:720px) { .signals .metrics { grid-template-columns:repeat(2,minmax(0,1fr)) } }
 
 .case { border-top:1px solid var(--line); margin-top:14px; padding-top:12px }
@@ -41,8 +41,8 @@
 .cases .case dl { display:block }
 .cases .case dd { margin:0 }
 .case dt { font-weight:600 }
-.cases .low,section[data-rankings] button.low { border-radius:6px;background:#fff3dc;color:#904a09;font-family:inherit;font-size:12px;line-height:1.6;font-weight:600;padding:3px 8px;white-space:nowrap;margin-left:6px }
-section[data-rankings] button.low:hover { background:#ffe6b4 }
+.cases .low,section[data-rankings] button.low { border-radius:6px;background:var(--yellow-bg);color:var(--yellow);font-family:inherit;font-size:12px;line-height:1.6;font-weight:600;padding:3px 8px;white-space:nowrap;margin-left:6px }
+section[data-rankings] button.low:hover { background:var(--yellow-bg) }
 section[data-rankings] button.low[aria-pressed=true] { color:var(--accent);background:var(--wash) }
 @media(max-width:1180px){
 

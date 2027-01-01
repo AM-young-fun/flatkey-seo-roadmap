@@ -32,7 +32,7 @@ const labels = {
 } as const;
 const metrics = Object.keys(labels) as Metric[];
 const seriesColors: Record<Metric, string> = {
-  clicks: "#2563eb", impressions: "#047857", ctr: "#a14d0c", position: "#7c3aed", sessions: "#036b82", registrations: "#be185d",
+  clicks: "#89b7ff", impressions: "#61d6a7", ctr: "#f2bd73", position: "#c5a0ff", sessions: "#81d5df", registrations: "#ff9299",
 };
 const axisFor = (metric: Metric) => metric === "ctr" ? "percent" : metric === "position" ? "rank" : "count";
 const axisLabels = { count: "次数", percent: "点击率", rank: "排名" };
@@ -85,19 +85,19 @@ function OptimizationTrend({ series, gaDays, launchDay }: { series: Optimization
         tooltip: { trigger: "axis", confine: true, renderMode: "richText" },
         grid: { left: 48, right: axes.length === 3 ? 84 : axes.length === 2 ? 52 : 20, top: 36, bottom: 32 },
         xAxis: { type: "category", data: days.map(day => day.date), axisTick: { show: false },
-          axisLabel: { hideOverlap: true, formatter: (date: string) => date.slice(5) }, axisLine: { lineStyle: { color: "#dce4ef" } } },
+          axisLabel: { hideOverlap: true, formatter: (date: string) => date.slice(5) }, axisLine: { lineStyle: { color: "#34363d" } } },
         yAxis: axes.map((axis, index) => ({
           type: "value", name: axisLabels[axis], position: index ? "right" : "left", offset: index > 1 ? 43 : 0,
           min: axis === "rank" ? 1 : 0, inverse: axis === "rank", minInterval: axis === "percent" ? undefined : 1,
           axisLabel: axis === "percent" ? { formatter: (value: number) => `${+(value * 100).toFixed(2)}%` } : undefined,
-          splitLine: { show: index === 0, lineStyle: { color: "#edf1f6" } },
+          splitLine: { show: index === 0, lineStyle: { color: "#34363d" } },
         })),
         series: data.map(({ key, values }, index) => ({
           name: labels[key], type: "line", data: values, yAxisIndex: axes.indexOf(axisFor(key)),
           connectNulls: false, symbolSize: 5, lineStyle: { color: seriesColors[key], width: 2 }, itemStyle: { color: seriesColors[key] },
           tooltip: { valueFormatter: (value: unknown) => typeof value === "number" ? key === "ctr" ? formatCtr(value) : key === "position" ? value.toFixed(2) : numberText(value) : "—" },
           ...(!index && days.some(day => day.date === launchDay) ? { markLine: { silent: true, symbol: "none",
-            label: { formatter: "优化", color: "#52647b" }, lineStyle: { color: "#64748b", type: "dashed" }, data: [{ xAxis: launchDay }] } } : {}),
+            label: { formatter: "优化", color: "#acafb8" }, lineStyle: { color: "#acafb8", type: "dashed" }, data: [{ xAxis: launchDay }] } } : {}),
         })),
       });
       setFailed(false);

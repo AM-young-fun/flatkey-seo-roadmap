@@ -328,7 +328,7 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
             </Button>)}
         </div></details>}
         <div className={s.filters}>
-          <Input allowClear className={s.search} prefix={<Search size={15} color="#79889e"/>} value={search} placeholder="搜索来源、关键词、网址、负责人或状态" aria-label="搜索外链" onChange={e=>{setSearch(e.target.value);setPage(1);}}/>
+          <Input allowClear className={s.search} prefix={<Search size={15} color="#acafb8"/>} value={search} placeholder="搜索来源、关键词、网址、负责人或状态" aria-label="搜索外链" onChange={e=>{setSearch(e.target.value);setPage(1);}}/>
           <UiSelect aria-label="方向" options={options("全部方向",categories)} value={category} onChange={v=>{setCategory(v);setPage(1);}}/>
           {!freeReview&&<UiSelect aria-label="渠道" options={options("全部渠道",channels)} value={channel} onChange={v=>{setChannel(v);setPage(1);}}/>}
           {freeReview&&<UiSelect aria-label="目标范围" options={scopeOptions} value={scopeFilter} onChange={v=>{setScopeFilter(v);setPage(1);}}/>}

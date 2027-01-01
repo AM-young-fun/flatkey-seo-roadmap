@@ -63,10 +63,10 @@
   appearance: none;
   border: 0;
   border-radius: 2px;
-  background: #eeeaf6;
+  background: var(--surface-strong);
   color: var(--ui-primary);
 }
-.progress progress::-webkit-progress-bar { background: #eeeaf6; border-radius: 2px; }
+.progress progress::-webkit-progress-bar { background: var(--surface-strong); border-radius: 2px; }
 .progress progress::-webkit-progress-value { background: var(--ui-primary); border-radius: 2px; }
 .progress progress::-moz-progress-bar { background: var(--ui-primary); border-radius: 2px; }
 @container (max-width: 600px) {
@@ -120,7 +120,7 @@
 .coreTable tr > :nth-child(4), .coreTable tr > :nth-child(5), .coreTable tr > :nth-child(6),
 .coreTable tr > :nth-child(n + 8) { text-align: end; overflow-wrap: anywhere; }
 .coreTable tbody tr { background: var(--surface); }
-.coreTable tbody tr:nth-child(even) { background: #fcfbfd; }
+.coreTable tbody tr:nth-child(even) { background: var(--surface-strong); }
 .coreTable tbody tr:hover { background: var(--fk-tint); }
 .coreTable tbody tr:last-child > * { border-bottom: 0; }
 .coreTable tbody th { position: sticky; left: 0; z-index: 1; background: inherit; font-weight: 600; overflow-wrap: anywhere; }

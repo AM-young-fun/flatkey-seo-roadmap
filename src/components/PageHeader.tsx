@@ -85,7 +85,7 @@ export function PageHeader({ active, planWeek }: {
       </button>
       <nav id="workspace-navigation" className={styles.nav} data-open={menuOpen} data-motion={pointerMenu} aria-label="主导航">
         {workspaceLinks.map(([key, path, label, Icon]) => <Link key={key} href={["overview", "opportunities", "backlinks"].includes(key) ? path + context : path}
-          className={styles.navLink} aria-current={activeWork === key ? "page" : undefined}
+          className={styles.navLink} data-section={key} aria-current={activeWork === key ? "page" : undefined}
           onClick={() => setMenuOpen(false)}>
           <Icon size={18} aria-hidden="true" /><span>{label}</span>
         </Link>)}

@@ -183,6 +183,15 @@ export function ModelDirectory({ data }: { data: ModelDetails }) {
   const total = Math.ceil(filtered.length / pageSize);
   const current = Math.max(0, Math.min(total - 1, page));
   const reset = () => { setQuery(""); setLanguage(""); setState(""); setPhase(""); setQuality(""); setListing(""); setPage(0); };
+  const progressFilters = ["", ...Object.keys(progress)].map(id=>({
+    id,
+    name: id ? progress[id as keyof typeof progress] : "全部",
+    count: id ? matched.filter(row=>row.progress===id).length : matched.length,
+  }));
+  function filterProgress(id:string) {
+    setState(id);
+    setPage(0);
+  }
   return <section className={s.card}>
     {archivedCount > 0 && <div className={s.filters} role="group" aria-label="模型清单">
       <button className={historical ? s.tab : s.tabActive} aria-pressed={!historical}
@@ -191,13 +200,17 @@ export function ModelDirectory({ data }: { data: ModelDetails }) {
         onClick={() => { setHistorical(true); reset(); }}>历史核验记录 <small>{archivedCount}</small></button>
     </div>}
     {historical && <p className={s.note}>这些网址在存档中有精确匹配的核验记录，当前清单中没有对应网址。</p>}
-    <div className={s.filters} role="group" aria-label="优化进度">
-      {["", ...Object.keys(progress)].map(id => <button key={id} aria-pressed={id === state}
-        className={id === state ? s.tabActive : s.tab} onClick={() => { setState(id); setPage(0); }}>
-        {id ? progress[id as keyof typeof progress] : "全部"} <b>{id ? matched.filter(row => row.progress === id).length : matched.length}</b>
+    <div className={s.filters+" "+styles.progress} role="group" aria-label="优化进度">
+      {progressFilters.map(({id,name,count})=><button key={id} aria-pressed={id===state}
+        className={id===state?s.tabActive:s.tab} onClick={()=>filterProgress(id)}>
+        {name} <b>{count}</b>
       </button>)}
     </div>
     <div className={s.toolbar + " " + styles.filters}>
+      <div className={styles.progressSelect}>
+        <UiSelect aria-label="优化进度" value={state} onChange={filterProgress}
+          options={progressFilters.map(({id,name,count})=>({value:id,label:name+" "+count}))}/>
+      </div>
       <input type="search" placeholder="搜索模型、链接、改动或版本" aria-label="搜索模型详情" value={query}
         onChange={e => { setQuery(e.target.value); setPage(0); }}/>
       <UiSelect aria-label="语言" value={language} onChange={value => { setLanguage(value); setPage(0); }}
@@ -244,10 +257,10 @@ export function ModelDetailsPage() {
       <header className={s.header}>
         <div><h1>模型详情</h1><p>{copy.note}</p>
           {data?.pages.some(page => page.latestEffects.length > 0) && <p>{copy.caveat}</p>}</div>
-        <div className={s.tabs}>
-          {data?.snapshot && <span className={s.badge}>流量快照 {data.snapshot}</span>}
-          {data?.inventoryAt && <span className={s.badge}>网址清单 {data.inventoryAt.slice(0, 10)}</span>}
-          {data?.qualityAt && <span className={s.badge}>页面检查 {new Date(data.qualityAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })} · {qualityCoverage(data.pages)}</span>}
+        <div className={styles.timestamps}>
+          {data?.snapshot && <span>流量快照 {data.snapshot}</span>}
+          {data?.inventoryAt && <span>网址清单 {data.inventoryAt.slice(0, 10)}</span>}
+          {data?.qualityAt && <span>页面检查 {new Date(data.qualityAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })} · {qualityCoverage(data.pages)}</span>}
           <Link href="/work?channel=models&stage=all">查看模型任务</Link>
         </div>
       </header>

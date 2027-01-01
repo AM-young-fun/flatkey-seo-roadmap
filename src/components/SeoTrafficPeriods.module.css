@@ -25,7 +25,7 @@
 
 .tabs { display: flex; gap: 4px; width: fit-content; margin-bottom: 14px; padding: 3px; border: 1px solid var(--border); border-radius: var(--fk-panel-radius); background: var(--surface-strong); }
 .tabs button { cursor: pointer; padding: 6px 14px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--muted); font: inherit; font-weight: 600; }
-.tabs button[aria-selected="true"] { color: var(--fk-interactive); background: #fff; border-color: var(--border); }
+.tabs button[aria-selected="true"] { color: var(--fk-interactive); background: var(--surface); border-color: var(--border); }
 .tabs button:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
 .trend { min-width: 0; }
 .periodCharts > .trend { padding-top: 16px; border-top: 1px solid var(--border); }
@@ -71,13 +71,13 @@
 .trafficTableFrame .comparisonTotal { background: var(--surface-strong); }
 .trafficTableFrame tbody tr:not(.comparisonTotal):hover { background: var(--surface-strong); }
 .trafficTableFrame th:first-child { width: 52%; overflow-wrap: anywhere; }
-.trafficTableFrame th:first-child a { color: var(--fk-interactive); text-decoration-color: #a5bede; text-underline-offset: 2px; }
+.trafficTableFrame th:first-child a { color: var(--fk-interactive); text-decoration-color: var(--fk-hairline); text-underline-offset: 2px; }
 .trafficTableFrame th:first-child a:hover { text-decoration-color: currentColor; }
 .trafficTableFrame small.trafficPath { font-weight: 400; }
 .trafficValues { white-space: nowrap; }
 .trafficValues strong { color: var(--text); font-weight: 650; }
-.trafficTableFrame small.trafficGain { color: #15734b; }
-.trafficTableFrame small.trafficLoss { color: #a53b42; }
+.trafficTableFrame small.trafficGain { color: var(--green); }
+.trafficTableFrame small.trafficLoss { color: var(--red); }
 
 @media (max-width: 600px) {
   .trafficItemFilters { display: grid; grid-template-columns: minmax(0, 1fr); }

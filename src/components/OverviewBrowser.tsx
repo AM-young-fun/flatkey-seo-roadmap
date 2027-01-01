@@ -42,10 +42,25 @@ export function BrowserTraffic({report}: {report:BrowserOverviewView}) {
     ["购买事件收入",money==null?"—":"$"+money.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})]
   ];
   const pages=report.landing;
+  const [metric,setMetric]=useState<"clicks"|"impressions">("clicks");
+  const peak=Math.max(1,...(week??[]).map(day=>day[metric]));
   return <>
     <p className={s.range}><strong>最近 7 天 </strong>{md(start)} – {md(end)} · 洛杉矶时间 · 初步数据</p>
     <dl className={style.totals}>{summary.map(([label,number,daily])=>
       <div key={label}><dt>{label}</dt><dd>{fmt(number)}</dd><dd>当日 {fmt(daily)}</dd></div>)}</dl>
+    {week && week.length>0 && <div className={style.search}>
+      <div className={s.heading}>
+        <h3>逐日搜索表现</h3>
+        <ObservationSwitch label="逐日搜索表现" current="GSC 点击" prior="GSC 展示"
+          showCurrent={metric==="clicks"} onChange={current=>setMetric(current?"clicks":"impressions")}/>
+      </div>
+      <dl className={style.bars}>
+        {week.map(day=><div key={day.date}>
+          <dt><time dateTime={day.date}>{md(day.date)}</time></dt>
+          <dd><span>{fmt(day[metric])}</span><i aria-hidden style={{height:(day[metric]/peak*100)+"%"}}/></dd>
+        </div>)}
+      </dl>
+    </div>}
     <details className={ot.note}><summary>统计口径说明</summary>GA4 会话取自整段报表总计。数据仍在更新，暂不计算环比。</details>
     {first?.value!=null&&organic!=null&&<p className={ot.note}>
       Flatkey · {md(first.start)} – {md(end)} · 全部注册 {fmt(first.value)} · 首次来自自然搜索的注册人数 {fmt(organic)}

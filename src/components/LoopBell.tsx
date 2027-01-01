@@ -52,6 +52,7 @@ export function LoopBell({ active = false, onOpen }: { active?: boolean; onOpen?
     }}
     aria-label={unread === null ? "消息中心" : "消息中心，" + unread + " 条未读"} title="消息中心">
     <Bell size={18} strokeWidth={1.8} aria-hidden />
+    <span className={styles.name}>消息中心</span>
     {!!unread && <span className={unread > 9 ? styles.badge + " " + styles.wide : styles.badge} data-unread-count={unread} aria-hidden>{unread > 99 ? "99+" : unread}</span>}
   </Link>;
 }

@@ -118,21 +118,21 @@ export function RankingTrend({region = "all", module = "all", historicalScope = 
         const period = byPeriod.get(value);
         const label = period ? periodLabel(period.point) : fixedPeriod?.periodKey === value ? fixedPeriod.periodLabel : value;
         return dates.every(key => key.slice(0, 4) === dates[0].slice(0, 4)) ? label.replace(/^\d{4}年/, "") : label;
-      }, color: "#64748b" }, axisLine: { lineStyle: { color: "#e2e8f0" } } };
-    const yAxis: echarts.YAXisComponentOption = { type: "value", name: "词", min: 0, minInterval: 1, splitNumber: 4, axisLabel: { color: "#64748b" },
-      splitLine: { lineStyle: { color: "#e9eef5", type: "dashed" } } };
+      }, color: "#acafb8" }, axisLine: { lineStyle: { color: "#34363d" } } };
+    const yAxis: echarts.YAXisComponentOption = { type: "value", name: "词", min: 0, minInterval: 1, splitNumber: 4, axisLabel: { color: "#acafb8" },
+      splitLine: { lineStyle: { color: "#34363d", type: "dashed" } } };
     const series: echarts.SeriesOption[] = historicalScope ? [{
       name: SERIES, type: "line", symbol: "circle", symbolSize: 8,
-      itemStyle: { color: "#3473bd" }, lineStyle: { width: 2.5, color: "#3473bd" },
-      label: { show: dates.length <= 4, position: "top", color: "#334155", fontWeight: 600 }, labelLayout: { hideOverlap: true },
+      itemStyle: { color: "#89b7ff" }, lineStyle: { width: 2.5, color: "#89b7ff" },
+      label: { show: dates.length <= 4, position: "top", color: "#d3d6dd", fontWeight: 600 }, labelLayout: { hideOverlap: true },
       connectNulls: false,
       data: dates.map(key => fixedPeriod && fixedCounts && key === fixedPeriod.periodKey ? fixedCounts.rankedKeywords : byPeriod.get(key)?.chartValue ?? null),
     }] : [
-      { name: SERIES, type: "scatter", symbol: "emptyCircle", symbolSize: 8, itemStyle: { color: "#3473bd" },
-        label: { show: dates.length <= 4, position: "top", color: "#334155", fontWeight: 600 }, labelLayout: { hideOverlap: true },
+      { name: SERIES, type: "scatter", symbol: "emptyCircle", symbolSize: 8, itemStyle: { color: "#89b7ff" },
+        label: { show: dates.length <= 4, position: "top", color: "#d3d6dd", fontWeight: 600 }, labelLayout: { hideOverlap: true },
         data: dates.map(key => byPeriod.get(key)?.chartValue ?? null), z: 3 },
       ...segments.map<echarts.SeriesOption>(({ comparable, data }) => ({ name: comparable ? "可比区间" : "口径不同的观察值", type: "line",
-        lineStyle: { width: 2.5, color: comparable ? "#3473bd" : "#647fa5", type: comparable ? "solid" : "dashed" },
+        lineStyle: { width: 2.5, color: comparable ? "#89b7ff" : "#647fa5", type: comparable ? "solid" : "dashed" },
         connectNulls: false, showSymbol: false, data: dates.map(key => data[periodIndexes.get(key) ?? -1] ?? null), z: 2 })),
     ];
     const fixedBuckets = region === "all" ? fixedPeriod?.rankBuckets : undefined;
@@ -142,7 +142,7 @@ export function RankingTrend({region = "all", module = "all", historicalScope = 
     const latestCounts = new Map<string, number>();
     if (overview) {
       const valuesByLine = [
-        { name: SERIES, color: "#23395c", values: dates.map(key =>
+        { name: SERIES, color: "#d7e5fb", values: dates.map(key =>
           key === fixedPeriod?.periodKey ? fixedCounts?.rankedKeywords ?? null : byPeriod.get(key)?.chartValue ?? null) },
         ...rankBuckets.map((bucket, index) => ({ name: bucketName(index), color: bucket.color, values: dates.map(key => {
           if (key === fixedPeriod?.periodKey) return fixedBucketCounts[index] ?? null;
@@ -161,8 +161,8 @@ export function RankingTrend({region = "all", module = "all", historicalScope = 
       })));
     }
     if (hasCaptureStatus) series.push({ name: CAPTURE_STATUS, type: "scatter", xAxisIndex: 1, yAxisIndex: 1, symbol: "diamond", symbolSize: 11,
-      itemStyle: { color: "#a96514" },
-      label: { show: true, position: "bottom", color: "#88510e", fontSize: 11, lineHeight: 14,
+      itemStyle: { color: "#f2bd73" },
+      label: { show: true, position: "bottom", color: "#f2bd73", fontSize: 11, lineHeight: 14,
         formatter: params => `已开始采集\n${byPeriod.get(String((params.value as string[])[0]))?.status?.label ?? "上榜证据待齐"}` },
       tooltip: { trigger: "item", formatter: raw => {
         const { value } = raw as { value: string[] };
@@ -174,7 +174,7 @@ export function RankingTrend({region = "all", module = "all", historicalScope = 
       } },
       data: periods.flatMap(period => period.status && period.key !== fixedPeriod?.periodKey ? [[period.key, CAPTURE_STATUS]] : []),
     });
-    const option: echarts.EChartsOption = { animation: false, color: ["#3473bd"],
+    const option: echarts.EChartsOption = { animation: false, color: ["#89b7ff"],
       tooltip: { trigger: "axis", renderMode: "richText", confine: true, formatter: (raw: unknown) => {
         const values = raw as { axisValue: string }[];
         const key = String(values[0]?.axisValue);

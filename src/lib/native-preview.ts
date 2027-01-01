@@ -1,4 +1,4 @@
-import { latestClosedLa7DayRange } from "./seo-date-range";
+import { latestClosedLa7DayRange, shiftDay } from "./seo-date-range";
 import type { Signal, SignalRecord } from "./seo-signals";
 
 export function nativePreviewForDisplay(report: Signal | undefined, now: Date) {
@@ -50,4 +50,19 @@ export function nativePreviewReadback(record: SignalRecord | null, now: Date) {
   return { preview, evidence: { day: report.day, date: report.date, timezone: report.timezone,
     observedAt: report.observedAt, revision: record.revision, digest: record.digest,
     source: report.source, sites: sites ?? null } };
+}
+
+// A missing, empty or intraday observation cannot establish a day-over-day change.
+export function nativeOrganicChanges(current: SignalRecord, previous: SignalRecord | null, now: Date) {
+  const today = nativePreviewForDisplay(current.report, now);
+  const prior = nativePreviewForDisplay(previous?.report, now);
+  if (!today?.sites || !prior?.sites || prior.date !== shiftDay(today.date, -1)) return [];
+  return today.sites.flatMap(site => {
+    const before = prior.sites.find(row => row.site === site.site && row.ga4Timezone === site.ga4Timezone);
+    const last = before?.rows.find(row => row.metric === "organicSessions");
+    const next = site.rows.find(row => row.metric === "organicSessions");
+    if (last?.quality !== "observed" || last.sessions == null ||
+        next?.quality !== "observed" || next.sessions == null) return [];
+    return [{site: site.site, date: prior.date, sessions: last.sessions, delta: next.sessions - last.sessions}];
+  });
 }

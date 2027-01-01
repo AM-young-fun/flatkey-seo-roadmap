@@ -8,7 +8,7 @@ import { loadMonthlyPageArchive } from "@/lib/services/monthly-page-archive";
 import { overviewRecentEffects, overviewTaskProgress, weeklyDelivery, type OverviewProgress } from "@/lib/seo-overview-progress";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
 
-import { nativePreviewReadback } from "@/lib/native-preview";
+import { nativeOrganicChanges, nativePreviewReadback } from "@/lib/native-preview";
 import { readSignal } from "@/lib/services/seo-signals";
 
 export const dynamic = "force-dynamic";
@@ -53,7 +53,11 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     if (params.get("view") === "native-preview" && params.size === 1) {
       const record = localPreview ? null : await readSignal(seoToday(now), "native-preview", 3650);
-      return Response.json(nativePreviewReadback(record, now), { headers: workflowHeaders });
+      const result = nativePreviewReadback(record, now);
+      if (!record || !result.preview?.sites) return Response.json(result, { headers: workflowHeaders });
+      // A failed historical lookup must not hide the latest valid reading.
+      const prior = await readSignal(shiftDay(record.report.day, -1), "native-preview").catch(() => null);
+      return Response.json({ ...result, changes: nativeOrganicChanges(record, prior, now) }, { headers: workflowHeaders });
     }
     const { workflow, plans } = await readWork(localPreview);
     if (params.get("view") === "weekly-delivery") {

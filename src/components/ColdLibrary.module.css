@@ -2,7 +2,7 @@
   --edge: var(--border);
   --ink: var(--text);
   --soft: var(--muted);
-  --violet: var(--fk-interactive, #6022d7);
+  --violet: var(--fk-interactive);
   --tint: var(--fk-tint);
   overflow-wrap: anywhere;
 }
@@ -23,7 +23,8 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
-  padding: 5px;
+  padding: 4px;
+  box-shadow: var(--fk-elevation);
   border: 1px solid var(--edge);
   border-radius: var(--fk-panel-radius);
   background: var(--surface);
@@ -38,7 +39,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  min-height: 48px;
+  min-height: 44px;
   padding: 8px 12px;
   border: 1px solid transparent;
   border-radius: 8px;
@@ -52,7 +53,7 @@
 .sites a:focus-visible, .sessionPeriod summary:focus-visible { outline: 2px solid var(--violet); outline-offset: -3px; }
 .policy { margin: 18px 0 12px; }
 .policy h2 small { color: var(--soft); font-size: 13px; font-weight: 400; }
-.targets { margin: 16px 0; border: 1px solid var(--edge); border-radius: 14px; background: white; }
+.targets { margin: 16px 0; border: 1px solid var(--edge); border-radius: 14px; background: var(--surface); }
 .targetHeading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px 20px; flex-wrap:wrap; }
 .targetHeading code { color:var(--violet); overflow-wrap:anywhere; }
 .reviewPeriod p { overflow-wrap:anywhere; }
@@ -95,7 +96,7 @@
 .periodDates strong { font-size: 15px; font-weight: 600; }
 .periodDates span { color: var(--soft); font-size: 12px; }
 .periodDates span:first-of-type { order: 1; flex-basis: 100%; }
-.periodDates [data-quality=intraday] { color: #8a4d07; }
+.periodDates [data-quality=intraday] { color: var(--yellow); }
 .sessionValue { display: grid; gap: 4px; justify-self: center; }
 .sessionValue span, .sessionDetails dt { color: var(--soft); font-size: 12px; line-height: 1.45; text-wrap: balance; }
 .sessionValue strong { font-size: 21px; font-weight: 600; line-height: 1.25; }
@@ -110,7 +111,7 @@
   border-top: 1px solid var(--edge);
 }
 .sessionDetails dd { font-size: 16px; margin: 4px 0 0; font-weight: 600; }
-.sessionNote { margin: 0; padding: 0 16px 14px; color: #79501b; font-size: 12px; }
+.sessionNote { margin: 0; padding: 0 16px 14px; color: var(--yellow); font-size: 12px; }
 .directoryToolbar { border-top: 1px solid var(--edge); }
 .table tbody tr:hover { background: var(--surface-strong); }
 .reviewPeriod { padding: 12px 18px; border-top: 1px solid var(--edge); }
@@ -119,7 +120,7 @@
 .metrics, .panel, .empty {
   border: 1px solid var(--edge);
   border-radius: 14px;
-  background: white;
+  background: var(--surface);
   color: var(--ink);
 }
 .metrics {
@@ -144,7 +145,7 @@
   border-radius: 10px;
 }
 .vendor strong { display: flex; gap: 6px; align-items: center; margin-bottom: 2px; color: var(--ink); }
-.vendor strong[data-held=true] { color: #8c490a; }
+.vendor strong[data-held=true] { color: var(--yellow); }
 .vendor svg { flex-shrink: 0; }
 .panel, .empty { margin-top: 12px; border-radius: var(--fk-panel-radius); }
 .progress { padding: 16px 18px 10px; border-bottom: 1px solid var(--edge); }
@@ -185,14 +186,14 @@
 .table thead th { color: var(--muted); background: var(--surface-strong); font-weight: 550; }
 .table tbody tr + tr > * { border-top: 1px solid var(--border); }
 .table small { display: block; margin-top: 3px; }
-.table [data-live=true] { color: #007450; }
+.table [data-live=true] { color: var(--green); }
 .table [data-live=false] { font-weight: 500; }
 .listing { display: inline-flex; align-items: center; gap: 3px; min-height: 44px; text-decoration: none; color: var(--violet); }
 .listing:hover { text-decoration: underline; }
 .listing + .listing { margin-left: 12px; }
 .mobile { display: none; }
 .empty { justify-content: center; padding: 40px 16px; color: var(--soft); }
-.empty button { border-radius: 8px; border: 1px solid var(--edge); color: var(--violet); background: white; min-height: 44px; padding: 8px 15px; }
+.empty button { border-radius: 8px; border: 1px solid var(--edge); color: var(--violet); background: var(--surface); min-height: 44px; padding: 8px 15px; }
 .panel .empty { border: 0; }
 @media (max-width: 980px) {
   .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }

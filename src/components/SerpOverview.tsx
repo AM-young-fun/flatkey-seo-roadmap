@@ -11,7 +11,7 @@ function SummaryRing({ segments, value, label, basis }: { segments: RingSegment[
   const total = segments.reduce((sum, segment) => sum + segment.count, 0), circumference = 2 * Math.PI * 40;
   let offset = 0;
   return <div className="summaryRing" role="group" aria-label={`${label} ${value}；${segments.map(segment => `${segment.label} ${segment.count}`).join("，")}`}>
-    <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="none" stroke="#edf1f7" strokeWidth="10" />{segments.map(segment => {
+    <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="none" stroke="#34363d" strokeWidth="10" />{segments.map(segment => {
       const length = total ? segment.count / total * circumference : 0, start = offset; offset += length;
       const point = (distance: number) => { const angle = distance / circumference * Math.PI * 2 - Math.PI / 2; return `${50 + 40 * Math.cos(angle)} ${50 + 40 * Math.sin(angle)}`; };
       const arc = length >= circumference - .001 ? "M 50 10 A 40 40 0 1 1 50 90 A 40 40 0 1 1 50 10"
@@ -35,7 +35,7 @@ export function SerpOverview({ site, region = "all" }: { site: string; region?: 
   const inventoryTotal = totalKeywords + candidateCount;
   const rankingCoverage: RingSegment[] = [
     { count: data?.summary.rankedInAnyRegion ?? 0, color: "#5988e8", label: "有排名", description: `${countryLabel}本期检出前100自然排名；同一关键词只计一次。` },
-    { count: Math.max(0, totalKeywords - (data?.summary.rankedInAnyRegion ?? 0) - (data?.summary.plannedUnranked ?? 0)), color: "#dce4f1", label: "没有排名", description: "已有合适页面，本期尚未检出前100排名；未采完不代表已确认在100之外。" },
+    { count: Math.max(0, totalKeywords - (data?.summary.rankedInAnyRegion ?? 0) - (data?.summary.plannedUnranked ?? 0)), color: "#34363d", label: "没有排名", description: "已有合适页面，本期尚未检出前100排名；未采完不代表已确认在100之外。" },
     { count: data?.summary.plannedUnranked ?? 0, color: "#e8b75e", label: "规划词", description: "暂未建设对应页面，且本期没有排名的正式目标词。" },
     { count: candidateCount, color: "#9b8bd3", label: "候选词", description: "尚未转为正式目标的候选关键词；不与正式词重复计数。" },
   ];

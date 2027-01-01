@@ -1,17 +1,25 @@
 .bell {
   position:relative; flex:none; display:inline-grid; place-items:center;
-  width:40px; height:40px; border-radius:var(--ui-radius); color:#c8ddd7;
+  width:40px; height:40px; border-radius:var(--ui-radius); color:var(--muted);
   text-decoration:none; -webkit-tap-highlight-color:transparent;
 }
-.bell:is(:hover,[aria-current],:has([data-navigation-pending])) { color:#153632; background:var(--fk-tint); }
-.bell:active { background:#d5eee4; }
+.bell:is(:hover,[aria-current],:has([data-navigation-pending])) { color:var(--fk-interactive); background:var(--fk-tint); }
+.bell:active { background:var(--fk-tint); }
 .bell:focus-visible { outline:2px solid var(--ui-primary); outline-offset:2px; }
 .badge {
   position:absolute; top:0; right:0; display:inline-flex; align-items:center; justify-content:center;
   box-sizing:border-box; height:16px; min-width:16px; padding:0 4px; border-radius:999px;
   font:600 10px/1 var(--fk-font-sans); font-variant-numeric:tabular-nums;
-  background:#e6bb66; color:#153632; box-shadow:0 0 0 1.5px #153632; pointer-events:none;
+  background:var(--button); color:var(--on-primary); box-shadow:0 0 0 1.5px var(--surface); pointer-events:none;
 }
-.bell:has(.badge) svg { transform:translate(-2px,2px); }
-.bell:has(.wide) { width:48px; }
-.bell:has(.wide) svg { transform:translate(-6px,2px); }
+.name { display: none; }
+@media (min-width:1121px) {
+  .bell { display: flex; width: 100%; gap: 12px; padding: 0 12px; height: 44px; }
+  .name { display: inline; font: 500 14px/1.5 var(--fk-font-sans); }
+  .badge { position: static; margin-left: auto; height: 20px; min-width: 20px; font-size: 12px; }
+}
+@media (max-width:1120px) {
+  .bell:has(.badge) svg { transform:translate(-2px,2px); }
+  .bell:has(.wide) { width:48px; }
+  .bell:has(.wide) svg { transform:translate(-6px,2px); }
+}

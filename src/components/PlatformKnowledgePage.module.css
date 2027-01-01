@@ -7,9 +7,9 @@
 .header p,.note,.card small,.sample span,.fact span,.metric span,.pmfGrid span,.toolbar>span{color:var(--muted);margin:0;font-size:13px}
 .eyebrow{font-weight:600}
 .badge,.chips span{border-radius:6px;padding:4px 9px;color:var(--ui-primary);background:var(--fk-tint);font-size:12px}
-.tab,.tabActive,.button{font:inherit;background:#fff;padding:8px 12px;line-height:1.4;border:1px solid var(--border);border-radius:9px;color:var(--muted)}
+.tab,.tabActive,.button{font:inherit;background:var(--surface);padding:8px 12px;line-height:1.4;border:1px solid var(--border);border-radius:9px;color:var(--muted)}
 .toolbar{gap:8px;padding-block:4px 8px}
-.toolbar>input,.toolbar>button{box-sizing:border-box;height:var(--ui-control-height);padding:0 12px;font:inherit;font-size:var(--ui-font-size);color:var(--ui-text);border-radius:var(--ui-radius);border:1px solid var(--ui-border);background:white}
+.toolbar>input,.toolbar>button{box-sizing:border-box;height:var(--ui-control-height);padding:0 12px;font:inherit;font-size:var(--ui-font-size);color:var(--ui-text);border-radius:var(--ui-radius);border:1px solid var(--ui-border);background:var(--surface)}
 .toolbar>input{width:min(350px,100%)}
 .toolbar>:global(.uiSelect){width:158px;min-width:0}
 .toolbar>button:hover,.toolbar>input:hover{border-color:var(--ui-hover-border)}
@@ -17,7 +17,7 @@
 .root button,.root summary{cursor:pointer}
 .tabActive,.tab:hover,.button:hover,.toolbar button[aria-pressed=true]{background:var(--fk-tint);border-color:var(--fk-hairline);color:var(--ui-primary)}
 .stack,.metrics,.competitorGrid,.factGrid,.protection,.pmfGrid{display:grid;gap:14px;min-width:0}
-.card,.metric{padding:20px;background:#fff;border:1px solid var(--border);border-radius:var(--fk-panel-radius);min-width:0}
+.card,.metric{padding:20px;background:var(--surface);box-shadow:var(--fk-elevation);border:1px solid var(--border);border-radius:var(--fk-panel-radius);min-width:0}
 .metrics{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
 .metric b{display:block;font-size:25px;font-variant-numeric:tabular-nums}
 .card h2,.card h3{margin:0;font-size:16px}
@@ -33,7 +33,7 @@
 .tableRow p,.details p{margin:0}
 .pmfGrid{grid-template-columns:repeat(5,minmax(0,1fr))}
 .empty,.warning{padding:14px;background:var(--surface-strong);color:var(--muted);border-radius:10px}
-.warning{background:#fff7eb;color:#874100}
+.warning{background:var(--yellow-bg);color:var(--yellow)}
 @media(max-width:810px){.canvas{padding-top:18px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.competitorGrid,.factGrid,.pmfGrid,.protection,.tableRow{grid-template-columns:minmax(0,1fr)}.tableRow{gap:4px}.card,.metric{padding:14px}.metric b{font-size:21px}.header{gap:6px}.toolbar{gap:8px}}
 
 .canvas,.stack,.card,.tableRow>*,.details,.sample,.toolbar>*{min-width:0;overflow-wrap:anywhere}
@@ -52,7 +52,7 @@
 .actionTabs .tabActive{border-color:var(--fk-hairline)}
 .actionTabs .tab{color:var(--muted);background:transparent}
 .actionTabs .tab:hover{color:var(--ui-primary);background:var(--surface-strong)}
-.actionTabs .tabActive{color:var(--ui-primary);background:white;box-shadow:none}
+.actionTabs .tabActive{color:var(--ui-primary);background:var(--surface);box-shadow:none}
 .linkTable{border-collapse:collapse;width:100%;table-layout:fixed;margin-top:14px;text-align:left}
 .linkTable :is(th,td){padding:14px 10px;vertical-align:top;overflow-wrap:anywhere;border-bottom:1px solid var(--border)}
 .linkTable th{padding-block:10px;background:var(--surface-strong);color:var(--muted);font-weight:600}
@@ -64,7 +64,7 @@
 .linkTable.processed th:nth-child(3){width:auto}
 .linkTable tbody tr:hover{background:var(--surface-strong)}
 .gapList{display:grid;gap:5px;margin-top:8px}
-.gapList b{color:#874100;font-size:13px}
+.gapList b{color:var(--yellow);font-size:13px}
 .linkTable.registrations th:nth-child(n){width:auto}
 .linkTable.registrations th:first-child{width:32%}
 .marketSearch,.registrations{font-variant-numeric:tabular-nums}
@@ -83,14 +83,14 @@
 .linkTable.vitals th:nth-child(4){width:31%}
 .vitals{font-variant-numeric:tabular-nums}
 .vitals small{display:block;line-height:1.6;color:var(--muted)}
-.vitals summary{cursor:pointer;color:#4636aa}
+.vitals summary{cursor:pointer;color:var(--fk-interactive)}
 .vitals ul{margin:6px 0;padding-left:16px}
 .linkTable.ctr th:nth-child(n){width:14%}
 .linkTable.ctr th:first-child{width:34%}
 .linkTable.ctr th:last-child{width:24%}
 .ctr{font-variant-numeric:tabular-nums}
 .ctr small{display:block;margin-top:4px;color:var(--muted);overflow-wrap:anywhere}
-.ctr summary{cursor:pointer;color:#4636aa}
+.ctr summary{cursor:pointer;color:var(--fk-interactive)}
 .ctrReview{margin-top:28px;min-width:0}
 .ctrReview h3{font-size:17px;margin:0 0 8px}
 .ctrReview .toolbar{margin:14px 0 0}
@@ -101,24 +101,24 @@
 .linkTable.reviewTable th:nth-child(4){width:32%}
 .reviewTable{font-variant-numeric:tabular-nums}
 .reviewTable small,.reviewTable a{display:block;font-size:13px;margin-top:5px}
-.reviewTable summary{margin-top:6px;color:#4c35a1}
+.reviewTable summary{margin-top:6px;color:var(--fk-interactive)}
 .reviewTable ol{padding-left:24px;margin:8px 0;font-size:13px}
 .reviewTable p{margin:5px 0}
 .reviewTable td>div{min-width:0}
 @media(max-width:810px){.linkTable.reviewTable td{grid-template-columns:minmax(78px,26%) minmax(0,1fr);gap:12px;padding-block:7px}.ctrReview .toolbar>:global(.uiSelect){max-width:100%}}
 @media(max-width:810px){.linkTable.ctr td{grid-template-columns:90px minmax(0,1fr);gap:10px}}
 @media(max-width:810px){.linkTable.vitals td{grid-template-columns:minmax(88px,32%) minmax(0,1fr);column-gap:10px}}
-.done{color:#08654a;background:#def6ef;border-radius:6px;font-size:12px;padding:4px 9px}
-.latest{font-size:13px;color:#5e617e;font-variant-numeric:tabular-nums}
+.done{color:var(--green);background:var(--green-bg);border-radius:6px;font-size:12px;padding:4px 9px}
+.latest{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .latest div{display:flex;gap:4px 12px;flex-wrap:wrap}
 .latest small{display:block}
-.latest b{color:#282940;white-space:nowrap}
+.latest b{color:var(--text);white-space:nowrap}
 .target{margin-top:4px;font-size:13px}
 .reason{display:block;color:var(--muted);margin-top:3px}
 @media(max-width:810px){
  .linkTable,.linkTable tbody,.linkTable tr{display:block}
  .linkTable thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
- .linkTable tr{border-top:1px solid #e5e6f1;padding:10px 0}
+ .linkTable tr{border-top:1px solid var(--border);padding:10px 0}
  .linkTable td{display:grid;grid-template-columns:72px minmax(0,1fr);align-items:start;padding:4px 0;border:0}
  .linkTable td::before{content:attr(data-label);color:var(--muted);font-size:13px}
  .linkTable td>span{justify-self:start}
@@ -127,14 +127,37 @@
  .toolbar>button{flex-shrink:0}
 }
 
-.sections{display:flex;flex-wrap:wrap;gap:4px 22px;margin-bottom:20px;border-bottom:1px solid #dcdeea}
-.sections a{color:#535572;font-weight:600;padding:10px 2px;border-bottom:3px solid transparent}
+.sections{display:flex;flex-wrap:wrap;gap:4px 22px;margin-bottom:20px;border-bottom:1px solid var(--border)}
+.sections a{color:var(--muted);font-weight:600;padding:10px 2px;border-bottom:3px solid transparent}
 .sections a[aria-current]{color:var(--ui-primary);border-color:currentColor}
-.filters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
-.filters button{border-radius:20px;font-size:13px}
+.filters {
+  display: flex;
+  gap: 18px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--border);
+  margin: 0 0 14px;
+}
+.filters button {
+  flex: none;
+  padding: 8px 2px 12px;
+  min-height: 44px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  font-size: 14px;
+}
+.filters button:focus-visible { outline-offset: -3px; }
+.filters .tabActive { color: var(--ui-primary); border-color: currentColor; font-weight: 600; }
+.filters b { font-size: 12px; font-weight: 550; }
+.tabs:has(> .tabActive) { gap: 6px; }
+.tabs .tab, .tabs .tabActive { min-height: 40px; font-size: 13px; padding-inline: 12px; }
+.tabs .tab { border-color: transparent; background: transparent; }
+.tabs .tab:hover { background: var(--surface-strong); }
 .filters b,.actionTabs small{font-variant-numeric:tabular-nums;margin-left:4px}
 .tabs>:global(.uiSelect){width:110px}
-.linkTable tbody tr:nth-child(even){background:#fcfcfe}
+.linkTable tbody tr:nth-child(even){background:var(--surface-strong)}
 @media(max-width:810px){
  .sections{gap:4px 12px}
  .actionTabs small{display:inline;margin-left:4px}
