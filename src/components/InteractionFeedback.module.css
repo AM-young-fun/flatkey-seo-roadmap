@@ -1,10 +1,10 @@
 .region { position: fixed; z-index: 1700; top: 68px; right: 20px; width: min(370px, calc(100vw - 32px)); display: grid; justify-items: end; gap: 8px; pointer-events: none; }
-.notice { display: flex; align-items: center; gap: 9px; max-width: 100%; padding: 11px 14px; border: 1px solid #dfe7f1; border-radius: 9px; background: #fff; color: #34445c; box-shadow: 0 4px 18px #20345114; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.notice { display: flex; align-items: center; gap: 9px; max-width: 100%; padding: 11px 14px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text); box-shadow: 0 4px 18px #20345114; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .notice { pointer-events: auto; }
-.notice > svg { flex-shrink: 0; color: #15803d; }
-.notice[data-tone=error] { border-color: #fecaca; }
-.notice[data-tone=error] > svg { color: #b91c1c; }
-.notice button { display: grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #64748b; cursor: pointer; }
-.notice button:hover { background: #f1f5f9; }
-.notice button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.notice > svg { flex-shrink: 0; color: var(--green); }
+.notice[data-tone=error] { border-color: var(--border); }
+.notice[data-tone=error] > svg { color: var(--red); }
+.notice button { display: grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; }
+.notice button:hover { background: var(--surface-strong); }
+.notice button:focus-visible { outline: 2px solid var(--fk-hairline); outline-offset: 2px; }
 @media (max-width: 640px) { .region { top: auto; bottom: max(16px, env(safe-area-inset-bottom)); right: 16px; } }

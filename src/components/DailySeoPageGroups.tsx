@@ -61,7 +61,7 @@ function PageGroupCard({ definition, group, history, version, loadingFailed, onR
     const byDate = new Map(group.points.map(point => [point.date, point]));
     const option: echarts.EChartsOption = {
       animation: false, color: [definition.color, "#ed9645"],
-      legend: { top: 5, left: 0, textStyle: { color: "#70819a", fontSize: 11 } },
+      legend: { top: 5, left: 0, textStyle: { color: "#acafb8", fontSize: 11 } },
       grid: { left: 42, right: 14, top: 52, bottom: 31 },
       tooltip: { trigger: "axis", renderMode: "richText", confine: true, formatter: (raw: unknown) => {
         const point = byDate.get(String((raw as { axisValue: string }[])[0]?.axisValue));
@@ -71,10 +71,10 @@ function PageGroupCard({ definition, group, history, version, loadingFailed, onR
           `报告时区：${history.timezone}`].join("\n");
       } },
       xAxis: { type: "category", data: group.points.map(point => point.date), boundaryGap: false,
-        axisLabel: { formatter: (date: string) => date.slice(5), color: "#8795a9", hideOverlap: true },
-        axisLine: { lineStyle: { color: "#e5eaf2" } } },
+        axisLabel: { formatter: (date: string) => date.slice(5), color: "#acafb8", hideOverlap: true },
+        axisLine: { lineStyle: { color: "#34363d" } } },
       yAxis: { type: "value", min: 0, minInterval: 1, name: mode === "pageViews" ? "次数" : "人数",
-        axisLabel: { color: "#8795a9" }, splitLine: { lineStyle: { color: "#eef2f7" } } },
+        axisLabel: { color: "#acafb8" }, splitLine: { lineStyle: { color: "#34363d" } } },
       series: mode === "pageViews" ? [
         { type: "line", name: "浏览次数", data: group.points.map(point => point.pageViews), connectNulls: false,
           symbolSize: 4, lineStyle: { width: 2.5 }, areaStyle: { opacity: .04 } },

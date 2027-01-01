@@ -102,14 +102,14 @@ function WeeklyKeywordChanges({ data }: { data: InsightData | null }) {
   const approved = ranking?.approvedCapture;
   const showChanges = !approved && !ranking?.waiting && (!ranking?.noNewCapture || ranking?.baseline);
   const rows: { label: string; current?: number; previous?: number; delta?: number; color: string }[] = approved
-    ? [{ label: "前100合计", current: approved.rankedKeywords, color: "#23395c" },
+    ? [{ label: "前100合计", current: approved.rankedKeywords, color: "#d7e5fb" },
       { label: "前10名", current: approved.rankBuckets.top10, color: "#10b981" },
       { label: "11–30名", current: approved.rankBuckets.rank11to30, color: "#4385ff" },
       { label: "31–50名", current: approved.rankBuckets.rank31to50, color: "#f5a000" },
       { label: "51–100名", current: approved.rankBuckets.rank51to100, color: "#ff791b" }]
     : report
-    ? [{ label: "前100合计", current: report.current, previous: report.previous, delta: report.net, color: "#23395c" }, ...report.buckets]
-    : ["前100合计", "前10名", "11–30名", "31–50名", "51–100名"].map((label, index) => ({ label, color: ["#23395c", "#10b981", "#4385ff", "#f5a000", "#ff791b"][index] }));
+    ? [{ label: "前100合计", current: report.current, previous: report.previous, delta: report.net, color: "#d7e5fb" }, ...report.buckets]
+    : ["前100合计", "前10名", "11–30名", "31–50名", "51–100名"].map((label, index) => ({ label, color: ["#d7e5fb", "#10b981", "#4385ff", "#f5a000", "#ff791b"][index] }));
   const maximum = Math.max(1, ...rows.flatMap(row => [row.current ?? 0, row.previous ?? 0]));
   return <section className="dailyPanel weeklyKeywords">
     <div className="dailyHeading"><div><h2>关键词排名环比</h2><p className="chartNote">DataForSEO SERP · {approved ? "本次已批准清单" : "四国关键词去重"}{ranking?.latestCheckedAt ? ` · 最近采集 ${observationDay(ranking.latestCheckedAt)}（洛杉矶）` : ""}</p></div></div>

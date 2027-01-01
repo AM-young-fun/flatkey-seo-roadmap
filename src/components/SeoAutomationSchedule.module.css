@@ -19,8 +19,12 @@
   border-radius: var(--fk-panel-radius);
 }
 .heading { padding: var(--inset); border-bottom: 1px solid var(--border); }
-.meta, .note, .table small, .receipts p { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.65; font-weight: 400; }
+.meta, .note, .receipts p { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.65; font-weight: 400; }
 .meta { flex-wrap: wrap; gap: 2px 18px; }
+.note dl { margin-top: 12px; }
+.note dl > div { border-top: 1px solid var(--border); padding-block: 10px; }
+.note dt { color: var(--text); font-weight: 600; }
+.note dd { margin: 4px 0 0; overflow-wrap: anywhere; }
 .note summary { color:var(--fk-interactive); cursor:pointer; width:fit-content; padding:4px 0; }
 .note[open] { max-width:64ch; }
 .meta time, .receipts time { color: var(--ui-text); }
@@ -48,22 +52,22 @@
 .table th:nth-child(2) { width: 20%; }
 .table th:nth-child(3) { width: 160px; }
 .table th:nth-child(4) { width: 85px; }
-.table td:nth-child(2) span, .table small { display: block; }
+.table td:nth-child(2) span { display: block; }
 .table td:nth-child(2) span { font-variant-numeric: tabular-nums; }
 .table time, .meta time, .receipts time { white-space: nowrap; }
 .state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .state[data-state="enabled"], .state[data-state="running"] { color: var(--fk-interactive); }
-.state[data-state="completed"] { color: #087457; }
-.state[data-state="failed"] { color: #bc2738; }
-.state[data-state="blocked"], .state[data-state="partial"] { color: #995202; }
+.state[data-state="completed"] { color: var(--green); }
+.state[data-state="failed"] { color: var(--red); }
+.state[data-state="blocked"], .state[data-state="partial"] { color: var(--yellow); }
 .receipts { list-style: none; padding: 0; margin: 16px 0 0; }
 .receipts li { border-block-start: 1px solid var(--border); padding: 14px 0; }
 .receipts li > div { justify-content: space-between; align-items: baseline; }
 .receipts strong { font-weight: 600; overflow-wrap: anywhere; }
 .receipts p + p { margin: 0; }
 .empty, .error { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
-.error { overflow-wrap: anywhere; padding: 12px 14px; background: #fff7eb; color: #874100; border-radius: var(--ui-radius); }
+.error { overflow-wrap: anywhere; padding: 12px 14px; background: var(--yellow-bg); color: var(--yellow); border-radius: var(--ui-radius); }
 .root > :is(.empty,.error) { margin: var(--inset); }
 .error p { margin: 5px 0; }
 @media (max-width: 1130px) {

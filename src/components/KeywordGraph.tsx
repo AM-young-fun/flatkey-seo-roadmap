@@ -69,7 +69,7 @@ export function KeywordGraph({
         symbolSize: dotSize,
         itemStyle: {
           color: displayBucket(rank?.rank).color,
-          borderColor: "#fff",
+          borderColor: "#191a1d",
           borderWidth: large ? 0.5 : 2,
           shadowBlur: large ? 0 : 8,
           shadowColor: "rgba(15,23,42,0.08)",
@@ -98,7 +98,7 @@ export function KeywordGraph({
           label: {
             show: !large,
             position: "right",
-            color: "#475569",
+            color: "#e2e5ed",
             fontSize: 11,
             width: 150,
             overflow: "truncate",

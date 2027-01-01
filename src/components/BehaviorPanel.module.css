@@ -1,4 +1,4 @@
-.panel {min-width:0;margin:18px 0;padding:var(--inset);border:1px solid var(--line);border-radius:16px;background:white;color:var(--ink);font-size:14px;line-height:1.6;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.panel {min-width:0;margin:18px 0;padding:var(--inset);border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);font-size:14px;line-height:1.6;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .panel h2 {font-size:19px;margin:0}
 .panel h3 {margin:16px 0 3px;font-size:15px}
 .panel p {margin:6px 0}

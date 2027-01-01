@@ -1,4 +1,4 @@
-.group { min-width: 0; padding: var(--overview-inset, 20px); border: 1px solid var(--overview-border, var(--border)); border-radius: var(--fk-panel-radius); background: #fff; }
+.group { min-width: 0; padding: var(--overview-inset, 20px); border: 1px solid var(--overview-border, var(--border)); border-radius: var(--fk-panel-radius); background: var(--surface); }
 .groupHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 16px; }
 .groupHeader h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .groupHeader p { margin: 4px 0 0; color: var(--muted); }

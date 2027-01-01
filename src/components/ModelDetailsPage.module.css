@@ -22,10 +22,10 @@
 .directory th:nth-child(3) { width: 25%; }
 .directory small, .directory td:nth-child(2) a { display: block; margin-top: 5px; }
 .directory td:nth-child(2) span { display: inline-block; }
-.directory [data-state="unknown"] { background: #f1f2f6; color: var(--muted); }
-.directory [data-state="verified"] { background: #e7f6ee; color: #166044; }
-.directory [data-state="review"], .directory [data-state="blocked"], .directory [data-state="published"] { background: #fff2da; color: #874100; }
-.gap { color: #874100; font-size: 13px; }
+.directory [data-state="unknown"] { background: var(--surface-strong); color: var(--muted); }
+.directory [data-state="verified"] { background: var(--surface-strong); color: var(--green); }
+.directory [data-state="review"], .directory [data-state="blocked"], .directory [data-state="published"] { background: var(--yellow-bg); color: var(--yellow); }
+.gap { color: var(--yellow); font-size: 13px; }
 .history { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
 .history > summary { color: var(--muted); font-size: 13px; cursor: pointer; }
 .history[open] small { margin-bottom: 6px; }
@@ -48,4 +48,30 @@
   }
   .directory td:nth-child(3)::before { content: "最近一次实际改动"; }
   .directory td:nth-child(4)::before { content: "上线前后变化"; }
+}
+
+.timestamps {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.timestamps a { white-space: nowrap; font-size: 14px; }
+.progressSelect { display: none; }
+@media (max-width: 850px) {
+  .progress[role=group] { display: none; }
+  .progressSelect { display: block; min-width: 0; }
+  .filters:has(.progressSelect) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .filters input[type=search] { grid-area: 1 / 1 / 2 / -1; width: 100%; }
+  .filters .progressSelect :global(.uiSelect), .filters:has(.progressSelect) > :global(.uiSelect) { min-width: 0; width: 100%; }
+  .timestamps { gap: 2px 10px; }
 }

@@ -32,7 +32,7 @@ function SchedulePlans({ plans, title }: { plans: AutomationScheduleRow[]; title
       const cadence = cadenceInLA(plan.cadence.replace(/^候选唤醒：/, ""),plan.nextConfiguredAt);
       const timeIndex = cadence.search(/\d{1,2}:\d{2}/);
       return <tr key={plan.id}>
-        <th scope="row">{plan.name}{plan.note && <small>{planDescription(plan.note,plan.nextConfiguredAt)}</small>}</th>
+        <th scope="row">{plan.name}</th>
         <td>{timeIndex < 0 ? cadence : <>{cadence.slice(0, timeIndex).trim()}<span>{cadence.slice(timeIndex)}</span></>}</td>
         <td data-label="下次计划">{plan.configurationState === "paused" ? "暂停期间不排期" : plan.nextConfiguredAt
           ? <Timestamp value={plan.nextConfiguredAt} /> : "待核实"}</td>
@@ -83,6 +83,12 @@ export function SeoAutomationSchedule() {
             <span>Codex 配置核对 <Timestamp value={data.configurationVerifiedAt} /></span>
             {data.configurationVerifiedAt!==data.checkedAt && <span>本次读取 <Timestamp value={data.checkedAt} after={data.configurationVerifiedAt} /></span>}
           </p>}
+          {data?.rows.some(plan => plan.note) && <dl>
+            {data.rows.map(plan => plan.note && <div key={plan.id}>
+              <dt>{plan.name}</dt>
+              <dd>{planDescription(plan.note, plan.nextConfiguredAt)}</dd>
+            </div>)}
+          </dl>}
         </details>
       </div>
       <div className={styles.controls}>

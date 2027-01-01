@@ -4,7 +4,7 @@
   gap: 4px;
   max-width: 100%;
   padding: 3px;
-  background: #f3f4f8;
+  background: var(--surface-strong);
   border-radius: 9px;
 }
 .switcher[role="group"] > button {
@@ -24,7 +24,7 @@
   font-weight: 550;
 }
 .switcher[role="group"] > button[aria-pressed="true"] {
-  background: white;
+  background: var(--surface);
   border-color: var(--line);
   color: var(--accent);
   box-shadow: 0 1px 2px #1218300a;
@@ -32,14 +32,42 @@
 .switcher button:hover { color: var(--accent); }
 .switcher button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .totals { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; margin-top: 14px; }
-.totals > div { background: #f8f9fc; padding: 12px 10px; border-radius: 8px; }
+.totals > div { background: var(--surface-strong); padding: 14px clamp(10px,1.2vw,18px); border-radius: 10px; }
 .totals dt, .totals dd:last-child { font-size: 12px; color: var(--muted); line-height: 1.6; }
-.totals dd { font-weight: 600; font-size: 22px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; margin: 3px 0; }
-.totals dd:last-child { font-weight: 400; }
+.totals dd { font-weight: 600; font-size: clamp(22px,2.15vw,32px); letter-spacing: -.03em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; margin: 3px 0; }
+.totals dd:last-child { font-weight: 400; letter-spacing: normal; }
 .history { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .history summary { color: var(--accent); font-size: 13px; cursor: pointer; }
 @container (max-width: 510px) { .totals { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 640px) {
   .switcher[role="group"] > button { min-height: 44px; padding-inline: 12px; }
   .history summary { min-height: 44px; line-height: 44px; }
+}
+
+.search { margin: 24px 0 12px; }
+.bars {
+  display: flex;
+  gap: 4px;
+  padding-top: 34px;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.bars > div { flex: 1; min-width: 0; display: flex; flex-direction: column-reverse; text-align: center; }
+.bars dt { padding-top: 8px; }
+.bars dd {
+  height: 130px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: end;
+  border-bottom: 1px solid var(--border);
+}
+.bars span { margin-bottom: 5px; font-weight: 550; color: var(--text); }
+.bars i { display: block; flex: none; width: min(62%, 70px); border-radius: 5px 5px 0 0; background: var(--chart-muted); }
+.bars > div:last-child i, .bars > div:hover i { background: var(--chart); }
+@container (max-width: 460px) {
+  .bars { font-size: 11px; gap: 1px; }
+  .bars dd { height: 100px; }
+  .bars span { font-size: 10px; letter-spacing: -.03em; }
 }

@@ -28,7 +28,7 @@ export function ModuleSeoReport({ range, comparison, module, country, showDetail
     let disposed = false, chart: echarts.ECharts | undefined, observer: ResizeObserver | undefined;
     void import("@/lib/charts").then(({ init }) => {
       if (disposed) return;
-      chart = init(node); chart.setOption({ animation: false, color: ["#3473bd"],
+      chart = init(node); chart.setOption({ animation: false, color: ["#89b7ff"],
         grid: { left: 44, right: 14, top: 18, bottom: 30 }, tooltip: { trigger: "axis", confine: true, renderMode: "richText" },
         xAxis: { type: "category", data: data.daily.map(day => day.date), axisLabel: { hideOverlap: true, formatter: (date: string) => date.slice(5) } },
         yAxis: { type: "value", min: 0, minInterval: 1 },

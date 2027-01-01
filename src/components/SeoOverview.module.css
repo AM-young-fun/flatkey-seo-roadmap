@@ -144,13 +144,13 @@
   padding: var(--overview-inset);
   border: 1px solid var(--overview-border);
   border-radius: var(--fk-panel-radius);
-  background: #fff;
+  background: var(--surface);
   box-shadow: none;
 }
 .network > section > button {
   padding: 8px 14px;
-  color: #fff;
-  background: var(--ui-primary);
+  color: var(--on-primary);
+  background: var(--button);
   border: 0;
   border-radius: var(--ui-radius);
 }

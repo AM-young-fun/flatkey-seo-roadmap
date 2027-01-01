@@ -32,11 +32,11 @@ function SessionChart({ points, metric, registrationLabel }: { points: SessionDa
     const target = element.current;
     let disposed = false, chart: echarts.ECharts | undefined, observer: ResizeObserver | undefined;
     const option: echarts.EChartsOption = {
-      animation: false, color: ["#3473bd"],
+      animation: false, color: ["#89b7ff"],
       grid: { left: 42, right: 14, top: 18, bottom: 30 },
       tooltip: { trigger: "axis", confine: true, renderMode: "richText" },
-      xAxis: { type: "category", data: points.map(point => point.date), axisTick: {show:false}, axisLine:{lineStyle:{color:"#e2e7ee"}}, axisLabel: { color:"#778397", hideOverlap: true, formatter: (date: string) => date.slice(5).replace("-","/") } },
-      yAxis: { type: "value", min: 0, minInterval: 1, axisLabel:{color:"#778397"}, splitLine:{lineStyle:{color:"#edf0f4",type:"dashed"}} },
+      xAxis: { type: "category", data: points.map(point => point.date), axisTick: {show:false}, axisLine:{lineStyle:{color:"#34363d"}}, axisLabel: { color:"#acafb8", hideOverlap: true, formatter: (date: string) => date.slice(5).replace("-","/") } },
+      yAxis: { type: "value", min: 0, minInterval: 1, axisLabel:{color:"#acafb8"}, splitLine:{lineStyle:{color:"#34363d",type:"dashed"}} },
       series: [{ type: "line", name: label, data: points.map(point => point[metric]), connectNulls: false, symbolSize: 6, showSymbol: points.length <= 14, lineStyle: {width:2.5} }],
     };
     void import("@/lib/charts").then(({ init }) => { if (disposed) return; chart = init(target); chart.setOption(option); setError(false); observer = new ResizeObserver(() => chart?.resize()); observer.observe(target); }).catch(() => { if (!disposed) setError(true); });

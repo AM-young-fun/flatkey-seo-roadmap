@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {createHash} = require("node:crypto");
 require("./register-ui-modules.cjs");
-const {nativePreviewReadback} = require("../src/lib/native-preview.ts");
+const {nativePreviewReadback,nativeOrganicChanges} = require("../src/lib/native-preview.ts");
 const {moduleArchive,selectObservations} = require("../src/lib/behavior-display.ts");
 const {signalSchema,signalDigest} = require("../src/lib/seo-signals.ts");
 const now = new Date("2026-12-29T03:30:00Z");
@@ -37,6 +37,25 @@ test("native readback retains the source and independent empty, missing and zero
   assert.equal(view.preview.sites[0].rows[0].source,undefined);
   assert.equal(nativePreviewReadback(record,new Date("2026-12-29T03:00Z")).evidence,null);
   assert.equal(nativePreviewReadback(null,now).preview,null);
+});
+
+
+test("organic change requires matching site, consecutive days and daily observations, including a real zero",()=>{
+  const current = structuredClone(record);
+  const organic = {...current.report.sites[0].rows[0],metric:"organicSessions",sessions:0};
+  current.report.sites[0].rows.push(organic);
+  const prior = structuredClone(current);
+  prior.report.date = "2026-12-26";
+  prior.report.sites[0].rows[1].sessions = 4;
+  prior.report.sites.reverse();
+  assert.deepEqual(nativeOrganicChanges(current,prior,now),
+    [{site:"flatkey.ai",date:"2026-12-26",sessions:4,delta:-4}]);
+  assert.deepEqual(nativeOrganicChanges(current,null,now),[]);
+  organic.quality = "intraday";
+  assert.deepEqual(nativeOrganicChanges(current,prior,now),[]);
+  organic.quality = "observed";
+  prior.report.date = "2026-12-25";
+  assert.deepEqual(nativeOrganicChanges(current,prior,now),[]);
 });
 
 const parent = {

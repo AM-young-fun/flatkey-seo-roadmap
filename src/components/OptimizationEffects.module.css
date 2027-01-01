@@ -2,7 +2,7 @@
 .header, .listHeading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .header { flex-wrap:wrap; }
 .header h1, .panel h2, .panel p { margin:0; }
-.panel { min-width:0; padding:18px 20px; background:#fff; border:1px solid #e5e9f0; border-radius:8px; }
+.panel { min-width:0; padding:18px 20px; background:var(--surface); border:1px solid var(--border); border-radius:8px; }
 .panel h2 { font-size:17px; line-height:1.4; }
 .panel p { margin-top:8px; }
 .listHeading > span,.note,.dim { color:var(--muted); font-size:13px; }
@@ -75,16 +75,16 @@
 }
 .tableScroll { overflow-x:auto; margin-top:12px; }
 .table { width:100%; min-width:360px; border-collapse:collapse; font-variant-numeric:tabular-nums; }
-.table th, .table td { padding:10px 12px; border-bottom:1px solid #edf1f6; text-align:right; white-space:nowrap; }
+.table th, .table td { padding:10px 12px; border-bottom:1px solid var(--border); text-align:right; white-space:nowrap; }
 .table :is(th, td):first-child { text-align:left; }
-.table thead th { background:#f5f7fb; color:#52647b; font-weight:550; }
+.table thead th { background:var(--surface-strong); color:var(--muted); font-weight:550; }
 .table tbody th { font-weight:550; }
-.table td small { display:block; color:#64748b; font-size:11px; }
+.table td small { display:block; color:var(--muted); font-size:11px; }
 .legend { display:flex; align-items:center; flex-wrap:wrap; gap:4px 14px; margin-top:10px; }
-.legend button { display:inline-flex; align-items:center; gap:6px; padding:5px 0; color:#334155; background:none; border:0; font:inherit; cursor:pointer; }
-.legend button:hover { color:#17243b; }
+.legend button { display:inline-flex; align-items:center; gap:6px; padding:5px 0; color:var(--fk-interactive); background:none; border:0; font:inherit; cursor:pointer; }
+.legend button:hover { color:var(--fk-interactive); }
 .legend button:focus-visible { outline:2px solid var(--ui-primary); outline-offset:3px; border-radius:3px; }
-.legend button span { width:12px; height:12px; border:2px solid var(--line-color); border-radius:50%; background:#17243b; }
-.legend button[aria-pressed="false"] { color:#64748b; }
+.legend button span { width:12px; height:12px; border:2px solid var(--line-color); border-radius:50%; background:var(--fk-interactive); }
+.legend button[aria-pressed="false"] { color:var(--muted); }
 .legend button[aria-pressed="false"] span { background:transparent; }
 .chart { height:320px; min-width:0; margin-top:8px; }

@@ -6,7 +6,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-top: 12px;
-  background: #f8f9fc;
+  background: var(--surface-strong);
   border-radius: 8px;
   padding: 12px;
   gap: 14px 12px;
@@ -20,7 +20,7 @@
 .metrics .delta { font-weight: 400; }
 .section .note, .traffic > .note { margin-top: 9px; }
 .pages { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: 9px; font-size: 13px; }
-.pages th, .pages td { border-bottom: 1px solid #eceef5; padding: 8px 2px; text-align: right; font-weight: 500; }
+.pages th, .pages td { border-bottom: 1px solid var(--border); padding: 11px 4px; text-align: right; font-weight: 500; }
 .pages th:first-child { width: 53%; text-align: left; }
 .pages a { color: var(--ink); text-decoration: none; }
 .pages a:hover, .pages a:focus-visible { text-decoration: underline; color: var(--accent); }

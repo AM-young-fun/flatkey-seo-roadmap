@@ -371,7 +371,7 @@ export function BacklinkScope({data,onShow,onCreate,save,saving,refreshing}:Scop
       <SpanishCoreImport key={data.version} save={save} saving={saving} reset={()=>{reset();setGroup("core");setCoverage("");}}/>
     </fieldset>
     <div className={styles.tools}>
-      <Input allowClear className={styles.search} prefix={<Search size={15} color="#79889e"/>} value={search}
+      <Input allowClear className={styles.search} prefix={<Search size={15} color="#acafb8"/>} value={search}
         placeholder="搜索原词、目标网址或来源" aria-label="搜索目标词" onChange={e=>{setSearch(e.target.value);setPage(1);}}/>
       <UiSelect aria-label="来源缺口" options={coverageOptions} value={coverage} onChange={v=>{setCoverage(v);setPage(1);}}/>
       {active&&<Button className={s.text} onClick={reset}>恢复默认范围</Button>}

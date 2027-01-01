@@ -2,9 +2,9 @@
 .heading{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
 .heading h3{font-size:16px;margin:0}
 .review p{margin:6px 0 12px;color:var(--muted)}
-.review .warning{color:#8a451c}
+.review .warning{color:var(--yellow)}
 .labels,.detail summary{display:grid;grid-template-columns:minmax(110px,1.3fr) repeat(5,minmax(0,1fr));align-items:center;gap:8px;padding:10px 12px;text-align:right}
-.labels,.detail th{font-weight:500;background:#f7f8fc;color:var(--muted);font-size:12px}
+.labels,.detail th{font-weight:500;background:var(--surface-strong);color:var(--muted);font-size:12px}
 .detail summary{position:relative;cursor:pointer;font-size:14px;font-variant-numeric:tabular-nums}
 .detail summary::-webkit-details-marker{display:none}
 .detail summary:hover,.detail[open] summary{background:var(--wash)}

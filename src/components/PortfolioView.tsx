@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Boxes, Plus } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ChartNoAxesColumn, ChevronDown, Globe, Link2, Network, Plus, Search } from "lucide-react";
 import type { Portfolio, Project } from "@/lib/services/portfolio";
 import type { Command } from "@/lib/portfolio";
 import type { Job } from "@/lib/portfolio-jobs";
@@ -17,6 +17,7 @@ const jobLabels:Record<Job,string>={
 };
 const label=(name:string)=>labels[name as keyof typeof labels]??name;
 const value=(v:unknown)=>v==null?labels.unknown:String(v);
+const number=(v?:number|null)=>v==null?labels.unknown:v.toLocaleString("zh-CN",{maximumFractionDigits:10});
 const href=(id:string)=>"/portfolio?site="+encodeURIComponent(id);
 type Summary=Portfolio["sites"][number];
 // Accept the prior response shape while the production application rolls over.
@@ -44,14 +45,19 @@ function MapView({data}:{data:Portfolio}) {
   const domain=(id:string)=>data.sites.find(s=>s.id===id)?.domain;
   const options=(items:(string|null)[])=>[...new Set(items)].filter(Boolean).map(v=><option key={v} value={v!}>{label(v!)}</option>);
   const node=(s:Summary)=><Link key={s.id} href={href(s.id)} className={css.node} data-role={s.role}>
-    <strong>{s.domain}</strong>
-    <span>{label(s.status)}{languages(s).length>0 && " · "+languages(s).join(" / ")}</span>
-    <ArrowUpRight size={16} aria-hidden="true"/>
+    <span className={css.icon}>{s.role==="main" ? <Network size={20} aria-hidden/> : <Globe size={18} aria-hidden/>}</span>
+    <span className={css.identity}>
+      <strong>{s.domain}</strong>
+      <span>{s.role!=="monitor" && label(s.role)}{languages(s).length>0 &&
+        (s.role==="monitor"?"":" · ")+languages(s).join(" / ")}</span>
+    </span>
+    <span className={css.state} data-state={s.status}>{label(s.status)}</span>
+    <ArrowUpRight className={css.arrow} size={16} aria-hidden/>
   </Link>;
   const flows=data.flow.filter(r=>data.sites.some(s=>s.id===r.from && matches(s)));
   return <>
     <div className={css.filters}>
-      <input type="search" aria-label={labels.search} placeholder={labels.search} value={query} onChange={e=>setQuery(e.target.value)}/>
+      <label className={css.search}><Search size={17} aria-hidden/><input type="search" aria-label={labels.search} placeholder={labels.search} value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <select aria-label={labels.parent} value={parent} onChange={e=>setParent(e.target.value)}>
         <option value="">{labels.parent} · {labels.all}</option>{groups.map(({main})=><option key={main.id} value={main.id}>{main.domain}</option>)}
       </select>
@@ -62,21 +68,21 @@ function MapView({data}:{data:Portfolio}) {
         <option value="">{labels.status} · {labels.all}</option>{options(data.sites.map(s=>s.status))}
       </select>
       <div className={css.switch}>
-        <button aria-pressed={!flow} onClick={()=>setFlow(false)}>{labels.relation}</button>
-        <button aria-pressed={flow} onClick={()=>setFlow(true)}>{labels.flow}</button>
+        <button aria-pressed={!flow} onClick={()=>setFlow(false)}><Network size={16} aria-hidden/>{labels.relation}</button>
+        <button aria-pressed={flow} onClick={()=>setFlow(true)}><Link2 size={16} aria-hidden/>{labels.flow}</button>
       </div>
     </div>
     {flow?<section className={css.panel}>{flows.length?flows.map((r,i)=><p key={i}>
       <Link href={href(r.from)}>{domain(r.from)}</Link> → <Link href={href(r.to)}>{domain(r.to)}</Link> · {r.at}</p>):labels.noData}</section>:
       <div className={css.groups}>
         {visible.map(({main,children})=><section key={main.id} className={css.group} aria-label={main.domain}>
-          <div className={css.parent}><Boxes size={18} aria-hidden="true"/>{node(main)}</div>
+          <div className={css.parent}>{node(main)}</div>
           {children.some(matches) && <ul className={css.children}>
             {children.filter(matches).map(child=><li key={child.id}>{node(child)}</li>)}
           </ul>}
         </section>)}
         {monitors.length>0 && <section className={css.monitors}>
-          <h2>{labels.monitoring}</h2>{monitors.map(node)}
+          <h2>{labels.monitoring}</h2><div>{monitors.map(node)}</div>
         </section>}
         {!monitors.length && !visible.length && <p>{labels.empty}</p>}
       </div>}
@@ -121,30 +127,29 @@ function Fields({data,selected,mode,submit}:{data:Portfolio;selected:Project|nul
   </form>;
 }
 function NativeConnection({provider,native}:{provider:"ga4"|"gsc";native:NonNullable<Project["native"]>}) {
-  const field=(name:string,content:unknown)=>
-    <div className={css.row} key={name}><span>{name}</span><strong>{value(content)}</strong></div>;
+  const field=(name:string,content:React.ReactNode)=>
+    <div className={css.row} key={name}><span>{name}</span><strong>{content??labels.unknown}</strong></div>;
   const sessions=(metric:"totalSessions"|"organicSessions")=>{
     const reading=native.rows.find(item=>item.metric===metric);
     if(!reading) return "待核";
     if(reading.quality==="empty") return "没有数据";
-    return value(reading.sessions)+" · "+(reading.quality==="intraday"?"日内数据":"每日数据");
+    return <>{number(reading.sessions)} <small>{reading.quality==="intraday"?"日内数据":"每日数据"}</small></>;
   };
   const {search}=native;
   const ctr=search?.impressions ? (search.clicks/search.impressions).toLocaleString("zh-CN",{
     style:"percent",maximumFractionDigits:2
   }) : null;
   return <>
-    {field(labels.period,native.date+" · 洛杉矶时间")}
+    <p className={css.date}>{native.date} · 洛杉矶时间</p>
     {provider==="ga4" ? <>
       {field("全站会话数",sessions("totalSessions"))}
       {field("自然搜索会话数",sessions("organicSessions"))}
       {native.ga4Timezone==="Asia/Shanghai" && <p>GA4 资源使用北京时间，按小时对齐洛杉矶日期</p>}
     </> : <>
-      {field("Search Console 网页搜索",search ? (search.status==="partial"?"部分数据":"已观测") : "待核")}
-      {field("点击次数",search?.clicks)}{field("展示次数",search?.impressions)}
+      {field("点击次数",number(search?.clicks))}{field("展示次数",number(search?.impressions))}
       {field("点击率",ctr)}{field("平均排名",search?.position)}
+      {field("GSC",search ? (search.status==="partial"?"部分数据":"已观测") : "待核")}
     </>}
-    {field(labels.version, native.revision)}
     {native.pendingDate && <p>{native.pendingDate} 待核</p>}
   </>;
 }
@@ -153,10 +158,14 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
   const parent=(id:string|null)=>data.sites.find(p=>p.id===id)?.domain;
   const row=(key:string,v:unknown)=><div className={css.row} key={key}><span>{label(key)}</span><strong>{value(v)}</strong></div>;
   const action=(type:"pause"|"resume"|"rollback")=><button onClick={()=>submit({type,site:s.id})}>{label(type)}</button>;
-  const panel=(title:string,content:React.ReactNode)=><section className={css.panel}><h2>{title}</h2>{content}</section>;
+  const panel=(title:string,content:React.ReactNode,count?:number)=>
+    <details className={css.section} open={title===labels.tasks && !!s.jobs?.length}>
+      <summary>{title}{count!=null && <span>{count}</span>}<ChevronDown size={16} aria-hidden/></summary>
+      <div>{content}</div>
+    </details>;
   return <>
     <div className={css.bar}>
-      <strong>{label(s.role)} · {label(s.status)}</strong>
+      <span>{label(s.role)}</span><span className={css.state} data-state={s.status}>{label(s.status)}</span>
       {s.parent && <Link href={href(s.parent)}>{parent(s.parent)}</Link>}
       {!s.revision && <Link href={"/clusters?site="+s.domain}>{labels.existing} · {labels.details}</Link>}
       {data.manage && s.revision>0 && <>
@@ -167,7 +176,46 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
         {s.ready && s.permissions.includes("research") && <button onClick={()=>edit("competitor")}>{labels.add} · {labels.competitor}</button>}
       </>}
     </div>
+    <div className={css.connections}>
+      {Object.entries(s.connections).map(([key,o])=><section key={key} className={css.panel}>
+        <h2>
+          {key==="ga4" ? <ChartNoAxesColumn size={18} aria-hidden/> :
+            key==="gsc" ? <Search size={18} aria-hidden/> : <Link2 size={18} aria-hidden/>}
+          {key==="ahrefs"?"Ahrefs":key.toUpperCase()}
+          <span>{key==="ahrefs" && s.ahrefs?s.ahrefs.day:
+            key!=="ahrefs" && s.native?labels.preview:o?label(o.quality):labels.missing}</span>
+        </h2>
+        {key==="ahrefs" && s.ahrefs && <>
+          <p className={css.date}>{labels.observationsDate} · {new Date(s.ahrefs.observedAt).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})} UTC+8</p>
+          {row("DR",s.ahrefs.metrics.dr)}{row("UR",s.ahrefs.metrics.ur)}
+          {row("反向链接",number(s.ahrefs.metrics.backlinks))}{row("referringDomains",number(s.ahrefs.metrics.referringDomains))}
+          {row("月估算自然搜索流量",number(s.ahrefs.metrics.organicTraffic))}
+        </>}
+        {s.native && (key==="ga4" || key==="gsc") && <NativeConnection provider={key} native={s.native}/>}
+        <details className={css.source}>
+          <summary>{labels.resources} · {labels.source}</summary>
+          {row("resources",key==="ahrefs" && s.ahrefs?s.ahrefs.projectId:o?.property)}
+          {key==="ahrefs" && s.ahrefs && <>
+            {row("自然搜索关键词",number(s.ahrefs.metrics.organicKeywords))}
+            {row("前三名",number(s.ahrefs.metrics.top3OrganicKeywords))}
+            {row("source",s.ahrefs.source)}
+          </>}
+          {key!=="ahrefs" && s.native && row("version",s.native.revision)}
+        {o && "observedAt" in o && <>
+          {row("observationsDate",o.observedAt)}{row("period",o.start+" – "+o.end)}{row("timeZone",o.timeZone)}
+          {row("market",o.market)}{row("filter",o.filter)}{row("coverage",o.coverage)}
+          {key==="gsc" && <>{row("clicks",o.clicks)}{row("impressions",o.impressions)}
+            {o.pages?.map(p=><p key={p}>{p}</p>)}{o.queries?.map(p=><p key={p}>{p}</p>)}</>}
+          {key==="ga4" && <>{row("stream",o.stream)}{row("firstEvent",o.firstEvent)}{row("firstDay",o.firstCompleteDay)}
+            {row("sessions",o.sessions)}{row("conversions",o.conversions)}</>}
+          {key==="ahrefs" && <>{row("rank",o.rank)}{row("referringDomains",o.referringDomains)}{row("quota",o.allowance)}</>}
+          {row("source",o.source)}
+        </>}
+        </details>
+      </section>)}
+    </div>
     <div className={css.grid}>
+      <div>
       {panel(labels.profile,<>
         {row("site",s.homepage)}{row("repo",s.repository)}{row("app",s.app)}{row("owner",s.owner)}
         {row("position",s.position)}{row("audience",s.profile?.audience)}{row("market",s.editorial?.map(entry=>entry.market).join(" / ")||s.market)}
@@ -182,41 +230,22 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
         {!s.technical && s.revision>0 && <p>{labels.noProof}</p>}
         {s.checks.map(c=><p key={c.source}>{c.page} · HTTP {c.http} · {c.issues.join(" · ")} · {c.source}</p>)}
       </>)}
-      {Object.entries(s.connections).map(([key,o])=><section key={key} className={css.panel}>
-        <h2>{key.toUpperCase()} · {key==="ahrefs" && s.ahrefs?s.ahrefs.day:
-          key!=="ahrefs" && s.native?labels.preview:o?label(o.quality):labels.missing}</h2>
-        {key==="ahrefs" && s.ahrefs && <>
-          {row("resources",s.ahrefs.projectId)}
-          {row("observationsDate",new Date(s.ahrefs.observedAt).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+" UTC+8")}
-          {row("DR",s.ahrefs.metrics.dr)}{row("UR",s.ahrefs.metrics.ur)}
-          {row("反向链接",s.ahrefs.metrics.backlinks)}{row("referringDomains",s.ahrefs.metrics.referringDomains)}
-          {row("自然搜索关键词",s.ahrefs.metrics.organicKeywords)}{row("前三名",s.ahrefs.metrics.top3OrganicKeywords)}
-          {row("月估算自然搜索流量",s.ahrefs.metrics.organicTraffic)}
-          {row("source",s.ahrefs.source)}
-        </>}
-        {!(key==="ahrefs" && s.ahrefs) && row("resources",o?.property)}
-        {s.native && (key==="ga4" || key==="gsc") && <NativeConnection provider={key} native={s.native}/>}
-        {o && "observedAt" in o && <>
-          {row("observationsDate",o.observedAt)}{row("period",o.start+" – "+o.end)}{row("timeZone",o.timeZone)}
-          {row("market",o.market)}{row("filter",o.filter)}{row("coverage",o.coverage)}
-          {key==="gsc" && <>{row("clicks",o.clicks)}{row("impressions",o.impressions)}
-            {o.pages?.map(p=><p key={p}>{p}</p>)}{o.queries?.map(p=><p key={p}>{p}</p>)}</>}
-          {key==="ga4" && <>{row("stream",o.stream)}{row("firstEvent",o.firstEvent)}{row("firstDay",o.firstCompleteDay)}
-            {row("sessions",o.sessions)}{row("conversions",o.conversions)}</>}
-          {key==="ahrefs" && <>{row("rank",o.rank)}{row("referringDomains",o.referringDomains)}{row("quota",o.allowance)}</>}
-          {row("source",o.source)}
-        </>}
-      </section>)}
+      </div>
+      <div>
+      {panel(labels.tasks,<>
+        {s.jobs?.map(j=>row(jobLabels[j.job],j.enabled?labels.enabled:labels.inactive))}
+        <Link className={css.schedule} href="/automations">{labels.existing} · {labels.tasks}<ArrowUpRight size={15} aria-hidden="true"/></Link>
+      </>,s.jobs?.length)}
       {panel(labels.competitor,<>
         {s.competitors.map(c=><div key={c.id}>{c.url} · {c.market} · {c.language}
           {data.manage && s.ready && <button onClick={()=>submit({type:"competitor",site:s.id,url:c.url,
             market:c.market,language:c.language,paused:!c.paused})}>{c.paused?labels.resume:labels.pause}</button>}</div>)}
         {s.changes.map(c=><p key={c.source}>{c.page} → {c.target} · {c.suggestion} · {c.topicId} · {c.source}</p>)}
         {!s.competitors.length && labels.noData}
-      </>)}
+      </>,s.competitors.length)}
       {panel(labels.opportunities,<>{s.candidates.map(c=><p key={c.source}>
         {c.keyword} · {c.topicId} · {label(c.kind)} · {c.page} · {c.reason} · {c.source}</p>)}
-        {!s.candidates.length && labels.noData}</>)}
+        {!s.candidates.length && labels.noData}</>,s.candidates.length)}
       {panel(labels.orders,<>
         {s.orders.map(o=><div key={o.id}><strong>{label(o.kind)} · {o.keyword}</strong>
           <p>{o.id} · {o.day} / {o.slot} · {o.market} · {o.language}</p><p>{o.page}</p>
@@ -236,15 +265,12 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
         {row("traffic",p.traffic)}{row("DR",p.dr)}{row("review",p.score)}{row("linkAttribute",p.attributes)}
         {row("sessions",p.sessions)}{row("source",p.source)}
       </div>))}
-      {panel(labels.tasks,<>
-        {s.jobs?.map(j=>row(jobLabels[j.job],j.enabled?labels.enabled:labels.inactive))}
-        <Link className={css.schedule} href="/automations">{labels.existing} · {labels.tasks}<ArrowUpRight size={15} aria-hidden="true"/></Link>
-      </>)}
       {panel(labels.history,<>
         {s.relations.map((r,i)=><p key={i}>{parent(r.parent)??label(s.role)} · {r.since??labels.existing}</p>)}
         {s.referrals.map(r=><p key={r.session}>{r.from} → {r.to} · {r.observedAt}</p>)}
         {s.impacts.map(r=><p key={r.source}>{r.order} · {r.days}d · {labels.delta} {r.delta} · {labels.residual} {r.residual} · {labels.noEstimate} · {r.reason}</p>)}
       </>)}
+      </div>
     </div>
   </>;
 }
@@ -291,17 +317,18 @@ export function PortfolioView({site}:{site?:string}) {
     finally {setBusy(false);}
   }
   const selected=data?.selected;
-  return <div className={css.root} aria-busy={busy}>
+  return <div className={css.root} aria-busy={busy || (!data && !error)}>
     <div className={css.bar}>
+      {site && <Link className={css.back} href="/portfolio"><ArrowLeft size={16} aria-hidden/>{labels.map}</Link>}
       <h1>{selected?.domain??labels.map}</h1>
-      {site && <Link href="/portfolio">{labels.map}</Link>}
-      {data?.manage && !site && <button id="add-project" className={css.add} aria-expanded={mode==="add"} disabled={busy} onClick={event=>{
+      {data?.manage && !site && <button id="add-project" className={css.add} data-motion={animate} aria-expanded={mode==="add"} disabled={busy} onClick={event=>{
         setAnimate(event.detail > 0);
         setMode(mode==="add"?"":"add");
         setPreview(null);
       }}><Plus size={16} aria-hidden="true"/>{labels.add}</button>}
     </div>
     {error && <p role="alert">{error}</p>}
+    {!data && !error && <p className={css.empty} role="status">正在读取…</p>}
     {data && <>
       {mode && !preview && <section className={css.panel} data-motion={mode==="add" && animate}>
         <div className={css.bar}><h2>{label(mode)}</h2><button onClick={()=>{

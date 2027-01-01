@@ -3,14 +3,15 @@
   inset: 0 auto 0 0;
   z-index: 100;
   width: var(--workspace-rail);
-  background: #153632;
-  color: #edf7f3;
+  background: var(--rail);
+  border-right: 1px solid var(--border);
+  color: var(--muted);
 }
 .frame { height: 100%; display: flex; flex-direction: column; padding: 0 14px 16px; gap: 14px; }
 .brand { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; text-decoration: none; }
-.header .brand { color: #fff; padding: 0 10px; min-height: 70px; }
+.header .brand { color: var(--text); padding: 0 9px; min-height: 80px; }
 .wordmark { font: 700 24px/1 "Public Sans", Arial, sans-serif; letter-spacing: -.035em; }
-.product { padding-inline-start: 10px; margin-inline-start: 2px; border-inline-start: 1px solid currentColor; font-weight: 520; font-size: 14px; }
+.product { padding-inline-start: 10px; margin-inline-start: 2px; color: var(--muted); border-inline-start: 1px solid var(--border); font-weight: 520; font-size: 14px; }
 .nav { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .header .navLink, .logout button, .menuButton {
   display: flex;
@@ -19,7 +20,7 @@
   border: 0;
   border-radius: 7px;
   padding: 0 12px;
-  color: #c8ddd7;
+  color: var(--muted);
   text-decoration: none;
   font: 500 14px/1.5 var(--fk-font-sans);
   white-space: nowrap;
@@ -27,20 +28,35 @@
   min-height: 44px;
 }
 .header .navLink svg, .logout button svg { flex-shrink: 0; stroke-width: 1.7px; }
-.header .navLink[aria-current=page] { color: #173d37; background: #d5eee4; font-weight: 610; }
+.header .navLink[aria-current=page] { color: var(--text); background: var(--fk-tint); font-weight: 610; }
 .navLink[aria-current=page] svg { stroke-width: 2; }
-.header .navLink:has([data-navigation-pending]) { color: #fff; background: #2b504a; }
-.header :is(a,button):focus-visible { outline: 2px solid #96ebce; outline-offset: 2px; }
-.utilities { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 8px 0; border-top: 1px solid #45635d; }
+.header .navLink:has([data-navigation-pending]) { color: var(--fk-interactive); background: var(--surface-strong); }
+.header :is(a,button):focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+.utilities { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 8px 0; border-top: 1px solid var(--border); }
 .preview { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .logout { margin: 0; }
 .logout button { padding: 0 6px; }
 .menuButton { display: none; }
+@media (min-width: 1121px) {
+  .nav { padding: 3px; margin: -3px; }
+  .navLink[data-section=opportunities], .navLink[data-section=knowledge] {
+    position: relative;
+    margin-top: 24px;
+  }
+  .navLink[data-section=opportunities]::before, .navLink[data-section=knowledge]::before {
+    content: "";
+    position: absolute;
+    inset: -14px 10px auto;
+    border-top: 1px solid var(--border);
+  }
+  .utilities { flex-direction: column; align-items: stretch; padding-inline: 0; gap: 4px; }
+  .logout button { width: 100%; padding: 0 12px; }
+}
 @media (hover:hover) and (pointer:fine) {
-  .header :is(.navLink:not([aria-current]),.logout button,.menuButton):hover { background: #2b504a; color: white; }
+  .header :is(.navLink:not([aria-current]),.logout button,.menuButton):hover { background: var(--surface-strong); color: var(--text); }
 }
 @media (max-width: 1120px) {
-  .header { inset: 0 0 auto; width: 100%; height: var(--fk-header-height); }
+  .header { inset: 0 0 auto; width: 100%; height: var(--fk-header-height); border: 0; border-bottom: 1px solid var(--border); }
   .frame { flex-direction: row; align-items: center; gap: 6px; padding: 0 var(--fk-site-gutter); }
   .header .brand { min-height: 0; margin-inline-end: auto; padding: 0; }
   .header .navLink { color: var(--text); }
@@ -54,7 +70,7 @@
     max-height: calc(100dvh - var(--fk-header-height));
     background: var(--surface);
     border-bottom: 1px solid var(--border);
-    box-shadow: 0 12px 25px rgb(20 44 40 / 10%);
+    box-shadow: 0 12px 25px rgb(35 32 64 / 10%);
     padding: 12px var(--fk-site-gutter);
     display: grid;
     grid-template-columns: repeat(2, minmax(0,1fr));
