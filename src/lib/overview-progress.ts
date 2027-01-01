@@ -51,6 +51,8 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
   const receipts = [...releases,...history];
   const blogs = {regular:zero(),trending:zero(),rapid:zero(),refresh:zero()};
   const preapprovedIds:string[]=[];
+  const todayIds:string[]=[];
+  const approvalIds:string[]=[];
   const schedule=week?.agendaVersion && week.start>=JP_FROM ? {
     regularTarget:week.slots.filter(s=>s.lane==="regular").length,
     plannedTarget:week.slots.filter(s=>s.lane==="extra").length,
@@ -102,7 +104,10 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
         schedule.preapproved++;
       }
       if(order.draftHash || task?.contentVersion && ["review_pending","approved"].includes(task.status))schedule.drafted++;
-      if(!done && order.state==="held")schedule.held++;
+      if(!done && order.state==="held"){
+        approvalIds.push(key);
+        schedule.held++;
+      }
     }
     // An expired lead is no longer work to do. A proven delivery stays in history.
     if(!done && !slot.gpuDeferred && !scheduledBlog(slot,task,now))continue;
@@ -117,7 +122,10 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
           ? receipt.verificationState==="live_verified" : receipt.status==="verified"))schedule.accepted++;
       }else{
         schedule.executable++;
-        if(slot.date===today && task?.status==="ready" && allowedToday(task,snapshot?.flatkeyWeeks,now))schedule.today++;
+        if(slot.date===today && task?.status==="ready" && allowedToday(task,snapshot?.flatkeyWeeks,now)){
+          todayIds.push(key);
+          schedule.today++;
+        }
       }
       if(type==="regular" && (order?.topicBinding || task?.topicId && task.keywordId))schedule.topicMap++;
       if(type==="regular")schedule.regular++;
@@ -155,7 +163,7 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
   }
   const progress = {regular:blog(blogs.regular),trending:blog(blogs.trending),rapid:blog(blogs.rapid),
     refresh:blog(blogs.refresh),deferredBlogs:blog(deferredBlogs)};
-  return {assignments,deferred,week,checks,tools,blogs,blog,progress,verified,schedule,preapprovedIds};
+  return {assignments,deferred,week,checks,tools,blogs,blog,progress,verified,schedule,preapprovedIds,todayIds,approvalIds};
 }
 
 // The collector sees only progress and existing identifiers from the same calculation as the UI.

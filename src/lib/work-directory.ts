@@ -59,7 +59,7 @@ export type DirectoryData = {
   schedule?:Pick<FlatkeyWeek,"start"|"end"|"dates"|"toolCap"|"summary"|"slots">&{
     tools:{id:string;date:string;keyword:string;research?:boolean}[];
     scheduledIds?:string[]; cancelledIds?:string[];
-    preapprovedIds?:string[];
+    preapprovedIds?:string[]; todayIds?:string[]; approvalIds?:string[];
     breakdown?:ReturnType<typeof weeklyAssignments>["schedule"];
   };
 };
@@ -319,7 +319,10 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
   }
   rows.sort((a,b)=>Number(!!b.editorial)-Number(!!a.editorial)|| (a.editorial?a.date.localeCompare(b.date)||(priority.get(a.id)??2)-(priority.get(b.id)??2)||a.country.localeCompare(b.country):0));
   const schedule=selected&&{start:selected.start,end:selected.end,dates:selected.dates,slots:selected.slots,
-    ...(calendar?.schedule?{breakdown:calendar.schedule,preapprovedIds:calendar.preapprovedIds}:{}),
+    ...(calendar?.schedule ? {
+      breakdown:calendar.schedule, preapprovedIds:calendar.preapprovedIds,
+      todayIds:calendar.todayIds, approvalIds:calendar.approvalIds,
+    } : {}),
     scheduledIds: selected.agendaVersion ? selected.slots.flatMap(slot => {
       const id=slot.order?.taskId||slot.taskId||slot.order?.id;
       if(!id || cancelled.has(id) || slot.gpuDeferred || !slot.order) return [];

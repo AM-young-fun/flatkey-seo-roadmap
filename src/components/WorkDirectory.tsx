@@ -9,7 +9,7 @@ import {useEffect, useMemo, useRef, useState} from "react";
 import {useSearchParams} from "next/navigation";
 import {ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Filter, Search, X} from "lucide-react";
 import type {DirectoryData, DirectoryRow} from "@/lib/work-directory";
-import {taskTypes, directoryRecord, directoryUrl, directoryView, market, stageLabels, stageOf, targetLabel} from "@/lib/directory-view";
+import {actionStages, taskTypes, directoryRecord, directoryUrl, directoryView, market, stageLabels, stageOf, targetLabel} from "@/lib/directory-view";
 import {firstWeek} from "@/lib/weekly-board";
 import {competitorQuery} from "@/lib/competitor-view";
 import {shiftDay} from "@/lib/seo-date-range";
@@ -212,6 +212,10 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
   if(summary.newTarget!==undefined)return <details className={d.schedule}>
     <summary>
       <b>整周</b>
+      {plan.breakdown && <span>已发布 <strong>{fmt(plan.breakdown.published)}</strong></span>}
+      <span className={d.expand}>每日排期与发布要求 <ChevronRight size={15}/></span>
+    </summary>
+    <div className={d.weekCounts}>
       {plan.breakdown?<EditorialCounts start={start} counts={plan.breakdown}/>:fourMarkets?<span>{l.unknown}</span>:<>
       <span>合格新稿 <strong>{fmt(summary.readyNew)}</strong> / {summary.newTarget}</span>
       <span>合格改写稿 <strong>{fmt(summary.readyRefresh)}</strong> / {fmt(summary.refreshTarget)}</span>
@@ -219,8 +223,7 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
       <Link href={planHref(start,{stage:"research"})}>{copy.research} <strong>{fmt(summary.research)}</strong></Link>
       {!fourMarkets&&!plan.breakdown&&<span>{l.rapid_hotspot} <strong>{slots.filter(s=>s.order?.story?.kind==="rapid_hotspot" && scheduled.has(s.order.taskId||s.order.id)).length}</strong></span>}
       <span>新工具 <strong>{plan.tools.length-toolResearch}</strong> / {toolCap}{toolResearch>0&&<> · {l.research} {toolResearch}</>}</span>
-      <span className={d.expand}>每日排期与发布要求 <ChevronRight size={15}/></span>
-    </summary>
+    </div>
     <div>
       <details><summary>{copy.release}</summary>
       <p>{l.historyNote} {fourMarkets?copy.daily:!hasJapanese&&copy.legacyDaily} {copy.releaseScope}</p>
@@ -304,7 +307,7 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
   const label=work?"工作目录":"外链目录";
   const term=!work&&p.get("term");
   const target=!work&&p.get("target");
-  const stages=Object.fromEntries(Object.entries({...stageLabels(true),all:l.all+"状态",research:copy.research}).filter(([key])=>
+  const stages=Object.fromEntries(Object.entries({...stageLabels(true),...actionStages,all:l.all+"状态",research:copy.research}).filter(([key])=>
     ["all","pending","made",active].includes(key)||counts[key]>0));
   function folders(depth:number):React.ReactNode {
     const last=depth===tree.length-1;
@@ -320,7 +323,7 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
       </li>;
     })}</ul>;
   }
-  const resetFilters={...reset,...(active==="research"||active==="preapproved"?{stage:active}:{}),...(writing?{writing,when:p.get("when")||""}:{})};
+  const resetFilters={...reset,...(active==="research"||active==="preapproved"||Object.hasOwn(actionStages,active)?{stage:active}:{}),...(writing?{writing,when:p.get("when")||""}:{})};
   const directory=<div className={s.tree}>
     <div className={s.treeHead}><b>{work&&p.get("view")!=="plan"?"国家与工作":"国家与业务"}</b><button onClick={()=>update(resetFilters)}>重置</button></div>
     <button className={s.rootButton} aria-pressed={!path.length} onClick={()=>update(clearFrom(0))}>
@@ -329,6 +332,8 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
     <div className={s.dirList}>{folders(0)}</div>
     {drawer&&<button className={s.apply} onClick={()=>show(false)}>查看 {fmt(rows.length)} 条记录</button>}
   </div>;
+  const focusedList=work && p.get("view")==="plan" && !writing &&
+    (active==="research" || Object.hasOwn(actionStages,active));
   const placeholder=work?"搜索任务或关键词":"搜索来源、关键词或目标页";
   return <>
     {work&&!writing&&<ChannelPicker items={channelItems} value={p.get("channel")||""}
@@ -341,13 +346,18 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
         <button type="button" aria-pressed={!today} onClick={()=>update({...reset,writing,when:"week"})}>{current?"本周可写":"所选周"}</button>
         <Link href={planHref(data.planWeek,{stage:"research"})}>查看待核实调研</Link>
         <Link href={planHref(data.planWeek)}>查看排期</Link>
-      </div>:work?<StageTabs label="任务状态" choices={stages} active={active} counts={counts}
-        change={stage=>update({stage})}/>:<BacklinkTabs active={active} counts={counts}
-          change={stage=>update({stage:stage==="all"?"":stage})}/>}
+      </div> : !work && <BacklinkTabs active={active} counts={counts}
+        change={stage=>update({stage:stage==="all"?"":stage})}/>}
+      {work && !writing && !focusedList && <StageTabs label="任务状态" choices={stages}
+        active={active} counts={counts} change={stage=>update({stage})}/>}
       <div className={s.toolsRow}>
         <div className={s.crumbs}>
           <button className={s.mobile} onClick={()=>show(true)}><Filter size={15}/>目录</button>
-          {path.length?path.map((part,i)=><button key={i} onClick={()=>update(clearFrom(i))}>{part.title}<X size={12}/></button>):<b>{root}</b>}
+          {focusedList && <DirectorySelect label="任务状态" value={active}
+            options={Object.entries(stages).map(([value,label])=>({value,label:label+" · "+fmt(counts[value])}))}
+            onChange={stage=>update({stage,record:""})}/>}
+          {!focusedList && !path.length && <b>{root}</b>}
+          {path.map((part,i)=><button key={i} onClick={()=>update(clearFrom(i))}>{part.title}<X size={12}/></button>)}
           {target&&<button title="清除目标页筛选" className={d.chip} onClick={()=>update({target:""})}><bdi>{targetLabel(target)}</bdi><X size={12}/></button>}
           {term&&<button title="清除原词筛选" className={d.chip} onClick={()=>update({term:""})}><bdi>{term}</bdi><X size={12}/></button>}
           {!work&&!Object.hasOwn(flowTabs,active)&&<button className={d.chip} onClick={()=>update({stage:""})}>{stageLabels(false)[active]}<X size={12}/></button>}
@@ -396,8 +406,10 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
   const work=view==="work";
   const selectedType=work?search.get("channel"):null;
   const writing=work&&library&&["new","refresh"].includes(search.get("writing")||"")?search.get("writing"):null;
-  const title=writing==="new"?"可写新稿":writing==="refresh"?"可改写稿件":
-    selectedType && Object.hasOwn(taskTypes,selectedType) ? taskTypes[selectedType as keyof typeof taskTypes] : null;
+  const stage=library ? search.get("stage") : null;
+  const focus=stage==="research" ? copy.research : stage==="approval" || stage==="today" ? actionStages[stage] : null;
+  const title=writing==="new"?"可写新稿":writing==="refresh"?"可改写稿件":focus ?? (
+    selectedType && Object.hasOwn(taskTypes,selectedType) ? taskTypes[selectedType as keyof typeof taskTypes] : null);
   const direct=["record","term","target","search","dir0"].some(k=>search.has(k));
   const week=search.get("planWeek")||planWeek||(!library&&(work||direct)?"all":workWeekDateRange(seoToday()).start);
   const [data,setData]=useState<WithOutreach<DirectoryData>|null>(null);
@@ -444,10 +456,12 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
         <div><h1>{title??(library?l.plan:work?"工作任务":"外链库")}</h1>
           <div className={s.sub}>
             {library?<Link href={/^\d{4}-\d\d-\d\d$/.test(week)?"/library?planWeek="+week:"/library"}>返回总词库</Link>:null}
+            {focus && !writing && <Link href={planHref(week)}>查看排期</Link>}
           </div>
         </div>
         {data&&<DirectorySelect label="选择周次" value={week} icon={<CalendarDays size={16}/>} className={d.week}
-          onChange={value=>navigateDirectory({...reset,planWeek:value,...(selectedType?{channel:selectedType,stage:search.get("stage")==="research"?"research":"all"}:{}),
+          onChange={value=>navigateDirectory({...reset,planWeek:value,...(selectedType?{channel:selectedType,stage:"all"}:{}),
+            ...(focus && stage && value!=="all" && value!=="past" ? {stage} : {}),
             ...(writing&&value!=="all"&&value!=="past"?{writing}:{})})}
           options={[{value:"all",label:"全部周次"},...data.menu.map(value=>({value,label:
             value==="past"?firstWeek+" 以前":(value===data.current?"当前周 · ":"")+value+" – "+
@@ -458,10 +472,10 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
         !ready?<div className={s.loader} role="status">正在读取…</div>:<>
           {data.warnings.length>0&&<p className={s.warning}>{data.warnings.join(" · ")}</p>}
           {!work&&<BacklinkStats outreach={data.outreach} rows={data.rows} week={week}/>}
-          {work&&library&&search.get("view")==="plan"&&!selectedType&&!writing&&
+          {work&&library&&search.get("view")==="plan"&&!selectedType&&!writing&&!focus&&
             data.keywordPlan?.week===week&&data.keywordPlan.rows.length>0&&
             <KeywordSchedule key={week} plan={data.keywordPlan}/>}
-          {work&&data.schedule&&!search.get("channel")&&!writing&&<Schedule plan={data.schedule} current={data.current}/>}
+          {work&&data.schedule&&!search.get("channel")&&!writing&&!focus&&<Schedule plan={data.schedule} current={data.current}/>}
           <Content data={data} query={search.toString()} review={!work&&data.ledgerVersion?{busy,save:savePrice,version:data.ledgerVersion}:undefined}/>
         </>}
     </div>
