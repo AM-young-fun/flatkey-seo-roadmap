@@ -49,7 +49,9 @@ export async function POST(request:Request) {
       const records=await tx.seoWorkflowRecord.findMany({where:{kind:"task",siteDomain:input.site,recordId:{in:input.taskIds}},
         select:{recordId:true,version:true,payload:true}});
       const tasks=records.map(r=>{
-        const task=workflowTaskSchema.parse(r.payload) as WorkflowTask;
+        const {version,updatedAt,recordedAt,...body}=r.payload as unknown as WorkflowTask;
+        const stored=z.strictObject({version:z.number().int().positive(),updatedAt:z.iso.datetime({offset:true}),recordedAt:z.iso.datetime({offset:true})}).parse({version,updatedAt,recordedAt});
+        const task={...workflowTaskSchema.parse(body),...stored} as WorkflowTask;
         if(task.id!==r.recordId || task.version!==r.version || task.siteDomain!==input.site || !contentTaskEligible(task))
           throw new WorkflowError("version_conflict","请刷新后重试。",409);
         return task;
