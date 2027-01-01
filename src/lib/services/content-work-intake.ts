@@ -65,7 +65,10 @@ export async function retainOrderIntake(tx:Prisma.TransactionClient,order:Order,
   await retainContentPush(tx,{site,originalId,originalTaskId:taskId,primary:order.keyword??null,secondary,country:order.country,
     language:order.queryLanguage??null,url:order.pageUrl??null,originalDate:prior?.originalDate??order.originalDate??(!order.carriedFrom?order.date:null),
     dueDate:order.date,carryReason:order.reason??null,...(order.carriedFrom?{carriedFrom:order.carriedFrom}:{}),
-    firstEventAt:prior?.firstEventAt??(isNew?now.toISOString():null),status:order.state,claimed:claimed??prior?.claimed??false,missing,
+    firstEventAt:prior?.firstEventAt??(isNew?now.toISOString():null),
+    status:taskId && !order.priorRefresh && prior?prior.status:order.state,
+    ...(taskId && !order.priorRefresh && prior?.sourceStatus?{sourceStatus:prior.sourceStatus}:{}),
+    claimed:claimed??prior?.claimed??false,missing,
     source:{tag:order.lane,ref:order.id+":agenda-v"+agendaVersion+":"+order.sourceHash,eventAt:now.toISOString()}},now);
 }
 
