@@ -148,3 +148,21 @@ input.directorySearch::-webkit-search-cancel-button{display:none}
 .schedule .calendar [data-lane=planned_model_series]{color:var(--fk-interactive);background:var(--fk-tint)}
 .schedule .calendar [data-lane=planned_hotspot]{color:var(--red);background:var(--surface-strong)}
 .schedule .calendar [data-lane=rapid_hotspot]{color:var(--yellow);background:var(--yellow-bg);font-weight:650}
+
+.schedule > .weekCounts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+  gap: 14px 20px;
+  color: var(--muted);
+  padding-block: 18px;
+  border-top: 1px solid var(--border);
+}
+.weekCounts a { color: var(--fk-interactive); }
+.weekCounts strong { font-size: 14px; }
+.schedule > summary:has(+ .weekCounts) {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+}
+.schedule > summary:has(+ .weekCounts) b { flex-basis: auto; }
+.schedule > summary:has(+ .weekCounts) .expand { margin-left: auto; min-height: 24px; }

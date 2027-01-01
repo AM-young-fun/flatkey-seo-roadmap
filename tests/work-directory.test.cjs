@@ -256,6 +256,15 @@ test("writing links select only eligible blog orders, with today's execution gat
   assert.deepEqual(select("writing=refresh"),["rewrite"]);
   assert.deepEqual(select("writing=new&when=week"),["first","later"]);
   assert.deepEqual(select("stage=research"),["research"]);
+  assert.deepEqual(select("stage=today").sort(),["first","rewrite"]);
+  assert.deepEqual(select("stage=today&channel=refresh"),["rewrite"]);
+  assert.deepEqual(select("stage=today",directory(new Date(today+"T10:14:00+08:00"))),[]);
+  assert.deepEqual(select("stage=today",{...data,schedule:undefined}),[]);
+  assert.deepEqual(select("stage=approval"),[]);
+  const pendingReview = {...data, rows:data.rows.map(row=>({...row,verification:true})),
+    schedule:{...data.schedule,approvalIds:["order-first"]}};
+  assert.deepEqual(select("stage=approval",pendingReview),["first"]);
+  assert.deepEqual(select("stage=approval",{...pendingReview,planWeek:"all"}),[]);
   assert.deepEqual(select("stage=all&channel=regular"),["first","later"]);
   assert.deepEqual(select("stage=all&channel=regular&search=research"),[]);
   const filtered=directoryView(data,new URLSearchParams("view=plan&stage=research&search=first"));

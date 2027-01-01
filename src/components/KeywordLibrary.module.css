@@ -17,6 +17,7 @@
 .heading h1 small{font-weight:550;background:var(--surface-strong);padding:3px 9px;border-radius:6px}
 .sub,.footer{color:var(--muted);font-size:13px}
 .sub{margin-top:6px}
+.heading .sub:has(> a + a) { display:flex; flex-wrap:wrap; gap:0 18px; }
 .heading .sub > a{display:inline-flex;align-items:center;white-space:nowrap}
 .heading .sub > a:hover{text-decoration:underline}
 .actions{flex-wrap:wrap}

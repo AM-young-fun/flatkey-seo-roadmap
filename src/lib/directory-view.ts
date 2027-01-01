@@ -10,6 +10,7 @@ export const backlinkStages = {
 };
 export const stageLabels=(work:boolean):Record<string,string>=>work?
   {all:"全部",pending:"待处理",preapproved:l.preapproved,check:"待复核",made:"已完成",archived:"候补与历史"}:backlinkStages;
+export const actionStages = { approval:l.approval, today:"当天可领取" };
 export function linkStage(r:DirectoryRow) {
   if(r.statusCode==="bounced"||r.statusCode==="submitted"||r.statusCode==="auto")return r.statusCode;
   return r.statusGroup || "pending";
@@ -102,6 +103,11 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   const query=(params.get("search")||"").trim().toLowerCase();
   const status=params.get("stage");
   const labels:Record<string,string>=work?stageLabels(true):{...backlinkStages,...flowTabs};
+  const plan = work && params.get("view")==="plan";
+  if (plan) Object.assign(labels,actionStages);
+  const matchingWeek = data.schedule?.start === data.planWeek;
+  const approvals = new Set(matchingWeek ? data.schedule?.approvalIds : []);
+  const availableToday = new Set(current && matchingWeek ? data.schedule?.todayIds : []);
   const research = new Set<string>();
   const scheduled = work && data.schedule && data.schedule.start===data.planWeek && data.schedule.scheduledIds ? new Set(data.schedule.scheduledIds) : null;
   if (work && data.schedule) {
@@ -118,7 +124,7 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   const term=work?null:params.get("term");
   const target=work?null:params.get("target");
   const title=(i:number,key:string)=>i===0?market(key):!work&&i===3?targetLabel(key):key;
-  const library=work&&params.get("view")==="plan";
+  const library=plan;
   const depth=work&&!library?5:4, path:FolderPath=[];
   for(let i=0;i<depth;i++){
     const key=params.get("dir"+i);
@@ -146,7 +152,12 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     const detail=work?isResearch?"research":stageOf(row):linkStage(row);
     const stage=!work&&row.flow?row.flow.bucket||"":detail;
     const legacy=!work&&!Object.hasOwn(flowTabs,active);
-    const inStage=active==="all"?!isResearch&&!preapproved:active===(legacy?detail:stage);
+    const orderId = row.marker?.orderId ?? row.id;
+    const blog = plan && !row.done && row.taskChannel !== "tool" && row.taskChannel !== "models";
+    const approval = blog && row.verification === true && approvals.has(orderId);
+    const due = blog && !row.verification && availableToday.has(orderId);
+    const inStage = active==="approval" ? approval : active==="today" ? due :
+      active==="all" ? !isResearch&&!preapproved : active===(legacy?detail:stage);
     const included=inChannel&&inStage;
     const match=!query||[row.name,row.action,row.id,row.url,row.publishedUrl,row.source,row.status,row.replySummary,row.replyDetails?.excerpt,row.replyDetails?.terms,row.articleType,row.statusReason,labels[stage],
       ...(work?[row.topic,row.intent]:[row.flow?.step,row.flow?.reason,row.flow?.price,row.flow?.next])].some(v=>v?.toLowerCase().includes(query));
@@ -184,6 +195,8 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     if(!selected)continue;
     if(work&&inStage)channelItems.push(row);
     if(!inChannel)continue;
+    if(approval)counts.approval++;
+    if(due)counts.today++;
     if(!isResearch&&!preapproved)counts.all++;
     if(isResearch)counts.research??=0;
     if(stage)counts[stage]++;

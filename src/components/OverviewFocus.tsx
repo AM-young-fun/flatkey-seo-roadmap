@@ -92,8 +92,8 @@ export function OverviewFocus({ data }: { data: OverviewReport }) {
   );
   const schedule = data.progress.schedule;
   const tasks = [
-    { label: loopLabels.approval, count: schedule?.held, stage: "check", icon: ClipboardCheck },
-    { label: "当天可领取", count: schedule?.today, stage: "pending", icon: NotebookPen },
+    { label: loopLabels.approval, count: schedule?.held, stage: "approval", icon: ClipboardCheck },
+    { label: "当天可领取", count: schedule?.today, stage: "today", icon: NotebookPen },
     { label: "待核验调研", count: data.writing?.research, stage: "research", icon: Search },
   ].filter(task => task.count != null);
   const active = tasks.filter(task => task.count);
