@@ -37,7 +37,7 @@ export async function retainContentPushes(tx:Prisma.TransactionClient,pushes:Con
   return saved;
 }
 
-export async function retainOrderIntake(tx:Prisma.TransactionClient,order:Order,agendaVersion:number,now:Date,isNew:boolean,claimed?:boolean,secondary:string[]=[]) {
+export async function retainOrderIntake(tx:Prisma.TransactionClient,order:Order,agendaVersion:number,now:Date,isNew:boolean,claimed?:boolean,secondary:string[]=[],historical=false) {
   const site="flatkey.ai",taskId=order.priorRefresh?.taskId??order.taskId??null;
   // A reviewed later refresh is its original editorial work item, linked to
   // the existing production owner; it must not reopen the original release.
@@ -59,14 +59,20 @@ export async function retainOrderIntake(tx:Prisma.TransactionClient,order:Order,
     }
   }
   const prior=target?.payload as ContentIntake|undefined;
+  const sourceRef=order.id+":agenda-v"+agendaVersion+":"+order.sourceHash;
+  const originalSource=prior?.sources.find(s=>s.tag===order.lane && s.ref===sourceRef);
   const missing=[...(!order.keyword?["primary-query-unverified"]:[]),...(!order.queryLanguage?["query-language-unverified"]:[]),
     ...(!order.pageUrl?["target-unverified"]:[]),...(!order.intake?["admission-evidence-unverified"]:[]),
     ...((order.carriedFrom || prior && prior.dueDate!==order.date) && !order.reason?["carry-reason-unverified"]:[])];
   await retainContentPush(tx,{site,originalId,originalTaskId:taskId,primary:order.keyword??null,secondary,country:order.country,
     language:order.queryLanguage??null,url:order.pageUrl??null,originalDate:prior?.originalDate??order.originalDate??(!order.carriedFrom?order.date:null),
     dueDate:order.date,carryReason:order.reason??null,...(order.carriedFrom?{carriedFrom:order.carriedFrom}:{}),
-    firstEventAt:prior?.firstEventAt??(isNew?now.toISOString():null),status:order.state,claimed:claimed??prior?.claimed??false,missing,
-    source:{tag:order.lane,ref:order.id+":agenda-v"+agendaVersion+":"+order.sourceHash,eventAt:now.toISOString()}},now);
+    firstEventAt:prior?.firstEventAt??(isNew?now.toISOString():null),
+    status:taskId && !order.priorRefresh && prior?prior.status:order.state,
+    ...(taskId && !order.priorRefresh && prior?.sourceStatus?{sourceStatus:prior.sourceStatus}:{}),
+    claimed:claimed??prior?.claimed??false,missing,
+    source:{tag:order.lane,ref:sourceRef,eventAt:originalSource?originalSource.eventAt:historical?null:now.toISOString(),
+      eventKind:originalSource?.eventKind??(historical?"reconciliation":"business")}},now);
 }
 
 export function contentTaskEligible(task:WorkflowTask) {

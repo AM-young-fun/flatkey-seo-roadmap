@@ -41,9 +41,9 @@ export function ContentWorkIntakePanel({site}:{site:string}) {
           <tbody>{rows.map(r=><tr key={r.id}>
             <td>{r.taskHref?<Link prefetch={false} href={r.taskHref}>{r.originalTaskId}</Link>:r.originalId}</td>
             <td>{r.primary||"原词待核"}<small style={{display:"block"}}>{[r.country,r.language].filter(Boolean).join(" · ")}</small>{r.secondary.length>0&&<small style={{display:"block"}}>{r.secondary.join(" · ")}</small>}</td>
-            <td><details><summary>{[...new Set(r.sources.map(s=>s.tag))].join(" · ")}</summary>{r.sources.map(s=><div key={s.tag+s.ref}><b>{s.label||s.tag}</b><small>{s.ref}</small><div>来源时间 <time>{stamp(s.eventAt)}</time></div><div>入库时间 <time>{stamp(s.intakeAt)}</time></div></div>)}</details></td>
+            <td><details><summary>{[...new Set(r.sources.map(s=>s.tag))].join(" · ")}</summary>{r.sources.map(s=><div key={s.tag+s.ref}><b>{s.label||s.tag}</b><small>{s.ref}</small><div>来源时间 <time>{stamp(s.eventKind==="reconciliation"?null:s.eventAt)}</time></div><div>入库时间 <time>{stamp(s.intakeAt)}</time></div></div>)}</details></td>
             <td>{r.originalDate||"—"}</td><td>{r.dueDate||"—"}{r.carryReason&&<p>{r.carryReason}</p>}</td>
-            <td>{r.status==="cancelled"?"用户已取消":r.status==="observing"?"观察中":r.buckets.review?"待审核":r.buckets.claimed?"已领取":r.status==="approved"?"审核通过":["published","verified"].includes(r.status)?"已上线":"待处理"}{r.buckets.missing&&<ul>{r.missing.map(g=><li key={g}>{gaps[g]??"待核实"}</li>)}</ul>}</td>
+            <td>{r.status==="cancelled"?"已取消":r.status==="observing"?"观察中":r.buckets.review?"待审核":r.buckets.claimed?"已领取":r.status==="approved"?"审核通过":r.status==="assigned"?"已关联原制作单":r.status==="blocked"?"受阻":r.status==="failed"?"失败":["published","verified"].includes(r.status)?"已上线":"待处理"}{r.buckets.missing&&<ul>{r.missing.map(g=><li key={g}>{gaps[g]??"待核实"}</li>)}</ul>}</td>
           </tr>)}</tbody>
         </table></div>
         {!rows.length&&<p role="status">没有数据</p>}

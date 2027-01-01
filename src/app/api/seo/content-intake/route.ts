@@ -74,7 +74,7 @@ export async function POST(request:Request) {
       if(input.expectedDigest!==digest)throw new WorkflowError("version_conflict","请刷新后重试。",409);
       const now=new Date();
       for(const task of tasks)await retainTaskIntake(tx,task,now);
-      for(const {order,agendaVersion} of orders)await retainOrderIntake(tx,order,agendaVersion,now,false);
+      for(const {order,agendaVersion} of orders)await retainOrderIntake(tx,order,agendaVersion,now,false,undefined,[],true);
       return {status:"verified",digest,taskIds:tasks.map(t=>t.id),orderIds:orders.map(o=>o.order.id),write:true,claimAllowed:false,releaseAllowed:false};
     },{isolationLevel:"Serializable",timeout:30000}),{headers:workflowHeaders});
   }catch(error){return workflowErrorResponse(error);}

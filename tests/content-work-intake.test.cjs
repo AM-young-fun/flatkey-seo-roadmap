@@ -1,7 +1,7 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),ts=require("typescript");
 require.extensions[".ts"]=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
 const {mergeContentPush,intakeBuckets,intakeId,beijingDay,mergeIntakeAlias}=require("../src/lib/content-work-intake.ts");
-const {retainContentPush,taskIntakeStatus}=require("../src/lib/services/content-work-intake.ts");
+const {retainContentPush,retainOrderIntake,taskIntakeStatus}=require("../src/lib/services/content-work-intake.ts");
 const now="2027-01-01T16:01:00.000Z";
 const push={site:"flatkey.ai",originalId:"original-1",originalTaskId:"original-1",primary:"deepseek api key",secondary:[],country:"US",language:"en",url:"https://flatkey.ai/blog/deepseek-api-access",originalDate:"2027-01-02",dueDate:"2027-01-02",carryReason:null,source:{tag:"manual",ref:"original-1:v1",eventAt:"2027-01-01T15:00:00Z"},status:"researching",claimed:false,firstEventAt:"2027-01-01T16:00:00Z",missing:[]};
 test("all origins merge on the same original identity and retain each exact source",()=>{
@@ -65,4 +65,15 @@ test("older pending signals do not reopen an observed release; newer or same-day
  assert.equal(taskIntakeStatus(task),"observing");
  assert.equal(taskIntakeStatus({...task,loopWork:{...task.loopWork,signals:[...task.loopWork.signals,{day:"2026-12-25",decision:"pending"}]}}),"researching");
  assert.equal(taskIntakeStatus({...task,loopWork:{...task.loopWork,signals:[...task.loopWork.signals,{day:"2026-12-24",decision:"follow"}]}}),"researching");
+});
+
+test("a bound editorial order retains the actual production stage instead of reopening a released or blocked task",async()=>{
+ const original=mergeContentPush(null,{...push,status:"verified",sourceStatus:"verified"},now);
+ const rows=new Map([["content_work_intake_v1:"+original.id,{key:"content_work_intake_v1:"+original.id,siteDomain:push.site,kind:"content_work_intake_v1",weekStart:"2026-12-28",version:1,payload:original}]]);
+ const tx={seoWorkflowRecord:{findUnique:async({where})=>rows.get(where.key)||null,create:async({data})=>rows.set(data.key,data),updateMany:async({where,data})=>{const row=rows.get(where.key);if(!row||row.version!==where.version)return{count:0};rows.set(where.key,{...row,...data});return{count:1};}}};
+ const order={id:"ed-bound",taskId:push.originalId,keyword:push.primary,country:push.country,queryLanguage:push.language,pageUrl:push.url,originalDate:push.originalDate,date:push.dueDate,state:"assigned",lane:"regular",sourceHash:"original-hash"};
+ await retainOrderIntake(tx,order,3,new Date(now),false,undefined,[],true);
+ await retainOrderIntake(tx,order,3,new Date("2027-01-01T16:02:00Z"),false,undefined,[],true);
+ const saved=rows.get("content_work_intake_v1:"+original.id).payload;assert.equal(saved.status,"verified");assert.equal(saved.sourceStatus,"verified");assert(!intakeBuckets(saved,"2027-01-03").overdue);
+ assert(saved.sources.some(s=>s.ref.startsWith("ed-bound:agenda-v3")&&s.eventAt===null&&s.eventKind==="reconciliation"));
 });
