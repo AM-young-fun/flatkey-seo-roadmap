@@ -22,7 +22,7 @@ export async function GET(request:Request) {
     const query=new URL(request.url).searchParams;
     if(query.has("queue")) {
       const {site,queue}=z.strictObject({site:z.string().regex(/^site-[0-9a-f]{24}$/),
-        queue:z.enum(["newToday","deferredToday"])}).parse(Object.fromEntries(query));
+        queue:z.enum(["newToday","deferredToday","overdue"])}).parse(Object.fromEntries(query));
       ensure(query.size===2,"invalid");
       return respond(await list(access,site,new Date(),undefined,queue));
     }
