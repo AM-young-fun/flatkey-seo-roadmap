@@ -26,7 +26,31 @@ Module._load = function(name, parent, ...args) {
   return original.call(this,name,parent,...args);
 };
 const { BacklinkWorkspace } = require("../src/components/BacklinkWorkspace.tsx");
+const { saveBacklinkOnce } = require("../src/lib/backlink-receipts.ts");
 Module._load = original;
+
+test("an unknown ledger response makes one read, never a second write or an inferred success", async()=>{
+  for (const unavailable of [false,true]) {
+    const operations=[];
+    const result=await saveBacklinkOnce(async()=>{
+      operations.push("POST");
+      throw new TypeError("acknowledgement lost");
+    },async()=>{
+      operations.push("GET");
+      if(unavailable)throw Error("unavailable");
+      return {version:12};
+    },false);
+    assert.deepEqual(operations,["POST","GET"]);
+    assert.equal(result.sent,undefined);
+    assert.equal(result.checked?.version,unavailable ? undefined : 12);
+  }
+  let reads=0;
+  const send=async()=>({version:12});
+  const check=async()=>({version:13,reads:++reads});
+  assert.equal((await saveBacklinkOnce(send,check,false)).checked.version,12);
+  assert.equal((await saveBacklinkOnce(send,check,true)).checked.version,13);
+  assert.equal(reads,1);
+});
 
 test("status links filter before pagination, retain the other counts and match row badges", t => {
   t.after(()=>{query="view=scope";});

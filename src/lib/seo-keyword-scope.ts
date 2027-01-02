@@ -1,4 +1,4 @@
-import {START,localeFor} from "../../scripts/lib/flatkey-weekly.cjs";
+import {START,localeFor} from "../../scripts/lib/flatkey-task-scope.cjs";
 import type { WorkflowPublication } from "./seo-workflow";
 import type { WorkflowStoredRow } from "./seo-workflow-state";
 import { isSeoKeywordLanguage, isSeoKeywordText, isSeoKeywordWork, isSeoPageFollowUp } from "../../scripts/lib/seo-keyword-scope.cjs";

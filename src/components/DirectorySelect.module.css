@@ -9,18 +9,18 @@
   display: inline-flex;
   width: 100%;
   min-width: 0;
-  height: 38px;
+  height: var(--ui-control-height);
   align-items: center;
   justify-content: flex-start;
   gap: 8px;
   padding: 0 12px;
   margin: 0;
   border: 1px solid var(--ui-border);
-  border-radius: 8px;
+  border-radius: var(--ui-radius);
   background: var(--surface);
   color: var(--ui-text);
   box-shadow: none;
-  font: 500 13px/1.45 var(--fk-font-sans, system-ui), sans-serif;
+  font: 500 14px/1.45 var(--fk-font-sans, system-ui), sans-serif;
   font-variant-numeric: tabular-nums;
   text-align: left;
   cursor: pointer;
@@ -30,7 +30,7 @@
 .field .trigger:hover:not(:disabled) { border-color: var(--ui-hover-border); }
 .field .trigger[aria-expanded=true] {
   border-color: var(--ui-primary);
-  box-shadow: 0 0 0 3px rgb(137 183 255 / 14%);
+  box-shadow: var(--ui-focus-ring);
 }
 .field .trigger:focus-visible { outline: 2px solid var(--ui-primary); }
 @media (max-width:760px) {
@@ -52,13 +52,13 @@
   margin: 0;
   width: max-content;
   height: auto;
-  padding: 5px;
+  padding: 6px;
   background: var(--surface);
   color: var(--ui-text);
   border: 1px solid var(--border);
-  border-radius: 11px;
-  box-shadow: 0 3px 8px rgb(25 20 56 / 5%), 0 12px 36px rgb(25 20 56 / 12%);
-  font: 500 13px/1.45 var(--fk-font-sans, system-ui), sans-serif;
+  border-radius: var(--ui-popup-radius);
+  box-shadow: var(--ui-popup-shadow);
+  font: 500 14px/1.45 var(--fk-font-sans, system-ui), sans-serif;
   font-variant-numeric: tabular-nums;
   text-align: left;
   overflow-x: hidden;
@@ -73,7 +73,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  min-height: 36px;
+  min-height: var(--ui-control-height);
   padding: 7px 10px;
   border-radius: 7px;
   overflow-wrap: anywhere;

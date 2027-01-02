@@ -1,3 +1,4 @@
+import {dailyTopicMap} from "@/lib/daily-topicmap";
 import {goalProgress} from "@/lib/growth-goals";
 import {browserDayLA} from "@/lib/cluster-reporting";
 import {moduleArchive,selectObservations} from "@/lib/behavior-display";
@@ -259,6 +260,7 @@ export async function GET(request: Request) {
     const progress = overviewProgress(window, archive, knowledge,
       retirements.status === "fulfilled" ? retirements.value : null,
       backlinks.status === "fulfilled" ? backlinks.value : null, now);
+    if(week && progress.schedule?.dailyTopicMap) progress.schedule.dailyTopicMap=dailyTopicMap(week.start,week.slots,report);
     const tasks = live && archive && progress.schedule
       ? overviewTasks(workDirectory(archive, new Map(), window.start, now, knowledge))
       : undefined;

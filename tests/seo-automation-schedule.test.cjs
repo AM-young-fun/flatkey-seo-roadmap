@@ -52,7 +52,7 @@ test("Beijing schedules keep the original slots and show that production and col
   for (const id of ["seo-16-00-ga4-search-console", "seo-18-00", "seo"]) {
     const task = config.tasks.find(task => task.id === id);
     const plan = plans.find(plan => plan.id === id);
-    assert.equal(task.workdaysOnly, id === "seo-16-00-ga4-search-console");
+    assert.equal(task.workdaysOnly, false);
     assert.match(plan.cadence, task.workdaysOnly ? /^工作日 / : /^每日 /);
     assert.match(plan.note, /\d{2}:\d{2}/);
     assert.doesNotMatch(plan.note, /真实DST/);
@@ -179,18 +179,66 @@ test("configuration, verified runs and missing receipts are separate", () => {
   assert.doesNotMatch(render(), /已完成 0|data-state="completed"|本次未读到执行回执/);
 });
 
-test("every enabled recurrence is on weekdays only with holiday checks and no early starts", () => {
-  const active = config.tasks.filter(t => t.status === "ACTIVE");
-  assert.equal(active.length, 11);
-  const links = config.tasks.filter(t => t.name.startsWith("Flatkey 外链"));
-  assert.equal(links.length,2);
-  assert.ok(links.every(t => t.status === "ACTIVE"));
-  for(const t of active){
-    assert.equal(t.workdaysOnly,true);
-    assert.match(t.rrule,/BYDAY=(MO|TU|WE|TH|FR)(,(MO|TU|WE|TH|FR))*(;|$)/);
+test("the maintenance snapshot preserves the original 11 triggers without scheduling a run", () => {
+  const registry = require("../src/lib/data/seo-cycle-registry.json");
+  const managed = registry.jobs.map(job => config.tasks.find(t => t.id === job.id));
+  assert.equal(new Set(managed).size, 11);
+  assert.equal(config.tasks.length, 14);
+  assert.ok(config.tasks.every(t => t.status === "PAUSED"));
+  assert.equal(managed.filter(t => t.name.startsWith("Flatkey 外链")).length, 2);
+  for(const t of managed){
+    const daily = ["automation-2", "seo-16-00-ga4-search-console"].includes(t.id);
+    assert.equal(t.workdaysOnly,!daily);
+    if(daily) assert.match(t.rrule,/^FREQ=DAILY;/);
+    else assert.match(t.rrule,/BYDAY=(MO|TU|WE|TH|FR)(,(MO|TU|WE|TH|FR))*(;|$)/);
     const minute=Number(t.rrule.match(/BYMINUTE=(\d+)/)[1]);
     for(const hour of t.rrule.match(/BYHOUR=([\d,]+)/)[1].split(","))assert.ok(Number(hour)*60+minute>=615,t.name);
-    const next=nextAutomationTime(t.rrule,new Date("2026-12-31T15:59Z"),"ACTIVE",true);
-    assert.ok(next>="2027-01-04T02:15:00.000Z", t.name);
+    const now = new Date("2026-12-31T15:59Z");
+    assert.equal(nextAutomationTime(t.rrule,now,t.status,t.workdaysOnly),null);
+    const next=nextAutomationTime(t.rrule,now,"ACTIVE",t.workdaysOnly);
+    if (daily) assert.ok(next.startsWith("2027-01-01"),t.name);
+    else assert.ok(next>="2027-01-04T02:15:00.000Z", t.name);
+  }
+});
+
+test("cycle directory reconciles every scheduled owner, handoff and shared input once", () => {
+  const registry = require("../src/lib/data/seo-cycle-registry.json");
+  const { cycleEntries, cycleSummary, cycleDetail } = require("../src/lib/seo-cycles.ts");
+  const { SeoCycleDirectory } = require("../src/components/SeoCycleDirectory.tsx");
+  const entries = cycleEntries();
+  const summary = cycleSummary(entries);
+  assert.equal(summary.total,15);
+  assert.equal(summary.paused,15);
+  assert.equal(summary.unknown,0);
+  assert.equal(summary.enabled,0);
+  assert.deepEqual(summary.external.map(e => [e.code,e.state]), [["X01","paused"]]);
+  assert.equal(new Set(entries.map(e => e.code)).size,16);
+  const cycles = new Set(registry.cycles.map(s => s.code));
+  assert.equal(cycles.size,12);
+  assert.equal(new Set(registry.common.map(r=>r.code)).size,8);
+  assert.ok(registry.common.every(r=>r.usage && r.example && r.boundary));
+  assert.equal(new Set(registry.handoffs.map(h=>h.code)).size,9);
+  assert.equal(new Set(registry.sources.map(s=>s.id)).size,32);
+  const jobs = new Set(registry.jobs.map(j=>j.key));
+  for (const s of registry.sources) assert.ok(jobs.has(s.job),s.id);
+  for (const edge of registry.handoffs)
+    for (const code of [...edge.senders,...edge.receivers]) assert.ok(cycles.has(code),code);
+  for (const e of entries) if(e.owner) assert.ok(cycles.has(e.owner));
+  for (const code of cycles) {
+    const detail = cycleDetail(code,entries);
+    assert.equal(new Set(detail.entries.map(e=>e.code)).size,detail.entries.length);
+    assert.ok(!detail.entries.some(e=>e.code==="X01"));
+    if(detail.href.startsWith("/")) assert.ok(fs.existsSync(path.join(root,"src/app",detail.href.split("?")[0],"page.tsx")));
+  }
+  assert.equal(cycleDetail("unregistered",entries),null);
+  const html=renderToStaticMarkup(React.createElement(SeoCycleDirectory,{entries}));
+  assert.match(html,/已暂停 15 \/ 15/);
+  assert.match(html,/X01 素材导入已暂停/);
+  assert.match(html,/博客制作与旧文优化/);
+  assert.doesNotMatch(html,/undefined|Invalid Date/);
+  const primary = config.tasks.find(t=>t.id===registry.jobs[0].id);
+  for (const replacements of [[],[primary,primary],[{...primary,status:"INVALID"}]]) {
+    const local={...config,tasks:config.tasks.filter(t=>t!==primary).concat(replacements)};
+    assert.equal(cycleSummary(cycleEntries(local)).unknown,1);
   }
 });

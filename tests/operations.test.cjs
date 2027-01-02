@@ -58,7 +58,7 @@ test("operational view reads metadata only and distinguishes online ranking from
   assert.equal(status.plans[0].state, "自动付费未启用");
   assert.equal(status.plans[0].nextAt, "2026-10-20T02:30:00.000Z");
   const localCollection = status.plans.find(row => row.id === "seo-16-00-ga4-search-console");
-  assert.equal(localCollection.cadence, "工作日 11:00");
+  assert.equal(localCollection.cadence, "每日 11:00");
   assert.equal(localCollection.location, "Codex · 本机在线执行");
   assert.ok(!status.plans.some(row => row.id === "10-30-seo"));
   const actualPlan = configuredAutomationPlans(new Date("2026-10-19T08:00:00Z")).find(row => row.id === "automation");
@@ -192,11 +192,11 @@ test("backlink submissions and status reviews use separate weekday schedules", (
   assert.equal(submissions.name, "Flatkey 外链 · 工作日扫描与免费投稿");
   assert.match(submissions.note, /每周首个工作日.*补查缺口.*仅对本轮开始前用户已批准的具体表单逐条投稿.*新增候选与付费送审.*日常发现单列/);
   assert.equal(submissions.cadence, "工作日 10:35");
-  assert.equal(submissions.nextAt, "2026-12-17T02:35:00.000Z");
+  assert.equal(submissions.nextAt, observedNext(submissions.id,"2026-12-17T02:35:00.000Z"));
   assert.equal(reviews.name, "Flatkey 外链 · 工作日状态检查、回访验收与复盘");
   assert.match(reviews.note, /全部来源.*人工终验.*已上线链接.*无变化也记录复盘/);
   assert.equal(reviews.cadence, "工作日 10:50");
-  assert.equal(reviews.nextAt, "2026-12-17T02:50:00.000Z");
+  assert.equal(reviews.nextAt, observedNext(reviews.id,"2026-12-17T02:50:00.000Z"));
 });
 
 test("displayed slots and predictions stay synchronized across Shanghai weekdays and month ends", () => {
@@ -267,6 +267,13 @@ test("a failed receipt source preserves independent reads and the actual configu
   checks.mock.mockImplementation(async () => { throw Error("missing"); });
   const unavailable = await loadAutomationSchedulePage(1);
   assert.equal(unavailable.executionEvidence, "unavailable");
-  assert.ok(unavailable.rows.some(row => row.configurationState === "enabled"));
+  const snapshot = require("../src/lib/data/seo-automation-config.json");
+  const local = unavailable.rows.filter(r => snapshot.verificationScope.includes(r.id));
+  assert.ok(local.length > 0);
+  for (const row of local) {
+    const task = snapshot.tasks.find(t => t.id === row.id);
+    assert.equal(row.configurationState, task.status === "ACTIVE" ? "enabled" : "paused");
+    if (task.status === "PAUSED") assert.equal(row.nextConfiguredAt, null);
+  }
   assert.deepEqual(unavailable.receipts, []);
 });

@@ -28,6 +28,7 @@ test('navigation includes backlink management and legacy analysis deep links rem
  assert.deepEqual(links,[
   ['overview','/','总览','LayoutDashboard'],
   ['portfolio','/portfolio','项目地图','Boxes'],
+  ['automations','/automations','自循环','Workflow'],
   ['opportunities','/library','总词库','Library'],
   ['backlinks','/backlinks','外链库','Link2'],
   ['cold-library','/cold-library','冷启动库','FolderSearch'],

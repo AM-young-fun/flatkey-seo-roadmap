@@ -1,5 +1,6 @@
 import { authorizeWorkflow, workflowHeaders, workflowErrorResponse } from "@/lib/seo-workflow-http";
 import { readColdLibrary } from "@/lib/services/cold-library";
+import { coldQueueHolds } from "@/lib/services/backlink-cold";
 import { readColdValuation } from "@/lib/services/cold-valuation";
 import { coldValuationCard } from "@/lib/cold-valuation";
 import { readColdCard } from "@/lib/services/cold-valuation";
@@ -19,9 +20,10 @@ export async function GET(request:Request) {
     const [record, report] = await Promise.all([readColdLibrary(), readColdValuation().catch(() => null)]);
     const valuation = report ? await readColdCard(report).catch(() => coldValuationCard(report)) : null;
     const reviews = await readSiteDashboards(record?.report);
-    const [controls, sessions] = await Promise.all([
+    const [controls, sessions, holds] = await Promise.all([
       dashboardControls(reviews).catch(() => []),
       Promise.all(reviews.map(r=>latestSessionCard(r.site).catch(()=>null))),
+      coldQueueHolds(record?.report),
     ]);
     // The scheduled collector and the directory view share the same roster.
     // Only public intake URLs and restrictions belong in the browser.
@@ -30,6 +32,6 @@ export async function GET(request:Request) {
       automationProhibited: fixedPool.automationProhibited,
       adultContentExcluded: fixedPool.adultContentExcluded,
     };
-    return Response.json({record,valuation,reviews,controls,sessions:sessions.filter(Boolean),pool},{headers:workflowHeaders});
+    return Response.json({record,valuation,reviews,controls,sessions:sessions.filter(Boolean),pool,holds},{headers:workflowHeaders});
   }catch(error){return workflowErrorResponse(error);}
 }

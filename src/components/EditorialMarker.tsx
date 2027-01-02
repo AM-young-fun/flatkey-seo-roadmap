@@ -35,7 +35,9 @@ export function EditorialCounts({start,counts:c,separatePlan=false}:{start:strin
  return <>
    {channels.filter(([channel])=>!separatePlan||channel==="rapid_hotspot").map(([channel,label,value,target])=><Link key={channel} prefetch={false} href={planHref(start,{channel,stage:"all"})}>
      {label} <strong>{value}</strong> {typeof target==="number"?"/":"·"} {target}</Link>)}
-   <span>自有 TopicMap 固定选题 <strong>{Math.min(2,c.topicMap)}</strong> / 2</span>
+   {c.dailyTopicMap ? <span title={c.dailyTopicMap.days.map(d=>d.date+"　"+(c.dailyTopicMap?.known?d.selected:"待核")+" / 2").join("\n")}>
+     自有 TopicMap 选题 · 每日 2 篇 <strong>{c.dailyTopicMap.known?c.dailyTopicMap.selected:"待核"}</strong> / {c.dailyTopicMap.target}
+   </span> : <span>自有 TopicMap 固定选题 <strong>{Math.min(2,c.topicMap)}</strong> / 2</span>}
    <Link prefetch={false} href={planHref(start,{stage:"preapproved"})}>{l.preapproved} <strong>{c.preapproved}</strong></Link>
    {(!separatePlan || !c.fixed || c.rapid>0) && <>
      <span>正式可执行排期 <strong>{c.executable}</strong></span>

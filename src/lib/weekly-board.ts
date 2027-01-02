@@ -1,4 +1,4 @@
-import { executionMap, JP_FROM } from "../../scripts/lib/flatkey-weekly.cjs";
+import { executionMap, JP_FROM } from "../../scripts/lib/flatkey-task-scope.cjs";
 import { toolNeedsResearch } from "../../scripts/lib/flatkey-tool-day.cjs";
 import { loopLabels } from "./loop-labels";
 import { userCancelled } from "./flatkey-target";

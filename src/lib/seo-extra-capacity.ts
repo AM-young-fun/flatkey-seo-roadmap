@@ -1,5 +1,5 @@
 import { seoToday, workWeekDateRange } from "./seo-date-range";
-import { editorialSlots, JP_FROM } from "../../scripts/lib/flatkey-weekly.cjs";
+import { editorialSlots, JP_FROM } from "../../scripts/lib/flatkey-task-scope.cjs";
 import { isSeoWorkday } from "./seo-workday";
 import type { WorkflowTask } from "./seo-workflow";
 

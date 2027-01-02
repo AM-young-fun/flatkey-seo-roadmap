@@ -1,3 +1,4 @@
+import {dailyTopicMap} from "../../../../lib/daily-topicmap";
 import { authorizeWorkflow, workflowErrorResponse, workflowHeaders } from "@/lib/seo-workflow-http";
 import { WorkflowError } from "@/lib/seo-workflow-state";
 import { countOpportunities,opportunityWeek } from "@/lib/backlink-receipts";
@@ -67,6 +68,8 @@ export async function GET(request: Request) {
         const {readSignal}=await import("@/lib/services/seo-signals");
         const record=await readSignal(data.schedule.end,"keyword-plan",13,undefined,data.schedule.start);
         data.keywordPlan=proposedWeek(data.schedule,record?.report);
+        const {breakdown,slots,start}=data.schedule;
+        if(breakdown?.dailyTopicMap)breakdown.dailyTopicMap=dailyTopicMap(start,slots,record?.report);
       } catch {
         warnings.push("关键词排期暂时无法读取");
       }

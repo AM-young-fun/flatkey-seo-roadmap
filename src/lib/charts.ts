@@ -9,10 +9,10 @@ use([GraphChart, LineChart, ScatterChart, GridComponent, LegendComponent, MarkLi
 // Keep chart labels and tooltips legible against the workspace surface.
 export function init(element: Parameters<typeof initChart>[0], theme?: Parameters<typeof initChart>[1], options?: Parameters<typeof initChart>[2]) {
   return initChart(element, theme ?? {
-    darkMode: true,
+    darkMode: false,
     backgroundColor: "transparent",
-    textStyle: { color: "#acafb8" },
-    legend: { textStyle: { color: "#e6e7eb" } },
-    tooltip: { backgroundColor: "#222428", borderColor: "#383a40", textStyle: { color: "#f3f4f6" } },
+    textStyle: { color: "#5b6982" },
+    legend: { textStyle: { color: "#243450" } },
+    tooltip: { backgroundColor: "#f2f5fb", borderColor: "#cfd7e6", textStyle: { color: "#182239" } },
   }, options);
 }

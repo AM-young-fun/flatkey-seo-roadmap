@@ -14,7 +14,7 @@ BACKLINK_IDS=['efc7ab09-9b15-4a7e-869b-a3379227e21d','dde28eb9-940c-44b7-94aa-e7
 LOOP_IDS=['ada2a405-d9e5-410a-b7ef-d3da891ffdbf','3d06c11b-427f-4914-afd2-01ce2b64be24','93bfe687-1f37-41b8-9530-57159dbc7c51','6a3f4979-3b7d-45ac-ad77-3539a1a0f9d0','79c1a021-e235-4f47-84d1-d75e7efb6a28']
 IDS=['seo-09-30-2','flatkey-5','seo-16-00-ga4-search-console','automation','seo-18-00','seo','automation-2',*BACKLINK_IDS,*LOOP_IDS]
 RETIRED=['seo-09-00-github-traffic','seo-09-10-flatkey','seo-10-00','seo-10-00-2','seo-14-00','seo-16-25','seo-17-30','seo-2']
-WORKDAYS_ONLY=set(IDS)-{'seo-09-30-2','seo-18-00','seo'}
+WORKDAYS_ONLY=set(IDS)-{'seo-09-30-2','seo-18-00','seo','seo-16-00-ga4-search-console','automation-2'}
 FIELDS=['id','name','kind','status','rrule','model','reasoning_effort','updated_at','target','cwds']
 sha=lambda data:hashlib.sha256(data).hexdigest()
 
@@ -22,6 +22,7 @@ def main():
  parser=argparse.ArgumentParser(description=__doc__)
  parser.add_argument('--automations-dir',type=Path,default=Path.home()/'.codex/automations')
  parser.add_argument('--output',type=Path,required=True)
+ parser.add_argument('--public-fields',action='store_true',help='Keep only schedule fields used by the web interface.')
  parser.add_argument('--proof-output',type=Path)
  mode=parser.add_mutually_exclusive_group(required=True)
  mode.add_argument('--expect-restored',action='store_true')
@@ -46,6 +47,8 @@ def main():
   if not all(key in item for key in FIELDS):raise ValueError('original_metadata_field_missing:'+aid)
   task={key:item[key] for key in FIELDS}
   task['workdaysOnly']=aid in WORKDAYS_ONLY
+  if args.public_fields:
+   task={key:task[key] for key in ('id','name','kind','status','rrule','workdaysOnly')}
   tasks.append(task);observed.append({'id':aid,'sourceFile':str(file),'sourceSha256':sha(raw),'status':item['status']})
  at=datetime.datetime.now(datetime.timezone.utc).isoformat()
  output={'verifiedAt':at,'timezone':'Asia/Shanghai','tasks':tasks,'verificationScope':IDS}

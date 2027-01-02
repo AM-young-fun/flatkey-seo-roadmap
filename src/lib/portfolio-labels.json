@@ -8,7 +8,7 @@
   "role": "站点类别",
   "transfer": "变更主站",
   "rollback": "停用新站路径",
-  "monitoring": "仅历史监测",
+  "monitoring": "仅检测",
   "map": "项目地图",
   "all": "全部",
   "status": "状态",

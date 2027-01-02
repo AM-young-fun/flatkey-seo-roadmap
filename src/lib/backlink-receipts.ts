@@ -18,6 +18,18 @@ const content=z.strictObject({
 const receipt=content.extend({proof:hash});
 export type ReplyReceipt=z.infer<typeof receipt>;
 export type ReplyDisplay=z.infer<typeof content>;
+
+// A lost acknowledgement can mean the original mutation already committed.
+// Keep the read separate, even when it fails. A newer version alone does not
+// prove that the requested change was applied.
+export async function saveBacklinkOnce<T>(send: () => Promise<T>, read: () => Promise<T>, verify: boolean) {
+  let sent: T | undefined;
+  let error: unknown;
+  try { sent = await send(); } catch (failure) { error = failure; }
+  const checked = verify || !sent ? await read().catch(() => undefined) : sent;
+  return { sent, checked, error };
+}
+
 export const replyUpdate=z.strictObject({
   action:z.literal("replyEvidence"),id:z.string().min(1).max(200),loggedAt:z.iso.datetime({offset:true}),
   market:z.enum(["US","ES","BR","JP","GLOBAL"]), keyword:z.string().refine(value=>text.safeParse(value).success),sourceUrl:z.url().max(2048),targetUrl:z.url().max(2048),

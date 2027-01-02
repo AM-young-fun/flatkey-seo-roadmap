@@ -1,7 +1,7 @@
 import { planningKeyword, isSeoKeywordWork } from "./seo-keyword-scope";
 import { userCancelled } from "./flatkey-target";
 import { toolNeedsResearch } from "../../scripts/lib/flatkey-tool-day.cjs";
-import { executionMap } from "../../scripts/lib/flatkey-weekly.cjs";
+import { executionMap } from "../../scripts/lib/flatkey-task-scope.cjs";
 import { loopLabels } from "./loop-labels";
 import { groupApprovalPages, pendingTaskApproval } from "./seo-approval-display";
 import { dateInListRange, listDateRange, seoToday, validRange, type ListDatePreset } from "./seo-date-range";

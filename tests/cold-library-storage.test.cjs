@@ -18,8 +18,12 @@ test("collector writes append-only under one lock and browser route is human rea
  t.after(()=>{process.env=old;});
  delete process.env.VERCEL_ENV;process.env.NODE_ENV="production";
  const calls=[];
- const table={findFirst:async()=>calls.at(-1)??null,create:async({data})=>{calls.push(data);}};
- const db={seoReportVersion:table,$transaction:fn=>fn(db),$executeRaw:async()=>1};
+ const table={findFirst:async({where})=>calls.findLast(r=>r.kind===where.kind)??null,create:async({data})=>{calls.push(data);}};
+ const db={seoReportVersion:table,$transaction:fn=>fn(db),$executeRaw:async()=>1,
+   seoWorkflowRecord:{findUnique:async()=>({payload:{items:[{
+     sourceUrl:"https://news.example.org/story",stage:"approved",contact:"https://directory.org/submit",
+     history:[],expenses:[],flow:{pending:{proof:hash("private")}},
+   }]}})}};
  t.mock.method(Module,"_load",function(id,...rest){
    if(id==="server-only")return {};
    if(id==="../prisma"||id==="@/lib/prisma")return {prisma:db};
@@ -44,6 +48,40 @@ test("collector writes append-only under one lock and browser route is human rea
  assert.equal(calls.length,1);
  assert.deepEqual((await (await get(browser)).json()).record,(await (await get(collection,headers)).json()).record);
  assert.equal((await (await get(browser,{preview:"1"})).json()).record,null);
+
+ const {coldCheck}=require("../src/lib/services/backlink-cold.ts");
+ const pin=body=>({...body,digest:hash(body)});
+ const row=(publisher,status,site="flatkey.ai")=>({
+   site,publisher,key:hash(["cold-directory",site,publisher]),target:"https://"+site+"/",
+   entry:"https://"+publisher+"/submit",listing:null,status,reasons:[],next:"verify-form",
+   observedAt:"2025-02-02T03:00:00.000Z",sourceHash:hash("site"),evidenceHash:hash(publisher),
+   reservation:status==="uncertain"?hash("attempt"):null,historyOnly:false,
+   price:{amount:status==="paid-review"?40:0,currency:"USD",duration:null},
+ });
+ const rows=[row("directory.org","free-ready"),row("directory.org","free-ready","rackrate.org"),
+   row("pending.org","uncertain"),row("commercial.org","paid-review"),row("peer.org","uncertain","rackrate.org")];
+ const cycle=pin({schema:"cold-library-cycle-v1",day:"2025-02-02",observedAt:rows[0].observedAt,inventory:hash("inventory"),rows});
+ const body={...report,asOf:"2025-02-02T12:00:00.000Z",cycle};
+ delete body.digest;
+ const next=pin(body);
+ // Ignore the write response and reconcile by GET only. A browser hold never changes signed evidence.
+ await post({report:next,expectedRevision:1,expectedDigest:next.digest});
+ const saved=await (await get(collection,headers)).json();
+ assert.equal(saved.record.revision,2);
+ assert.equal(saved.record.digest,next.digest);
+ assert.equal(saved.record.report.cycle.digest,cycle.digest);
+ assert.equal(saved.holds,undefined);
+ const view=await (await get(browser)).json();
+ assert.deepEqual(view.record,saved.record);
+ assert.deepEqual(view.holds,{[rows[0].key]:"uncertain"});
+ assert.doesNotMatch(JSON.stringify(view),/news\.example\.org|private|flowProof/);
+ const check=await coldCheck(db);
+ assert.equal(check({sourceUrl:"https://www.pending.org/a"}),"uncertain");
+ assert.equal(check({sourceUrl:"https://other.org/a",contact:"http://www.pending.org/submit/?utm_source=test"}),"uncertain");
+ assert.equal(check({sourceUrl:"https://commercial.org/a"}),"fee");
+ assert.equal(check({sourceUrl:"https://peer.org/a"}),undefined);
+ assert.equal(check({sourceUrl:"https://directory.org/a"}),undefined);
+ assert.equal(calls.length,2);
 });
 
 test("cold-library cycle is pinned to the original report and rejects altered, duplicate and unbound rows",()=>{
@@ -56,7 +94,7 @@ test("cold-library cycle is pinned to the original report and rejects altered, d
  const pin=body=>({...body,digest:hash(body)});
  const cycle=rows=>pin({schema:"cold-library-cycle-v1",day:"2025-02-01",observedAt:row.observedAt,
    inventory:hash("inventory"),rows});
- const {digest,...body}=data();
+ const {digest:_digest,...body}=data();
  const report=pin({...body,cycle:cycle([row])});
  assert.deepEqual(coldLibrarySchema.parse(report),report);
  assert.equal(coldLibrarySchema.safeParse({...report,cycle:cycle([])}).success,false);
@@ -73,4 +111,11 @@ test("cold-library cycle is pinned to the original report and rejects altered, d
  const previous=advanceColdLibrary(null,{report:original,expectedRevision:0,expectedDigest:original.digest});
  const next=pin({...body,asOf:"2025-02-02T12:00:00.000Z",cycle:cycle([row])});
  assert.throws(()=>advanceColdLibrary(previous,{report:next,expectedRevision:1,expectedDigest:next.digest}),/source_conflict/);
+ const receipt={...row,status:"submitted",reservation:hash("sent")};
+ const submitted=pin({...body,cycle:cycle([receipt])});
+ const retained=advanceColdLibrary(null,{report:submitted,expectedRevision:0,expectedDigest:submitted.digest});
+ for(const change of [{status:"uncertain"},{status:"confirmation-pending",reservation:hash("different")}]){
+   const altered=pin({...body,asOf:"2025-02-02T12:00:00.000Z",cycle:cycle([{...receipt,...change}])});
+   assert.throws(()=>advanceColdLibrary(retained,{report:altered,expectedRevision:1,expectedDigest:altered.digest}),/source_conflict/);
+ }
 });

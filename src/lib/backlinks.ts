@@ -218,6 +218,9 @@ export function intakeKey(item: Backlink) {
     const email=contact.replace(/^mailto:/i,"").toLowerCase();
     if (z.email().safeParse(email).success) return email;
   }
+  return formKey(contact);
+}
+export function formKey(contact: string) {
   if (url.safeParse(contact).success && new URL(contact).pathname!=="/") return articleKey(contact);
 }
 function requireUniqueChannel(item:Backlink, others:Backlink[]) {
@@ -231,6 +234,15 @@ function requireUniqueChannel(item:Backlink, others:Backlink[]) {
 function requireDraft(item: Backlink) {
   if (!item.contact || !item.targetUrl || !item.draft || !item.pitch)
     reject("请先补齐联系入口、推荐落点、切入点和联系稿。");
+}
+
+function checkFee(book: BacklinkBook, item: Backlink, month: string, except?: string) {
+  const family = sourceFamily(item.sourceUrl);
+  const duplicate = book.items.some(other =>
+    (other.id === item.id || sourceFamily(other.sourceUrl) === family && articleKey(other.targetUrl) === articleKey(item.targetUrl)) &&
+    other.expenses.some(cost => cost.month === month && cost.state !== "cancelled" &&
+      (item.id !== other.id || cost.id !== except)));
+  if (duplicate) reject("该来源本月已有报价，请沿原报价处理或取消后重新送审。");
 }
 
 export function changeBacklinkBook(book: BacklinkBook, input: unknown, now = new Date()): BacklinkBook {
@@ -403,6 +415,7 @@ function applyChange(book:BacklinkBook,input:unknown,now:Date):BacklinkBook {
     }
     case "advance": {
       if (!transitions[item.stage].includes(op.next)) reject("当前状态不支持此操作。");
+      if (item.flow?.pending && op.next !== "replied") reject("先核对原记录，不重复发送");
       if (item.channel === "sponsor" && !["closed","candidate","replied"].includes(op.next))
         reject("历史赞助记录不能再送审、批准或建联。");
       if (gpu && !["closed","candidate"].includes(op.next)) reject("GPU 仅准备建联材料。");
@@ -446,16 +459,25 @@ function applyChange(book:BacklinkBook,input:unknown,now:Date):BacklinkBook {
     case "offer": {
       if (!book.budget) reject("请先导入月度预算。");
       if (!canQuoteArticle(item)) reject("只登记具体英西语文章中单条正文链接的编辑邮件回价，请先记录回复。");
-      if (item.expenses.some(e => e.month === op.quote.month && e.state !== "cancelled"))
-        reject("该来源本月已有报价，请沿原报价处理或取消后重新送审。");
-      item.expenses.unshift({ ...op.quote, id: crypto.randomUUID(), state: "pending" });
+      checkFee(book, item, op.quote.month);
+      const price = currentPrice(item, now);
+      item.expenses.unshift({ ...op.quote, id: crypto.randomUUID(), state: "pending",
+        ...(price && { priceProof: price.proof }) });
       log("报价待审", op.quote.month + " · " + money(op.quote.amountCents + op.quote.extraCents) + " · " + op.quote.evidence);
       break;
     }
     case "decide": {
       const cost = item.expenses.find(c => c.id === op.quoteId);
       if (!cost || !["pending","reserved"].includes(cost.state)) reject("报价已处理或不存在。");
+      if (op.next !== "cancelled") checkFee(book, item, cost.month, cost.id);
       if (op.next === "reserved") {
+        const price = currentPrice(item, now);
+        const amount = price?.quote.match(/^USD (\d+)(?:[.,](\d{1,2}))?$/);
+        const cents = amount && Number(amount[1]) * 100 + Number((amount[2] ?? "").padEnd(2, "0"));
+        if (item.flow?.pending || backlinkFlow(item, book.landingChecks?.[item.targetUrl], now).bucket === "returned" ||
+            cost.priceProof !== price?.proof || price && (price.ambiguous || price.choice === "decline" ||
+              price.choice === "clarify" || cents !== cost.amountCents))
+          reject("报价或跟进状态已变更，请刷新后核对。");
         if (cost.state !== "pending" || !canQuoteArticle(item) || !isArticleQuote(item, cost))
           reject("仅可核准已确认无自助入口、由编辑邮件回复的单条正文链接报价。");
         if (!cost.visits || !cost.rateBps || !cost.cacCents) reject("请补充获客依据后再送审。");

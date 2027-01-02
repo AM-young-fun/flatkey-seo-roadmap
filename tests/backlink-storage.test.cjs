@@ -6,7 +6,7 @@ const path = require("node:path");
 const Module = require("node:module");
 const ts = require("typescript");
 
-let loggedIn, directory, row, taskFailure;
+let loggedIn, directory, row, taskFailure, cold, review, locking;
 const table = {
   async findUnique({ where }) {
     assert.equal(where.key, "backlink_book:flatkey.ai");
@@ -35,6 +35,20 @@ const table = {
   },
 };
 
+const db = {
+  seoWorkflowRecord: table, seoAnalyticsDay: { async findMany() { return []; } },
+  seoReportVersion: { async findFirst({where}) {
+    if (where.kind === "SEO_COLD_LIBRARY_V1") return cold;
+    if (where.kind === "SEO_COLD_SITE_REVIEW_V1") return review;
+    return null;
+  } },
+  async $queryRaw() { return []; },
+  async $transaction(fn) { return fn(db); },
+  async $executeRaw(sql) {
+    assert.match(sql[0], /pg_advisory_xact_lock.*seo-cold-library-v1/);
+    locking?.();
+  },
+};
 let available=true;
 const fresh=()=>({status:200,canonical:true,indexable:true,language:true,checkedAt:new Date().toISOString()});
 const originalLoad = Module._load;
@@ -43,10 +57,7 @@ Module._load = function (name, ...args) {
   if (name.endsWith("/backlink-destination.cjs")) return {...originalLoad.call(this,name,...args),checkDestination:async()=>({ok:available})};
   if (name === "next/headers") return { cookies: async () => ({ get: () => undefined }) };
   if (name === "./auth") return { isAuthEnabled: () => true, isValidAuthToken: async () => loggedIn };
-  if (name === "@/lib/prisma") return { prisma: { seoWorkflowRecord: table,
-    seoAnalyticsDay: { async findMany() { return []; } }, seoReportVersion:{async findFirst(){return null;}},
-    async $queryRaw() { return []; } } };
-  if (name === "../prisma") return { prisma: { seoReportVersion:{async findFirst(){return null;}} } };
+  if (name === "@/lib/prisma" || name === "../prisma") return { prisma: db };
   if (name.startsWith("@/")) return originalLoad.call(this, path.resolve(__dirname, "../src", name.slice(2)) + ".ts", ...args);
   return originalLoad.call(this, name, ...args);
 };
@@ -57,12 +68,15 @@ const { GET, POST } = require("../src/app/api/seo/backlinks/route.ts");
 const collection = require("../src/app/api/seo/backlinks/collection/route.ts");
 const {flowSnapshot,recordFlow}=require("../src/lib/backlink-events.ts");
 const {changeBacklinkBook}=require("../src/lib/backlinks.ts");
+const {coldCheck, coldQueueHolds}=require("../src/lib/services/backlink-cold.ts");
+const {workflowHash}=require("../src/lib/seo-workflow-state.ts");
 Module._load = originalLoad;
 
 const keys = ["NODE_ENV", "SEO_PREVIEW_UPSTREAM_TOKEN", "SEO_BACKLINKS_PREVIEW_DIR", "DATABASE_URL", "VERCEL_ENV", "RANKING_IMPORT_SECRET"];
 const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
 beforeEach(async () => {
   available=true;
+  cold = review = locking = undefined;
   loggedIn = taskFailure = false;
   row = null;
   directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), "seo-backlinks-"));
@@ -155,8 +169,125 @@ function flowFixture(t){
     receivedAt:at,kind:"human",quote:"USD 30",excerpt:"Price USD 30",proof:z(8)},proof:z(8)};
   const placement={action:"placement",proof:z(15),url:sourceUrl,target:url,anchor:"API",rel:"editorial",published:"2026-12-25",
     status:200,indexable:true,visible:true,exactDestination:true,paid:false};
-  return {get,record,approve,z,reserve,delivered,inbound,placement,book:()=>book};
+  return {get,record,approve,z,reserve,delivered,inbound,placement,book:()=>book,scope};
 }
+
+function siteReview(publisher, fee = null) {
+  const pin = "f".repeat(64);
+  const sourceRef = {path:".local/test.json", version:"1", sha256:pin, readback:pin};
+  const report = {
+    schema:"cold-site-review-v1", site:"flatkey.ai", property:"541304395", timezone:"America/Los_Angeles",
+    sourceTimezone:"America/Los_Angeles", alignment:"native", day:"2026-12-24", cutoff:"2026-12-22",
+    observedAt:"2026-12-24T03:00:00Z", sourceSha256:pin, owner:"test", releaseAllowed:false,
+    periods:[], ledger:sourceRef, homepage:null, inventoryComplete:true, history:[],
+    rows:[{publisher, source:"https://"+publisher+"/submit", target:"https://flatkey.ai/", lane:"free",
+      status:"submitted", channel:"directory", reviewState:"pending", nextCheck:null, sourceRef,
+      confirmedCostCents:null, costEvidence:null, observedAt:null, evidence:pin, targetProof:pin, terms:null,
+      sample:null, quote:fee && {currency:"USD", cents:fee, source:null, historic:false}, listing:null,
+      placementProof:null, submittedAt:"2026-12-20", placementDate:null, market:null}],
+  };
+  return {id:"SEO_COLD_SITE_REVIEW_V1:flatkey.ai:"+report.cutoff, payload:{report, digest:workflowHash(report)}};
+}
+
+test("flow consumes the matching cold family at reservation, accepts no stale dispatch and preserves evidence on failure", async t => {
+  const {book, scope, reserve, delivered} = flowFixture(t);
+  t.mock.method(require("../src/lib/services/backlink-targets.ts"), "loadBacklinkTargets", async () => scope);
+  process.env.NODE_ENV = "production";
+  process.env.DATABASE_URL = "test";
+  process.env.RANKING_IMPORT_SECRET = "unused-collector-test-token";
+  row = {key:"backlink_book:flatkey.ai", version:42, payload:book()};
+  const url = site+"/api/seo/backlinks/collection?view=flow";
+  const headers = {authorization:"Bearer "+process.env.RANKING_IMPORT_SECRET};
+  const read = async () => (await collection.GET(new Request(url,{headers}))).json();
+  const send = (snapshot, action) => {
+    const {key,family,binding} = snapshot.rows[0];
+    const event = {key,family,binding,observedAt:new Date().toISOString(),...action};
+    return collection.POST(new Request(url,{headers,method:"POST",body:JSON.stringify({
+      version:snapshot.version,digest:snapshot.digest,event,
+    })}));
+  };
+  const original = await read();
+  assert.equal(original.rows[0].candidate, "contact");
+  locking = () => { review = siteReview("publisher.org"); };
+  assert.equal((await send(original,reserve)).status,409);
+  const held = await read();
+  assert.equal(held.rows[0].shared,true);
+  assert.equal(held.rows[0].candidate,null);
+  assert.equal(held.rows[0].failure,null);
+  assert.equal(held.rows[0].bucket,"contact");
+  assert.notEqual(held.digest,original.digest);
+  assert.doesNotMatch(JSON.stringify(held),/publisher\.org|submit|private|sourceRef/);
+  assert.equal((await send(held,reserve)).status,409);
+  assert.equal(row.version,42);
+  locking = undefined;
+  review.payload.digest = "0".repeat(64);
+  assert.equal((await read()).rows[0].candidate,null);
+  review = siteReview("independent.org");
+  const clear = await read();
+  assert.equal(clear.digest,original.digest);
+  // Drop the response. A fresh read must find exactly one reservation and no reusable candidate.
+  await send(clear,reserve);
+  const pending = await read();
+  assert.equal(pending.version,43);
+  assert.equal(pending.rows[0].reservation,reserve.proof);
+  assert.equal(pending.rows[0].candidate,null);
+  for(const next of ["closed","candidate","contacted"])assert.throws(()=>
+    changeBacklinkBook(row.payload,{action:"advance",id:"a",note:"test",next}),/先核对原记录/);
+  assert.equal((await send(clear,reserve)).status,409);
+  review = siteReview("publisher.org");
+  const late = await read();
+  assert.equal((await send(late,delivered)).status,200);
+  const checked = await read();
+  assert.equal(checked.rows[0].stage,"contacted");
+  assert.equal(checked.rows[0].reservation,null);
+  assert.equal(checked.rows[0].receipts.length,2);
+});
+
+test("a cold upsell blocks approval and expense commitment without losing a quote or converting it into a return",async t=>{
+  const {book,reserve,delivered,inbound,record}=flowFixture(t);
+  record(reserve);record(delivered);record(inbound);
+  process.env.NODE_ENV="production";process.env.DATABASE_URL="test";loggedIn=true;
+  const values=create(0,"publisher").change.values;
+  const item={...book().items[0],...values};
+  row={key:"backlink_book:flatkey.ai",version:5,payload:{items:[item],
+    landingChecks:{[values.targetUrl]:fresh()},budget:{referenceCents:5000,ceilingCents:5000}}};
+  const quote={editorial:{email:"editor@publisher.example",noSelfSubmission:true,placement:"single_in_body"},
+    month:"2026-12",amountCents:3000,extraCents:0,visits:100,rateBps:500,cacCents:400,evidence:"test"};
+  const save=change=>post({version:row.version,change:{id:item.id,...change}},site);
+  const approve={action:"reviewPrice",quote:"USD 30",receivedAt:inbound.receipt.receivedAt,decision:"approve"};
+  review=siteReview("publisher.org",3000);
+  assert.equal((await save(approve)).status,409);
+  assert.equal((await save({action:"offer",quote})).status,200);
+  const decide=next=>save({action:"decide",quoteId:row.payload.items[0].expenses[0].id,next,note:"test"});
+  assert.equal((await decide("reserved")).status,409);
+  assert.equal(row.payload.items[0].expenses[0].state,"pending");
+  const snapshot=flowSnapshot(row.payload,row.version,new Date(),await coldCheck());
+  assert.equal(snapshot.counts.returned,0);
+  assert.equal(snapshot.rows[0].bucket,"quote");
+  assert.equal(snapshot.rows[0].candidate,null);
+  assert.equal(snapshot.rows[0].priceProof,inbound.proof);
+  assert.equal((await decide("cancelled")).status,200);
+  assert.equal((await save({...approve,decision:"decline"})).status,200);
+  assert.equal(row.payload.items[0].expenses[0].state,"cancelled");
+  assert.equal(flowSnapshot(row.payload,row.version).counts.returned,0);
+});
+
+test("directory holds use only Flatkey's public cycle keys and keep peers, uncontacted research and other repositories independent",async t=>{
+  const {book,record,reserve}=flowFixture(t);
+  record(reserve);
+  row={payload:book()};
+  const original=row.payload.items[0];
+  row.payload.items.push({...original,id:"cost",sourceUrl:"https://github.com/org/repo/page",flow:{},expenses:[{state:"paid"}]},
+    {...original,id:"research",sourceUrl:"https://research.org/post",stage:"candidate",flow:{},history:[]});
+  const report={cycle:{rows:[
+    ["overlap","publisher.org"],["peer","publisher.org","rackrate.org"],["cost","github.com/org/repo"],
+    ["different","github.com/org/other"],["candidate","research.org"],["done","publisher.org","flatkey.ai","submitted"],
+  ].map(([key,publisher,site="flatkey.ai",status="free-ready"])=>({key,publisher,site,status}))}};
+  assert.deepEqual(await coldQueueHolds(report),{overlap:"uncertain",cost:"fee"});
+  assert.equal(original.flow.pending.proof,reserve.proof);
+  t.mock.method(db.seoWorkflowRecord,"findUnique",async()=>{throw Error("private");});
+  assert.deepEqual(await coldQueueHolds(report),{overlap:"unavailable",cost:"unavailable",different:"unavailable",candidate:"unavailable"});
+});
 test("contact reservations require the exact source, current SERP, independent proofs and six scored dimensions",t=>{
   const {get,record,reserve,book}=flowFixture(t);
   const q=reserve.quality;

@@ -9,8 +9,8 @@ test("local collection keeps the approved Beijing execution slot and lets metada
  const config = require("../src/lib/data/seo-automation-config.json");
  const local = config.tasks.find(task => task.id === "seo-16-00-ga4-search-console");
  assert.equal(workflow.on.schedule, undefined);
- // Collection uses the workweek. Source day boundaries still follow Los Angeles.
- assert.equal(local.rrule, "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=11;BYMINUTE=0;BYSECOND=0");
+ // Collection is daily. Source day boundaries still follow Los Angeles.
+ assert.equal(local.rrule, "FREQ=DAILY;BYHOUR=11;BYMINUTE=0;BYSECOND=0");
  const hours=local.rrule.match(/BYHOUR=([^;]+)/)[1].split(",").map(Number);
  assert.deepEqual(hours, [11]);
  assert.ok(!hours.includes(15));

@@ -1,0 +1,66 @@
+.directory {
+  background: var(--surface, white);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: var(--fk-panel-radius, 16px);
+  padding: clamp(16px, 2.4vw, 32px);
+  min-width: 0;
+  margin-bottom: 24px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.directory :is(h2,h3,h4,p) { margin: 0; }
+.directory h2 { font-size: clamp(20px,2vw,27px); line-height: 1.4; margin: 6px 0; letter-spacing: -.025em; }
+.directory h3 { font-size: 18px; line-height: 1.45; }
+.directory h4 { font-size: 14px; display:flex; gap:6px; align-items:center; margin: 23px 0 5px; }
+.directory p { color: #505e78; overflow-wrap: anywhere; }
+.top,.head { display:flex; align-items:center; gap:12px; justify-content:space-between; }
+.indicator,.head a { display:inline-flex; align-items:center; gap:6px; color:var(--fk-interactive); font-weight:600; }
+.timestamp { display:grid; gap:2px; font-size:13px; color:var(--muted); text-align:right; font-variant-numeric:tabular-nums; }
+.timestamp strong { color:var(--text); font-weight:600; margin-bottom:2px; }
+.tabs { display:flex; gap:24px; margin:20px 0; border-bottom:1px solid var(--border); overflow:auto; }
+.directory button { cursor:pointer; font:inherit; margin:0; border:0; color:#505e78; background:transparent; white-space:nowrap; text-align:left; }
+.directory :is(a,button):focus-visible { outline:2px solid var(--fk-interactive); outline-offset:-2px; }
+.tabs button { padding:10px 1px; border-bottom:2px solid transparent; font-weight:600; }
+.tabs b { font-variant-numeric:tabular-nums; margin-left:3px; font-size:13px; }
+.tabs button[aria-pressed="true"] { border-color:currentColor; }
+.directory button:hover,.directory button[aria-pressed="true"] {color:var(--fk-interactive);}
+.grid { display:grid; grid-template-columns:minmax(230px, 27%) minmax(0,1fr); gap:clamp(16px,3vw,38px); align-items:start; }
+.mobileSelect { display:none; }
+.selector { display:grid; gap:3px; }
+.selector button { display:flex; align-items:center; gap:9px; padding:8px 10px; border-radius:8px; white-space:normal; line-height:1.5; }
+.selector span,.code { font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; color:var(--muted); }
+.selector button:hover { background:#f6f8fd; }
+.selector button[aria-pressed="true"] { background:#eeedff; font-weight:600; }
+.selector button[aria-pressed="true"] span {color:inherit;}
+.panel {min-width:0; padding-top:6px;}
+.head { margin-bottom:7px; }
+.head a { white-space:nowrap; font-size:13px; }
+.triggers { padding:0; margin:10px 0 0; list-style:none; border:1px solid var(--border); border-radius:12px; }
+.triggers li { display:flex; align-items:center; gap:12px; padding:12px 15px; }
+.triggers li + li { border-top:1px solid var(--border); }
+.triggers strong { font-weight:600; overflow-wrap:anywhere; }
+.triggers small { display:block; font-size:12px; color:var(--muted); }
+.state,.tokens span,.handoffs .code { border-radius:6px; padding:3px 8px; font-size:12px; font-weight:500; background:#f1f4fa; color:#43506a; }
+.state { flex-shrink:0; margin-left:auto; }
+.state[data-state="enabled"] {color:#087049;background:#e4f8ef;}
+.state[data-state="unknown"] {color:#895100;background:#fff3d7;}
+.tokens { display:flex; flex-wrap:wrap; gap:6px; margin-top:9px; }
+.handoffs article { display:grid; grid-template-columns:1fr 1fr 1fr; gap:20px; padding:18px 0; overflow-wrap:anywhere; }
+.handoffs article + article {border-top:1px solid var(--border);}
+.handoffs h3 {font-size:15px; margin:6px 0;}
+.handoffs .code {color:var(--fk-interactive);background:#efedff;}
+.foot { border-top:1px solid var(--border); margin-top:22px; padding-top:15px; color:var(--muted); font-size:13px; }
+@media (max-width:760px) {
+  .top {flex-direction:column; align-items:start;}
+  .timestamp {text-align:left;}
+  .grid,.handoffs article { grid-template-columns:minmax(0,1fr); gap:12px; }
+  .selector {display:none;}
+  .mobileSelect { display:block; width:100%; min-height:44px; font-size:16px; color:var(--fk-interactive); font-weight:600;
+    padding:7px 10px; background:#f4f3ff; border:1px solid #d3ceff; border-radius:8px; }
+  .tabs { gap:14px; margin:10px 0; font-size:13px; }
+  .tabs b {margin-left:0;}
+  .head {flex-wrap:wrap;}
+  .triggers li {gap:7px; padding:10px 8px;}
+  .directory h3 {font-size:16px;}
+}

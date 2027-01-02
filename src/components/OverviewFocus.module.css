@@ -1,9 +1,12 @@
 .tasks {
-  margin-bottom: clamp(22px, 3vw, 40px);
-  padding: 15px clamp(22px, 3vw, 44px) 24px;
-  border-radius: var(--fk-panel-radius);
-  border: 1px solid var(--border);
-  background: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: 8px 20px;
+  flex-wrap: wrap;
+  margin-block: 12px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: linear-gradient(100deg, var(--wash), var(--bg));
 }
 .tasks a, .source a, .more summary {
   display: inline-flex;
@@ -15,7 +18,7 @@
   font-size: 14px;
   cursor: pointer;
 }
-.tools, .priority, .related, .source {
+.related, .source {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -25,38 +28,36 @@
   color: var(--muted);
   font-size: 13px;
 }
-.tools span { margin-right: auto; font-weight: 550; }
-.tools a { font-size: 13px; }
-.priority {
-  justify-content: space-between;
-  padding-top: 24px;
-  gap: 20px;
-}
-.priority:last-child { padding-bottom: 14px; }
+.tools span { font-weight: 550; }
+/* The page and weekly headers already expose both shortcuts. */
+.tasks .tools a { display: none; }
+.priority { display: contents; }
 .tasks .priority h2 {
   display: flex;
   gap: .23em;
   align-items: baseline;
-  font-size: clamp(29px, 2.8vw, 40px);
+  font-size: 17px;
   line-height: 1.25;
   font-weight: 600;
   letter-spacing: -.025em;
 }
-.priority strong { font-weight: 600; font-size: 1.12em; }
+.priority strong { font-weight: 650; font-size: 24px; color: var(--accent); }
 .tasks .primary {
-  background: var(--text);
-  color: var(--bg);
-  min-height: 46px;
-  padding: 0 22px;
-  gap: 16px;
-  border-radius: 9px;
-  font-size: 15px;
+  order: 1;
+  margin-left: auto;
+  background: var(--accent);
+  color: var(--on-primary);
+  padding: 0 14px;
+  gap: 8px;
+  border-radius: 8px;
+  font-size: 13px;
   font-weight: 600;
   justify-content: center;
 }
-.related { margin-top: 10px; gap: 0 24px; }
+.related { gap: 0 16px; }
+.related a { font-size: 13px; }
 .related b { color: var(--text); font-weight: 550; }
-.tasks .empty { padding-top: 14px; font-size: 21px; font-weight: 550; }
+.tasks .empty { font-size: 15px; font-weight: 550; }
 .loading { padding: 24px 0; }
 .reading { padding: 4px 0 16px; }
 .sites {
@@ -99,7 +100,7 @@
 .more p { padding-top: 14px; }
 @media (hover:hover) and (pointer:fine) {
   .tools a:hover, .related a:hover, .sites button:hover, .source a:hover, .more summary:hover { color: var(--text); }
-  .tasks .primary:hover { background: white; }
+  .tasks .primary:hover { background: var(--ui-primary-hover); }
   .tasks .primary:hover svg { transform: translateX(3px); }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -110,14 +111,11 @@
   .sites button { padding-inline: 10px; min-height: 44px; }
 }
 @media (max-width: 660px) {
-  .tasks { display: flex; flex-direction: column; padding: 7px 18px 18px; }
-  .tools { gap: 0 12px; }
-  .tools a, .tools span { min-height: 44px; display: inline-flex; align-items: center; font-size: 12px; }
-  .tools svg { display: none; }
-  .priority { display: contents; }
-  .tasks .priority h2 { margin: 12px 0 0; font-size: 28px; }
-  .tasks .primary { order: 1; margin-top: 18px; }
-  .related { gap: 0 16px; margin-top: 6px; }
+  .tasks { padding: 10px 12px; gap: 4px 12px; }
+  .tools { font-size: 12px; }
+  .tasks .priority h2 { font-size: 15px; }
+  .tasks .primary { min-height: 44px; width: 100%; }
+  .related { gap: 0 12px; }
   .related a, .source a { min-height: 44px; font-size: 13px; gap: 5px; }
   .sites { width: 100%; justify-content: space-between; }
   .sites button { padding: 0 6px; font-size: 12px; }
@@ -131,5 +129,4 @@
 @media (max-width: 415px) {
   .sites { display: grid; grid-template-columns: 1fr 1fr; }
   .sites button { font-size: 13px; }
-  .tools { column-gap: 10px; }
 }
