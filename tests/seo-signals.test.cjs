@@ -217,6 +217,25 @@ test("four-site observations extend a historical single-site report without repl
  const zero={...empty,sessions:0,quality:"observed"};
  assert.equal(signalSchema.parse({...report,sites:[flat,{...rack,rows:[zero]},model,rouge]}).sites[1].rows[0].sessions,0);
  assert.throws(()=>advance([flat,{...rack,rows:[zero]},model,rouge]),/source_conflict/);
+ const later="2026-12-28T10:05:31.456789Z";
+ const fresh={...zero,observedAt:later};
+ const recovered={...model,search:{...rack.search,status:"observed",property:"https://modelfit.cc/",
+   source:"2".repeat(64),observedAt:later}};
+ const complete={...supplement,observedAt:later,sites:[flat,{...rack,rows:[fresh]},recovered,rouge]};
+ const submit=sites=>advanceSignal(extended,{report:{...complete,sites},expectedRevision:2},now);
+ const saved=submit(complete.sites);
+ const display=nativePreviewForDisplay(saved.report,now);
+ assert.equal(display.sites[1].rows[0].sessions,0);
+ assert.equal(display.sites[2].search.impressions,6);
+ assert.equal(display.sites[3].search,undefined);
+ assert.equal(advanceSignal(saved,{report:complete,expectedRevision:2},now),saved);
+ for(const change of [{quality:"intraday"},{source:rack.search.source},{observedAt}]){
+   assert.throws(()=>submit([flat,{...rack,rows:[{...fresh,...change}]},recovered,rouge]),/source_conflict/);
+ }
+ assert.throws(()=>submit([flat,{...rack,rows:[fresh]},{
+   ...recovered,search:{...recovered.search,source:rack.search.source}},rouge]),/source_conflict/);
+ assert.throws(()=>submit([flat,{...rack,search:{...rack.search,clicks:1},rows:[fresh]},recovered,rouge]),/source_conflict/);
+ assert.throws(()=>advanceSignal(added,{report:{...complete,source:"3".repeat(64)},expectedRevision:3},now),/source_conflict/);
  assert.throws(()=>advance([flat,{...rack,rows:[empty],search:undefined},model,rouge]),/source_conflict/);
  assert.throws(()=>advance([{...flat,rows:[{...flat.rows[0],sessions:1}]},...supplement.sites.slice(1)]),/source_conflict/);
  assert.throws(()=>advance(report.sites),/source_conflict/);

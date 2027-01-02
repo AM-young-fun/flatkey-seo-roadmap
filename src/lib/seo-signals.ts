@@ -576,16 +576,24 @@ const nativePreview=z.strictObject({...base,channel:z.literal("native-preview"),
 });
 export type NativeSitePreview=z.infer<typeof sitePreview>;
 
-// A supplement can fill a missing metric with a confirmed empty report.
-// The existing observations, including their original hashes, never change.
-function retainNativeSites(previous: NativeSitePreview[], next: NativeSitePreview[]) {
+// Keep every existing observation byte-for-byte. In addition to confirmed
+// empty reports, a fresh, independently sourced observation may fill a gap.
+function retainNativeSites(previous: NativeSitePreview[], next: NativeSitePreview[], priorAt:string) {
+  const used=new Set(previous.flatMap(s=>[...s.rows.map(r=>r.source),...(s.search?[s.search.source]:[])]));
+  const fresh=(r:{source:string;observedAt:string})=>!used.has(r.source) &&
+    Date.parse(r.observedAt)>Date.parse(priorAt);
   let added = 0;
   for (const site of previous) {
     const current = next.find(s=>s.site===site.site);
-    if (!current || JSON.stringify(current.search)!==JSON.stringify(site.search)) return false;
+    if (!current) return false;
+    if (site.search && JSON.stringify(current.search)!==JSON.stringify(site.search)) return false;
+    if (!site.search && current.search) {
+      if (!fresh(current.search)) return false;
+      added++;
+    }
     if (!site.rows.every(row=>current.rows.some(r=>JSON.stringify(r)===JSON.stringify(row)))) return false;
     const extra = current.rows.filter(r=>!site.rows.some(row=>row.metric===r.metric));
-    if (extra.some(row=>row.quality!=="empty")) return false;
+    if (extra.some(row=>row.quality!=="empty" && (row.quality!=="observed" || !fresh(row)))) return false;
     added += extra.length;
   }
   return added>0;
@@ -775,7 +783,7 @@ export function advanceSignal(previous:SignalRecord|null,input:unknown,now=new D
       const search=flat?.search;
       if(old.date!==report.date||!flat)throw Error("source_conflict");
       if(old.sites){
-        if(!report.sites||!retainNativeSites(old.sites,report.sites))throw Error("source_conflict");
+        if(!report.sites||!retainNativeSites(old.sites,report.sites,old.observedAt))throw Error("source_conflict");
       }else if(!retained||
         (old.search&&(!search||search.source!==old.source||!same(old.search,{
           property:search.property,type:search.type,status:search.status,observedAt:search.observedAt,
