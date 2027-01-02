@@ -19,6 +19,60 @@ Module._load=function(id,parent,isMain){
  return original.call(this,id,parent,isMain);
 };
 const route=require("../src/app/api/seo/content-intake/route.ts");Module._load=original;
+
+test("schedule view joins only the active advance review and never changes intake or grants a claim",async t=>{
+ const {qualification}=require("../scripts/lib/editorial-advance-qualification.cjs");
+ const at="2027-01-02T05:00:00Z",date="2027-01-04",start="2027-01-01";
+ t.mock.timers.enable({apis:["Date"],now:Date.parse(at)});
+ const old=rows,previous=agendas,writeCount=writes;
+ rows=new Map();t.after(()=>{rows=old;agendas=previous;});
+ const hash=n=>String(n).repeat(64);
+ const order={id:"ed-example",country:"US",date,index:0,queryLanguage:"en-US",lane:"regular",state:"research",
+   keyword:"example local request",title:"Example guide",type:"tutorial",pageUrl:"https://flatkey.ai/blog/example-guide",sourceHash:hash(1),
+   topicBinding:{version:3,planVersion:1,planId:"plan",topicId:"topic",keywordId:"term"}};
+ order.intake={country:order.country,language:order.queryLanguage,target:order.pageUrl,raw:order.keyword,source:"local",
+   observed:at,intent:"guide",sourceReceipt:hash(2),duplicateCheckHash:hash(3),pending:0,redirected:false,cmsMatches:0,inSitemap:false};
+ order.advanceQualification=qualification(order,{reviewer:"review",author:"writer",checkedAt:at,
+   reviewHash:hash(4),evidenceHash:hash(5),proposalHash:hash(6)},3);
+ const source={ref:order.id+":agenda-v3:"+order.sourceHash,tag:order.lane,eventAt:at,intakeAt:at,eventKind:"business"};
+ const row={id:"intake",originalId:order.id,site:"flatkey.ai",status:"research",dueDate:date,originalDate:date,claimed:false,
+   primary:order.keyword,country:order.country,language:order.queryLanguage,url:order.pageUrl,missing:[],secondary:["example request"],sources:[source]};
+ const set=value=>rows.set(row.id,{recordId:row.id,siteDomain:row.site,version:1,payload:value});
+ set(row);
+ const read=async(params="&view=schedule")=>(await route.GET(new Request("https://platform.example/api/seo/content-intake?site=flatkey.ai"+params))).json();
+ const check=async()=> (await read()).rows[0].buckets.preapproved;
+ const before=await read("");assert.equal(await check(),false);
+ const agenda={recordId:start,siteDomain:row.site,version:4,payload:{start,version:4,orders:[order]}};
+ agendas=[agenda];
+ const result=await read();assert.equal(result.rows[0].buckets.preapproved,true);
+ assert.equal(result.rows[0].status,"research");assert.deepEqual(result.rows[0].sources,[source]);
+ assert(!result.claimAllowed&&!result.releaseAllowed&&!result.write&&!result.rows[0].claimed);
+ assert.deepEqual(await read(),result);assert.deepEqual(await read(""),before);
+ for(const patch of [{country:"JP"},{url:"https://flatkey.ai/blog/wrong"},{language:"es"},{dueDate:"2027-01-05"},
+   {primary:"different"},{sources:[{...source,ref:source.ref+"1"}]},{claimed:true},{missing:["missing"]},{status:"held"}]){
+   set({...row,...patch});assert(!await check());
+ }
+ set(row);
+ for(const patch of [{siteDomain:"other.example"},{version:5},{recordId:"2026-12-25"},
+   {payload:{...agenda.payload,orders:[order,order]}},
+   {payload:{...agenda.payload,orders:[{...order,sourceHash:hash(7)}]}}]){
+   agendas=[{...agenda,...patch}];assert(!await check());
+ }
+ agendas=[agenda];assert(await check());
+ const glossary={...order,lane:"refresh",type:"glossary",topicBinding:undefined,intake:undefined,advanceQualification:undefined,
+   glossaryApproval:{sourceReceipt:order.sourceHash,checkedAt:at,reviewHash:hash(2),evidenceHash:hash(3),
+     duplicateCheckHash:hash(4),currentVersion:hash(5),marketHash:hash(6),nativeHash:hash(7),originalCmsId:"original",
+     reviewer:"review",verdict:"pass",independent:true,localIntentVerified:true,uniqueIntent:true,factsVerified:true,targetVerified:true}};
+ const legacy={...row,sources:[{...source,tag:"refresh",ref:order.id+":agenda-v4:"+order.sourceHash}],missing:["admission-evidence-unverified"]};
+ set(legacy);agendas=[{...agenda,payload:{...agenda.payload,orders:[glossary]}}];
+ const prior=(await read()).rows[0];assert(prior.buckets.preapproved&&prior.buckets.missing);
+ assert.deepEqual(prior.missing,legacy.missing);
+ glossary.glossaryApproval.independent=false;assert(!await check());
+ set(row);agendas=[agenda];
+ t.mock.timers.setTime(Date.parse("2027-01-03T16:00:00Z"));
+ assert(!await check());assert(!(await read("&view=schedule&day=2027-01-01")).rows[0].buckets.preapproved);
+ assert.equal(writes,writeCount);assert.deepEqual(rows.get(row.id).payload,row);
+});
 const request=(action,extra={})=>new Request("https://platform.example/api/seo/content-intake",{method:"POST",body:JSON.stringify({action,site:"flatkey.ai",taskIds:["original-a","original-b"],...extra})});
 test("preview writes nothing; cross-site IDs, stale confirmation and local-preview writes are rejected",async()=>{
  const p=await (await route.POST(request("preview"))).json();assert.equal(p.status,"preview");assert.equal(rows.size,0);
