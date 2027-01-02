@@ -12,7 +12,8 @@ import s from "./KeywordSchedule.module.css";
 type Plan=NonNullable<DirectoryData["keywordPlan"]>;
 type Row=Plan["rows"][number];
 const lanes={regular:l.regular,extra:l.planned_hotspot,refresh:l.refresh};
-const stages={proposed:"候选",preapproved:l.preapproved,drafting:"制作中",held:l.held,vacant:"空位"};
+const stages={proposed:"候选",research:editorialLabels.research,preapproved:l.preapproved,
+  scheduled:"已排期",drafting:"制作中",review:l.approval,held:l.held,delivered:"已交付",vacant:"空位"};
 const weekday=["周日","周一","周二","周三","周四","周五","周六"];
 const dayLabel=(date:string)=>date.slice(5).replace("-",".")+" "+weekday[new Date(date).getUTCDay()];
 const state=(row:Row)=>row.keyword.trim()?row.stage:"vacant";
