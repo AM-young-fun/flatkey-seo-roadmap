@@ -1,13 +1,14 @@
 const test=require("node:test"),assert=require("node:assert/strict"),Module=require("node:module"),path=require("node:path"),fs=require("node:fs"),ts=require("typescript"),crypto=require("node:crypto");
 require.extensions[".ts"]=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,f);
-let rows=new Map(),agendas=[],local=false,failAt=0,writes=0,transactions=0;
+let origins=new Map(),rows=new Map(),agendas=[],local=false,failAt=0,writes=0,transactions=0;
 const task=(id,site="flatkey.ai")=>({id,siteDomain:site,version:2,source:"human",weekStart:"2026-12-28",title:"Original content work",business:"API",pageType:"blog",owner:"original owner",dependencies:[],evidence:[],nextAction:"Review the original evidence",contentVersion:null,artifactUrl:null,acceptanceCriteria:["Verify original output"],research:null,approval:null,sourceRowId:null,fallbackReason:null,failureReason:null,keyword:"exact query "+id,keywordId:"known-"+id,country:"US",wordLanguage:"en",language:"en",pageUrl:"https://"+site+"/blog/"+id,dueAt:"2027-01-02T10:15:00+08:00",updatedAt:"2026-12-31T00:00:00Z",recordedAt:"2026-12-30T00:00:00Z",kind:"blog",status:"researching"});
 const tasks=[task("original-a"),task("original-b"),task("other-site","rackrate.org")];
 const model={findUnique:async({where})=>rows.get(where.key)||null,
  findMany:async({where})=>where.kind==="task"?tasks.filter(t=>t.siteDomain===where.siteDomain&&where.recordId.in.includes(t.id)).map(t=>({recordId:t.id,version:t.version,payload:t})):where.kind==="flatkey_editorial_v2"?agendas:[...rows.values()].filter(r=>r.siteDomain===where.siteDomain),
  create:async({data})=>{if(++writes===failAt)throw Error("injected partial failure");rows.set(data.key,data);return data;},
  updateMany:async({where,data})=>{if(++writes===failAt)throw Error("injected partial failure");const old=rows.get(where.key);if(!old||old.version!==where.version||old.siteDomain!==where.siteDomain)return {count:0};rows.set(where.key,{...old,...data});return {count:1};}};
-const prisma={seoWorkflowRecord:model,$transaction:async fn=>{transactions++;const before=structuredClone(rows);try{return await fn({seoWorkflowRecord:model});}catch(e){rows=before;throw e;}}};
+const events={findFirst:async({where})=>origins.has(where.recordKey)?{payload:origins.get(where.recordKey)}:null};
+const prisma={seoWorkflowRecord:model,$transaction:async fn=>{transactions++;const before=structuredClone(rows);try{return await fn({seoWorkflowRecord:model,seoWorkflowEvent:events});}catch(e){rows=before;throw e;}}};
 class WorkflowError extends Error {constructor(code,message,status){super(message);this.code=code;this.status=status;}}
 const original=Module._load;
 Module._load=function(id,parent,isMain){
@@ -56,4 +57,18 @@ test("stored record metadata is validated separately from the strict original ta
  const preview=await route.POST(request("preview",{taskIds:["original-a"]}));assert.equal(preview.status,200);
  const saved=tasks[0].recordedAt;delete tasks[0].recordedAt;
  assert.notEqual((await route.POST(request("preview",{taskIds:["original-a"]}))).status,200);tasks[0].recordedAt=saved;
+});
+
+test("native version-one origin recovery is preview-pinned, site-bound and preserves the current schedule and pause",async()=>{
+ const t=tasks[0],first={...t,version:1,dueAt:"2026-12-31T10:15:00+08:00",updatedAt:t.recordedAt};
+ origins.set("task:"+t.id,first);
+ const p=await(await route.POST(request("preview",{taskIds:[t.id]}))).json();assert.equal(p.origins[0].date,"2026-12-31");
+ origins.set("task:"+t.id,{...first,siteDomain:"rackrate.org"});
+ assert.equal((await route.POST(request("confirm",{taskIds:[t.id],expectedDigest:p.digest}))).status,409);
+ origins.set("task:"+t.id,first);
+ assert.equal((await route.POST(request("confirm",{taskIds:[t.id],expectedDigest:p.digest}))).status,200);
+ const read=await(await route.GET(new Request("https://platform.example/api/seo/content-intake?site=flatkey.ai&day=2027-01-02"))).json();
+ const row=read.rows.find(r=>r.originalId===t.id);assert.equal(row.originalDate,"2026-12-31");assert.equal(row.dueDate,"2027-01-02");assert.equal(row.firstEventAt,t.recordedAt);assert.equal(row.language,"en");assert(!row.claimed);assert(row.missing.includes("carry-reason-unverified"));assert(row.sources.some(s=>s.tag==="workflow-history"));assert.equal(t.version,2);assert.equal(t.dueAt,"2027-01-02T10:15:00+08:00");
+ const again=await(await route.POST(request("preview",{taskIds:[t.id]}))).json();assert.equal((await route.POST(request("confirm",{taskIds:[t.id],expectedDigest:again.digest}))).status,200);
+ origins.clear();
 });

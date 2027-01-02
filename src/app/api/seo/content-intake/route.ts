@@ -6,7 +6,7 @@ import { authorizeWorkflow, workflowHeaders, workflowErrorResponse, readWorkflow
 import { WorkflowError, workflowHash } from "@/lib/seo-workflow-state";
 import { workflowTaskSchema, type WorkflowTask } from "@/lib/seo-workflow";
 import { intakeBuckets, beijingDay, type ContentIntake } from "@/lib/content-work-intake";
-import { contentIntakeKind, retainTaskIntake, retainOrderIntake, contentTaskEligible } from "@/lib/services/content-work-intake";
+import { contentIntakeKind, retainTaskIntake, readTaskOrigin, retainOrderIntake, contentTaskEligible } from "@/lib/services/content-work-intake";
 import { librarySite } from "@/lib/keyword-library-sites";
 import { canReadProjectIntake } from "@/lib/services/portfolio";
 import labels from "@/lib/portfolio-labels.json";
@@ -74,8 +74,9 @@ export async function POST(request:Request) {
         throw new WorkflowError("invalid_record","请核对原任务。",400);
       const prior=await tx.seoWorkflowRecord.findMany({where:{kind:contentIntakeKind,siteDomain:input.site},
         select:{recordId:true,version:true}});
-      const digest=workflowHash({site:input.site,tasks,orders,prior:prior.sort((a,b)=>a.recordId.localeCompare(b.recordId))});
-      if(input.action==="preview")return {status:"preview",digest,taskIds:tasks.map(t=>t.id),orderIds:orders.map(o=>o.order.id),write:false,claimAllowed:false};
+      const origins=await Promise.all(tasks.map(t=>readTaskOrigin(tx,t)));
+      const digest=workflowHash({site:input.site,tasks,origins,orders,prior:prior.sort((a,b)=>a.recordId.localeCompare(b.recordId))});
+      if(input.action==="preview")return {status:"preview",digest,origins,taskIds:tasks.map(t=>t.id),orderIds:orders.map(o=>o.order.id),write:false,claimAllowed:false};
       if(input.expectedDigest!==digest)throw new WorkflowError("version_conflict","请刷新后重试。",409);
       const now=new Date();
       for(const task of tasks)await retainTaskIntake(tx,task,now);
