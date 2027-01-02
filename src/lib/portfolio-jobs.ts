@@ -1,5 +1,5 @@
 import { isSeoWorkday } from "../../scripts/lib/seo-workday.cjs";
-import { active, ensure, grantFor, hash, type Grant, type Site } from "./portfolio";
+import { active, ensure, grantFor, hash, resourceFor, type Grant, type Site } from "./portfolio";
 
 // A projection of an already opened run. The journal owns the clock, lock and
 // terminal receipt. This function never opens a run or authorizes a write.
@@ -49,7 +49,7 @@ export function work(site:Site,grants:Grant[],now:Date,job:Job,day:string,slot:s
   if(!permits.length) issues.push("scope");
   if(job==="day" && permits.includes("cold") && !grant?.assets) issues.push("assets");
   if(job==="day" && permits.includes("observe")) for(const key of ["gsc","ga4","ahrefs"] as const) {
-    if(!grant?.resources[key] || key==="ga4" && !grant.ga4) issues.push(key);
+    if(!grant || !resourceFor(grant,key) || key==="ga4" && !grant.ga4) issues.push(key);
   }
   if(job==="write" && !grant?.destination) issues.push("destination");
   const ready=scope.length>0 && (job!=="write" && job!=="check" || orders.length>0 && !!grant?.destination);

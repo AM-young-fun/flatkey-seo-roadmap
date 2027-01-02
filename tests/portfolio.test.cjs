@@ -7,7 +7,7 @@ const {execFileSync}=require("node:child_process");
 require("./register-ui-modules.cjs");
 const {hash,siteId,legacy,pool,apply,command,grants}=require("../src/lib/portfolio.ts");
 const {jobs,work}=require("../src/lib/portfolio-jobs.ts");
-const {record,list,input,receipt}=require("../src/lib/services/portfolio.ts");
+const {record,list,input,receipt,projectRun}=require("../src/lib/services/portfolio.ts");
 const {project}=require("../scripts/seo-loop/portfolio-run.cjs");
 const {prepare}=require("../scripts/seo-loop/portfolio-evidence.cjs");
 test("project details only show the selected authorized site's Ahrefs snapshot",async()=>{
@@ -187,6 +187,29 @@ test("cross-zone GA4 protects 23/25 hour days and partial provider gaps",()=>{
   }
   delete access[0].ga4;
   assert.equal(work(sites.at(-2),access,now,"day",day,"11:00",hash(1)).status,"partial");
+});
+test("a custom grant cannot reuse a built-in Ahrefs project or expose an older analytics scope",async()=>{
+  const {sites,access,db,confirm}=await intakeFixture();
+  const site=sites[1],grant=access.grants[1];
+  const get=async()=> (await list(access,site.id,now,db)).selected;
+  const data={...observation(site,"connection",1),account:"a",scope:site.homepage,market:"US",
+    start:"2026-12-27",end:"2026-12-28",filter:"Web",timeZone:"America/Los_Angeles",quality:"complete",coverage:2};
+  for(const property of ["9956940","10529937","10529899","10976889"]) {
+    grant.resources.ahrefs=property;
+    await assert.rejects(confirm({...data,provider:"ahrefs",property,allowance:null,cost:{currency:"USD",minor:0},
+      rank:1,referringDomains:2}),/scope/);
+    assert.equal((await get()).connections.ahrefs,null);
+    assert.deepEqual(work(site,access.grants,now,"day",day,"11:00",hash(1)).issues,["ahrefs"]);
+  }
+  const ga={...data,provider:"ga4",property:grant.resources.ga4,stream:"s",crossDomain:false,
+    sessions:0,firstCompleteDay:data.start,observedAt:"2026-12-31T09:00:00+08:00"};
+  await confirm(ga);
+  await assert.rejects(confirm({...ga,observedAt:"2026-12-31T01:00:00Z"}),/conflict/);
+  await confirm({...ga,observedAt:"2026-12-31T01:01:00Z",sessions:1});
+  assert.equal((await get()).connections.ga4.sessions,1);
+  grant.ga4.crossDomain=true;
+  assert.equal((await get()).connections.ga4.quality,"partial");
+  assert.deepEqual((await get()).observations,[]);
 });
 test("independent original and refresh gates work for both roles, including same IDs and slots",()=>{
   const ctx=setup();
@@ -389,6 +412,15 @@ test("project queues filter by Beijing event and due day and enforce both parent
   const expiredParent=structuredClone(access);
   expiredParent.grants[0].expiresAt=now.toISOString();
   await assert.rejects(list(expiredParent,child.id,now,db,"newToday"),/scope/);
+  const inactive=(await list(expiredParent,child.id,now,db)).selected;
+  assert.equal(inactive.ready,false);
+  assert.ok(inactive.jobs.every(j=>!j.enabled));
+  const projection=async principal=>(await projectRun(principal,"day",day,"11:00",hash(1),now,db))
+    .find(row=>row.site===child.id);
+  const held=await projection(expiredParent);
+  assert.equal(held.status,"paused");
+  assert.deepEqual([held.scope,held.orders,held.followup],[[],[],[]]);
+  assert.equal((await projection(access)).status,"ready");
   await confirm({type:"pause",site:child.id});
   await assert.rejects(list(access,child.id,now,db,"deferredToday"),/scope/);
   await confirm({type:"resume",site:child.id});
@@ -698,12 +730,16 @@ test("default signed-in workspace can save pending intake without granting any a
   const saved=await save(main.register);
   const pending=(await list(access,saved.site,now,db)).selected;
   assert.equal(pending.status,"pending");
+  assert.equal(pending.canActivate,false);
   assert.equal(pending.directories.length,46);
   assert.equal(pending.owner,null);
   assert.equal(pending.jobs.some(j=>j.enabled),false);
   await assert.rejects(save(child.register),/scope/);
   await assert.rejects(save({type:"resume",site:saved.site}),/noProof/);
   const approved={manage:true,ingest:false,domains,grants};
+  assert.equal((await list(approved,saved.site,now,db)).selected.canActivate,true);
+  assert.equal((await list({...approved,manage:false},saved.site,now,db)).selected.canActivate,false);
+  assert.equal((await list(approved,saved.site,now,db)).selected.revision,pending.revision);
   await save({type:"resume",site:saved.site},approved);
   assert.equal((await list(approved,saved.site,now,db)).selected.state,"active");
   await assert.rejects(list(access,saved.site,now,db),/scope/);

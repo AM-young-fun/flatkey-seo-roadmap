@@ -236,6 +236,7 @@ function OrderQueue({site}:{site:Project}) {
 }
 
 function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command)=>void;edit:(mode:string)=>void}) {
+  const overviewAt=s.ahrefs?.channel==="ahrefs" ? s.ahrefs.overviewObservedAt : undefined;
   const parent=(id:string|null)=>data.sites.find(p=>p.id===id)?.domain;
   const row=(key:string,v:unknown)=><div className={css.row} key={key}><span>{label(key)}</span><strong>{value(v)}</strong></div>;
   const action=(type:"pause"|"resume"|"rollback")=><button onClick={()=>submit({type,site:s.id})}>{label(type)}</button>;
@@ -250,7 +251,7 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
       {s.parent && <Link href={href(s.parent)}>{parent(s.parent)}</Link>}
       {!s.revision && <Link href={"/clusters?site="+s.domain}>{labels.existing} · {labels.details}</Link>}
       {data.manage && s.revision>0 && <>
-        {s.state==="active"?action("pause"):s.state!=="pending" && action("resume")}
+        {s.state==="active"?action("pause"):(s.state!=="pending" || s.canActivate) && action("resume")}
         {s.state!=="rolledBack" && action("rollback")}
         {s.state==="paused" && s.role==="child" && <button onClick={()=>edit("transfer")}>{labels.transfer}</button>}
         {s.ready && <button onClick={()=>edit("profile")}>{labels.edit} · {labels.profile}</button>}
@@ -268,7 +269,7 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
             key!=="ahrefs" && s.native?labels.preview:o?qualityLabel(o.quality):labels.missing}</span>
         </h2>
         {key==="ahrefs" && s.ahrefs && <>
-          <p className={css.date}>{labels.observationsDate} · {new Date(s.ahrefs.observedAt).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})} UTC+8</p>
+          <p className={css.date}>{labels.observationsDate} · {new Date(overviewAt??s.ahrefs.observedAt).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})} UTC+8</p>
           {row("DR",s.ahrefs.metrics.dr)}{row("UR",s.ahrefs.metrics.ur)}
           {row("反向链接",number(s.ahrefs.metrics.backlinks))}{row("referringDomains",number(s.ahrefs.metrics.referringDomains))}
           {row("月估算自然搜索流量",number(s.ahrefs.metrics.organicTraffic))}
@@ -286,6 +287,8 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
           {key==="ahrefs" && s.ahrefs && <>
             {row("自然搜索关键词",number(s.ahrefs.metrics.organicKeywords))}
             {row("前三名",number(s.ahrefs.metrics.top3OrganicKeywords))}
+            {overviewAt && row("自然搜索关键词 · "+labels.observationsDate,
+              new Date(s.ahrefs.observedAt).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})+" UTC+8")}
             {row("source",s.ahrefs.source)}
           </>}
           {key!=="ahrefs" && s.native && row("version",s.native.revision)}
