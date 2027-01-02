@@ -87,7 +87,7 @@ function fixture({ country = "JP", date = "2026-12-28", lane = "regular", templa
 
 test("a carried future refresh is reviewed in place and preserves its original identity",()=>{
  for(const country of ["US","ES","BR","JP"]){
-  const {old,op,prepare}=fixture({country,date:"2026-12-31",lane:"refresh",slotIndex:country==="US"?3:undefined});
+  const {old,op,prepare,graph}=fixture({country,date:"2026-12-31",lane:"refresh",slotIndex:country==="US"?3:undefined});
   const {intake:_intake,...source}=op.order;
   const retained={...source,carriedFrom:"2026-12-18",originalDate:"2026-12-24",carryHash:hash("carry")};
   old.orders.push(retained);
@@ -108,6 +108,10 @@ test("a carried future refresh is reviewed in place and preserves its original i
   assert.equal(result.orders[0].sourceHash,retained.sourceHash);
   assert.deepEqual(result.orders[0].intake,op.order.intake);
   assert.equal(result.orders[0].state,"research");
+  assert.equal(result.orders[0].advanceQualification.claimAllowed,false);
+  assert.equal(result.orders[0].advanceQualification.releaseAllowed,false);
+  assert.equal(require("../scripts/lib/editorial-advance-qualification.cjs").futureQualified(result.orders[0],now),true);
+  assert.equal(buildWeeks({...graph,agendas:[result],now})[0].summary.readyRefresh,1);
   assert.throws(()=>prepare({retainedOrder:{...op.retainedOrder,orderHash:hash("changed")}}));
   assert.throws(()=>prepare({order:{...op.order,keyword:"changed original"}}));
   assert.throws(()=>prepare({order:{...op.order,pageUrl:op.order.pageUrl+"-other"}}));
