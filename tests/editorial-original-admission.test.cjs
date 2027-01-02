@@ -784,7 +784,36 @@ test("the authenticated editorial route distinguishes an absent secondary from a
     rows[1]={...original,...delta};
     assert.equal((await post(op)).status,409);
   }
-  rows[1]=original;
+  rows[1]={...original,active:true,keywordId:"existing-member",languageStatus:"missing"};
+  const approval={actor:"human",scope:"same-order-native-secondary-only",siteDomain:"flatkey.ai",
+    keywordId:"existing-member",query:secondary.query,language:secondary.language,orderId:op.order.id,
+    nativeSourceHash:secondary.sourceHash,evidenceHash:op.review.evidenceHash,proposalHash:op.review.proposalHash,
+    confirmedAt:observed,reference:"original-user-confirmation",quote:"Confirm the exact word language for this original only."};
+  secondary.member={keywordId:approval.keywordId,languageConfirmation:approval,confirmationHash:hash(approval)};
+  const signed=()=>({...op,requestId:"admit-"+hash({...op,requestId:""})});
+  nativeQueries=[];
+  assert.equal((await post(signed())).status,200);
+  const memberRow=rows[1];
+  for(const patch of [{active:false},{keywordId:"changed"},{keywordId:null},{language:"en"},
+    {languageStatus:"conflicting"},{languageStatus:"unverified"},{languageStatus:"inactive"},
+    {languageStatus:undefined},{tasks:[{status:"verified"}]},{orders:[{id:"other"}]},
+    {assignments:[{active:false}]}]){
+    rows[1]={...memberRow,...patch};assert.equal((await post(signed())).status,409,JSON.stringify(patch));
+  }
+  rows[1]=memberRow;
+  for(const patch of [{keywordId:"changed"},{query:"other"},{language:"en"},{orderId:"other"},
+    {nativeSourceHash:hash("changed")},{evidenceHash:hash("changed")},{proposalHash:hash("changed")},
+    {confirmedAt:"2027-01-01T00:00:00Z"}]){
+    const bad={...approval,...patch};secondary.member={keywordId:approval.keywordId,languageConfirmation:bad,confirmationHash:hash(bad)};
+    assert.equal((await post(signed())).status,422,JSON.stringify(patch));
+  }
+  secondary.member={keywordId:approval.keywordId};
+  assert.equal((await post(signed())).status,409);
+  rows[1]={...memberRow,language:secondary.language,languageStatus:"verified"};
+  assert.equal((await post(signed())).status,200);
+  // A valid language may not mask a conflicting or unverifiable second source.
+  rows[1].languageStatus="conflicting";assert.equal((await post(signed())).status,409);
+  delete secondary.member;nativeQueries=[secondary.query];rows[1]=original;
   globalMatches=[{id:"unattached"}];
   assert.equal((await post(op)).status,409);
   globalMatches=[];

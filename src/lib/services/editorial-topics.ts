@@ -130,8 +130,8 @@ async function loadAssociations(tx:Prisma.TransactionClient,keywordIds:string[],
 const diagnosticLanguages=new Map(approvedDiagnosticWordLanguages()
   .filter(proof=>proof.site===siteDomain).map(proof=>[proof.keywordId,proof]));
 
-async function lookupLanguages(tx:Prisma.TransactionClient,ids:string[],now:Date){
-  if(!ids.length)return [];
+async function lookupLanguages(tx:Prisma.TransactionClient,ids:string[],now:Date,queries:Map<string,string>){
+  if(!ids.length)return {proofs:[],unverifiedIds:new Set<string>()};
   const sources=await tx.keywordSourceRow.findMany({where:{siteDomain,sourceId:HUMAN_WORD_LANGUAGE_SOURCE_ID,
     rowKey:{in:ids.map(id=>`keyword:${id}`)}},
     select:{siteDomain:true,sourceId:true,rowKey:true,snapshotHash:true,snapshot:true}});
@@ -143,7 +143,10 @@ async function lookupLanguages(tx:Prisma.TransactionClient,ids:string[],now:Date
   const audits=auditIds.size?await tx.keywordCurationAudit.findMany({where:{siteDomain,
     id:{in:[...auditIds]},status:PRE_FREEZE_IDENTITY_AUDIT,restoredAt:null,appliedAt:{lte:now}},
     select:{id:true,status:true,summary:true,payloadHash:true}}):[];
-  return [...auditedHumanWordLanguages(sources,audits),...ids.flatMap(id=>diagnosticLanguages.get(id)??[])];
+  const human=auditedHumanWordLanguages(sources,audits);
+  const unverifiedIds=new Set(ids.filter(id=>sources.some(s=>s.rowKey===`keyword:${id}` &&
+    !human.some(p=>p.keywordId===id && p.site===siteDomain && p.keyword===queries.get(id)))));
+  return {proofs:[...human,...ids.flatMap(id=>diagnosticLanguages.get(id)??[])],unverifiedIds};
 }
 
 // Restrict the collector to exact Flatkey members and the same audited edges used by bind.
@@ -152,12 +155,12 @@ export async function editorialTopicLookup(tx:Prisma.TransactionClient,queries:s
     include:{keyword:true,topicAssignments:true}});
   const ids=members.map(m=>m.keywordId);
   const topics=[...new Set(members.flatMap(m=>m.topicAssignments.map(e=>e.topicId)))];
-  const [state,records,proofs]=await Promise.all([
+  const [state,records,languageEvidence]=await Promise.all([
     loadAssociations(tx,ids,topics,members),
     tx.seoWorkflowRecord.findMany({where:{siteDomain,OR:[
       {kind:"task",OR:queries.map(q=>({payload:{path:["keyword"],equals:q}}))},{kind:"flatkey_editorial_v2"}
     ]},select:{kind:true,version:true,recordId:true,payload:true}}),
-    lookupLanguages(tx,ids,now)
+    lookupLanguages(tx,ids,now,new Map(members.map(m=>[m.keywordId,m.keyword.text])))
   ]);
   const tasks=records.flatMap(r=>{
     const t=r.payload as unknown as WorkflowTask;
@@ -182,12 +185,14 @@ export async function editorialTopicLookup(tx:Prisma.TransactionClient,queries:s
     const taskMatches=tasks.filter(t=>t.keyword===query);
     const orderMatches=orders.filter(o=>o.keyword===query);
     const languages=new Set([
-      ...proofs.filter(p=>p.site===siteDomain&&p.keywordId===keywordId&&p.keyword===query).map(p=>p.language),
+      ...languageEvidence.proofs.filter(p=>p.site===siteDomain&&p.keywordId===keywordId&&p.keyword===query).map(p=>p.language),
       ...taskMatches.filter(t=>keywordId&&t.keywordId===keywordId).map(t=>t.wordLanguage),
       ...orderMatches.filter(o=>keywordId&&o.topicBinding?.keywordId===keywordId).map(o=>o.queryLanguage)
     ].filter(Boolean));
     const language=languages.size===1?[...languages][0]:null;
-    return {query,keywordId,active,language:active?language:null,assignments,
+    const languageStatus=!active?"inactive":languages.size>1?"conflicting":
+      keywordId&&languageEvidence.unverifiedIds.has(keywordId)?"unverified":language?"verified":"missing";
+    return {query,keywordId,active,language:active?language:null,languageStatus,assignments,
       tasks:taskMatches.map(t=>({id:t.id,status:t.status,country:t.country,language:t.wordLanguage??null})),
       orders:orderMatches.map(o=>({id:o.id,state:o.state,country:o.country,language:o.queryLanguage??null}))};
   });
