@@ -34,6 +34,12 @@ const verifiedRevisions = new Map([
    "621c41580d5ed544860b9a386cf66d0accd58c97e09c18b3116b5a49b9d7dc7a"],
   ["3f9577132fcfbd5d1915464db6f9dd804728e8563441b319af8905f716d6b44e",
    "e3ff0dc75c85df7a5b725d03a4f48d20279537754249491f7a0188485dbfceea"],
+  // Exact December reciprocal-link histories, verified against each immutable
+  // publication and every intermediate before-image, CMS and public receipt.
+  ["060c65ad9a4c3627f787e6bda59aa7f6c9764cfba32678e0b2b236748f47e51b",
+   "6d6d78d0e14821ef864310463d565eaf234a8ab14931e5377950c2a50e2715cb"],
+  ["11cf4c0099ebded5ad1b022e8c6287b57a17686f1f4b49cf43f3a26f7c98922f",
+   "a62a354b57c84233a6cf00539e0e704c037666e0becad86049c25ba03d710ad6"],
 ]);
 
 export function publicationBodyVersion(record: WorkflowPublication) {
