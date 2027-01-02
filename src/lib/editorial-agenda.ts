@@ -132,6 +132,12 @@ export const agendaInput=z.discriminatedUnion("action",[
       secondaryReview:z.array(z.strictObject({
         query:raw,language:raw,sourceHash:hash,impressions:z.int().positive(),
         languageVerified:z.literal(true),sameIntent:z.literal(true),noCompetingAssociation:z.literal(true),
+        member:z.strictObject({keywordId:id,languageConfirmation:z.strictObject({
+          actor:z.literal("human"),scope:z.literal("same-order-native-secondary-only"),
+          siteDomain:z.literal("flatkey.ai"),keywordId:id,query:raw,language:raw,orderId:id,
+          nativeSourceHash:hash,evidenceHash:hash,proposalHash:hash,
+          confirmedAt:time,reference:raw,quote:raw,
+        }).optional(),confirmationHash:hash.optional()}).optional(),
       })).min(1).max(8).optional()}),
   }),
   brRecoveryInput,
@@ -343,6 +349,15 @@ function checkNativeSecondaries(op:Admission, terms:{query:string;source:string;
     const proof=checks[index];
     if(proof.query!==term.query || proof.language!==order.queryLanguage ||
       proof.sourceHash!==term.sourceHash || term.sourceHash!==native.byPage || !URL.canParse(term.source))reject();
+    if(proof.member){
+      const {languageConfirmation:approval,confirmationHash}=proof.member;
+      if(!proof.member.keywordId || Boolean(approval)!==Boolean(confirmationHash))reject();
+      if(approval && (workflowHash(approval)!==confirmationHash ||
+        approval.keywordId!==proof.member.keywordId || approval.query!==proof.query ||
+        approval.language!==proof.language || approval.orderId!==order.id ||
+        approval.nativeSourceHash!==proof.sourceHash || approval.evidenceHash!==review.evidenceHash ||
+        approval.proposalHash!==review.proposalHash || Date.parse(approval.confirmedAt)>Date.parse(op.checkedAt)))reject();
+    }
     const url=new URL(term.source), q=url.searchParams;
     const expected={
       resource_id:"sc-domain:flatkey.ai",time_granularity:"DAY",breakdown:"query",

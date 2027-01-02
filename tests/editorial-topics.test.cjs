@@ -137,6 +137,7 @@ test("conflicting exact tasks or orders leave language unknown and unrelated IDs
  assert.equal((await f.read())[0].language,"es-ES");
  task.keywordId=term.keywordId;
  assert.equal((await f.read())[0].language,null);
+ assert.equal((await f.read())[0].languageStatus,"conflicting");
  task.wordLanguage="es-ES";
  const agenda=fixture().agenda;
  Object.assign(agenda.orders[0],{keyword:term.keyword,topicBinding:{keywordId:term.keywordId},queryLanguage:"pt-BR"});
@@ -185,3 +186,14 @@ test("an approved diagnostic source matches only its exact original word and key
    assert.equal(f.reads.length,1);
  }
 });
+
+ test("language lookup distinguishes missing proof, invalid audit and conflicting languages",async()=>{
+  const f=languageFixture([term]);
+  assert.equal((await f.read())[0].languageStatus,"verified");
+  f.audit.summary.receiptHash="0".repeat(64);
+  assert.equal((await f.read())[0].languageStatus,"unverified");
+  f.sources.pop();
+  assert.equal((await f.read())[0].languageStatus,"missing");
+  f.members[0].active=false;
+  assert.equal((await f.read())[0].languageStatus,"inactive");
+ });

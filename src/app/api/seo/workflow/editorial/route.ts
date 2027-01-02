@@ -202,12 +202,25 @@ export async function POST(request:Request){
         const queries=[input.order.keyword,...(group?group.secondary.map(s=>s.query):[])];
         const lookup=await editorialTopicLookup(tx,queries);
         const [word]=lookup.rows;
-        const native=new Set([...(input.review.secondaryReview?.map(s=>s.query)??[]),
+        const memberSecondaries=new Map((input.review.secondaryReview??[])
+          .filter(s=>s.member).map(s=>[s.query,s.member!]));
+        const native=new Set([...(input.review.secondaryReview?.filter(s=>!s.member).map(s=>s.query)??[]),
           ...(input.refresh?.nativePrimary?[input.order.keyword]:[])]);
+        const validMemberSecondary=(s:typeof word)=>{
+          const member=memberSecondaries.get(s.query);
+          if(!member || !input.refresh || !s.active || s.keywordId!==member.keywordId ||
+             s.tasks.length || s.languageStatus==="conflicting" || s.languageStatus==="unverified" ||
+             s.languageStatus==="inactive" || s.assignments.some(a=>!a.active))return false;
+          if(s.languageStatus==="verified")return s.language===input.order.queryLanguage;
+          // Null alone is never authority: the lookup must distinguish genuinely
+          // missing proof from conflicts or an invalid stored language audit.
+          return s.languageStatus==="missing" && s.language===null && !!member.languageConfirmation;
+        };
         if(!lookup.siteActive || lookup.rows.length!==queries.length ||
            lookup.rows.some((s,i)=>s.query!==queries[i] || s.orders.some(order=>
              !input.retainedOrder || order.id!==input.retainedOrder.id) ||
-             (native.has(s.query) ? s.active || s.keywordId!==null || s.language!==null ||
+             (memberSecondaries.has(s.query) ? !validMemberSecondary(s) :
+               native.has(s.query) ? s.active || s.keywordId!==null || s.language!==null ||
                s.assignments.length || s.tasks.length : !s.active || s.language!==input.order.queryLanguage)) ||
            input.topicBinding &&
            (word.keywordId!==input.topicBinding.keywordId ||
