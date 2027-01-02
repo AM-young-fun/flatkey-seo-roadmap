@@ -547,6 +547,31 @@ test("the approved January 1 ES revision resolves only the exact immutable publi
     assert.deepEqual(record,original);
   });
 
+test("the two complete approved release lineages preserve every publication identity guard",
+  {skip:!process.env.SEO_APPROVED_REVISION_EVIDENCE_DIRECTORY},()=>{
+    const {publicationBodyVersion}=require("../src/lib/editorial-publication-version.ts");
+    const fs=require("node:fs"),path=require("node:path");
+    const expected={9:"621c41580d5ed544860b9a386cf66d0accd58c97e09c18b3116b5a49b9d7dc7a",
+      10:"e3ff0dc75c85df7a5b725d03a4f48d20279537754249491f7a0188485dbfceea"};
+    for(const [n,after] of Object.entries(expected)){
+      const archive=JSON.parse(fs.readFileSync(path.join(
+        process.env.SEO_APPROVED_REVISION_EVIDENCE_DIRECTORY,"page-"+n+".json"),"utf8"));
+      const record=archive.publications[0],original=structuredClone(record);
+      const before=record.automaticWrite.contentVersion.replace(/^sha256:/,"");
+      assert.notEqual(before,after);
+      assert.equal(publicationBodyVersion(record),after);
+      for(const key of ["id","taskId","version","siteDomain","status","country","language","pageUrl","publishedAt"]){
+        assert.equal(publicationBodyVersion({...record,[key]:"changed"}),before);
+      }
+      assert.equal(publicationBodyVersion({...record,
+        automaticWrite:{...record.automaticWrite,sourceId:"changed"}}),before);
+      const unknown="a".repeat(64);
+      assert.equal(publicationBodyVersion({...record,
+        automaticWrite:{...record.automaticWrite,contentVersion:"sha256:"+unknown}}),unknown);
+      assert.deepEqual(record,original);
+    }
+  });
+
 test("an exact verified Japanese CUDA archive resolves only its own revision",
   {skip:!process.env.SEO_CUDA_PUBLICATION_EVIDENCE},()=>{
     const {publicationBodyVersion}=require("../src/lib/editorial-publication-version.ts");
