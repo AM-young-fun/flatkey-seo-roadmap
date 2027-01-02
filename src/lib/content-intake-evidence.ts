@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { ContentIntake } from "./content-work-intake";
-import { currentSecondaryEvidence } from "./content-work-intake";
+import { currentSecondaryEvidence, pendingSecondaryCandidates, withdrawnCandidateQueries } from "./content-work-intake";
 import type { WorkflowTask } from "./seo-workflow";
 import { WorkflowError } from "./seo-workflow-state";
 
@@ -19,8 +19,12 @@ const secondary=z.strictObject({query:text,country,source,assessment:z.string().
   coverage:z.strictObject({contentVersion:text,artifactSha256:hash,excerpt:z.string().trim().min(12).max(1500)}),
   review:z.strictObject({verdict:z.literal("pass"),independent:z.literal(true),reviewer:text,reviewedAt:stamp,
     artifactRef:text,artifactSha256:hash,bindingDigest:hash}).optional()});
-export const intakeEvidenceSchema=z.strictObject({author:text,language:language.optional(),secondary:z.array(secondary).max(8).default([])})
-  .refine(value=>!!value.language || value.secondary.length>0);
+const withdrawal=z.strictObject({amendmentId:z.string().regex(/^intake-evidence-[a-f0-9]{64}$/),query:text,reason:text,
+  decision:z.strictObject({ref:text,sha256:hash,observedAt:stamp})});
+export const intakeEvidenceSchema=z.strictObject({author:text,language:language.optional(),secondary:z.array(secondary).max(8).default([]),
+  // Optional rather than defaulted: existing append identities must not change.
+  withdrawCandidates:z.array(withdrawal).min(1).max(8).optional()})
+  .refine(value=>!!value.language || value.secondary.length>0 || !!value.withdrawCandidates?.length);
 export type IntakeEvidence=z.infer<typeof intakeEvidenceSchema>;
 export type IntakeAmendment={id:string;digest:string;recordedAt:string;actor:"collector"|"human";taskVersion:number;evidence:IntakeEvidence};
 export const intakeEvidenceCommand=z.strictObject({action:z.enum(["preview","confirm"]),
@@ -69,9 +73,10 @@ export function planIntakeEvidence(row:ContentIntake,intakeVersion:number,task:W
     queryLanguage??=value;
   }
   const seen=new Set([normalized(row.primary)]),accepted:string[]=[];
+  const withdrawn=withdrawnCandidateQueries(row);
   for(const item of proof.secondary) {
     checkSource(item);
-    if(seen.has(normalized(item.query)) || item.coverage.contentVersion!==task.contentVersion)conflict();
+    if(seen.has(normalized(item.query)) || withdrawn.has(normalized(item.query)) || item.coverage.contentVersion!==task.contentVersion)conflict();
     seen.add(normalized(item.query));
     const contentHash=task.contentVersion?.replace(/^sha256:/,"");
     if(contentHash && /^[a-f0-9]{64}$/.test(contentHash) && item.coverage.artifactSha256!==contentHash)conflict();
@@ -81,6 +86,14 @@ export function planIntakeEvidence(row:ContentIntake,intakeVersion:number,task:W
         item.review.bindingDigest!==secondaryEvidenceBinding(row,item))conflict();
       accepted.push(item.query);
     }
+  }
+  if(proof.withdrawCandidates?.length && (proof.language || proof.secondary.length))conflict();
+  for(const item of proof.withdrawCandidates??[]) {
+    const previous=row.evidenceAmendments?.find(a=>a.id===item.amendmentId);
+    if(seen.has(normalized(item.query)) || withdrawn.has(normalized(item.query)) ||
+      !previous?.evidence.secondary.some(s=>s.query===item.query && !s.review) ||
+      row.secondary.some(s=>normalized(s)===normalized(item.query)) || !validTime(item.decision.observedAt,now))conflict();
+    seen.add(normalized(item.query));
   }
   const terms=[...row.secondary];
   for(const query of accepted)if(!terms.some(term=>normalized(term)===normalized(query)))terms.push(query);
@@ -96,10 +109,20 @@ export function planIntakeEvidence(row:ContentIntake,intakeVersion:number,task:W
     if(previous && previous.eventAt!==item.source.observedAt)conflict();
     if(!previous)sources.push({tag,ref,eventAt:item.source.observedAt,intakeAt:now.toISOString(),eventKind:"reconciliation"});
   }
+  for(const item of proof.withdrawCandidates??[])sources.push({tag:"secondary-query-withdrawal",
+    ref:item.decision.ref+"#"+item.decision.sha256+"#"+item.query,eventAt:item.decision.observedAt,
+    intakeAt:now.toISOString(),eventKind:"reconciliation"});
   const digest=intakeEvidenceHash({row,intakeVersion,task,proof});
   const amendment:IntakeAmendment={id,digest,recordedAt:now.toISOString(),actor,taskVersion:task.version,evidence:proof};
   const saved:ContentIntake={...row,language:queryLanguage,secondary:terms,missing,sources,lastIntakeAt:now.toISOString(),
     evidenceAmendments:[...row.evidenceAmendments??[],amendment]};
+  if(proof.withdrawCandidates?.length) {
+    saved.missing=saved.missing.filter(gap=>gap!=="secondary-review-unverified");
+    if(!terms.length) {
+      const gap=pendingSecondaryCandidates(saved).length?"secondary-review-unverified":"secondary-unverified";
+      if(!saved.missing.includes(gap))saved.missing.push(gap);
+    }
+  }
   saved.missing=saved.missing.filter(gap=>gap!=="secondary-review-version-unverified");
   if(!currentSecondaryEvidence(saved,task.contentVersion))saved.missing.push("secondary-review-version-unverified");
   // Pin every authoritative field, not only the version numbers. A concurrent

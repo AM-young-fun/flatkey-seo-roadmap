@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { authorizeWorkflow, workflowHeaders, workflowErrorResponse, readWorkflowBody } from "@/lib/seo-workflow-http";
 import { WorkflowError, workflowHash } from "@/lib/seo-workflow-state";
 import { workflowTaskSchema, type WorkflowTask } from "@/lib/seo-workflow";
-import { intakeBuckets, beijingDay, type ContentIntake } from "@/lib/content-work-intake";
+import { intakeBuckets, beijingDay, pendingSecondaryCandidates, type ContentIntake } from "@/lib/content-work-intake";
 import { contentIntakeKind, retainTaskIntake, readTaskOrigin, retainOrderIntake, contentTaskEligible } from "@/lib/services/content-work-intake";
 import { librarySite } from "@/lib/keyword-library-sites";
 import { canReadProjectIntake } from "@/lib/services/portfolio";
@@ -78,7 +78,7 @@ export async function GET(request:Request) {
     const rows=stored.slice(0,2000).filter(r=>!(r.payload as ContentIntake).canonicalId).map(r=>{
       const intake=r.payload as ContentIntake;
       if(intake.id!==r.recordId || intake.site!==r.siteDomain)throw Error("content_intake_identity");
-      return {...intake,version:r.version,buckets:intakeBuckets(intake,day),
+      return {...intake,version:r.version,buckets:intakeBuckets(intake,day),pendingSecondary:pendingSecondaryCandidates(intake).map(item=>item.query),
         taskHref:intake.originalTaskId?"/work/"+encodeURIComponent(intake.originalTaskId):null};
     });
     if(!localPreview && domain==="flatkey.ai" && params.get("view")==="schedule"){
