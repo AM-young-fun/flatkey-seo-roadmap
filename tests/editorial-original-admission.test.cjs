@@ -93,6 +93,7 @@ test("a carried future refresh is reviewed in place and preserves its original i
   old.orders.push(retained);
   op.agendaHash=hash(old);
   op.retainedOrder={id:retained.id,sourceHash:retained.sourceHash,orderHash:hash(retained)};
+  op.qualificationVersion=1;
   const {sourceHash:_sourceHash,...proposal}=op.order;
   const {date,country:market,lane,index,keyword,queryLanguage,pageUrl}=op.order;
   const identity={date,country:market,lane,index,keyword,queryLanguage,pageUrl,topicBinding:op.topicBinding};
@@ -128,6 +129,7 @@ test("a pricing carry requires its stored original draft and review before same-
  graph.retainedPricing=new Map([[retained.id,proof]]);
  op.retainedOrder={id:retained.id,sourceHash:retained.sourceHash,orderHash:hash(retained),
    pricingOriginal:{draftHash:proof.draftHash,reviewHash:proof.reviewHash,queryVerified:true,targetVerified:true}};
+ op.qualificationVersion=1;
  const {sourceHash:_hash,...proposal}=op.order;
  const {date,country,lane,index,keyword,queryLanguage,pageUrl}=op.order;
  const identity={date,country,lane,index,keyword,queryLanguage,pageUrl,topicBinding:op.topicBinding};
@@ -216,7 +218,7 @@ test("refresh admission preserves historical research and the existing CMS versi
     const saved=prepare();
     assert.deepEqual(old,before);
     assert.deepEqual(saved.researchPool,old.researchPool);
-    assert.deepEqual(saved.orders,[op.order]);
+    assert.deepEqual(saved.orders.map(({advanceQualification:_,...order})=>order),[op.order]);
     assert.equal(saved.orders[0].state,"research");
     assert.equal(saved.orders[0].intake.currentVersion,op.refresh.cms.version);
     assert.equal(buildWeeks({...graph,agendas:[saved],now})[0].summary.readyRefresh,0);
@@ -604,7 +606,7 @@ function nativeFixture(country, changeFilter) {
 test("a native secondary needs the reviewed query, positive count and exact page-side GSC filter",()=>{
   for(const country of ["ES","JP"]){
     const {op,graph,prepare,secondary}=nativeFixture(country);
-    assert.deepEqual(prepare().orders,[op.order]);
+    assert.deepEqual(prepare().orders.map(({advanceQualification:_,...order})=>order),[op.order]);
     assert.throws(()=>prepare({review:{...op.review,secondaryReview:undefined}}));
     for(const patch of [{impressions:0},{query:"different"},{language:"en"},{sourceHash:op.refresh.native.byQuery},
       {sameIntent:false},{languageVerified:false},{noCompetingAssociation:false}]){

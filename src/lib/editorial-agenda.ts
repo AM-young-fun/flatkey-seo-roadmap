@@ -1,5 +1,6 @@
 import {FROM as toolFrom} from "../../scripts/lib/flatkey-tool-day.cjs";
 import {admissionWindow} from "../../scripts/lib/editorial-admission-window.cjs";
+import {qualification as advanceQualification} from "../../scripts/lib/editorial-advance-qualification.cjs";
 import { z } from "zod";
 import {createHash} from "node:crypto";
 import { hasEditorialEvidence, prewritingApproved, CUTOVER, JP_FROM, agendaSlots, type Agenda, type Order, buildWeeks, category, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
@@ -114,6 +115,7 @@ export const agendaInput=z.discriminatedUnion("action",[
   z.strictObject({...base,action:z.literal("admitOriginal"),planId:id,planVersion:z.int().positive(),
     agendaHash:hash,calendarHash:hash,workDay:z.iso.date(),catchUpDay:z.iso.date().optional(),
     checkedAt:time,expectedDigest:hash.optional(),
+    qualificationVersion:z.literal(1).optional(),
     keywordPlan:z.strictObject({revision:z.int().positive(),digest:hash}),
     retainedOrder:z.strictObject({id,sourceHash:hash,orderHash:hash,
       pricingOriginal:z.strictObject({draftHash:hash,reviewHash:hash,
@@ -369,10 +371,11 @@ function admitOriginal(op:Admission, old:Agenda, graph:Graph, existing:Agenda[],
   const today=seoToday(now), {order:o, review:r, priorTemplate:prior}=op;
   const catchUp=op.catchUpDay!==undefined;
   const restoring=op.refresh?.originalSource!==undefined;
+  if(op.qualificationVersion && o.date<=today)reject();
   const retained=op.retainedOrder && old.orders.find(row=>row.id===op.retainedOrder!.id);
   if(op.retainedOrder){
     const pin=op.retainedOrder;
-    if(!retained || workflowHash(retained)!==pin.orderHash || retained.id!==o.id ||
+    if(op.qualificationVersion!==1 || !retained || workflowHash(retained)!==pin.orderHash || retained.id!==o.id ||
        retained.sourceHash!==pin.sourceHash || retained.sourceHash!==o.sourceHash ||
        retained.state!=="research" || retained.runId || retained.taskId || retained.intake ||
        retained.story || retained.reviewHash || retained.evidenceHash || retained.manualRecovery ||
@@ -483,6 +486,7 @@ function admitOriginal(op:Admission, old:Agenda, graph:Graph, existing:Agenda[],
        o.country==="JP" && key("JP",row.japanResearch.keyword)===key("JP",o.keyword)))) reject();
   checkEligibility(o,graph,now,existing);
   const result:Order=structuredClone({...retained,...o});
+  if(op.qualificationVersion===1)result.advanceQualification=advanceQualification(result,r,op.version+1);
   if(op.topicBinding)result.topicBinding={...op.topicBinding,planId:op.planId,
     planVersion:op.planVersion,version:op.version+1};
   const saved={...old,version:old.version+1,orders:retained?

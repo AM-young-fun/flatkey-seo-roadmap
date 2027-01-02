@@ -160,6 +160,8 @@ function hasEditorialEvidence(order, now) {
 // An advance review reserves an original day. The writer still needs a fresh
 // intake and a separate claim on that day, before any drafting can start.
 function prewritingApproved(order, now) {
+  if(require("./editorial-advance-qualification.cjs").futureQualified(order,now))
+    return hasEditorialEvidence(order,now);
   if (order.state !== "research" || order.taskId || order.runId || order.intake || order.story ||
       order.carriedFrom || order.reason || order.draftHash || order.evidenceHash || order.manualRecovery ||
       !order.keyword?.trim() || order.keyword === order.title || !order.pageUrl ||
