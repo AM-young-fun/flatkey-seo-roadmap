@@ -1,4 +1,5 @@
 import {FROM as toolFrom} from "../../scripts/lib/flatkey-tool-day.cjs";
+import {admissionWindow} from "../../scripts/lib/editorial-admission-window.cjs";
 import { z } from "zod";
 import {createHash} from "node:crypto";
 import { hasEditorialEvidence, prewritingApproved, CUTOVER, JP_FROM, agendaSlots, type Agenda, type Order, buildWeeks, category, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
@@ -366,9 +367,7 @@ function admitOriginal(op:Admission, old:Agenda, graph:Graph, existing:Agenda[],
   const restoring=op.refresh?.originalSource!==undefined;
   if(catchUp && o.lane!=="refresh" || !restoring && ["es","pt"].includes(o.queryLanguage))reject();
   const {expectedDigest,...request}=op;
-  if(op.start!==workWeekDateRange(today).start || op.start<JP_FROM || !isSeoWorkday(now) ||
-     op.workDay!==today || seoToday(new Date(op.checkedAt))!==today ||
-     Date.parse(op.checkedAt)>+now || Date.parse(op.checkedAt)<Date.parse(today+"T10:15:00+08:00") ||
+  if(op.start<JP_FROM || !admissionWindow({...op,date:o.date},now) ||
      workflowHash(old)!==op.agendaHash || op.requestId!=="admit-"+workflowHash({...request,requestId:""})) conflict();
   const plan=graph.keywordPlan;
   if(!plan || plan.revision!==op.keywordPlan.revision || plan.digest!==op.keywordPlan.digest ||
