@@ -2,7 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 require("./register-ui-modules.cjs");
-const { prepareAgenda, agendaReceipt } = require("../src/lib/editorial-agenda.ts");
+const { prepareAgenda, agendaReceipt, confirmedAdvanceAdmission } = require("../src/lib/editorial-agenda.ts");
 const { workflowHash: hash } = require("../src/lib/seo-workflow-state.ts");
 const { signalDigest } = require("../src/lib/seo-signals.ts");
 const { buildWeeks } = require("../scripts/lib/flatkey-weekly.cjs");
@@ -92,7 +92,7 @@ test("a carried future refresh is reviewed in place and preserves its original i
   const retained={...source,carriedFrom:"2026-12-18",originalDate:"2026-12-24",carryHash:hash("carry")};
   old.orders.push(retained);
   op.agendaHash=hash(old);
-  op.retainedOrder={id:retained.id,sourceHash:retained.sourceHash,orderHash:hash(retained)};
+  op.retainedOrder={id:retained.id,sourceHash:retained.sourceHash,orderHash:hash(retained),carryReason:"Preserved source requires current qualification"};
   op.qualificationVersion=1;
   const {sourceHash:_sourceHash,...proposal}=op.order;
   const {date,country:market,lane,index,keyword,queryLanguage,pageUrl}=op.order;
@@ -131,7 +131,7 @@ test("a pricing carry requires its stored original draft and review before same-
  const proof={sourceHash:retained.sourceHash,carryHash:retained.carryHash,
    draftHash:hash("prior-draft"),reviewHash:hash("prior-review")};
  graph.retainedPricing=new Map([[retained.id,proof]]);
- op.retainedOrder={id:retained.id,sourceHash:retained.sourceHash,orderHash:hash(retained),
+ op.retainedOrder={id:retained.id,sourceHash:retained.sourceHash,orderHash:hash(retained),carryReason:"Preserved source requires current qualification",
    pricingOriginal:{draftHash:proof.draftHash,reviewHash:proof.reviewHash,queryVerified:true,targetVerified:true}};
  op.qualificationVersion=1;
  const {sourceHash:_hash,...proposal}=op.order;
@@ -170,6 +170,96 @@ test("an advance-qualified refresh requires today's preflight and a fresh duplic
  assert.equal(accepted.orders[0].state,"drafting");
  assert.equal(accepted.orders[0].runId,claim.runId);
  assert.equal(accepted.orders[0].intake.duplicateCheckHash,claim.intake.duplicateCheckHash);
+});
+
+function advanceRetainedFixture(lane="refresh"){
+ const f=fixture({country:lane==="refresh"?"JP":"BR",date:"2026-12-31",lane});
+ const {old,op,graph}=f,clock=new Date("2027-01-04T10:30:00+08:00"),at="2027-01-04T10:00:00+08:00";
+ old.start=op.start="2027-01-01";old.researchPool=[];op.order.date="2027-01-05";
+ graph.plans[0].weekStart="2027-01-04";
+ graph.plans[0].targets.executionRange={start:op.start,end:"2027-01-07"};
+ const report=graph.keywordPlan.report;report.day=op.workDay="2027-01-04";report.week=op.start;report.observedAt=new Date(at).toISOString();report.rows[0].date=op.order.date;
+ op.checkedAt=clock.toISOString();op.review.checkedAt="2027-01-04T10:20:00+08:00";op.order.intake.observed=at;
+ if(op.refresh){
+  delete op.refresh.priorResearch;op.refresh.cms.checkedAt=at;
+  op.refresh.native.coverage.forEach(c=>c.observedAt=at);op.order.type="pricing";
+ }
+ if(op.order.story){
+  op.order.story.observedAt=at;op.order.story.expiresAt="2027-01-07T23:00:00Z";
+  op.order.model="retained-model";op.order.type="pricing";
+ }
+ op.keywordPlan={revision:3,digest:signalDigest(report)};graph.keywordPlan={...op.keywordPlan,report};
+ const {intake:_i,...raw}=op.order,source={...raw};
+ if(lane==="extra"){delete source.keyword;delete source.queryLanguage;delete source.pageUrl;delete source.story;}
+ const retained={...source,carriedFrom:"2026-12-25",originalDate:"2026-12-31",carryHash:hash("original-carry")};
+ old.orders=[retained];op.agendaHash=hash(old);op.qualificationVersion=1;
+ op.retainedOrder={id:retained.id,sourceHash:retained.sourceHash,orderHash:hash(retained),carryReason:"Preserved source requires current qualification"};
+ if(lane==="extra"){
+  op.retainedOrder.pricingOriginal={draftHash:hash("original-draft"),reviewHash:hash("original-price-review"),queryVerified:true,targetVerified:true};
+  graph.retainedPricing=new Map([[retained.id,{sourceHash:retained.sourceHash,carryHash:retained.carryHash,
+   draftHash:op.retainedOrder.pricingOriginal.draftHash,reviewHash:op.retainedOrder.pricingOriginal.reviewHash}]]);
+ }
+ const {sourceHash:_hash,...proposal}=op.order;
+ const {date,country,lane:kind,index,keyword,queryLanguage,pageUrl}=op.order;
+ const identity={date,country,lane:kind,index,keyword,queryLanguage,pageUrl,topicBinding:op.topicBinding};
+ op.review.proposalHash=hash({identity,plan:op.keywordPlan,agendaHash:op.agendaHash,calendarHash:op.calendarHash,
+  priorTemplate:op.priorTemplate,refresh:op.refresh,retainedOrder:op.retainedOrder,proposal});
+ op.requestId="admit-"+hash({...op,requestId:""});
+ const saved=prepareAgenda(op,[old],graph,clock),committed={...op,expectedDigest:hash(saved)};
+ const event={version:saved.version,requestHash:hash(committed),payload:{input:committed,saved}};
+ graph.advanceAdmission=confirmedAdvanceAdmission([event],op.start,op.order.id);
+ const order=saved.orders[0],claimClock=new Date("2027-01-06T10:30:00+08:00"),claim={action:"claim",start:op.start,version:saved.version,
+  requestId:"next-day-claim",catchUpDay:"2027-01-06",id:order.id,runId:"writer-next-workday",sourceHash:order.sourceHash,
+  keyword:order.keyword,queryLanguage:order.queryLanguage,pageUrl:order.pageUrl,checkedAt:claimClock.toISOString(),evidenceHash:hash("fresh-claim"),
+  intake:{...order.intake,duplicateCheckHash:hash("fresh-duplicates")},...flags};
+ return{old,op,graph,saved,order,event,claim,claimClock};
+}
+
+test("confirmed advance regular resolves its server-created TopicMap binding without altering the submitted proposal",()=>{
+ const {op,prepare}=fixture({country:"JP",date:"2026-12-31"});
+ const value={...op,qualificationVersion:1,requestId:""};
+ value.requestId="admit-"+hash({...value,requestId:""});
+ const saved=prepare({qualificationVersion:1}),input={...value,expectedDigest:hash(saved)};
+ const event={version:saved.version,requestHash:hash(input),payload:{input,saved}};
+ const result=confirmedAdvanceAdmission([event],saved.start,op.order.id);
+ assert.deepEqual(result.order,saved.orders[0]);assert.equal(result.order.topicBinding.version,saved.version);
+ assert.equal(result.input.order.topicBinding,undefined);
+ const changed=structuredClone(event);changed.payload.saved.orders[0].topicBinding.topicId="other-topic";
+ changed.payload.input.expectedDigest=hash(changed.payload.saved);changed.requestHash=hash(changed.payload.input);
+ assert.throws(()=>confirmedAdvanceAdmission([changed],saved.start,op.order.id));
+});
+
+test("confirmed future retained refresh remains claimable on a later workday with original source history",()=>{
+ const f=advanceRetainedFixture(),{saved,graph,claim,claimClock,order,event}=f;
+ const {carriedFrom:_from,carryHash:_carry,originalDate:_date,intake:_i,advanceQualification:_q,...prior}=order;
+ const archived={start:order.carriedFrom,version:22,orders:[],researchPool:[{...prior,date:order.originalDate}]};
+ const run=(patch={},g=graph)=>prepareAgenda({...claim,...patch},[archived,saved],g,claimClock);
+ const accepted=run().orders[0];assert.equal(accepted.state,"drafting");assert.equal(accepted.date,"2027-01-05");
+ assert.equal(accepted.originalDate,"2026-12-31");assert.equal(accepted.carryHash,order.carryHash);
+ assert.throws(()=>run({}, {...graph,advanceAdmission:undefined}));
+ assert.throws(()=>run({checkedAt:"2027-01-05T23:00:00+08:00"}));
+ assert.throws(()=>run({intake:order.intake}));assert.throws(()=>run({pageUrl:order.pageUrl+"-other"}));
+ assert.throws(()=>run({}, {...graph,plans:[]}));
+ assert.throws(()=>confirmedAdvanceAdmission([{...event,requestHash:hash("tampered")}],saved.start,order.id));
+ assert.throws(()=>confirmedAdvanceAdmission([event,event],saved.start,order.id));
+});
+
+test("a carried pricing extra refreshes only its still-current original story and unchanged reviewed draft",()=>{
+ const {saved,graph,claim,claimClock,order,op}=advanceRetainedFixture("extra");
+ const fresh={story:{...order.story,observedAt:"2027-01-06T10:16:00+08:00",marketHash:hash("fresh-market"),researchHash:hash("fresh-research")},
+  review:{...flags,taskId:order.id,sourceHash:order.sourceHash,checkedAt:"2027-01-06T10:25:00+08:00",verdict:"pass",independent:true,score:95,
+   draftHash:op.retainedOrder.pricingOriginal.draftHash,evidenceHash:claim.evidenceHash,formatHash:hash("fresh-price-format"),reviewHash:hash("fresh-price-review")}};
+ const request={...claim,advancePricing:fresh,intake:{...claim.intake,observed:fresh.story.observedAt,sourceReceipt:fresh.story.marketHash}};
+ const run=(patch={},g=graph)=>prepareAgenda({...request,...patch},[saved],g,claimClock);
+ const accepted=run().orders[0];assert.equal(accepted.state,"drafting");assert.equal(accepted.date,order.date);
+ assert.equal(accepted.story.marketHash,fresh.story.marketHash);assert.equal(accepted.carryHash,order.carryHash);
+ assert.equal(saved.orders[0].story.marketHash,order.story.marketHash);
+ assert.throws(()=>run({advancePricing:undefined}));
+ assert.throws(()=>run({}, {...graph,advanceAdmission:undefined}));
+ assert.throws(()=>run({advancePricing:{...fresh,story:{...fresh.story,sourceUrl:"https://platform.openai.com/docs/other"}}}));
+ assert.throws(()=>run({advancePricing:{...fresh,story:{...fresh.story,expiresAt:"2027-01-08T23:00:00Z"}}}));
+ assert.throws(()=>run({advancePricing:{...fresh,review:{...fresh.review,draftHash:hash("another-draft")}}}));
+ assert.throws(()=>run({advancePricing:{...fresh,review:{...fresh.review,reviewHash:op.retainedOrder.pricingOriginal.reviewHash}}}));
 });
 
 test("a new original fills only its native slot, using the actual work date and a matching preview", () => {
@@ -661,14 +751,14 @@ test("the authenticated editorial route distinguishes an absent secondary from a
       assignments:[],tasks:[],orders:[]},
     {query:secondary.query,active:false,keywordId:null,language:null,assignments:[],tasks:[],orders:[]},
   ];
-  let globalMatches=[];
+  let globalMatches=[],nativeQueries=[secondary.query];
   let writes=0;
   const tx={
     $executeRaw:async()=>{},
     seoWorkflowEvent:{findUnique:async()=>null,create:async()=>{writes++;}},
     seoWorkflowRecord:{findMany:async()=>[{kind:"plan",payload:graph.plans[0]},
       {kind:"flatkey_editorial_v2",payload:old}],updateMany:async()=>{writes++;return {count:1};}},
-    keyword:{findMany:async({where})=>{assert.deepEqual(where.text.in,[secondary.query]);return globalMatches;}},
+    keyword:{findMany:async({where})=>{assert.deepEqual(where.text.in,nativeQueries);return globalMatches;}},
   };
   t.mock.method(Module,"_load",function(name,...args){
     if(name==="server-only")return {};
@@ -700,5 +790,24 @@ test("the authenticated editorial route distinguishes an absent secondary from a
   globalMatches=[];
   rows[0].active=false;
   assert.equal((await post(op)).status,409);
+  // Preserve a genuinely absent, independently reviewed GSC primary on its
+  // exact carried original; do not manufacture an active Keyword record.
+  const {intake:_intake,...raw}=op.order;
+  const retained={...raw,carriedFrom:"2026-12-18",originalDate:"2026-12-24",carryHash:hash("native-primary-carry")};
+  old.orders=[retained];old.researchPool=[];op.agendaHash=hash(old);op.qualificationVersion=1;
+  delete op.refresh.priorResearch;op.refresh.keywordId=null;op.refresh.nativePrimary=true;
+  op.retainedOrder={id:retained.id,sourceHash:retained.sourceHash,orderHash:hash(retained),carryReason:"Preserved GSC original needs fresh qualification"};
+  const {sourceHash:_sourceHash,...proposal}=op.order;
+  const {date,country,lane,index,keyword,queryLanguage,pageUrl}=op.order;
+  op.review.proposalHash=hash({identity:{date,country,lane,index,keyword,queryLanguage,pageUrl,topicBinding:op.topicBinding},
+   plan:op.keywordPlan,agendaHash:op.agendaHash,calendarHash:op.calendarHash,priorTemplate:op.priorTemplate,
+   refresh:op.refresh,retainedOrder:op.retainedOrder,proposal});
+  op.requestId="admit-"+hash({...op,requestId:""});
+  rows[0]={query:keyword,active:false,keywordId:null,language:null,assignments:[],tasks:[],orders:[{id:retained.id}]};
+  nativeQueries=[secondary.query,keyword];
+  assert.equal((await post(op)).status,200);
+  rows[0].keywordId="existing-inactive";assert.equal((await post(op)).status,409);rows[0].keywordId=null;
+  globalMatches=[{id:"global-existing-primary"}];assert.equal((await post(op)).status,409);
+  globalMatches=[];rows[0].orders=[{id:"another-original"}];assert.equal((await post(op)).status,409);
   assert.equal(writes,0);
 });
