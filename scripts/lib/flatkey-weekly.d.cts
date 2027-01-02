@@ -17,6 +17,7 @@ export type ExtraReview={originalCountry:"US"|"BR"|"ES";originalSourceHash:strin
    independent:true;factsVerified:true;localIntentVerified:true;targetVerified:true;uniqueIntent:true;
    bodyCount:5;resultCount:10};
 export type Order={
+ advanceQualification?:import("./editorial-advance-qualification.cjs").AdvanceQualification;
  priorRefresh?:{taskId:string;taskVersion:number;taskHash:string;baselineId:string;baselineHash:string};
  glossaryApproval?:{checkedAt:string;reviewer:string;reviewHash:string;evidenceHash:string;duplicateCheckHash:string;
    originalCmsId:string;currentVersion:string;marketHash:string;sourceReceipt:string;nativeHash:string;
