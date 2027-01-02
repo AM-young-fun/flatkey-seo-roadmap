@@ -85,6 +85,17 @@ export function taskIntakeStatus(task:Pick<WorkflowTask,"loopWork"|"status">) {
   const latest=task.loopWork?.signals.filter(s=>s.day===latestDay);
   return latest?.length && latest.every(s=>s.decision==="observe"||s.decision==="done")?"observing":task.status;
 }
+// Recover only the immutable first native task receipt; never infer a date
+// from the current due date, article language, or the reconciliation clock.
+export async function readTaskOrigin(tx:Prisma.TransactionClient,task:WorkflowTask) {
+  if(!task.recordedAt || !Number.isFinite(Date.parse(task.recordedAt)))return null;
+  const row=task.version===1?{payload:task}:await tx.seoWorkflowEvent.findFirst({
+    where:{recordKey:"task:"+task.id,kind:"task",version:1},select:{payload:true}});
+  const first=row?.payload as WorkflowTask|undefined;
+  if(!first || first.id!==task.id || first.siteDomain!==task.siteDomain || first.version!==1 ||
+    first.recordedAt!==task.recordedAt || !Number.isFinite(Date.parse(first.dueAt)))return null;
+  return {id:task.id,site:task.siteDomain,version:1,date:beijingDay(first.dueAt),eventAt:first.recordedAt};
+}
 export async function retainTaskIntake(tx:Prisma.TransactionClient,task:WorkflowTask,now:Date,claimed?:boolean) {
   const key=contentIntakeKind+":"+intakeId(task.siteDomain,task.id);
   const existing=await tx.seoWorkflowRecord.findUnique({where:{key},select:{payload:true}});
@@ -95,18 +106,22 @@ export async function retainTaskIntake(tx:Prisma.TransactionClient,task:Workflow
     return;
   }
   const dueDate=beijingDay(task.dueAt);
+  const origin=prior?.originalDate && prior?.firstEventAt?null:await readTaskOrigin(tx,task);
+  const originalDate=prior?.originalDate??origin?.date??(task.version===1?dueDate:null);
+  const carryReason=prior?.dueDate===dueDate?prior.carryReason:null;
   const missing=[...(!task.keyword?["primary-query-unverified"]:[]),...(!task.country?["market-unverified"]:[]),
     ...(!task.wordLanguage?["query-language-unverified"]:[]),...(!task.pageUrl?["target-unverified"]:[]),
     ...(!task.keywordId?["keyword-membership-unverified"]:[]),
-    ...(prior && prior.dueDate!==dueDate?["carry-reason-unverified"]:[])];
+    ...((prior && prior.dueDate!==dueDate || originalDate && originalDate!==dueDate) && !carryReason?["carry-reason-unverified"]:[])];
   const disposition=userCancelled(task)?"cancelled":taskIntakeStatus(task),inactive=["observing","cancelled"].includes(disposition);
   const push:ContentPush={site:task.siteDomain,originalId:task.id,originalTaskId:task.id,
     primary:task.keyword,secondary:[],country:task.country,language:task.wordLanguage??null,url:task.pageUrl,
-    originalDate:prior?.originalDate??(task.version===1?dueDate:null),dueDate,carryReason:prior?.dueDate===dueDate?prior.carryReason:null,
+    originalDate,dueDate,carryReason,
     source:{tag:task.loopWork?.group??task.source,ref:task.id+":v"+task.version,eventAt:task.updatedAt},
     status:disposition,sourceStatus:task.status,claimed:inactive||["published","verified"].includes(task.status)?false:claimed??prior?.claimed??false,
-    firstEventAt:prior?.firstEventAt??(task.version===1?task.updatedAt:null),missing};
+    firstEventAt:prior?.firstEventAt??origin?.eventAt??(task.version===1?task.updatedAt:null),missing};
   const pushes=[push];
+  if(origin)pushes.push({...push,source:{tag:"workflow-history",ref:task.id+":v1:initial-plan",eventAt:origin.eventAt,label:"Original version 1 planned date"}});
   if(task.sourceRowId) pushes.push({...push,source:{tag:task.source,
     ref:task.sourceRowId+"@task-v"+task.version,eventAt:task.updatedAt}});
   for(const evidence of task.evidence??[]) {
