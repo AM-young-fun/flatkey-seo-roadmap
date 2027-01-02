@@ -87,6 +87,29 @@ export async function POST(request:Request){
       const get=<T,>(kind:string)=>rows.filter(row=>row.kind===kind).map(r=>r.payload as unknown as T);
       const agendas=get<Agenda>(agendaKind);
       const tasks=get<WorkflowTask>("task");
+      let retainedPricing:Map<string,{sourceHash:string;carryHash:string;draftHash:string;reviewHash:string}>|undefined;
+      if(input.action==="admitOriginal" && input.retainedOrder?.pricingOriginal){
+        const history=await tx.seoWorkflowEvent.findMany({where:{kind:agendaKind,
+          recordKey:agendaKind+":"+input.start,version:{lte:input.version},
+          payload:{path:["input","action"],equals:"replace"}},
+          select:{version:true,requestHash:true,payload:true},orderBy:{version:"desc"},take:64});
+        retainedPricing=new Map();
+        for(const event of history){
+          const record=event.payload as unknown as {input:unknown;saved:Agenda};
+          const parsed=agendaInput.safeParse(record.input);
+          if(!parsed.success || parsed.data.action!=="replace" || workflowHash(parsed.data)!==event.requestHash ||
+             record.saved?.version!==event.version)continue;
+          for(const transfer of parsed.data.carry??[]){
+            if(transfer.id!==input.retainedOrder.id || !transfer.pricingReview)continue;
+            const order=record.saved.orders.find(o=>o.id===transfer.id);
+            if(!order || order.carryHash!==transfer.carryHash || order.sourceHash!==transfer.sourceHash ||
+               order.sourceHash!==transfer.pricingReview.sourceHash)conflict();
+            if(retainedPricing.has(order.id))conflict();
+            retainedPricing.set(order.id,{sourceHash:order.sourceHash,carryHash:order.carryHash,
+              draftHash:transfer.pricingReview.draftHash,reviewHash:transfer.pricingReview.reviewHash});
+          }
+        }
+      }
       let refreshAdmission;
       if(input.action==="claim" && input.catchUpDay &&
          agendas.find(a=>a.start===input.start)?.orders.some(o=>o.id===input.id && o.lane==="refresh")){
@@ -151,7 +174,7 @@ export async function POST(request:Request){
           .filter(t=>!hotspotLeaseConflict([t.id],runs,active,clock.now,tasks)).map(t=>t.id));
       }
       const saved=prepareAgenda(input,agendas,{
-        tasks,plans:get<WorkflowPlan>("plan"),publications:get<WorkflowPublication>("publication"),...ownerChecks,keywordPlan,blogReadback,inactiveLegacyIds,refreshAdmission
+        tasks,plans:get<WorkflowPlan>("plan"),publications:get<WorkflowPublication>("publication"),...ownerChecks,keywordPlan,blogReadback,inactiveLegacyIds,refreshAdmission,retainedPricing
       });
       if(input.action==="approveFlex" || input.action==="claim" || input.action==="recoverBrWriter"){
         const order=saved.orders.find(o=>o.id===input.id);
@@ -180,7 +203,8 @@ export async function POST(request:Request){
         const [word]=lookup.rows;
         const native=new Set(input.review.secondaryReview?.map(s=>s.query));
         if(!lookup.siteActive || lookup.rows.length!==queries.length ||
-           lookup.rows.some((s,i)=>s.query!==queries[i] || s.orders.length ||
+           lookup.rows.some((s,i)=>s.query!==queries[i] || s.orders.some(order=>
+             !input.retainedOrder || order.id!==input.retainedOrder.id) ||
              (native.has(s.query) ? s.active || s.keywordId!==null || s.language!==null ||
                s.assignments.length || s.tasks.length : !s.active || s.language!==input.order.queryLanguage)) ||
            input.topicBinding &&

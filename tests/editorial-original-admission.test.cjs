@@ -15,10 +15,10 @@ const observed = "2026-12-30T09:00:00Z";
 const flags = { localIntentVerified: true, uniqueIntent: true, factsVerified: true, targetVerified: true };
 
 function fixture({ country = "JP", date = "2026-12-28", lane = "regular", template = false,
-  changeRefresh, changeOrder, changeGroup, catchUpDay } = {}) {
+  changeRefresh, changeOrder, changeGroup, catchUpDay, slotIndex } = {}) {
   const plan = { id: "test-plan", version: 43, weekStart: "2026-12-28", status: "scheduled", taskIds: [],
     targets: { cadence: "growth", executionRange: { start, end: "2026-12-31" } } };
-  const index = lane === "regular" ? 0 : lane === "extra" ? 1 : country === "JP" ? 3 : 4;
+  const index = slotIndex ?? (lane === "regular" ? 0 : lane === "extra" ? 1 : country === "JP" ? 3 : 4);
   const keyword = {JP:"推論速度",US:"inference latency",ES:"latencia",BR:"latência"}[country];
   const queryLanguage = {JP:"ja",US:"en",ES:"es-ES",BR:"pt-BR"}[country];
   const pageUrl = "https://flatkey.ai/" + (country === "US" ? "" : queryLanguage.slice(0,2)+"/") + "blog/latency";
@@ -84,6 +84,68 @@ function fixture({ country = "JP", date = "2026-12-28", lane = "regular", templa
   };
   return { old, graph, op, prepare };
 }
+
+test("a carried future refresh is reviewed in place and preserves its original identity",()=>{
+ for(const country of ["US","ES","BR","JP"]){
+  const {old,op,prepare}=fixture({country,date:"2026-12-31",lane:"refresh",slotIndex:country==="US"?3:undefined});
+  const {intake:_intake,...source}=op.order;
+  const retained={...source,carriedFrom:"2026-12-18",originalDate:"2026-12-24",carryHash:hash("carry")};
+  old.orders.push(retained);
+  op.agendaHash=hash(old);
+  op.retainedOrder={id:retained.id,sourceHash:retained.sourceHash,orderHash:hash(retained)};
+  const {sourceHash:_sourceHash,...proposal}=op.order;
+  const {date,country:market,lane,index,keyword,queryLanguage,pageUrl}=op.order;
+  const identity={date,country:market,lane,index,keyword,queryLanguage,pageUrl,topicBinding:op.topicBinding};
+  op.review.proposalHash=hash({identity,plan:op.keywordPlan,agendaHash:op.agendaHash,
+    calendarHash:op.calendarHash,priorTemplate:op.priorTemplate,refresh:op.refresh,
+    retainedOrder:op.retainedOrder,proposal});
+  const result=prepare();
+  assert.equal(result.orders.length,1);
+  assert.equal(result.orders[0].id,retained.id);
+  assert.equal(result.orders[0].carryHash,retained.carryHash);
+  assert.equal(result.orders[0].originalDate,retained.originalDate);
+  assert.equal(result.orders[0].sourceHash,retained.sourceHash);
+  assert.deepEqual(result.orders[0].intake,op.order.intake);
+  assert.equal(result.orders[0].state,"research");
+  assert.throws(()=>prepare({retainedOrder:{...op.retainedOrder,orderHash:hash("changed")}}));
+  assert.throws(()=>prepare({order:{...op.order,keyword:"changed original"}}));
+  assert.throws(()=>prepare({order:{...op.order,pageUrl:op.order.pageUrl+"-other"}}));
+  retained.runId="active-owner";
+  assert.throws(()=>prepare());
+ }
+});
+
+test("a pricing carry requires its stored original draft and review before same-ID admission",()=>{
+ const {old,op,graph,prepare}=fixture({country:"BR",date:"2026-12-31",lane:"extra"});
+ op.order.model="original-model";
+ op.order.type="pricing";
+ const {intake:_intake,story:_story,keyword:_keyword,pageUrl:_url,queryLanguage:_language,...source}=op.order;
+ const retained={...source,carriedFrom:"2026-12-18",originalDate:"2026-12-24",carryHash:hash("pricing-carry")};
+ old.orders.push(retained);
+ op.agendaHash=hash(old);
+ const proof={sourceHash:retained.sourceHash,carryHash:retained.carryHash,
+   draftHash:hash("prior-draft"),reviewHash:hash("prior-review")};
+ graph.retainedPricing=new Map([[retained.id,proof]]);
+ op.retainedOrder={id:retained.id,sourceHash:retained.sourceHash,orderHash:hash(retained),
+   pricingOriginal:{draftHash:proof.draftHash,reviewHash:proof.reviewHash,queryVerified:true,targetVerified:true}};
+ const {sourceHash:_hash,...proposal}=op.order;
+ const {date,country,lane,index,keyword,queryLanguage,pageUrl}=op.order;
+ const identity={date,country,lane,index,keyword,queryLanguage,pageUrl,topicBinding:op.topicBinding};
+ op.review.proposalHash=hash({identity,plan:op.keywordPlan,agendaHash:op.agendaHash,calendarHash:op.calendarHash,
+   priorTemplate:op.priorTemplate,refresh:op.refresh,retainedOrder:op.retainedOrder,proposal});
+ const saved=prepare();
+ assert.equal(saved.orders.length,1);
+ assert.equal(saved.orders[0].id,retained.id);
+ assert.equal(saved.orders[0].model,retained.model);
+ assert.equal(saved.orders[0].originalDate,retained.originalDate);
+ assert.equal(saved.orders[0].keyword,op.order.keyword);
+ graph.retainedPricing=new Map();
+ assert.throws(()=>prepare());
+ graph.retainedPricing=new Map([[retained.id,{...proof,draftHash:hash("different-draft")}]]);
+ assert.throws(()=>prepare());
+ graph.retainedPricing=new Map([[retained.id,proof]]);
+ assert.throws(()=>prepare({order:{...op.order,model:"replacement-model"}}));
+});
 
 test("a new original fills only its native slot, using the actual work date and a matching preview", () => {
   const { old, graph, op, prepare } = fixture();
