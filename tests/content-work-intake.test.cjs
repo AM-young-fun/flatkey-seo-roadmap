@@ -78,6 +78,24 @@ test("a bound editorial order retains the actual production stage instead of reo
  assert(saved.sources.some(s=>s.ref.startsWith("ed-bound:agenda-v3")&&s.eventAt===null&&s.eventKind==="reconciliation"));
 });
 
+test("reviewed retained-order deferral survives later writes only for the same effective date",async()=>{
+ const rows=new Map();
+ const tx={seoWorkflowRecord:{findUnique:async({where})=>rows.get(where.key)||null,
+  create:async({data})=>{rows.set(data.key,data);return data;},
+  updateMany:async({where,data})=>{const row=rows.get(where.key);if(!row||row.version!==where.version)return{count:0};rows.set(where.key,{...row,...data});return{count:1};}}};
+ const order={id:"ed-retained",keyword:"original query",country:"ES",queryLanguage:"es",pageUrl:"https://flatkey.ai/es/blog/original",
+  originalDate:"2026-12-31",date:"2027-01-04",carriedFrom:"2026-12-25",carryHash:"a".repeat(64),state:"research",lane:"refresh",sourceHash:"b".repeat(64),intake:{}};
+ await retainOrderIntake(tx,order,3,new Date(now),false,undefined,[],false,"Retained original needs fresh evidence");
+ await retainOrderIntake(tx,order,4,new Date("2027-01-01T16:02:00Z"),false);
+ const row=[...rows.values()][0].payload;
+ assert.equal(row.originalDate,"2026-12-31");assert.equal(row.dueDate,"2027-01-04");
+ assert.equal(row.carryReason,"Retained original needs fresh evidence");assert(!row.missing.includes("carry-reason-unverified"));
+ await retainOrderIntake(tx,{...order,date:"2027-01-05"},5,new Date("2027-01-01T16:03:00Z"),false);
+ const moved=[...rows.values()][0].payload;
+ assert.equal(moved.dueDate,"2027-01-05");assert.equal(moved.carryReason,null);
+ assert(moved.missing.includes("carry-reason-unverified"));assert.equal(moved.originalDate,"2026-12-31");
+});
+
 test("the existing explicit user cancellation stays outside overdue and claimed work while preserving raw original status",async()=>{
  let saved;const tx={seoWorkflowRecord:{findUnique:async()=>null,create:async({data})=>{saved=data.payload;return data;}}};
  await retainTaskIntake(tx,{id:"cancelled-original",siteDomain:"flatkey.ai",title:"【用户已取消】Original tool",kind:"blog",source:"human",version:2,status:"blocked",keyword:"original query",keywordId:"verified-keyword",country:"US",wordLanguage:"en",pageUrl:"https://flatkey.ai/blog/original",dueAt:"2026-12-25T12:00:00+08:00",updatedAt:"2026-12-30T00:00:00Z",evidence:[]},new Date(now),true);

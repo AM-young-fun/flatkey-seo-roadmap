@@ -8,7 +8,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { workflowErrorResponse, readWorkflowBody, workflowHeaders } from "@/lib/seo-workflow-http";
 import { WorkflowError, workflowHash } from "@/lib/seo-workflow-state";
-import { agendaKind, agendaInput, prepareAgenda, conflict, agendaReceipt, confirmedRefreshAdmission } from "@/lib/editorial-agenda";
+import { agendaKind, agendaInput, prepareAgenda, conflict, agendaReceipt, confirmedRefreshAdmission, confirmedAdvanceAdmission } from "@/lib/editorial-agenda";
 import type { WorkflowPlan, WorkflowTask, WorkflowPublication, WorkflowOptimization, WorkflowApproval, WorkflowRun } from "@/lib/seo-workflow";
 import { hotspotLeaseConflict } from "@/lib/growth-hotspot-admission";
 import { JP_FROM, type Agenda } from "../../../../../../scripts/lib/flatkey-weekly.cjs";
@@ -110,16 +110,17 @@ export async function POST(request:Request){
           }
         }
       }
-      let refreshAdmission;
-      if(input.action==="claim" && input.catchUpDay &&
-         agendas.find(a=>a.start===input.start)?.orders.some(o=>o.id===input.id && o.lane==="refresh")){
+      let refreshAdmission,advanceAdmission;
+      const claiming=input.action==="claim"?agendas.find(a=>a.start===input.start)?.orders.find(o=>o.id===input.id):undefined;
+      if(input.action==="claim" && (claiming?.advanceQualification || input.catchUpDay&&claiming?.lane==="refresh")){
         const history=await tx.seoWorkflowEvent.findMany({
           where:{kind:agendaKind,recordKey:agendaKind+":"+input.start,version:{lte:input.version},
             AND:[{payload:{path:["input","action"],equals:"admitOriginal"}},
               {payload:{path:["input","order","id"],equals:input.id}}]},
           select:{version:true,requestHash:true,payload:true},take:2,
         });
-        refreshAdmission=confirmedRefreshAdmission(history,input.start,input.id);
+        if(claiming?.advanceQualification)advanceAdmission=confirmedAdvanceAdmission(history,input.start,input.id);
+        else refreshAdmission=confirmedRefreshAdmission(history,input.start,input.id);
       }
       const pins = input.action === "recoverReviewedRefresh" ? input.rows.map(row => row.priorRefresh)
         : input.action === "approveGlossary" ? [input.priorRefresh]
@@ -174,7 +175,7 @@ export async function POST(request:Request){
           .filter(t=>!hotspotLeaseConflict([t.id],runs,active,clock.now,tasks)).map(t=>t.id));
       }
       const saved=prepareAgenda(input,agendas,{
-        tasks,plans:get<WorkflowPlan>("plan"),publications:get<WorkflowPublication>("publication"),...ownerChecks,keywordPlan,blogReadback,inactiveLegacyIds,refreshAdmission,retainedPricing
+        tasks,plans:get<WorkflowPlan>("plan"),publications:get<WorkflowPublication>("publication"),...ownerChecks,keywordPlan,blogReadback,inactiveLegacyIds,refreshAdmission,advanceAdmission,retainedPricing
       });
       if(input.action==="approveFlex" || input.action==="claim" || input.action==="recoverBrWriter"){
         const order=saved.orders.find(o=>o.id===input.id);
@@ -201,7 +202,8 @@ export async function POST(request:Request){
         const queries=[input.order.keyword,...(group?group.secondary.map(s=>s.query):[])];
         const lookup=await editorialTopicLookup(tx,queries);
         const [word]=lookup.rows;
-        const native=new Set(input.review.secondaryReview?.map(s=>s.query));
+        const native=new Set([...(input.review.secondaryReview?.map(s=>s.query)??[]),
+          ...(input.refresh?.nativePrimary?[input.order.keyword]:[])]);
         if(!lookup.siteActive || lookup.rows.length!==queries.length ||
            lookup.rows.some((s,i)=>s.query!==queries[i] || s.orders.some(order=>
              !input.retainedOrder || order.id!==input.retainedOrder.id) ||
@@ -248,7 +250,8 @@ export async function POST(request:Request){
         const group=input.action==="admitOriginal" && input.order.id===order.id && keywordPlan?.report.channel==="keyword-plan"
           ? keywordPlan.report.rows.find(r=>r.date===order.date && r.country===order.country && r.lane===order.lane && r.index===order.index)?.keywordGroup:null;
         await retainOrderIntake(tx,order,saved.version,new Date(),!originalIds.has(order.id),
-          input.action==="claim" && order.id===input.id?true:undefined,group?.secondary.map(s=>s.query)??[]);
+          input.action==="claim" && order.id===input.id?true:undefined,group?.secondary.map(s=>s.query)??[],false,
+          input.action==="admitOriginal"&&input.order.id===order.id?input.retainedOrder?.carryReason:undefined);
       }
       return agendaReceipt(saved);
     },{isolationLevel:"Serializable",timeout:20000});
