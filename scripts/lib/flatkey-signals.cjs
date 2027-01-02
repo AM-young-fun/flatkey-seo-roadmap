@@ -38,7 +38,9 @@ function channel(order){
 function sourceUrl(value){
   try{
     const u=new URL(value);
-    return u.protocol==="https:"&&u.hostname.includes(".")&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&
+    // Google Cloud declares localized public canonicals with this exact language parameter.
+    const publicLocale=u.hostname==="cloud.google.com"&&/^\?hl=(?:en|es|pt|ja)$/.test(u.search);
+    return u.protocol==="https:"&&u.hostname.includes(".")&&!u.username&&!u.password&&!u.port&&(!u.search||publicLocale)&&!u.hash&&
       !/^(?:\d+\.)+\d+$|(?:\.local|\.internal)$/.test(u.hostname)&&value===u.href&&u.pathname!=="/";
   }catch{return false;}
 }
@@ -132,6 +134,7 @@ function validateStory(o,now){
     ![s.marketHash,s.researchHash].every(v=>/^[a-f0-9]{64}$/.test(v))||
     s.marketHash===s.researchHash||!sourceUrl(s.sourceUrl))return false;
   const source=new URL(s.sourceUrl), own=source.hostname==="flatkey.ai";
+  if(source.search&&source.searchParams.get("hl")!==locale[o.country].slice(0,2))return false;
   if(s.origin==="catalog"&&(!own||!o.model||!s.catalogHash||
     !["/models/"+encodeURIComponent(o.model).replaceAll("%2F","~2F")].includes(source.pathname)))return false;
   if(s.origin!=="catalog"&&s.catalogHash)return false;
