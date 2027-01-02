@@ -155,20 +155,30 @@ function NativeConnection({provider,native}:{provider:"ga4"|"gsc";native:NonNull
   </>;
 }
 
-const queues={newToday:"今日新增",deferredToday:"历史顺延"} as const;
+const queues={newToday:"今日新增",deferredToday:"历史顺延",overdue:"逾期"} as const;
+const groups={eligible:"可制作",claimed:"已领取",review:"待审核",blocked:"受阻",pending:"待核实"};
+const pageSize=10;
 const progress:Record<string,string>={
-  planned:labels.plan,researching:"调研中",ready:"待领取",drafting:"制作中",optimizing:"优化中",
+  planned:labels.plan,research:"调研中",researching:"调研中",ready:labels.ready,drafting:"制作中",optimizing:"优化中",
   review_pending:labels.reviewPending,review:labels.reviewPending,held:labels.reviewPending,
   approved:"审核通过",assigned:"已关联原制作单",blocked:"受阻",failed:"失败"
 };
 const gapLabels:Record<string,string>={
   "primary-query-unverified":"原词","market-unverified":labels.market,"query-language-unverified":"查询语种",
   "target-unverified":"目标页","keyword-membership-unverified":"关键词入库","carry-reason-unverified":"顺延原因",
-  "admission-evidence-unverified":"入组证据","original-date-unverified":"原定日期","secondary-unverified":"同意图次词"
+  "admission-evidence-unverified":"入组证据","original-date-unverified":"原定日期","secondary-unverified":"同意图次词",
+  binding:"原任务",lease:"领取状态"
 };
 const sourceTime=new Intl.DateTimeFormat("zh-CN",{timeZone:"Asia/Shanghai",dateStyle:"short",timeStyle:"short"});
+const qualityLabel=(quality:string)=>quality==="empty" ? labels.noData :
+  quality==="conflict" ? labels.conflictData : label(quality);
 function OrderQueue({site}:{site:Project}) {
   const queue=site.queue;
+  const [filter,setFilter]=useState("");
+  const [page,setPage]=useState(0);
+  const rows=(queue?.rows??[]).filter(row=>!filter || row.group===filter);
+  const pages=Math.ceil(rows.length/pageSize);
+  const current=Math.max(0,Math.min(page,pages-1));
   return <section className={css.queue} aria-label="内容任务">
     <nav aria-label="内容任务">
       {Object.entries(queues).map(([key,title])=>
@@ -177,28 +187,50 @@ function OrderQueue({site}:{site:Project}) {
       {queue && <Link href={href(site.id)}>{labels.close}</Link>}
     </nav>
     {queue && <>
-      <div className={css.day}>{queue.day} · 北京时间</div>
-      {!queue.rows.length && <p role="status">{labels.noWork}</p>}
-      {queue.rows.map(row=><details key={row.id}>
+      <div className={css.day}>
+        <span>{queue.day} · 北京时间</span>
+        {!!queue.rows.length && <select aria-label="制作状态" value={filter} onChange={event=>{
+          setFilter(event.target.value);
+          setPage(0);
+        }}>
+          <option value="">全部 · {queue.rows.length}</option>
+          {Object.entries(groups).map(([key,title])=>{
+            const count=queue.rows.filter(row=>row.group===key).length;
+            return <option value={key} key={key} disabled={!count}>{title} · {count}</option>;
+          })}
+        </select>}
+      </div>
+      {!rows.length && <p role="status">{labels.noWork}</p>}
+      {rows.slice(current*pageSize,(current+1)*pageSize).map(row=><details key={row.id}>
         <summary>
-          <strong dir="auto">{row.primary??"原词待核"}</strong>
+          <strong dir="auto">{row.primary||"原词待核"}</strong>
           <span>{[row.country,row.language].filter(Boolean).join(" · ")}</span>
-          <span>{row.claimed?"已领取":progress[row.status]??labels.pending}{row.missing && " · 待核实"}</span>
+          <span>{row.waitlisted?"候补":row.reserved?"已关联原制作单":groups[row.group]}</span>
           <ChevronDown size={16} aria-hidden/>
         </summary>
         <div>
           {row.gaps.length>0 && <p>待核实 · {row.gaps.map(gap=>gapLabels[gap]??labels.evidence).join("、")}</p>}
-          <p>原任务 · {row.taskHref ? <Link prefetch={false} href={row.taskHref}>{row.id}</Link> : row.id}</p>
+          <p>原任务 · {row.taskHref ? <Link prefetch={false} href={row.taskHref}>{row.id}</Link> : row.id} · {progress[row.status]??labels.pending}</p>
+          {row.draft && <p>{labels.draft} · {row.draft}</p>}
+          {row.review && <p>{labels.review} · {row.review}</p>}
+          {row.approved && <p>{labels.approval}{labels.version} · {row.approved}</p>}
           {row.termHref && <Link prefetch={false} href={row.termHref}>原词详情 <ArrowUpRight size={14} aria-hidden/></Link>}
           {!!row.secondary.length && <p>同意图次词 · {row.secondary.join(" · ")}</p>}
           <p>{labels.destination} · {value(row.target)}</p>
           <p>原定日期 {value(row.originalDate)} · 执行日期 {value(row.dueDate)}</p>
           {row.reason && <p>{row.reason}</p>}
           {row.source.map(source=><p key={JSON.stringify([source.tag,source.ref])}>
-            {labels.source} · {source.tag} · {source.ref} · {source.eventAt ? sourceTime.format(new Date(source.eventAt)) : labels.unknown}
+            {labels.source} · {source.tag} · {source.ref.startsWith("/")?source.ref.split("/").at(-1):source.ref}<br/>
+            来源时间 {source.eventAt && source.eventKind!=="reconciliation" ? sourceTime.format(new Date(source.eventAt)) : labels.unknown}
+            {" · "}入库时间 {sourceTime.format(new Date(source.intakeAt))}
           </p>)}
         </div>
       </details>)}
+      {pages>1 && <div className={css.pager}>
+        <button type="button" disabled={!current} onClick={()=>setPage(current-1)}>上一页</button>
+        <span aria-live="polite">{current+1} / {pages}</span>
+        <button type="button" disabled={current===pages-1} onClick={()=>setPage(current+1)}>下一页</button>
+      </div>}
     </>}
   </section>;
 }
@@ -233,7 +265,7 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
             key==="gsc" ? <Search size={18} aria-hidden/> : <Link2 size={18} aria-hidden/>}
           {key==="ahrefs"?"Ahrefs":key.toUpperCase()}
           <span>{key==="ahrefs" && s.ahrefs?s.ahrefs.day:
-            key!=="ahrefs" && s.native?labels.preview:o?label(o.quality):labels.missing}</span>
+            key!=="ahrefs" && s.native?labels.preview:o?qualityLabel(o.quality):labels.missing}</span>
         </h2>
         {key==="ahrefs" && s.ahrefs && <>
           <p className={css.date}>{labels.observationsDate} · {new Date(s.ahrefs.observedAt).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})} UTC+8</p>
@@ -242,6 +274,12 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
           {row("月估算自然搜索流量",number(s.ahrefs.metrics.organicTraffic))}
         </>}
         {s.native && (key==="ga4" || key==="gsc") && <NativeConnection provider={key} native={s.native}/>}
+        {s.revision>0 && o && "observedAt" in o && <>
+          <p className={css.date}>{o.start} – {o.end}</p>
+          {key==="gsc" && <>{row("clicks",o.clicks)}{row("impressions",o.impressions)}</>}
+          {key==="ga4" && <>{row("sessions",o.sessions)}{row("conversions",o.conversions)}</>}
+          {key==="ahrefs" && <>{row("rank",o.rank)}{row("referringDomains",o.referringDomains)}</>}
+        </>}
         <details className={css.source}>
           <summary>{labels.resources} · {labels.source}</summary>
           {row("resources",key==="ahrefs" && s.ahrefs?s.ahrefs.projectId:o?.property)}
@@ -254,11 +292,10 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
         {o && "observedAt" in o && <>
           {row("observationsDate",o.observedAt)}{row("period",o.start+" – "+o.end)}{row("timeZone",o.timeZone)}
           {row("market",o.market)}{row("filter",o.filter)}{row("coverage",o.coverage)}
-          {key==="gsc" && <>{row("clicks",o.clicks)}{row("impressions",o.impressions)}
+          {key==="gsc" && <>
             {o.pages?.map(p=><p key={p}>{p}</p>)}{o.queries?.map(p=><p key={p}>{p}</p>)}</>}
-          {key==="ga4" && <>{row("stream",o.stream)}{row("firstEvent",o.firstEvent)}{row("firstDay",o.firstCompleteDay)}
-            {row("sessions",o.sessions)}{row("conversions",o.conversions)}</>}
-          {key==="ahrefs" && <>{row("rank",o.rank)}{row("referringDomains",o.referringDomains)}{row("quota",o.allowance)}</>}
+          {key==="ga4" && <>{row("stream",o.stream)}{row("firstEvent",o.firstEvent)}{row("firstDay",o.firstCompleteDay)}</>}
+          {key==="ahrefs" && row("quota",o.allowance)}
           {row("source",o.source)}
         </>}
         </details>

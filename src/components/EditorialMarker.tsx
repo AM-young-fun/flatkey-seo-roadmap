@@ -13,6 +13,18 @@ const icons={regular:Files,planned_hotspot:Activity,planned_model_series:Layers,
 const format=(v:string)=>observationStamp(v);
 export const planHref=(week?:string,params:Record<string,string>={})=>"/library?"+new URLSearchParams({view:"plan",...(week?{planWeek:week}:{}),...params});
 type Schedule=NonNullable<ReturnType<typeof weeklyAssignments>["schedule"]>;
+export function WeeklyPositions({counts,selected}:{counts:Schedule;selected?:number}){
+ const f=counts.fixed;
+ if(!f)return null;
+ const cells=[
+   [l.extra,f.capacity],["选词",selected??"待核"],["已登记",f.registered],["未登记",f.capacity-f.registered],
+   ["正式可执行排期",f.executable],["当天可领取",f.today],["制作中",f.drafting],
+   ["已交付",f.delivered],["已验收",f.accepted],
+ ] as const;
+ return <dl className={m.positions} aria-label={l.extra}>
+   {cells.map(([name,n])=><div key={name}><dt>{name}</dt><dd>{n}</dd></div>)}
+ </dl>;
+}
 export function EditorialCounts({start,counts:c,separatePlan=false}:{start:string;counts:Schedule;separatePlan?:boolean}){
  const channels=[
    ["regular",l.regular,c.regular,c.regularTarget],
@@ -25,12 +37,14 @@ export function EditorialCounts({start,counts:c,separatePlan=false}:{start:strin
      {label} <strong>{value}</strong> {typeof target==="number"?"/":"·"} {target}</Link>)}
    <span>自有 TopicMap 固定选题 <strong>{Math.min(2,c.topicMap)}</strong> / 2</span>
    <Link prefetch={false} href={planHref(start,{stage:"preapproved"})}>{l.preapproved} <strong>{c.preapproved}</strong></Link>
-   <span>正式可执行排期 <strong>{c.executable}</strong></span>
-   <span>当天可领取 <strong>{c.today}</strong></span>
+   {(!separatePlan || !c.fixed || c.rapid>0) && <>
+     <span>正式可执行排期 <strong>{c.executable}</strong></span>
+     <span>当天可领取 <strong>{c.today}</strong></span>
+   </>}
    <span>已交稿 <strong>{c.drafted}</strong></span>
    <span>{l.approval} <strong>{c.held}</strong></span>
    <span>已发布 <strong>{c.published}</strong></span>
-   <span>已验收 <strong>{c.accepted}</strong></span>
+   {(!separatePlan || !c.fixed || c.rapid>0) && <span>已验收 <strong>{c.accepted}</strong></span>}
  </>;
 }
 export function EditorialMarker({item,detail=false,title}:{item?:Marker;detail?:boolean;title?:string}){

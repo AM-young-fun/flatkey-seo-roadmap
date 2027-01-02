@@ -36,7 +36,11 @@
 .queue nav { display: flex; gap: 6px; flex-wrap: wrap; }
 .queue nav a { padding: 9px 12px; border-radius: 8px; color: var(--muted); }
 .queue nav a:is(:hover,[aria-current]) { background: var(--surface-strong); color: var(--text); text-decoration: none; }
-.queue nav a:last-child:nth-child(3) { margin-left: auto; }
+.queue nav a:last-child:nth-child(4) { margin-left: auto; }
+.day, .pager { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.day { justify-content: space-between; }
+.pager { justify-content: center; margin-top: 12px; font-variant-numeric: tabular-nums; }
+.root .pager button:disabled { cursor: default; }
 .day, .queue p { color: var(--muted); margin: 10px 12px; overflow-wrap: anywhere; }
 .queue details { border-bottom: 1px solid var(--border); }
 .queue summary { display: grid; grid-template-columns: minmax(0,1fr) auto auto 16px; align-items: center; gap: 14px; padding: 14px 12px; list-style: none; cursor: pointer; }
@@ -47,6 +51,7 @@
 .queue details > div { padding: 0 0 10px; }
 .queue details > div > a { margin-inline: 12px; }
 @media (max-width: 600px) {
+  .queue nav a { padding-inline: 7px; }
   .queue summary { grid-template-columns: 1fr auto 16px; gap: 6px 12px; }
   .queue summary strong { grid-column: 1 / 3; }
   .queue summary svg { grid-column: 3; grid-row: 1 / 3; }

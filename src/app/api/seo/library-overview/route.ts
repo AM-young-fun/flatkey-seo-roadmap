@@ -244,10 +244,9 @@ export async function GET(request: Request) {
       const plan=proposedWeek(week,report);
       if(plan){
         const selected=plan.rows.filter(r=>r.keyword);
-        const bound=new Set(week.slots.filter(s=>s.order?.keyword).map(s=>[s.date,s.country,s.index].join("|")));
         const count=(lane:string)=>selected.filter(r=>r.lane===lane).length;
         keywordPlan={total:plan.rows.length,filled:selected.length,regular:count("regular"),extra:count("extra"),
-          refresh:count("refresh"),proposed:selected.filter(r=>!bound.has([r.date,r.country,r.index].join("|"))).length};
+          refresh:count("refresh"),proposed:selected.filter(r=>r.stage==="proposed").length};
       }
     }
     const goalPlan = await goals;

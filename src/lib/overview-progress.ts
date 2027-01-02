@@ -53,7 +53,14 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
   const preapprovedIds:string[]=[];
   const todayIds:string[]=[];
   const approvalIds:string[]=[];
+  // A registered position is a ledger fact, independent of research, writer
+  // access or delivery. Standalone rapid additions and tools have no fixed seat.
+  const fixed = week?.slots.filter(s=>inside(s.date) && s.kind!=="tool" &&
+    (s.lane==="regular" || s.lane==="extra" || s.lane==="refresh")) ?? [];
+  const registrations = new Set(fixed.flatMap(s=>s.order?.id ? [s.order.id] : []));
   const schedule=week?.agendaVersion && week.start>=JP_FROM ? {
+    fixed:{capacity:fixed.length,registered:registrations.size,
+      executable:0,today:0,drafting:0,delivered:0,accepted:0},
     regularTarget:week.slots.filter(s=>s.lane==="regular").length,
     plannedTarget:week.slots.filter(s=>s.lane==="extra").length,
     refreshTarget:week.slots.filter(s=>s.lane==="refresh").length,
@@ -116,15 +123,25 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
     const counted=Boolean(done && url && !urls.has(url));
     if(schedule && !slot.gpuDeferred) {
       if(done && !counted)continue;
+      const base=order && registrations.has(key) && slot.lane!=="rapid" ? schedule.fixed : undefined;
       if(counted){
         schedule.published++;
+        if(base)base.delivered++;
         if(live.has(key) || receipt && ("verificationState" in receipt
-          ? receipt.verificationState==="live_verified" : receipt.status==="verified"))schedule.accepted++;
+          ? receipt.verificationState==="live_verified" : receipt.status==="verified")){
+          schedule.accepted++;
+          if(base)base.accepted++;
+        }
       }else{
         schedule.executable++;
+        if(base){
+          base.executable++;
+          if(order?.state==="drafting" || task?.status==="drafting")base.drafting++;
+        }
         if(slot.date===today && task?.status==="ready" && allowedToday(task,snapshot?.flatkeyWeeks,now)){
           todayIds.push(key);
           schedule.today++;
+          if(base)base.today++;
         }
       }
       if(type==="regular" && (order?.topicBinding || task?.topicId && task.keywordId))schedule.topicMap++;

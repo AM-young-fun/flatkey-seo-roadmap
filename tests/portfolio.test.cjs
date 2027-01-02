@@ -397,6 +397,79 @@ test("project queues filter by Beijing event and due day and enforce both parent
   await assert.rejects(list(access,child.id,now,db,"newToday"),/readback/);
 });
 
+test("a missing report can become complete through the original transaction and detail reader on either site",async()=>{
+  const {db,sites,access,confirm}=await intakeFixture();
+  for(const [i,site] of sites.entries()) {
+    const grant=access.grants[i];
+    const detail=async()=> (await list(access,site.id,now,db)).selected;
+    assert.equal((await detail()).status,"partial");
+    const common={account:"a",scope:site.homepage,market:"US",start:"2026-12-28",end:"2026-12-28",
+      filter:"Web",timeZone:"America/Los_Angeles"};
+    const reports=[
+      {provider:"gsc",property:grant.resources.gsc,pages:[site.homepage],queries:["query"],clicks:1,impressions:10},
+      {provider:"ga4",property:grant.resources.ga4,stream:"s",crossDomain:false,firstCompleteDay:common.start,sessions:i,conversions:0},
+      {provider:"ahrefs",property:grant.resources.ahrefs,allowance:null,cost:{currency:"USD",minor:0},rank:4,referringDomains:1}
+    ];
+    for(const [index,report] of reports.entries()) {
+      const source={...observation(site,"connection",index+1),...common,provider:report.provider,property:report.property};
+      if(report.provider==="ga4") {
+        await confirm({...source,quality:"empty",stream:"s",crossDomain:false,coverage:0});
+        const empty=(await detail()).connections.ga4;
+        assert.equal(empty.quality,"empty");
+        assert.equal(empty.sessions,undefined);
+      }
+      await confirm({...source,...observation(site,"connection",index+3),...report,quality:"complete",coverage:1});
+      const selected=await detail();
+      assert.equal(selected.status,index===2?"ready":"partial");
+      assert.equal(selected.connections[report.provider].property,report.property);
+      assert.equal(selected.observations.every(o=>o.scope===site.homepage),true);
+    }
+    assert.equal((await detail()).connections.ga4.sessions,i);
+    assert.equal((await detail()).observations.length,4);
+    const restricted=structuredClone(access);
+    restricted.grants[i].permissions=grant.permissions.filter(p=>p!=="observe");
+    const hidden=(await list(restricted,site.id,now,db)).selected;
+    assert.deepEqual(hidden.observations,[]);
+    assert.deepEqual(Object.values(hidden.connections),[null,null,null]);
+  }
+});
+
+test("overdue originals retain draft and review proof, with current grants and no implicit claim",async()=>{
+  const {db,sites,access,confirm}=await intakeFixture();
+  const tomorrow=new Date("2026-12-31T16:00:00Z");
+  for(const [i,site] of sites.entries()) {
+    const grant=access.grants[i];
+    const order=signedOrder(site,"original",1);
+    grant.approvedOrders.push(hash(order));
+    await confirm(order);
+    const queue=async(bucket="overdue",when=tomorrow)=>(await list(access,site.id,when,db,bucket)).selected.queue;
+    assert.equal((await queue("newToday",now)).rows[0].group,"eligible");
+    assert.equal((await queue("overdue",now)).rows.length,0);
+    const overdue=await queue();
+    assert.equal(overdue.rows.length,1);
+    assert.equal(overdue.rows[0].group,"pending");
+    assert.equal(overdue.claimAllowed,false);
+    assert.equal(overdue.releaseAllowed,false);
+    const version=hash(["draft",site.domain]);
+    const stage={order:order.id,page:order.page,language:"en",destination:order.destination,version};
+    await confirm({...observation(site,"stage",2),...stage,step:"draft"});
+    const draft=(await queue()).rows[0];
+    assert.deepEqual([draft.group,draft.draft,draft.taskHref],["review",version,null]);
+    const readback=hash(["review",site.domain]);
+    await confirm({...observation(site,"stage",3),...stage,step:"review",reviewer:"editor",score:96,readback});
+    const reviewed=(await queue()).rows[0];
+    assert.deepEqual([reviewed.draft,reviewed.review,reviewed.approved],[version,readback,null]);
+    grant.approvedVersions.push(hash([order.id,order.page,version,order.destination]));
+    assert.equal((await queue()).rows[0].approved,version);
+    if(site.role==="child") {
+      await confirm({type:"pause",site:site.id});
+      await assert.rejects(queue(),/scope/);
+      await confirm({type:"resume",site:site.id});
+      assert.equal((await queue()).rows[0].approved,version);
+    }
+  }
+});
+
 test("legacy library links preserve the literal local query, country and site; monitors cannot participate",async()=>{
   const {retainContentPush}=require("../src/lib/services/content-work-intake.ts");
   const {db,records}=store(),domain="modelfit.cc";
@@ -407,7 +480,9 @@ test("legacy library links preserve the literal local query, country and site; m
     source:{tag:"automation",ref:"task:v1",eventAt:now.toISOString()}};
   await retainContentPush(db,push,now);
   await retainContentPush(db,{...push,site:"flatkey.ai",url:"https://flatkey.ai/page",primary:"other"},now);
-  records.set("task:same-order",{kind:"task",recordId:"same-order",siteDomain:"flatkey.ai"});
+  const task={id:push.originalId,siteDomain:domain,status:"ready",country:push.country,keyword:push.primary,
+    pageUrl:push.url,dueAt:now.toISOString(),version:3,title:"Original order"};
+  records.set("task:same-order",{kind:"task",recordId:"same-order",siteDomain:"flatkey.ai",version:3,payload:task});
   const foreign=(await list(access,siteId(domain),now,db,"newToday")).selected.queue;
   assert.equal(foreign.rows[0].taskHref,null);
   records.get("task:same-order").siteDomain=domain;
@@ -417,10 +492,81 @@ test("legacy library links preserve the literal local query, country and site; m
   const link=new URL(queue.rows[0].termHref,"https://example.org");
   assert.equal(link.pathname,"/library");
   assert.deepEqual(Object.fromEntries(link.searchParams),{site:domain,mode:"research",scope:"all",country:"US",q:push.primary,exact:"1"});
+  task.siteDomain="flatkey.ai";
+  assert.equal((await list(access,siteId(domain),now,db,"newToday")).selected.queue.rows[0].taskHref,null);
+  task.siteDomain=domain;
   await assert.rejects(list(access,siteId("jev-llm.com"),now,db,"newToday"),/scope/);
   await assert.rejects(list({...access,ingest:true},siteId(domain),now,db,"newToday"),/scope/);
   await retainContentPush(db,{...push,status:"verified"},now);
   assert.deepEqual((await list(access,siteId(domain),now,db,"newToday")).selected.queue.rows,[]);
+});
+
+test("overdue history distinguishes live claims, reviews, reserved tasks, cancellations and closed versions",async()=>{
+  const {retainContentPush}=require("../src/lib/services/content-work-intake.ts");
+  const {clusterKind,claimId}=require("../src/lib/cluster-disposition.ts");
+  const {db,records}=store(),domain="modelfit.cc";
+  const access={domains:legacy().map(s=>s.domain),manage:false,ingest:false,grants:[]};
+  const runId=claimId("claimed");
+  db.seoWorkflowLease={findMany:async({where})=>{
+    assert.equal(where.status,"running");
+    assert.equal(where.leaseUntil.gt,now);
+    assert.ok(where.runId.in.includes(runId));
+    return [{runId,stage:"TASK_"+runId.slice(11).toUpperCase()}];
+  }};
+  for(const [id,status] of Object.entries({claimed:"drafting",stale:"drafting",check:"review_pending",waiting:"ready",
+    failed:"blocked",gone:"ready",closed:"ready",done:"verified",alias:"ready"})) {
+    const pageUrl="https://modelfit.cc/"+id;
+    const task={siteDomain:domain,id,keyword:id,pageUrl,status,country:"US",language:"en",dueAt:"2026-12-30T02:15:00Z",
+      version:2,contentVersion:hash(id),deletedAt:id==="gone"?now.toISOString():null};
+    if(id==="closed")task.status="verified";
+    records.set("task:"+id,{kind:"task",siteDomain:domain,recordId:id,version:2,payload:task});
+    const intake=await retainContentPush(db,{site:domain,originalId:id,originalTaskId:id,status,claimed:id==="stale",
+      primary:id,secondary:[],country:"US",language:null,url:pageUrl,missing:["query-language-unverified"],
+      originalDate:"2026-12-30",dueDate:"2026-12-30",carryReason:null,firstEventAt:null,
+      source:{tag:"site",ref:id,eventAt:task.dueAt}},now);
+    if(id==="alias") records.get("content_work_intake_v1:"+intake.id).payload.canonicalId="other";
+  }
+  records.set("waitlist",{kind:clusterKind,payload:{waitlist:["waiting"]}});
+  const queue=(await list(access,siteId(domain),now,db,"overdue")).selected.queue;
+  const rows=Object.fromEntries(queue.rows.map(r=>[r.id,r]));
+  assert.deepEqual(Object.keys(rows).sort(),["check","claimed","failed","stale","waiting"]);
+  assert.equal(rows.claimed.group,"claimed");
+  assert.equal(rows.claimed.draft,hash("claimed"));
+  assert.equal(rows.stale.claimed,false);
+  assert.ok(rows.stale.gaps.includes("lease"));
+  assert.equal(rows.check.group,"review");
+  assert.equal(rows.waiting.waitlisted,true);
+  assert.equal(rows.failed.group,"blocked");
+});
+
+test("a complete legacy intake still needs the exact current task from the operational due list",async t=>{
+  const {retainContentPush}=require("../src/lib/services/content-work-intake.ts");
+  const {db,records}=store(),domain="rackrate.org";
+  const access={domains:legacy().map(s=>s.domain),manage:false,ingest:false,grants:[]};
+  const task={id:"continuation",siteDomain:domain,kind:"landing",keyword:"gpu price",wordLanguage:"en",language:"en",
+    pageUrl:"https://rackrate.org/price",dueAt:"2026-12-30T02:15:00Z",status:"ready",version:3,country:"US",
+    dependencies:[],title:"GPU prices",channel:"website",keywordId:"gpu"};
+  records.set("task:"+task.id,{kind:"task",siteDomain:domain,recordId:task.id,version:3,payload:task});
+  await retainContentPush(db,{site:domain,originalId:task.id,originalTaskId:task.id,status:"ready",claimed:false,
+    primary:task.keyword,secondary:[],country:"US",language:"en",url:task.pageUrl,missing:[],
+    originalDate:"2026-12-30",dueDate:"2026-12-30",carryReason:null,firstEventAt:null,
+    source:{tag:"site",ref:task.id,eventAt:task.dueAt}},now);
+  db.seoWorkflowLease={findMany:async()=>[]};
+  const snapshot={tasks:[{...task}],publications:[],workWeek:{overdueTaskIds:[task.id],dependencyStatuses:{},reviewOrReleaseTaskIds:[]}};
+  const file=require.resolve("../src/lib/services/seo-workflow.ts"),before=require.cache[file];
+  t.after(()=>{if(before)require.cache[file]=before;else delete require.cache[file];});
+  require.cache[file]={loaded:true,exports:{loadWorkflowSnapshot:async options=>{
+    assert.equal(options.operational,true);
+    assert.equal(options.workList,true);
+    return snapshot;
+  }}};
+  const group=async()=> (await list(access,siteId(domain),now,db,"overdue")).selected.queue.rows[0].group;
+  assert.equal(await group(),"eligible");
+  snapshot.workWeek.reviewOrReleaseTaskIds.push(task.id);
+  assert.equal(await group(),"pending");
+  snapshot.workWeek.reviewOrReleaseTaskIds.pop();
+  snapshot.tasks[0].version++;
+  assert.equal(await group(),"pending");
 });
 
 test("additional approved sources reuse a single order and never change draft approval or live gates",async()=>{

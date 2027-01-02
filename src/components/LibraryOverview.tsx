@@ -24,7 +24,7 @@ import s from "./LibraryOverview.module.css";
 import m from "./OverviewSignals.module.css";
 import {OverviewRankings} from "./OverviewRankings";
 import {OverviewSignals} from "./OverviewSignals";
-import {EditorialCounts,planHref} from "./EditorialMarker";
+import {EditorialCounts,WeeklyPositions,planHref} from "./EditorialMarker";
 import {loopLabels as l} from "@/lib/loop-labels";
 import { browserTrafficForDisplay, recentArchive, rollingForDisplay, trafficWeek } from "@/lib/overview-display-scope";
 
@@ -268,8 +268,9 @@ function Schedule({data}:{data:OverviewReport}) {
       <h2>周进度</h2>
       <Link className={s.more} href={planHref(p.start)}>查看排期 <ArrowRight size={14} aria-hidden="true"/></Link>
     </div>
+    {q.schedule && <WeeklyPositions counts={q.schedule} selected={k?.filled}/>}
     {!!k?.total && <div className={s.planned} aria-label="关键词周排期">
-      {([["已排关键词",k.filled,k.total],[l.regular,k.regular,q.schedule?.regularTarget],
+      {([["选词",k.filled,k.total],[l.regular,k.regular,q.schedule?.regularTarget],
         [l.planned_hotspot,k.extra,q.schedule?.plannedTarget],[l.refresh,k.refresh,q.schedule?.refreshTarget]] as const)
         .map(([name,n,total])=><Link key={name} prefetch={false} href={planHref(p.start)}>
           <span>{name}</span><strong>{fmt(n)}{total!=null&&<small> / {fmt(total)}</small>}</strong>

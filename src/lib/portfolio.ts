@@ -221,15 +221,19 @@ function admit(s:Site,c:Event<"order">,g:Grant,now:Date) {
     o.market===c.market && o.language===c.language && (o.intent===c.intent || o.keywordId===c.keywordId) && o.page!==c.page),"conflict",409);
   s.orders.push({...c,stages:[]});
 }
+export function draftDue(order:Order,g:Grant,now:Date) {
+  const {stages,...signed}=order;
+  return !stages.length && order.day===localDay(now,"Asia/Shanghai") && isSeoWorkday(now) &&
+    order.slot<=g.daily && g.permissions.includes("draft") && order.destination===g.destination &&
+    !!g.approvedOrders?.includes(hash(signed));
+}
 function advance(s:Site,c:Event<"stage">,g:Grant,now:Date) {
   const order=s.orders.find(o=>o.id===c.order);
   ensure(order && c.page===order.page && c.language===order.language && c.destination===g.destination &&
     c.destination===order.destination && c.observedAt>(order.stages.at(-1)?.observedAt??order.observedAt));
   const previous=order.stages.at(-1);
   ensure(c.step===["draft","review","verified"][order.stages.length] && (!previous || previous.version===c.version),"conflict",409);
-  if(c.step==="draft") ensure(order.day===localDay(now,"Asia/Shanghai") && isSeoWorkday(now) &&
-    order.slot<=g.daily && g.approvedOrders?.includes(hash(Object.fromEntries(Object.entries(order).filter(([key])=>key!=="stages")))) &&
-    c.version!==order.baseline,"hold");
+  if(c.step==="draft") ensure(draftDue(order,g,now) && c.version!==order.baseline,"hold");
   if(c.step==="review") ensure(c.reviewer && c.reviewer!==order.owner && c.score && c.readback);
   if(c.step==="verified") ensure(g.approvedVersions?.includes(hash([order.id,order.page,c.version,c.destination])) &&
     c.http===200 && c.canonical===order.page && c.liveVersion===c.version &&

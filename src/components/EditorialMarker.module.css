@@ -18,3 +18,11 @@
 .tag[data-kind=trending]{--tone:var(--red);--wash:var(--red-bg)}
 .filter button[aria-pressed=true]{color:var(--text);background:var(--fk-tint);border-color:var(--border);font-weight:650}
 @media(max-width:600px){.filter{flex-wrap:wrap;overflow:visible;gap:5px}.filter button{font-size:12px;padding:6px 8px}}
+.positions{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px;margin:12px 0 16px;min-width:0}
+.positions div{display:flex;flex-direction:column;justify-content:space-between;padding:10px;background:var(--surface-strong);border-radius:8px}
+.positions dt{color:var(--muted);font-size:12px;line-height:1.5}
+.positions dd{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink);margin:4px 0 0}
+.positions div:nth-child(6){background:var(--fk-tint)}
+.positions div:nth-child(6) dd{color:var(--fk-interactive)}
+@media(max-width:1100px){.positions{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:420px){.positions div{padding:8px 6px}.positions dt{font-size:11px}.positions dd{font-size:17px}}

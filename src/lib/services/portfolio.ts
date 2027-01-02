@@ -30,7 +30,7 @@ const visibleTo=(access:Access,site:Site)=>allowed(access,site.domain) || access
 const checkSite=(access:Access,site:Site)=>ensure(visibleTo(access,site),"scope",403);
 const json=(data:unknown)=>JSON.parse(JSON.stringify(data)) as Prisma.InputJsonValue;
 type Store=Pick<Prisma.TransactionClient,"seoWorkflowRecord"|"seoWorkflowEvent"> &
-  Partial<Pick<Prisma.TransactionClient,"seoReportVersion">>;
+  Partial<Pick<Prisma.TransactionClient,"seoReportVersion"|"seoWorkflowLease">>;
 async function read(db:Pick<Store,"seoWorkflowRecord">) {
   const rows=await db.seoWorkflowRecord.findMany({where:{kind},select:{key:true,siteDomain:true,version:true,payload:true}});
   const sites=legacy();
@@ -147,7 +147,7 @@ async function detail(site:Site,access:Access,now:Date,sites:Site[],db:Store,buc
     cadence:policy?.weekly?"weekly":"daily",destination:grant?.destination??null,
     competitors:research?site.competitors:[],changes:research?site.changes:[],
     checks:observe?site.checks:[],candidates:research?site.candidates:[],
-    observations,ahrefs,native,canReadQueue:queueAllowed,queue:bucket?await projectQueue(db,site,bucket,now):null,
+    observations,ahrefs,native,canReadQueue:queueAllowed,queue:bucket?await projectQueue(db,site,bucket,now,grant):null,
     orders:plan?site.orders:[],impacts:observe&&plan?site.impacts.filter(x=>sources.has(x.before) && sources.has(x.after)):[],referrals,placements,
     directories:cold||!site.revision||!site.grant?pool(site):[],directoryVersion:roster.version,
     jobs:site.revision?(Object.keys(jobs) as Job[]).map(job=>({
