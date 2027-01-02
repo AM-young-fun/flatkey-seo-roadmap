@@ -21,7 +21,7 @@ import Link from "./AppLink";
 import {SeoAnchor} from "./SeoAnchor";
 import s from "./KeywordLibrary.module.css";
 import d from "./WorkDirectory.module.css";
-import { TaskBadge, ChannelPicker, EditorialCounts, planHref } from "./EditorialMarker";
+import { TaskBadge, ChannelPicker, EditorialCounts, WeeklyPositions, planHref } from "./EditorialMarker";
 import { loopLabels as l } from "@/lib/loop-labels";
 import { channel } from "../../scripts/lib/flatkey-signals.cjs";
 import { seoToday,workWeekDateRange } from "@/lib/seo-date-range";
@@ -490,6 +490,9 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
         !ready?<div className={s.loader} role="status">正在读取…</div>:<>
           {data.warnings.length>0&&<p className={s.warning}>{data.warnings.join(" · ")}</p>}
           {!work&&<BacklinkStats outreach={data.outreach} rows={data.rows} week={week}/>}
+          {work&&library&&search.get("view")==="plan"&&data.schedule?.start===week&&data.schedule.breakdown&&
+            <WeeklyPositions counts={data.schedule.breakdown}
+              selected={data.keywordPlan?.week===week?data.keywordPlan.rows.filter(r=>r.keyword.trim()).length:undefined}/>}
           {work&&library&&search.get("view")==="plan"&&!selectedType&&!writing&&!focus&&
             data.keywordPlan?.week===week&&data.keywordPlan.rows.length>0&&
             <KeywordSchedule key={week} plan={data.keywordPlan}/>}
