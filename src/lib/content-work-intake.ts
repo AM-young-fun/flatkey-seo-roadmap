@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { IntakeAmendment } from "./content-intake-evidence";
 
 // Shared metadata contract. It records a production push; it never allocates
 // a slot, creates a workflow task, grants a claim or authorizes publication.
@@ -13,11 +14,18 @@ export type ContentPush = {
 export type ContentIntake = Omit<ContentPush,"source"> & {
   id: string; firstIntakeAt: string; lastIntakeAt: string;
   aliases?: string[]; canonicalId?: string;
+  evidenceAmendments?: IntakeAmendment[];
   sources: (ContentPush["source"] & { intakeAt: string })[];
 };
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const date = (value: string | null) => value===null || /^\d{4}-\d\d-\d\d$/.test(value) && Number.isFinite(Date.parse(value));
 const check = (value: unknown) => { if(!value) throw Error("content_intake_conflict"); };
+export function currentSecondaryEvidence(row:ContentIntake,contentVersion:string|null) {
+  const reviewed=row.evidenceAmendments?.flatMap(a=>a.evidence.secondary.filter(item=>item.review))??[];
+  const normalize=(term:string)=>term.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu," ");
+  return row.secondary.every(term=>!reviewed.some(item=>normalize(item.query)===normalize(term)) ||
+    reviewed.some(item=>normalize(item.query)===normalize(term) && item.coverage.contentVersion===contentVersion));
+}
 export function intakeId(site: string, originalId: string) {
   check(site && originalId);
   return "content-intake-"+hash([site,originalId]).slice(0,32);
@@ -49,12 +57,21 @@ export function mergeContentPush(previous: ContentIntake | null, push: ContentPu
     if(!existing.eventKind && source.eventKind)existing.eventKind=source.eventKind;
   }
   else sources.push({...source,intakeAt:now});
+  const secondary=[...new Set([...previous?.secondary??[],...push.secondary])];
+  let missing=push.missing;
+  if(previous?.evidenceAmendments) {
+    if(previous.evidenceAmendments.some(a=>a.evidence.language) && (push.language??previous.language))
+      missing=missing.filter(gap=>gap!=="query-language-unverified");
+    if(!secondary.length && previous.evidenceAmendments.some(a=>a.evidence.secondary.length) &&
+      !missing.includes("secondary-review-unverified"))missing=[...missing,"secondary-review-unverified"];
+  }
   return {...fields,id,originalTaskId:push.originalTaskId??previous?.originalTaskId??null,
     primary:push.primary??previous?.primary??null,country:push.country??previous?.country??null,
     language:push.language??previous?.language??null,originalDate:previous?.originalDate??push.originalDate,
     firstEventAt:previous?.firstEventAt??push.firstEventAt,
     ...((push.carriedFrom??previous?.carriedFrom)?{carriedFrom:push.carriedFrom??previous!.carriedFrom}:{}),
-    secondary:[...new Set([...previous?.secondary??[],...push.secondary])],sources,
+    secondary,sources,missing,
+    ...(previous?.evidenceAmendments?{evidenceAmendments:previous.evidenceAmendments}:{}),
     ...(previous?.aliases?{aliases:previous.aliases}:{}),
     firstIntakeAt:previous?.firstIntakeAt??now,lastIntakeAt:existing?previous!.lastIntakeAt:now};
 }

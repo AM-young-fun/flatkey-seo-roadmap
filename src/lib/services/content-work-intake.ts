@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import {createHash} from "node:crypto";
 import type { WorkflowTask } from "../seo-workflow";
-import { beijingDay, intakeId, mergeContentPush, mergeIntakeAlias, type ContentIntake, type ContentPush } from "../content-work-intake";
+import { beijingDay, intakeId, mergeContentPush, mergeIntakeAlias, currentSecondaryEvidence, type ContentIntake, type ContentPush } from "../content-work-intake";
 import {userCancelled} from "../flatkey-target";
 import type {Order} from "../../../scripts/lib/flatkey-weekly.cjs";
 
@@ -113,6 +113,7 @@ export async function retainTaskIntake(tx:Prisma.TransactionClient,task:Workflow
   const missing=[...(!task.keyword?["primary-query-unverified"]:[]),...(!task.country?["market-unverified"]:[]),
     ...(!task.wordLanguage?["query-language-unverified"]:[]),...(!task.pageUrl?["target-unverified"]:[]),
     ...(!task.keywordId?["keyword-membership-unverified"]:[]),
+    ...(prior && !currentSecondaryEvidence(prior,task.contentVersion)?["secondary-review-version-unverified"]:[]),
     ...((prior && prior.dueDate!==dueDate || originalDate && originalDate!==dueDate) && !carryReason?["carry-reason-unverified"]:[])];
   const disposition=userCancelled(task)?"cancelled":taskIntakeStatus(task),inactive=["observing","cancelled"].includes(disposition);
   const push:ContentPush={site:task.siteDomain,originalId:task.id,originalTaskId:task.id,
