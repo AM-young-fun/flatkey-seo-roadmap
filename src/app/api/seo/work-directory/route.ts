@@ -1,4 +1,5 @@
 import {dailyTopicMap} from "../../../../lib/daily-topicmap";
+import {weekTemplate} from "../../../../../scripts/lib/flatkey-weekly.cjs";
 import { authorizeWorkflow, workflowErrorResponse, workflowHeaders } from "@/lib/seo-workflow-http";
 import { WorkflowError } from "@/lib/seo-workflow-state";
 import { countOpportunities,opportunityWeek } from "@/lib/backlink-receipts";
@@ -6,7 +7,7 @@ import { directoryQuotes, weeklyBacklinks } from "@/lib/services/backlinks";
 import { loadPanel } from "@/lib/services/platform-panels";
 import { loadWorkflowSnapshot } from "@/lib/services/seo-workflow";
 import { loadSavedHotspotTopics } from "@/lib/services/growth-hotspots";
-import { backlinkDirectory, validDirectoryWeek, workDirectory, proposedWeek } from "@/lib/work-directory";
+import { backlinkDirectory, validDirectoryWeek, workDirectory, proposedWeek, matchSelectedContent } from "@/lib/work-directory";
 import {outreachStats} from "@/lib/outreach-stats";
 
 export const dynamic = "force-dynamic";
@@ -63,12 +64,15 @@ export async function GET(request: Request) {
       }
     }
     const data = workDirectory(snapshot, topics, planWeek, now, knowledge);
-    if (!localPreview && data.schedule && data.schedule.start===planWeek) {
+    if (!localPreview && planWeek!=="all" && planWeek!=="past") {
       try {
         const {readSignal}=await import("@/lib/services/seo-signals");
-        const record=await readSignal(data.schedule.end,"keyword-plan",13,undefined,data.schedule.start);
-        data.keywordPlan=proposedWeek(data.schedule,record?.report);
-        const {breakdown,slots,start}=data.schedule;
+        const schedule=data.schedule?.start===planWeek?data.schedule:weekTemplate(planWeek);
+        const record=await readSignal(schedule.end,"keyword-plan",13,undefined,schedule.start);
+        data.keywordPlan=proposedWeek(schedule,record?.report);
+        matchSelectedContent(data.keywordPlan,snapshot,now);
+        const {slots,start}=schedule;
+        const breakdown=data.schedule?.breakdown;
         if(breakdown?.dailyTopicMap)breakdown.dailyTopicMap=dailyTopicMap(start,slots,record?.report);
       } catch {
         warnings.push("关键词排期暂时无法读取");

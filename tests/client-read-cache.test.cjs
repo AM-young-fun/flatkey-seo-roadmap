@@ -36,6 +36,40 @@ test("failed and unauthorized responses are never cached or silently converted i
   assert.equal(calls,2); assert.equal(store.peek("/api/report"),null);
 });
 
+test("frequent navigation retains active reads within the original 32 entries and never extends their TTL", async () => {
+  let time = 0, calls = 0;
+  const store = createClientReadCache(async url => Response.json({ url, version: ++calls }), () => time);
+  const key = "/api/seo/worklist";
+  const first = await store.read(key);
+  for (let page = 1; page <= 64; page++) {
+    time += 500;
+    await store.read("/api/seo/workflow?page=" + page);
+    assert.equal(await store.read(key), first);
+  }
+  assert.equal(calls, 65);
+  assert.equal(store.peek("/api/seo/workflow?page=33"), null);
+  assert.ok(store.peek("/api/seo/workflow?page=34"));
+  time = 60_000;
+  assert.equal(store.readFresh(key), null);
+  assert.notEqual(await store.read(key), first);
+});
+
+test("a new reader joins a forced refresh even when the prior result was still fresh", async () => {
+  let resolve, calls = 0;
+  const store = createClientReadCache(async () => ++calls === 1
+    ? Response.json({ version: 1 })
+    : new Promise(done => { resolve = done; }));
+  const key = "/api/seo/pages";
+  await store.read(key);
+  const refresh = store.read(key, true);
+  assert.equal(store.peekFresh(key), null);
+  assert.equal(store.read(key), refresh);
+  resolve(Response.json({ version: 2 }));
+  assert.deepEqual(await refresh, { version: 2 });
+  assert.equal(store.peekFresh(key).version, 2);
+  assert.equal(calls, 2);
+});
+
 test("an overview deadline terminates the read, clears the pending request, and allows a retry", async () => {
   let calls = 0;
   const store = createClientReadCache(async (_url, { signal }) => {

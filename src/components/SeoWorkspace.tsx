@@ -42,11 +42,11 @@ export function SeoWorkspace({ view = "pages" }: { view?: "pages" }) {
       <h1 className={styles.title}>页面优化</h1>
       <SeoDateControl value={context} />
     </div>
-    <PageCatalog category={category} categoryLabel={categories.find(([id]) => id === category)?.[1] ?? "全部页面"} range={context.range} comparison={context.comparison} categoryControl={
+    <PageCatalog category={category} categoryLabel={categories.find(([id]) => id === category)?.[1] ?? "全部页面"} rangeReady={context.ready} range={context.range} comparison={context.comparison} categoryControl={
       <UiSelect className={styles.category} aria-label="页面分类" value={category} onChange={value => filter("category", value)}
         options={categories.map(([value, label]) => ({ value, label }))} />
     } />
-    <SeoBusinessAnalytics range={context.range} onCohortRangeSelect={range => context.update(range, null)} />
+    <SeoBusinessAnalytics rangeReady={context.ready} range={context.range} onCohortRangeSelect={range => context.update(range, null)} />
     <details className={styles.pageSupplement} open={panel === "optimizations"} onToggle={event => { const open = event.currentTarget.open; if (open !== (panel === "optimizations")) filter("panel", open ? "optimizations" : ""); }}>
       <summary>优化基线与复盘</summary>
       {panel === "optimizations" ? <SeoWorkWorkspace view="optimizations" embedded /> : null}

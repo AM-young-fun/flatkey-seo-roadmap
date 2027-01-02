@@ -304,7 +304,11 @@ test("the week research target cannot fall back to all pending work or include e
   assert.equal(result.active,"research");
   assert.deepEqual(result.rows.map(row=>row.id),["research"]);
   assert.equal(result.counts.research,1);
-  assert.equal(result.counts.all,2);
+  assert.equal(result.counts.all,3);
+  assert.equal(result.counts.pending,2);
+  assert.equal(result.counts.made,1);
+  assert.equal(result.rows[0].productionStage,"pending");
+  assert.deepEqual(directoryView(scoped,new URLSearchParams("view=plan&stage=pending")).rows.map(r=>r.id).sort(),["research","review"]);
   const { overviewTasks } = require("../src/lib/directory-view.ts");
   assert.equal(overviewTasks(scoped).research, 1);
   assert.ok(!directoryView(scoped,new URLSearchParams("stage=pending")).rows.some(row=>row.id==="research"));

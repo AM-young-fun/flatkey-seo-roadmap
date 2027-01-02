@@ -1,14 +1,15 @@
 import {editorialLabels as copy} from "./editorial-labels";
-import {loopLabels} from "./loop-labels";
 import {blogReadbackSchema} from "./blog-readback";
 import {weeklyAssignments} from "./overview-progress";
-import {executionMap,managed,editorialReady,JP_FROM} from "../../scripts/lib/flatkey-weekly.cjs";
+import {executionMap,managed,editorialReady,JP_FROM,weekTemplate} from "../../scripts/lib/flatkey-weekly.cjs";
+import {proposedWeek,verifiedKeywordPublication} from "./work-directory";
 import {toolNeedsResearch} from "../../scripts/lib/flatkey-tool-day.cjs";
 import {pendingNewPage,userCancelled} from "./flatkey-target";
 import {createHash} from "node:crypto";
 import type { KeywordDay } from "../../scripts/lib/keyword-day.cjs";
 import { shift, validDay } from "../../scripts/lib/keyword-day.cjs";
 import type { LibrarySite } from "./keyword-library-sites";
+import type { ContentIntake } from "./content-work-intake";
 import type { PlatformPanel } from "./platform-snapshot";
 import { researchEntries } from "./competitor-view";
 import type { AnalyticsObservation } from "./seo-analytics";
@@ -23,8 +24,9 @@ import {displayOrder,type Marker} from "../../scripts/lib/flatkey-signals.cjs";
 export type Measure = { impressions: number; clicks: number; position: number; days: number };
 export type Series = (Measure | null)[];
 export type Signal = "growth" | "hot" | "steady" | "opportunity";
-export type Stage = "pending" | "made" | "discovered" | "cancelled" | "research" | "deferred";
+export type Stage = "pending" | "made" | "discovered" | "cancelled" | "deferred";
 export type Delivery = "none" | "draft" | "reviewed" | "published";
+const closedIntake=new Set(["published","verified","observing","cancelled","completed"]);
 export type TermSignal = { hot: boolean; growth: boolean; steady: boolean; opportunity: boolean };
 type Binding = { taskId: string; url: string; version: string; language: string; state: string; date: string; need: string; taskLink?: boolean; previous?: boolean; cancelled?: boolean; followup?: boolean;
   research?: { volume: number | null; difficulty: number | null; observedAt: string };
@@ -38,7 +40,14 @@ export type KeywordPlan = {
   targets?: {cadence?:string; executionRange?:{start:string; end:string}; landing?:number};
 };
 type ContentEvidence = {
-  basis:"plan"|"assignment"|"publication"|"history"|"inventory"|"review";
+  basis:"plan"|"assignment"|"publication"|"history"|"inventory"|"review"|"intake";
+  intake?: ContentIntake;
+  selection?:{
+    channel:"regular"|"planned_hotspot"|"refresh"; index:number; origin:string; observedAt:string;
+    topic:string; note:string; secondary:string[];
+  };
+  originalDate?:string;
+  carryReason?:string;
   deferred?:boolean;
   version?:string;
   scheduledDate?:string;
@@ -47,11 +56,13 @@ type ContentEvidence = {
 };
 export type Source = {
   site?: LibrarySite;
+  intake?: ContentIntake[];
   knowledge?: PlatformPanel|null;
   projection?: Pick<WorkflowSnapshot,"tasks"|"publications">;
   pageDays?: Extract<AnalyticsObservation,{kind:"gsc-page-queries"}>[];
   targets: Target[]; topics?: { topicId: string; name: string; site: string }[]; asOf: string | null;
   plans?: KeywordPlan[];
+  keywordPlans?: Extract<import("./seo-signals").Signal,{channel:"keyword-plan"}>[];
   signals?: { site?: string; country: string; query: string; queryLanguage: string | null }[];
   drafts?: { country: string; query: string; queryLanguage: string; language: string; taskId: string; version: string; url: string; need: string; state?: string; observedAt?: string; reviewDigest?: string | null }[];
 };
@@ -176,16 +187,16 @@ function schedule(plans:KeywordPlan[]) {
 }
 function assignment(site:LibrarySite,t:WorkflowSnapshot["tasks"][number], plans:KeywordPlan[], scheduledRefresh=false):ContentEvidence|undefined {
   const url=contentUrl(site,t.pageUrl);
-  if(!t.id || !t.country || !t.language || !url || !Number.isFinite(Date.parse(t.dueAt)) ||
+  if(!t.id || !t.country || !t.language || t.pageUrl && !url || !Number.isFinite(Date.parse(t.dueAt)) ||
      (!scheduledRefresh&&!["blog","landing","cluster"].includes(t.kind)) || t.pageType==="technical" ||
      !["ready","drafting","review_pending","approved","planned","blocked","failed"].includes(t.status))return;
-  if(site==="flatkey.ai" && blogPage(t) && !["US:en","US:en-US","ES:es","ES:es-ES","BR:pt","BR:pt-BR"].includes(t.country+":"+t.language))return;
+  if(site==="flatkey.ai" && blogPage(t) && !["US:en","US:en-US","ES:es","ES:es-ES","BR:pt","BR:pt-BR","JP:ja","JP:ja-JP"].includes(t.country+":"+t.language))return;
   const date=seoToday(new Date(t.dueAt)),week=workWeekDateRange(date).start;
   const plan=plans.find(p=>p.targets?.executionRange
     ? p.targets.executionRange.start===week && !(site==="flatkey.ai" && t.kind==="landing" && p.targets.landing===0)
     : p.weekStart===t.weekStart && date>=p.weekStart && date<=shift(p.weekStart,6));
   if(plan)return {basis:"plan",taskId:t.id,url,date,week,planId:plan.id};
-  if(t.source==="human" && (!t.capacityClass || t.capacityClass==="routine") && !t.id.startsWith("seo-hotspot:") &&
+  if(url && t.source==="human" && (!t.capacityClass || t.capacityClass==="routine") && !t.id.startsWith("seo-hotspot:") &&
      ["ready","drafting","review_pending","approved"].includes(t.status))
     return {basis:"assignment",taskId:t.id,url,date,week};
 }
@@ -233,8 +244,7 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
   const effective=editorialWeeks&&executionMap(editorialWeeks);
   const settled=new Set((editorialWeeks||[]).flatMap(w=>w.slots.flatMap(s=>
     s.order?.carriedFrom?[s.order.carriedFrom+":"+s.order.id]:[])));
-  const assignedMarkers=new Map<string,Marker>();
-  const unready = new Set<string>();
+  const assignedOrders=new Set<string>();
   const byTask = new Map(tasks.map(task=>[task.id,task]));
   const inactiveIds=new Set<string>();
   const checkedAt=new Date();
@@ -256,10 +266,6 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
     if(!o||settled.has(w.start+":"+o.id)||o.taskId&&excluded.has(o.taskId)||cancelled.has(o.taskId||s.taskId||o.id))continue;
     const marker=displayOrder(o,checkedAt);
     const needsProof = !!w.agendaVersion && !editorialReady(s,o.taskId?byTask.get(o.taskId):undefined,checkedAt);
-    if(o.taskId){
-      assignedMarkers.set(o.taskId,marker);
-      if(needsProof)unready.add(o.taskId);
-    }
     if(s.gpuDeferred)plans.weeks.add(w.start);
     if(marker.expired||s.gpuDeferred)inactiveIds.add(o.taskId||o.id);
     const receipt=confirmed.has(o.id) && verified && verified.success && verified.data.rows.find(r=>
@@ -278,7 +284,11 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
         date:receipt.version,version:"sha256:"+receipt.contentHash,need:o.title,state:"已验收"});
       continue;
     }
-    if(o.taskId&&!marker.expired&&!s.gpuDeferred||!o.keyword?.trim()||!o.pageUrl||!owned(site,o.pageUrl))continue;
+    if(!o.keyword?.trim() || o.pageUrl && !owned(site,o.pageUrl))continue;
+    const url=o.pageUrl||"";
+    const taskId=o.taskId||o.id;
+    const task=o.taskId?byTask.get(o.taskId):undefined;
+    if(task && (task.siteDomain!==site || task.channel==="github" || task.channel==="product"))continue;
     const entry=identity(get(o.country,o.keyword));
     setLanguage(entry,o.queryLanguage,"原词证据");
     const preapproved=o.state==="research" && !!w.agendaVersion && !needsProof;
@@ -286,20 +296,27 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
     if(marker.expired||s.gpuDeferred) {
       // Only live assignments have a week key. Keep the original date and
       // order marker without treating a held draft as a historical publication.
-      entry.evidence.push({basis:"history",marker,taskId:o.taskId||o.id,originalWeek:w.start,date:o.date,url:o.pageUrl,status:o.state,
+      entry.evidence.push({basis:"history",marker,taskId,originalWeek:w.start,date:o.date,url,status:o.state,
         ...(s.gpuDeferred?{deferred:true}:{})});
       if(o.taskId)continue;
     } else {
-      const status=o.manualRecovery?"review":needsProof||pendingPreflight?"research":preapproved?"planned":o.state;
-      entry.evidence.push({basis:"assignment",marker,taskId:o.id,week:w.start,date:o.date,url:o.pageUrl,status,
-        version:o.draftHash?"sha256:"+o.draftHash:undefined,rewrite:o.lane==="refresh"});
+      // A named calendar position remains visible even when the execution
+      // projection has withheld the task for missing evidence.
+      if(task && ["published","verified","observing"].includes(task.status))continue;
+      const status=o.manualRecovery?"review":needsProof||pendingPreflight?"research":preapproved?"planned":task?.status??o.state;
+      const plan=task && assignment(site,task,plans.tasks.get(taskId)||[],o.lane==="refresh");
+      entry.evidence.push({basis:plan?.basis??"assignment",planId:plan?.planId,marker,taskId,week:w.start,date:o.date,url,status,
+        originalDate:o.originalDate??plan?.date,carryReason:o.carriedFrom?o.reason:undefined,
+        version:o.draftHash?"sha256:"+o.draftHash:task?.contentVersion||undefined,rewrite:o.lane==="refresh"});
+      assignedOrders.add(taskId);
       plans.weeks.add(w.start);
-      entry.planned.add(o.pageUrl);
-      if(o.lane!=="refresh")entry.pendingPages.add(baseUrl(o.pageUrl));
+      if(url)entry.planned.add(url);
+      if(url&&o.lane!=="refresh")entry.pendingPages.add(baseUrl(url));
     }
-    bind(entry,{taskId:o.id,url:o.pageUrl,language:s.language,date:o.date,version:o.draftHash||"",need:o.title,
-      state:s.gpuDeferred?"GPU · 暂缓":pendingPreflight?loopLabels.preapproved:o.state==="held"?"AI 已通过 · 待确认":o.state==="research"&&!preapproved?copy.research:o.state==="blocked"?copy.recheck:"已排期"});
-    if(o.draftHash)entry.drafts.set(draftKey(o.id,s.language),{at:Date.parse(o.updatedAt||"")||0,reviewed:o.state==="held",url:o.pageUrl});
+    if(task && task.keyword===o.keyword && task.country===o.country && task.pageUrl===url)continue;
+    bind(entry,{taskId,url,language:s.language,date:o.date,version:o.draftHash||"",need:o.title,
+      state:s.gpuDeferred?"GPU · 暂缓":o.state==="held"?"AI 已通过 · 待确认":o.state==="blocked"?copy.recheck:"待处理"});
+    if(o.draftHash)entry.drafts.set(draftKey(taskId,s.language),{at:Date.parse(o.updatedAt||"")||0,reviewed:o.state==="held",url});
   }
   const existingTasks = new Set<string>();
   // Page-level growth reviews deliberately have no primary keyword. Retain
@@ -322,7 +339,8 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
     const entry = identity(get(t.country,t.keyword));
     const review = editorialState(t);
     const slot=effective?.get(t.id);
-    const refresh=site==="flatkey.ai" ? slot?.kind==="refresh"&&!!slot.date&&!slot.reason : t.kind==="optimization";
+    const refresh=site==="flatkey.ai" ? slot?.kind==="refresh"&&!!slot.date&&!slot.reason ||
+      t.kind==="optimization" && (t.workClass==="content_refresh" || !!t.maintenance?.refresh) : t.kind==="optimization";
     let scheduled=assignment(site,t,plans.tasks.get(t.id)||[],refresh);
     if (effective && managed(t)) {
       if (slot?.date&&!slot.reason&&scheduled) {
@@ -330,13 +348,12 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
       } else if(!slot?.started||review!=="held")scheduled=undefined;
     }
     const stopped=cancelled.has(t.id);
-    if(scheduled&&!stopped&&!inactiveIds.has(t.id)) {
-      if(assignedMarkers.has(t.id))scheduled.marker=assignedMarkers.get(t.id);
+    if(scheduled&&!stopped&&!inactiveIds.has(t.id)&&!assignedOrders.has(t.id)) {
       // Preserve the original tool reservation, but do not promote it using
       // the page locale or a different task's language for the same phrase.
       const tool=slot?.kind==="tool" && t.kind==="landing";
       const needsResearch=tool && toolNeedsResearch(t,slot);
-      entry.evidence.push({...scheduled,status:needsResearch||unready.has(t.id)?"research":t.status,rewrite:refresh,
+      entry.evidence.push({...scheduled,status:needsResearch?"research":t.status,rewrite:refresh,
         ...(tool?{tool:true}:{}),version:t.contentVersion||undefined});
       plans.weeks.add(scheduled.week!);
     }
@@ -378,9 +395,7 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
     if (p.siteDomain !== site || !p.keyword?.trim() || !["verified","published"].includes(p.status)) continue;
     const entry = identity(get(p.country,p.keyword)), url = owned(site,p.pageUrl);
     if (url && Date.parse(p.publishedAt)<=Date.now()) entry.delivered.add(url);
-    if(p.status==="verified" && p.country && p.language && p.taskId && p.contentVersion && contentUrl(site,url) &&
-       Date.parse(p.publishedAt)<=Date.now() && (!p.verifiedAt || Date.parse(p.verifiedAt)<=Date.now()) &&
-       ["source_blog","landing","optimization","cluster","translation","backfill_translation","prompt"].includes(p.kind))
+    if(verifiedKeywordPublication(p,Date.now()) && contentUrl(site,url))
       entry.evidence.push({basis:"publication",taskId:p.taskId,url,date:p.publishedAt,version:p.contentVersion});
     bind(entry,{taskId:p.taskId,taskLink:knownTasks.has(p.taskId),url,language:p.language||"",version:p.contentVersion,state:p.status==="verified"?"已验收":"已上线",date:p.publishedAt,need:""});
   }
@@ -396,6 +411,74 @@ function collectIdentity(site:LibrarySite, get: (country:string | null, q:string
           entry.evidence.push({basis:"history",taskId:p.sourceTaskId,url,date:p.publishedAt,version:p.contentVersion});
       }
       bind(entry,{taskId:p.sourceTaskId,url,language:p.language,version:p.contentVersion,state:"历史交付",date:p.publishedAt,need:""});
+    }
+  }
+  // Attach the canonical intake to its original work. A later refresh can
+  // refer to an older task as its owner, so originalTaskId alone is not a key.
+  const closedPositions=new Set<string>();
+  const positionKey=(country:string|null,keyword:string,date:string|null,url?:string|null)=>
+    JSON.stringify([country,keyword,date,url?.replace(/\/$/,"")||""]);
+  for (const row of source.intake??[]) {
+    if(row.site!==site || row.canonicalId || !row.primary?.trim() || !row.originalId)continue;
+    const ids=new Set([row.originalId,...row.aliases??[]]);
+    const task=byTask.get(row.originalId);
+    if(closedIntake.has(row.status) || task && closedIntake.has(task.status))
+      closedPositions.add(positionKey(row.country,row.primary,row.dueDate,row.url));
+    if([...ids].some(id=>excluded.has(id)||cancelled.has(id)) ||
+       task && (task.siteDomain!==site || task.channel==="github" || task.channel==="product"))continue;
+    const entry=identity(get(row.country,row.primary));
+    const existing=entry.evidence.filter(p=>ids.has(p.taskId) || p.marker && ids.has(p.marker.orderId));
+    if(existing.length) {
+      for(const record of existing)record.intake=row;
+      setLanguage(entry,row.language,"原词证据");
+      continue;
+    }
+    if(closedIntake.has(row.status) || task && closedIntake.has(task.status) ||
+       [...ids].some(id=>inactiveIds.has(id)||assignedOrders.has(id)))continue;
+    const url=owned(site,row.url);
+    const date=validDay(row.dueDate)?row.dueDate:"";
+    const week=date?workWeekDateRange(date).start:undefined;
+    if(week)plans.weeks.add(week);
+    const rewrite=task?.kind==="optimization" || row.sources.some(s=>s.tag==="refresh");
+    entry.evidence.push({basis:"intake",intake:row,taskId:row.originalId,url,date,week,
+      rewrite,status:row.status,version:task?.contentVersion||undefined});
+    setLanguage(entry,row.language,"原词证据");
+    if(url)entry.planned.add(url);
+    if(url&&!rewrite)entry.pendingPages.add(baseUrl(url));
+    if(!entry.termIds.has(row.originalId))bind(entry,{taskId:row.originalId,taskLink:knownTasks.has(row.originalId),
+      url,language:row.language||"",date,version:"",need:"",state:"待处理"});
+  }
+  // Calendar selections are already scheduled in the library. Only the
+  // original workflow can supply a task ID, delivery proof or claim rights.
+  if(site==="flatkey.ai")for(const report of source.keywordPlans??[]){
+    if(report.site!==site || report.releaseAllowed!==false)continue;
+    const calendar=editorialWeeks?.find(w=>w.start===report.week)??weekTemplate(report.week);
+    const selected=proposedWeek(calendar,report);
+    if(!selected)continue;
+    plans.weeks.add(report.week);
+    for(const row of selected.rows){
+      if(!row.selection || !row.keyword.trim())continue;
+      const entry=identity(get(row.country,row.keyword));
+      const url=row.target??"";
+      const rewrite=row.lane==="refresh";
+      const existing=entry.evidence.find(p=>p.week===report.week && p.date===row.date &&
+        p.url===url && !!p.rewrite===rewrite);
+      // A bound order may have been transferred, cancelled, deferred or
+      // delivered. Never recreate it from a previous plan revision.
+      if(!existing && row.selection==="bound")continue;
+      if(!existing && closedPositions.has(positionKey(row.country,row.keyword,row.date,url)))continue;
+      const selection:NonNullable<ContentEvidence["selection"]>={
+        channel:row.lane==="extra"?"planned_hotspot":row.lane,index:row.index,origin:row.origin,
+        topic:row.topic,note:row.note,observedAt:report.observedAt,
+        secondary:row.keywordGroup?.secondary.map(s=>s.query)??[],
+      };
+      setLanguage(entry,row.keywordGroup?.language,"原词证据");
+      if(existing)existing.selection=selection;
+      else {
+        entry.evidence.push({basis:"plan",taskId:"",week:report.week,date:row.date,url,rewrite,selection});
+        if(url)entry.planned.add(url);
+        if(url && !rewrite)entry.pendingPages.add(baseUrl(url));
+      }
     }
   }
   const seen=new Set<string>(), latest=new Set<string>();
@@ -429,42 +512,59 @@ export function primaryUrls(entry: Identity | null) {
 }
 // This is a read-only projection. Keep the much larger evidence archive
 // untouched so that exact overview lookups still work for unassigned queries.
-export function activeTerm(t:Term, week:string):Term|null {
+export function activeTerm(t:Term, week:string, currentWeek?:string):Term|null {
   const src=t.source;
   if(!src?.evidence.length)return null;
   const delivered=src.evidence.filter(p=>p.basis==="publication" || p.basis==="inventory" ||
     p.basis==="history" && !p.originalWeek);
-  const assignments=src.evidence.filter(p=>p.week).sort((a,b)=>a.date.localeCompare(b.date));
-  const planned=assignments.filter(p=>p.week===week);
+  const assignments=src.evidence.filter(p=>(p.week || p.basis==="intake") &&
+    !(p.intake && closedIntake.has(p.intake.status))).sort((a,b)=>a.date.localeCompare(b.date));
+  // An open intake remains visible in the current queue after its due week.
+  // Keep the real date for the drawer, the original link and historical reads.
+  const planned=assignments.filter(p=>p.week===week ||
+    week===currentWeek && p.intake && (!p.week || p.week<week));
   const drafts=assignments.flatMap(p=>{
+    if(!p.taskId)return [];
     const task=[...src.bindings.values()].find(b=>!b.previous && b.taskId===p.taskId && b.url===p.url);
     const draft=task && src.drafts.get(draftKey(task.taskId,task.language));
     return draft?.url===p.url?[{draft,assignment:p}]:[];
   });
   const approved=drafts.filter(d=>d.draft.reviewed && d.assignment.status!=="research");
   // Preserve historical delivery evidence and expose a scheduled rewrite in its own week.
-  const open=planned.filter(p=>!approved.some(a=>a.assignment.taskId===p.taskId && a.assignment.url===p.url) &&
-    !delivered.some(d=>d.taskId===p.taskId && d.url===p.url &&
+  const open=planned.filter(p=>{
+    if(!p.taskId && p.selection){
+      // An inventory observation can establish an existing article, but
+      // only an actual later delivery can settle a scheduled refresh.
+      const target=p.url.replace(/\/$/,"");
+      if(!target)return true;
+      return !delivered.some(d=>d.url.replace(/\/$/,"")===target &&
+        (!p.rewrite || d.basis!=="inventory" && seoToday(new Date(d.date))>=p.date)) &&
+        !approved.some(a=>a.assignment.url.replace(/\/$/,"")===target &&
+          (!p.rewrite || a.assignment.rewrite && a.assignment.date>=p.date));
+    }
+    return !approved.some(a=>a.assignment.taskId===p.taskId && a.assignment.url===p.url) &&
+      !delivered.some(d=>d.taskId===p.taskId && d.url===p.url &&
       (!p.version || d.version?.replace(/^sha256:/,"")===p.version.replace(/^sha256:/,"")) &&
-      (!(p.rewrite||p.marker) || seoToday(new Date(d.date))>=p.date)));
-  const research=open.length>0&&open.every(p=>p.status==="research");
+      (!(p.rewrite||p.marker) || seoToday(new Date(d.date))>=p.date));
+  });
   const made=!open.length && (delivered.length>0 || approved.length>0);
   if(!made && !planned.length)return null;
-  const evidence=made ? [...delivered,...approved.map(({assignment})=>({...assignment,basis:"review" as const}))] : [...delivered,...planned];
+  const evidence=made ? [...delivered,...approved.map(({assignment})=>({...assignment,basis:"review" as const})),
+    ...planned.filter(p=>p.selection && !p.taskId)] : [...delivered,...planned];
   const termIds=new Set(evidence.map(p=>p.taskId).filter(Boolean));
   const urls=new Set(evidence.map(p=>p.url));
   const bindings=new Map([...src.bindings].filter(([,b])=>b.followup || termIds.has(b.taskId) && urls.has(b.url)));
   for (const b of bindings.values()) if(b.followup) termIds.add(b.taskId);
-  const source={...src,evidence,termIds,bindings,planned:new Set(planned.map(p=>p.url)),delivered:new Set(delivered.map(p=>p.url))};
+  const source={...src,evidence,termIds,bindings,planned:new Set(planned.map(p=>p.url).filter(Boolean)),delivered:new Set(delivered.map(p=>p.url))};
   const delivery=made?(delivered.length?"published":"reviewed"):
-    drafts.some(d=>d.assignment.week===week)?"draft":"none";
+    drafts.some(d=>open.includes(d.assignment))?"draft":"none";
   const bound=primaryUrls(source);
   const record=made?evidence.find(p=>p.marker&&(p.originalWeek||p.week)===week)??evidence.find(p=>p.marker):open[0];
   const linkWeek=record?.originalWeek||record?.week;
-  return {...t,source,marker:record?.marker,stage:made?"made":research?"research":"pending",delivery,recorded:true,
+  return {...t,source,marker:record?.marker,stage:made?"made":"pending",delivery,recorded:true,
     planRecord:(record?.marker||record?.tool)&&linkWeek?{week:linkWeek,id:record.taskId}:undefined,
     mismatch:!!(t.stats && bound.size && t.pages.size && ![...bound].some(url=>t.pages.has(url))),
-    plannedWeek:made?undefined:week,plannedDate:made?undefined:record?.date};
+    plannedWeek:made?undefined:linkWeek,plannedDate:made?undefined:record?.date||undefined};
 }
 export function buildLibrary(days: KeywordDay[], source: Source, workflow?: WorkflowSnapshot, warnings: string[] = [], local = false): Library {
   const site=source.site??"flatkey.ai";
@@ -555,7 +655,7 @@ export function buildLibrary(days: KeywordDay[], source: Source, workflow?: Work
     const stats = covered.every(Boolean) ? sum(weeks) : null;
     const bound = primaryUrls(src);
     const mismatch = covered.every(Boolean) && Boolean(bound.size && pages.size && ![...bound].some(url=>pages.has(url)));
-    const recorded=Boolean(src?.catalog || src?.bindings.size), delivery=deliveryOf(src);
+    const recorded=Boolean(src?.catalog || src?.bindings.size || src?.evidence.some(p=>p.selection)), delivery=deliveryOf(src);
     const cancelledOnly=src?.bindings.size && !src.evidence.length && !src.planned.size &&
       [...src.bindings.values()].every(binding=>binding.cancelled);
     const stage=delivery==="published" || delivery==="reviewed" ? "made" : cancelledOnly ? "cancelled" : recorded ? "pending" : "discovered";

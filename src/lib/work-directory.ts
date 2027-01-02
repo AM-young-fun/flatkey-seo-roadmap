@@ -47,6 +47,9 @@ export type DirectoryRow = Association & {
 export type KeywordPlanRow={
   date:string;country:string;lane:"regular"|"extra"|"refresh";index:number;keyword:string;
   target?:string;topic:string;origin:string;note:string;
+  reviewedDraft?:boolean;
+  selection?:"bound"|"unbound";
+  existingContent?:boolean;
   keywordGroup?: Extract<import("./seo-signals").Signal,{channel:"keyword-plan"}>["rows"][number]["keywordGroup"];
   stage:"proposed"|"research"|"preapproved"|"scheduled"|"drafting"|"review"|"held"|"delivered"|"vacant";
 };
@@ -64,21 +67,54 @@ export type DirectoryData = {
   };
 };
 
+export function verifiedKeywordPublication(p:ReviewSnapshot["publications"][number],now:number){
+  return p.status==="verified" && !!p.country && !!p.language && !!p.taskId && !!p.contentVersion &&
+    Date.parse(p.publishedAt)<=now && (!p.verifiedAt || Date.parse(p.verifiedAt)<=now) &&
+    ["source_blog","landing","optimization","cluster","translation","backfill_translation","prompt"].includes(p.kind);
+}
+
+// A published target can satisfy a selected keyword without registering
+// an order. Keep the original slot stage for operational counters.
+export function matchSelectedContent(plan:DirectoryData["keywordPlan"],snapshot:ReviewSnapshot,now:Date) {
+  if(!plan)return;
+  const key=(country:string,keyword:string,url:string)=>JSON.stringify([country,keyword,url.replace(/\/$/,"")]);
+  const selected=new Map(plan.rows.flatMap(row=>row.selection==="unbound" && row.target?
+    [[key(row.country,row.keyword,row.target),row] as const]:[]));
+  if(!selected.size)return;
+  const match=(country:string,keyword:string,url:string,publishedAt:string)=>{
+    const row=selected.get(key(country,keyword,url));
+    if(!row || !(Date.parse(publishedAt)<=now.getTime()))return;
+    if(row.lane!=="refresh" || day(publishedAt)>=row.date)row.existingContent=true;
+  };
+  for(const p of snapshot.publications){
+    if(p.siteDomain==="flatkey.ai" && p.keyword && p.country && verifiedKeywordPublication(p,now.getTime()))
+      match(p.country,p.keyword,p.pageUrl,p.publishedAt);
+  }
+  for(const archive of snapshot.historicalImports){
+    if(archive.siteDomain!=="flatkey.ai")continue;
+    for(const p of archive.publications)
+      if(p.keyword && p.country && p.language && p.sourceTaskId && p.contentVersion &&
+        (p.verificationState==="live_verified" || p.verificationState==="artifact_verified"))
+        match(p.country,p.keyword,p.pageUrl,p.publishedAt);
+  }
+}
+
 // Never infer an order, an approval or a published page from a keyword proposal.
 // Reconcile against today's real slots each time; the live ledger wins.
 export function proposedWeek(schedule:Pick<NonNullable<DirectoryData["schedule"]>,"start"|"slots"|"preapprovedIds"|"deliveredOrderIds"|"scheduledIds">|undefined,report:import("./seo-signals").Signal | undefined):DirectoryData["keywordPlan"]{
   if(!schedule||report?.channel!=="keyword-plan"||report.week!==schedule.start)return;
   const slotKey=(s:{date:string;country:string;lane?:string;index?:number})=>[s.date,s.country,s.lane,s.index].join("|");
   const candidates=new Map(report.rows.map(row=>[slotKey(row),row]));
-  const reserved=new Set(schedule.slots.flatMap(s=>s.order?.keyword?[s.country+"|"+s.order.keyword.trim().toLowerCase()]:[]));
-  const heldUrls=new Set(schedule.slots.flatMap(s=>s.order?.pageUrl?[s.order.pageUrl]:[]));
+  const termKey=(country:string,query:string)=>country+"|"+query.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu," ");
+  const reserved=new Set(schedule.slots.flatMap(s=>s.order?.keyword?[termKey(s.country,s.order.keyword)]:[]));
+  const heldUrls=new Set(schedule.slots.flatMap(s=>s.order?.pageUrl?[s.order.pageUrl.replace(/\/$/,"")]:[]));
   const rows:KeywordPlanRow[]=[];
   for(const slot of schedule.slots){
     const {date,country,lane,index,order}=slot;
     if(index===undefined||!lane||lane==="tool"||lane==="rapid")continue;
     const proposal=candidates.get(slotKey(slot));
     const binding=order?.keyword && proposal?.keyword===order.keyword && order.pageUrl===proposal.target;
-    if(order?.keyword){
+    if(order?.keyword?.trim()){
       // A verified receipt can arrive after a held draft. Only the current
       // weekly assignment projection can establish delivery for that order.
       const stage=schedule.deliveredOrderIds?.includes(order.id)?"delivered":
@@ -86,11 +122,15 @@ export function proposedWeek(schedule:Pick<NonNullable<DirectoryData["schedule"]
         schedule.preapprovedIds?.includes(order.id)?"preapproved":
         schedule.scheduledIds?.includes(order.taskId||slot.taskId||order.id)?"scheduled":"research";
       rows.push({date,country,lane,index,keyword:order.keyword,stage,target:order.pageUrl,
+        ...(stage==="held" && order.draftHash?{reviewedDraft:true}:{}),
+        ...(binding?{selection:"bound" as const}:{}),
         keywordGroup:binding?proposal.keywordGroup:undefined,topic:binding?proposal.topic:order.title,origin:binding?proposal.origin:"原单",
         note:stage==="delivered"?"":binding?proposal.note:order.reason??""});
-    }else if(proposal&&!slot.taskId&&!reserved.has(country+"|"+proposal.keyword.trim().toLowerCase())&&
-      !(proposal.target&&heldUrls.has(proposal.target))){
-      rows.push({...proposal,stage:order?"research":"proposed"});
+    }else if(proposal&&!slot.taskId&&!order?.taskId&&!slot.gpuDeferred&&!reserved.has(termKey(country,proposal.keyword))&&
+      !(proposal.target&&heldUrls.has(proposal.target.replace(/\/$/,"")))){
+      // A registered position without a bound keyword may display a proposed
+      // term, but that term does not inherit the order's production status.
+      rows.push({...proposal,stage:order?"research":"proposed",selection:"unbound"});
     }else rows.push({date,country,lane,index,keyword:"",topic:"",origin:"",stage:"vacant",note:""});
   }
   return {week:report.week,asOf:report.observedAt,rows};
@@ -282,7 +322,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
         preapproved?loopCopy.preapproved:
         !scheduled&&o.state==="assigned"?copy.recheck:
         {research:scheduled?"已排期":copy.research,assigned:"已排期",drafting:"制稿中",review:"待独立审核",held:"AI 已通过 · 待确认",blocked:copy.recheck}[o.state];
-      rows.push({id:o.taskId||o.id,name:o.title,country:o.country,keyword,keywords:keyword?[keyword]:[],
+      rows.push({id:o.taskId||o.id,name:o.title||keyword||o.id,country:o.country,keyword,keywords:keyword?[keyword]:[],
         topic:o.model||labels.topic,business:labels.category,intent:articleType,articleType,model:o.model,action,
         status,done:false,date:o.date,original:o.originalDate||o.date,carried:!!o.carriedFrom,href:"",url:o.pageUrl,
         ...details,marker,archived:marker.expired,editorial:true,plannedTarget:scheduled&&o.lane!=="refresh",

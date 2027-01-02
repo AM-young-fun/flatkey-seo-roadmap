@@ -96,3 +96,37 @@ main:has(> [data-seo-workspace]) :where(input,textarea):focus-visible { outline:
 @media (prefers-reduced-motion: reduce) {
   main:has(> [data-seo-workspace]) :is(a, button, tbody tr, [data-seo-workspace] *) { transition: none; }
 }
+
+/* Section shortcuts follow the reading position; page navigation retains its own selection. */
+main:has(> [data-seo-workspace]) [data-section-nav] a[aria-current=location] {
+  color: var(--fk-interactive);
+  background-color: var(--fk-tint);
+  font-weight: 650;
+  box-shadow: inset 0 -3px var(--fk-interactive);
+}
+main:has(> [data-seo-workspace]) [data-section-nav] a:focus-visible {
+  outline: 2px solid var(--fk-interactive);
+  outline-offset: -2px;
+}
+@media (hover:hover) {
+  main:has(> [data-seo-workspace]) [data-section-nav] a:not([aria-current]):hover {
+    color: var(--fk-interactive);
+    background: var(--surface-strong);
+  }
+  main:has(> [data-seo-workspace]) :where(tbody tr:focus-within > td, tbody tr:hover > td) {
+    background-color: var(--surface-strong);
+  }
+}
+main:has(> [data-seo-workspace]) :where([role=tablist] [role=tab][aria-selected=true]) {
+  font-weight: 650;
+  box-shadow: inset 0 -3px currentColor;
+}
+main:has(> [data-seo-workspace]) :where(thead th) {
+  background-color: var(--surface-strong);
+  line-height: 1.5;
+  text-align: start;
+}
+@media (forced-colors:active) {
+  [data-section-nav] a[aria-current=location], [data-seo-workspace] [aria-current=page],
+  [role=tab][aria-selected=true] { outline: 2px solid Highlight; outline-offset: -3px; }
+}

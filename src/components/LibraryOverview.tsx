@@ -14,6 +14,7 @@ import { ArrowRight, CalendarDays, ChartNoAxesCombined, Clock3, Globe2, ListOrde
 import { observationDay } from "@/lib/reporting-clock";
 import { shiftDay, type DateRange } from "@/lib/seo-date-range";
 import type { Metric, OverviewReport } from "@/lib/library-overview";
+import { SectionNav } from "./SectionNav";
 import { SeoAnchor } from "./SeoAnchor";
 import type { OverviewLandingPages } from "@/lib/services/overview-landing-pages";
 import type { OverviewConversions } from "@/lib/services/overview-conversions";
@@ -270,7 +271,8 @@ function Schedule({data}:{data:OverviewReport}) {
       <h2>周进度</h2>
       <Link className={s.more} href={planHref(p.start)}>查看排期 <ArrowRight size={14} aria-hidden="true"/></Link>
     </div>
-    {p.start === p.current && <OverviewFocus data={data}/>}
+    {q.schedule && <WeeklyPositions counts={q.schedule} selected={k?.filled} summary/>}
+    {p.start === p.current && !q.schedule?.fixed && <OverviewFocus data={data}/>}
     {!!k?.total && <div className={s.planned} aria-label="关键词周排期">
       {([["选词",k.filled,k.total],[l.regular,k.regular,q.schedule?.regularTarget],
         [l.planned_hotspot,k.extra,q.schedule?.plannedTarget],[l.refresh,k.refresh,q.schedule?.refreshTarget]] as const)
@@ -279,14 +281,13 @@ function Schedule({data}:{data:OverviewReport}) {
           {total!=null && total>0 && <progress aria-label={name} max={total} value={n}/>}
         </Link>)}
     </div>}
-    {q.schedule && <WeeklyPositions counts={q.schedule} selected={k?.filled}/>}
     {data.writing && <div className={s.writing}>
-      {k && <Link prefetch={false} href={planHref(p.start)}>候选待复核 <strong>{fmt(k.proposed)}</strong></Link>}
       {q.schedule?<EditorialCounts start={p.start} counts={q.schedule} separatePlan={!!k}/>:<>
       <Link href={planHref(p.start,{writing:"new",when:"week"})}>合格新稿 <strong>{fmt(data.writing.readyNew)}</strong> / {fmt(data.writing.newTarget)}</Link>
       <Link href={planHref(p.start,{writing:"refresh",when:"week"})}>合格改写稿 <strong>{fmt(data.writing.readyRefresh)}</strong> / {fmt(data.writing.refreshTarget)}</Link>
       </>}
-      <Link href={planHref(p.start,{stage:"research"})}>待核验调研 <strong>{fmt(data.writing.research)}</strong></Link>
+      {p.start === p.current && q.schedule?.fixed && <Link className={s.pendingLink}
+        href={"/library?"+new URLSearchParams({planWeek:p.start,stage:"pending"})}>待处理 <ArrowRight size={14} aria-hidden/></Link>}
       {!q.schedule && !!data.writing.burst && <span>{l.burst} +{data.writing.burst}</span>}
     </div>}
     <div className={s.lanes}>{items.filter(item=>!k||!item[4]).map(([label,item,detail,href,blog])=>
@@ -377,6 +378,7 @@ const sections = [
   ["progress","周进度",CalendarDays], ["signals","网站指标",ChartNoAxesCombined],
   ["traffic","流量与转化",MousePointerClick], ["sites","站点表现",Globe2], ["rankings","关键词排名",ListOrdered],
 ] as const;
+const shortcuts = sections.map(([id, label, Icon]) => ({ id, label, icon: <Icon size={16} aria-hidden/> }));
 
 function Summary({ data, retry, pending }: { data: OverviewReport; retry: () => void; pending: boolean }) {
   const { window: p, signals } = data;
@@ -386,9 +388,7 @@ function Summary({ data, retry, pending }: { data: OverviewReport; retry: () => 
   const ranks = !changes && signals?.previousRanks ? {...signals,previousRanks:null} : signals;
   const authority = signals?.ahrefs ?? signals?.referenceAhrefs;
   return <>
-    <div className={s.sections} role="group" aria-label="总览">
-      {sections.map(([id,title,Icon]) => <SeoAnchor key={id} href={"#"+id}><Icon size={16} aria-hidden/>{title}</SeoAnchor>)}
-    </div>
+    <SectionNav className={s.sections} items={shortcuts} label="总览"/>
     {data.unavailable.length > 0 && <p role="alert">{data.unavailable.join(" · ")} 读取失败，请重试。
       <button type="button" onClick={retry} disabled={pending}>{pending ? "正在读取…" : "重试"}</button>
     </p>}

@@ -9,6 +9,16 @@ export function createClientReadCache(fetcher: typeof fetch = fetch, now = Date.
   const pending = new Map<string, Promise<unknown>>();
   const invalidationListeners = new Set<() => void>();
   let generation = 0;
+  function freshEntry(url: string, touch = false) {
+    const saved = entries.get(url);
+    if (!saved || saved.expires <= now() || pending.has(url)) return null;
+    // Only committed reads update recency. Rendering a snapshot must be pure.
+    if (touch) {
+      entries.delete(url);
+      entries.set(url, saved);
+    }
+    return saved;
+  }
   return {
     clear() {
       generation++; entries.clear(); pending.clear();
@@ -21,13 +31,15 @@ export function createClientReadCache(fetcher: typeof fetch = fetch, now = Date.
     },
     peek<T>(url: string): T | null { return entries.get(url)?.value as T ?? null; },
     peekFresh<T>(url: string): T | null {
-      const saved = entries.get(url);
-      return saved && saved.expires > now() ? saved.value as T : null;
+      return freshEntry(url)?.value as T ?? null;
+    },
+    readFresh<T>(url: string): T | null {
+      return freshEntry(url, true)?.value as T ?? null;
     },
     read<T>(url: string, force = false, ttl = 60_000, timeoutMs?: number): Promise<T> {
-      const saved = entries.get(url);
-      if (!force && saved && saved.expires > now()) return Promise.resolve(saved.value as T);
       if (pending.has(url)) return pending.get(url) as Promise<T>;
+      const saved = force ? null : freshEntry(url, true);
+      if (saved) return Promise.resolve(saved.value as T);
       const started = generation;
       const request = (async () => {
         const signal = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
@@ -41,8 +53,13 @@ export function createClientReadCache(fetcher: typeof fetch = fetch, now = Date.
           logReadTiming(url,response,readStarted,data);
           if (!response.ok) throw new ClientReadError(data?.message ?? "数据读取失败，请重试", response.status);
           if (started === generation) {
-            entries.set(url, { value: data, expires: now() + (data?.displaySnapshot?.pending ? Math.min(ttl,4000) : ttl) });
-            if (entries.size > 32) entries.delete(entries.keys().next().value!);
+            const time = now();
+            entries.delete(url);
+            entries.set(url, { value: data, expires: time + (data?.displaySnapshot?.pending ? Math.min(ttl,4000) : ttl) });
+            if (entries.size > 32) {
+              const expired = [...entries].find(([, entry]) => entry.expires <= time);
+              entries.delete(expired?.[0] ?? entries.keys().next().value!);
+            }
           }
           return data as T;
         } catch (error) {

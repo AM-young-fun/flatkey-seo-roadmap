@@ -31,9 +31,7 @@
 .results small{margin-top:4px}
 .state span{display:inline-block;background:var(--fk-tint);color:var(--fk-interactive);border-radius:5px;font-size:12px;font-weight:600;padding:2px 7px}
 .state [data-stage=vacant]{background:var(--fk-tint);color:var(--muted)}
-.state [data-stage=held]{background:var(--yellow-bg);color:var(--yellow)}
-.state [data-stage=preapproved]{background:var(--fk-tint);color:var(--fk-interactive)}
-.state [data-stage=drafting],.state [data-stage=delivered]{background:var(--green-bg);color:var(--green)}
+.state [data-stage=made]{background:var(--green-bg);color:var(--green)}
 .panel .empty{text-align:center;padding:24px 6px;color:var(--muted)}
 .actual{scroll-margin-top:90px;gap:8px;margin:0 0 12px}
 .actual a{display:inline-flex;align-items:center;min-height:36px;padding:6px 12px;background:var(--surface);border:1px solid var(--edge);border-radius:8px;font-size:13px}

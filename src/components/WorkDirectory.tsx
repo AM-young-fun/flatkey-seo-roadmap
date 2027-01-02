@@ -9,7 +9,7 @@ import {useEffect, useMemo, useRef, useState} from "react";
 import {useSearchParams} from "next/navigation";
 import {ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Filter, Search, X} from "lucide-react";
 import type {DirectoryData, DirectoryRow} from "@/lib/work-directory";
-import {actionStages, taskChannel, taskTypes, directoryRecord, directoryUrl, directoryView, market, stageLabels, stageOf, targetLabel} from "@/lib/directory-view";
+import {actionStages, taskChannel, taskTypes, directoryRecord, directoryUrl, directoryView, market, productionLabels, stageLabels, stageOf, targetLabel, type PlanRow} from "@/lib/directory-view";
 import {firstWeek} from "@/lib/weekly-board";
 import {competitorQuery} from "@/lib/competitor-view";
 import {shiftDay} from "@/lib/seo-date-range";
@@ -94,7 +94,7 @@ function NextStep({row}:{row:DirectoryRow}){
   </div>;
 }
 
-function Detail({r,work,selectTerm,week,review}:{r:DirectoryRow;work:boolean;selectTerm:SelectTerm;week:string;review?:ReviewProps}){
+function Detail({r,work,selectTerm,week,review}:{r:PlanRow;work:boolean;selectTerm:SelectTerm;week:string;review?:ReviewProps}){
   const peers=competitorQuery({site:"flatkey.ai",country:r.country,q:r.keyword||"",
     planWeek:r.executionWeek||week,record:work?r.id:undefined});
   const primary=r.associations?.[0]??r;
@@ -105,7 +105,8 @@ function Detail({r,work,selectTerm,week,review}:{r:DirectoryRow;work:boolean;sel
   return <div className={s.more}>
     <h2 dir="auto">{r.name}</h2>
     <div className={s.byline}>{market(primary.country)} · {primary.business}{!work&&" · "+r.action}</div>
-    {work?<><div className={s.info}>{r.status} · {r.topic}{r.intent!==r.topic&&" › "+r.intent}</div>
+    {work?<><div className={s.info}>{r.productionStage?productionLabels[r.productionStage]:r.status} · {r.topic}{r.intent!==r.topic&&" › "+r.intent}</div>
+      {r.productionStage==="made" && r.verification && !r.done && <p>{r.status}</p>}
       <TaskBadge row={r} detail/>
       <NextStep row={r}/>
       {r.editorial&&!r.keyword&&<p>{copy.notQuery}</p>}
@@ -144,7 +145,7 @@ function Target({url}:{url?:string}) {
 }
 
 function Rows({work,rows,open,selectTerm,research}:{
-  work:boolean; rows:DirectoryRow[]; open:(r:DirectoryRow)=>void; selectTerm:SelectTerm; research:boolean;
+  work:boolean; rows:PlanRow[]; open:(r:DirectoryRow)=>void; selectTerm:SelectTerm; research:boolean;
 }) {
   if (research) return <table className={d.research}>
     <thead><tr>
@@ -157,7 +158,7 @@ function Rows({work,rows,open,selectTerm,research}:{
           <button type="button" dir="auto" onClick={event => { event.stopPropagation(); open(row); }}>{row.name}</button>
           <small>{market(row.country)} · {type ? taskTypes[type] : row.action}</small>
         </td>
-        <td>{row.gaps?.length ? "核实" + gapLabels[row.gaps[0]] : row.statusReason || copy.research}</td>
+        <td>{row.gaps?.length ? "核实" + gapLabels[row.gaps[0]] : row.statusReason || productionLabels.pending}</td>
         <td><ChevronRight size={17} aria-hidden/></td>
       </tr>;
     })}</tbody>
@@ -168,8 +169,8 @@ function Rows({work,rows,open,selectTerm,research}:{
     <thead><tr>{headers.map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
     <tbody>{rows.map(r=>{
       const src=r.matchedAssociation?.sourceUrl||r.publishedUrl||r.source;
-      const shown=!work&&r.flow?.bucket?flowTabs[r.flow.bucket]:r.status;
-      const status=<button className={s.status+" "+d.badge} data-stage={work?stageOf(r):undefined}
+      const shown=r.productionStage?productionLabels[r.productionStage]:!work&&r.flow?.bucket?flowTabs[r.flow.bucket]:r.status;
+      const status=<button className={s.status+" "+d.badge} data-stage={work?r.productionStage??stageOf(r):undefined}
         data-group={r.flow?.bucket==="returned"?"exception":r.flow?.bucket==="quote"?"verify":r.statusGroup}
         aria-label={r.name+" · "+shown+"，查看详情"}
         onClick={e=>{e.stopPropagation();open(r)}}>{shown}<ChevronRight aria-hidden="true" size={13}/></button>;
@@ -187,7 +188,7 @@ function Rows({work,rows,open,selectTerm,research}:{
             onClick={e=>{e.stopPropagation();selectTerm(r.country,r.keyword)}}>{r.keyword}</button>}
           {work?<small>{r.queryLanguage&&r.queryLanguage!=="unknown"?"原词 "+r.queryLanguage:"原词语种待核"}{r.locale&&r.locale!=="待核"&&" · 页面 "+r.locale}{r.intent!==r.articleType&&" · "+r.intent}</small>:r.keywords.length>1&&<small>另有 {r.keywords.length-1} 个原词</small>}</td>
         {work?<><td>{market(r.country)}<small>{r.business}</small></td>
-          <td>{r.status===copy.research?"—":r.date||"未排期"}{r.carried&&<small>从 {r.original} 顺延</small>}</td>
+          <td>{!r.productionStage&&r.status===copy.research?"—":r.date||"未排期"}{r.carried&&<small>从 {r.original} 顺延</small>}</td>
           <td>{status}</td></>:<>
           <td>{status}
             {r.flow&&<small>{r.flow.failure?r.flow.step+" · ":""}{r.flow.reason}{r.flow.price?" · "+r.flow.price:""}</small>}
@@ -206,7 +207,8 @@ function Rows({work,rows,open,selectTerm,research}:{
   </table>;
 }
 
-function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;current:string}) {
+function Schedule({plan,current,library,selections}:{plan:NonNullable<DirectoryData["schedule"]>;current:string;
+  library:boolean;selections?:DirectoryData["keywordPlan"]}) {
   const {summary,dates,slots,start,end,toolCap}=plan;
   const toolResearch=plan.tools.filter(tool=>tool.research).length;
   const fourMarkets=slots.some(s=>s.country==="JP"&&s.lane==="regular");
@@ -214,11 +216,13 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
   const targets=[["US","英语"],["ES","西语"],["BR","葡语"],["JP","日语"]].slice(0,hasJapanese?4:3);
   const scheduled = new Set(plan.scheduledIds);
   const preapproved = new Set(plan.preapprovedIds);
+  const selected=new Map(selections?.rows.filter(row=>row.selection==="unbound")
+    .map(row=>[[row.date,row.country,row.lane,row.index].join("/"),row]));
   const recordHref=(id:string, research=false)=>planHref(start,{stage:research?"research":"all",record:id});
   const reason = (slot:typeof slots[number]) => {
     const order=slot.order;
     if (!order || preapproved.has(order.id)) return null;
-    if (order.state==="research" && !scheduled.has(order.taskId || slot.taskId || order.id)) return order.reason || copy.research;
+    if (order.state==="research" && !scheduled.has(order.taskId || slot.taskId || order.id)) return order.reason || (library?l.gap:copy.research);
     if (order.state==="held") return order.reason || l.held;
     if (order.state==="blocked" || !scheduled.has(order.taskId || slot.taskId || order.id)) return order.reason || copy.recheck;
     return null;
@@ -232,13 +236,13 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
       <span className={d.expand}>每日排期与发布要求 <ChevronRight size={15}/></span>
     </summary>
     <div className={d.weekCounts}>
-      {plan.breakdown?<EditorialCounts start={start} counts={plan.breakdown}/>:fourMarkets?<span>{l.unknown}</span>:<>
+      {plan.breakdown?<EditorialCounts start={start} counts={plan.breakdown} separatePlan={library}/>:fourMarkets?<span>{l.unknown}</span>:<>
       <span>合格新稿 <strong>{fmt(summary.readyNew)}</strong> / {summary.newTarget}</span>
       <span>合格改写稿 <strong>{fmt(summary.readyRefresh)}</strong> / {fmt(summary.refreshTarget)}</span>
       </>}
-      <Link href={planHref(start,{stage:"research"})}>{copy.research} <strong>{fmt(summary.research)}</strong></Link>
+      {!library&&<Link href={planHref(start,{stage:"research"})}>{copy.research} <strong>{fmt(summary.research)}</strong></Link>}
       {!fourMarkets&&!plan.breakdown&&<span>{l.rapid_hotspot} <strong>{slots.filter(s=>s.order?.story?.kind==="rapid_hotspot" && scheduled.has(s.order.taskId||s.order.id)).length}</strong></span>}
-      <span>新工具 <strong>{plan.tools.length-toolResearch}</strong> / {toolCap}{toolResearch>0&&<> · {l.research} {toolResearch}</>}</span>
+      <span>新工具 <strong>{plan.tools.length-toolResearch}</strong> / {toolCap}{toolResearch>0&&<> · {library?productionLabels.pending:l.research} {toolResearch}</>}</span>
     </div>
     <div>
       <details><summary>{copy.release}</summary>
@@ -252,6 +256,17 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
             {slots.filter(i=>i.country===country&&i.date===date).map(i=>{
               const id=i.order?.taskId||i.taskId||i.order?.id;
               if(id&&plan.cancelledIds?.includes(id))return <span key={i.index}>用户已取消</span>;
+              const selection=selected.get([date,country,i.lane,i.index].join("/"));
+              if(library&&selection)return <Link key={i.index} prefetch={false}
+                href={keywordHref(country,selection.keyword,start)} title={selection.keyword}>
+                {selection.lane==="extra"?l.planned_hotspot:l[selection.lane]} · {selection.existingContent?productionLabels.made:productionLabels.pending} <ArrowUpRight size={11}/></Link>;
+              if(library&&id&&i.order?.keyword?.trim()&&!i.gpuDeferred){
+                const delivered=plan.deliveredOrderIds?.includes(i.order.id);
+                const draft=i.order.state==="held" && i.order.draftHash;
+                const href=draft&&!delivered?planHref(start,{stage:"check",record:id}):recordHref(id);
+                return <Link key={i.index} prefetch={false} href={href} title={i.order.title}>
+                  {l[channel(i.order)]} · {draft||delivered?productionLabels.made:productionLabels.pending} <ArrowUpRight size={11}/></Link>;
+              }
               if(id&&preapproved.has(id))return <Link key={i.index} prefetch={false} href={planHref(start,{stage:"preapproved",record:id})}
                 title={i.order?.title}>{i.kind==="refresh"?l.refresh:l.planned_hotspot} · {l.preapproved} <ArrowUpRight size={11}/></Link>;
               if(id&&plan.breakdown&&!scheduled.has(id)&&i.order?.state==="held")return <Link key={i.index} prefetch={false}
@@ -262,13 +277,13 @@ function Schedule({plan,current}:{plan:NonNullable<DirectoryData["schedule"]>;cu
               const kind=i.gpuDeferred?"GPU · 暂缓":i.order?l[channel(i.order)]:i.lane==="regular"?"常规":i.lane==="extra"?"热点 "+i.index:"重写 "+((i.index||0)-2);
               return id?<Link key={i.index} data-lane={i.order?channel(i.order):i.lane} prefetch={false} href={recordHref(id)}
                 title={i.order?.title} aria-label={[dayLabel(date),language,kind,reason(i),i.order?.title].filter(Boolean).join(" ")}>
-                {kind}{reason(i)&&<> · {i.order?.state==="research"?copy.research:i.order?.state==="held"?l.held:copy.recheck}</>} <ArrowUpRight size={11}/></Link>:<span key={i.index}>{kind} 待补</span>;
+                {kind}{reason(i)&&<> · {library?productionLabels.pending:i.order?.state==="research"?copy.research:i.order?.state==="held"?l.held:copy.recheck}</>} <ArrowUpRight size={11}/></Link>:<span key={i.index}>{kind} 待补</span>;
             })}
             {!plan.breakdown&&!slots.some(i=>i.country===country&&i.date===date&&scheduled.has(i.order?.taskId||i.taskId||i.order?.id||"")) && "—"}
           </td>)}</tr>)}</tbody>
       </table>
       {!!summary.superseded && <p>{copy.cancelled} {summary.superseded}</p>}
-      {slots.some(slot=>reason(slot)) && <details><summary>{copy.research} · {l.held} · {copy.recheck}</summary>
+      {slots.some(slot=>reason(slot)) && <details><summary>{library?l.reason:copy.research+" · "+l.held+" · "+copy.recheck}</summary>
         {slots.filter(slot=>reason(slot)).map(slot=><p key={slot.order!.id}>
           {slot.order!.state==="research" ? <Link href={recordHref(slot.order!.taskId||slot.order!.id,true)}>{slot.order!.title}</Link> : slot.order!.title} · {reason(slot)}
         </p>)}
@@ -323,7 +338,11 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
   const label=work?"工作目录":"外链目录";
   const term=!work&&p.get("term");
   const target=!work&&p.get("target");
-  const stages=Object.fromEntries(Object.entries({...stageLabels(true),...actionStages,all:l.all+"状态",research:copy.research}).filter(([key])=>
+  const plan=work&&p.get("view")==="plan";
+  const labels:Record<string,string>={...stageLabels(true),...actionStages,all:l.all+"状态",research:plan?"缺失证据":copy.research};
+  const choices:Record<string,string>=plan?{...productionLabels}:labels;
+  if(plan && (active==="research" || Object.hasOwn(actionStages,active)))choices[active]=labels[active];
+  const stages=Object.fromEntries(Object.entries(choices).filter(([key])=>
     ["all","pending","made",active].includes(key)||counts[key]>0));
   function folders(depth:number):React.ReactNode {
     const last=depth===tree.length-1;
@@ -360,12 +379,12 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
       {writing?<div className={d.scope}>
         {current&&<button type="button" aria-pressed={today} onClick={()=>update({...reset,writing})}>今日可执行</button>}
         <button type="button" aria-pressed={!today} onClick={()=>update({...reset,writing,when:"week"})}>{current?"本周可写":"所选周"}</button>
-        <Link href={planHref(data.planWeek,{stage:"research"})}>查看待核实调研</Link>
+        <Link href={planHref(data.planWeek,{stage:"pending"})}>{productionLabels.pending}</Link>
         <Link href={planHref(data.planWeek)}>查看排期</Link>
       </div> : !work && <BacklinkTabs active={active} counts={counts}
         change={stage=>update({stage:stage==="all"?"":stage})}/>}
       {work && !writing && !focusedList && <StageTabs label="任务状态" choices={stages}
-        active={active} counts={counts} change={stage=>update({stage})}/>}
+        active={plan&&!Object.hasOwn(choices,active)?"pending":active} counts={counts} change={stage=>update({stage})}/>}
       <div className={s.toolsRow}>
         <div className={s.crumbs}>
           <button className={focusedList ? undefined : s.mobile} onClick={()=>show(true)}><Filter size={15}/>目录</button>
@@ -390,7 +409,7 @@ function Content({data,query,review}:{data:DirectoryData;query:string;review?:Re
       </div>
       {work&&p.get("record")&&!selected&&<p role="status" className={s.warning}>当前周次和筛选条件下，无法唯一匹配这条原单。</p>}
       {!rows.length?<div className={s.loader} role="status">
-        {work&&!writing&&active==="pending"&&data.schedule&&!path.length&&!p.get("search")?
+        {work&&!plan&&!writing&&active==="pending"&&data.schedule&&!path.length&&!p.get("search")?
           <>本周无可执行的工单。 <Link href={planHref(data.planWeek,{stage:"research"})}>查看待核实调研</Link></>:
         writing&&!available?"本周可写数据不可用":writing&&!path.length&&!p.get("search")&&!p.get("channel")
           ? today?"今日无可执行的博客工单":"本周无可写的博客工单" : <>没有符合条件的记录。
@@ -424,7 +443,7 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
   const selectedType=work?search.get("channel"):null;
   const writing=work&&library&&["new","refresh"].includes(search.get("writing")||"")?search.get("writing"):null;
   const stage=library ? search.get("stage") : null;
-  const focus=stage==="research" ? copy.research : stage==="approval" || stage==="today" ? actionStages[stage] : null;
+  const focus=stage==="research" ? "缺失证据" : stage==="approval" || stage==="today" ? actionStages[stage] : null;
   const title=writing==="new"?"可写新稿":writing==="refresh"?"可改写稿件":focus ?? (
     selectedType && Object.hasOwn(taskTypes,selectedType) ? taskTypes[selectedType as keyof typeof taskTypes] : null);
   const direct=["record","term","target","search","dir0"].some(k=>search.has(k));
@@ -496,7 +515,8 @@ export function WorkDirectory({view,planWeek,library=false}:{view:View;planWeek?
           {work&&library&&search.get("view")==="plan"&&!selectedType&&!writing&&!focus&&
             data.keywordPlan?.week===week&&data.keywordPlan.rows.length>0&&
             <KeywordSchedule key={week} plan={data.keywordPlan}/>}
-          {work&&data.schedule&&!search.get("channel")&&!writing&&!focus&&<Schedule plan={data.schedule} current={data.current}/>}
+          {work&&data.schedule&&!search.get("channel")&&!writing&&!focus&&<Schedule plan={data.schedule} current={data.current}
+            library={library} selections={data.keywordPlan}/>}
           <Content data={data} query={search.toString()} review={!work&&data.ledgerVersion?{busy,save:savePrice,version:data.ledgerVersion}:undefined}/>
         </>}
     </div>

@@ -2,14 +2,14 @@ import { backlinkIndex, exactTarget, backlinkStages, linkKey, linkStage, linkSum
 import type { DirectoryRow } from "./work-directory";
 import { countryLabel } from "./keyword-topics";
 import { activeTerm, baseUrl, primaryUrls, dimensionKeys, hasHeat, sum, termLabel, trend, type Dimension, type Library, type Stage, type Term } from "./keyword-library";
+import type { ContentIntake } from "./content-work-intake";
 import { seoToday, shiftDay, validRange, workWeekDateRange } from "./seo-date-range";
 
-function progress(t:Term): "research" | "blocked" | "review" | "working" | "planned" {
-  const states=t.source?.evidence.filter(e=>e.week).map(e=>e.status) || [];
-  if (states.includes("research")) return "research";
+function progress(t:Term): "blocked" | "working" | "planned" {
+  const assignments=t.source?.evidence.filter(e=>e.week || e.basis==="intake") || [];
+  const states=assignments.map(e=>e.status);
   if (states.some(s=>s==="blocked" || s==="failed")) return "blocked";
-  if (states.some(s=>s==="review_pending" || s==="review")) return "review";
-  if (states.some(s=>s==="drafting" || s==="claimed" || s==="writing")) return "working";
+  if (assignments.some(e=>e.intake?.claimed) || states.some(s=>s==="drafting" || s==="claimed" || s==="writing" || s==="optimizing")) return "working";
   return "planned";
 }
 
@@ -17,21 +17,22 @@ const markets = ["US","ES","BR","JP"];
 const size = 25;
 const fixed = (s:string | null, options:string[]) => s && options.includes(s) ? s : options[0];
 function flags(t:Term) {
+  const state=t.stage==="pending"?progress(t):null;
   return {
     priority:!!t.priority,
-    working:t.stage==="pending" && progress(t)==="working",
-    blocked:t.stage==="pending" && progress(t)==="blocked",
-    review:t.stage==="pending" && progress(t)==="review",
+    working:state==="working",
+    blocked:state==="blocked",
     ...t.signals, heat:hasHeat(t), multi:t.pages.size>1, mismatch:t.mismatch,
     missing:!t.stats && !t.weeks.some(Boolean), pending:!t.language, open:t.intent==="意图待核",
     linked:!!(t.source?.delivered.size || t.source?.planned.size), recorded:t.recorded, discovered:!t.recorded,
   };
 }
-const statusKeys = ["priority","working","blocked","review","heat","growth","hot","steady","opportunity","multi","mismatch","missing","pending","open","linked","recorded","discovered"] as const;
+const statusKeys = ["priority","working","blocked","heat","growth","hot","steady","opportunity","multi","mismatch","missing","pending","open","linked","recorded","discovered"] as const;
 type Filter = typeof statusKeys[number];
 type Path = Partial<Record<Dimension,string>>;
 export function readFilters(params: URLSearchParams) {
   const path: Path = {};
+  const stage=params.get("filter")==="review"?"pending":params.get("stage");
   for (const key of dimensionKeys) {
     const value = params.get(key);
     if (value) path[key]=value.slice(0,500);
@@ -39,10 +40,10 @@ export function readFilters(params: URLSearchParams) {
   return {
     path, exact:params.get("exact")==="1", scope:fixed(params.get("scope"),["priority","all","history"]), search:(params.get("q")||"").slice(0,500),
     status:fixed(params.get("filter"),["all",...statusKeys]) as "all" | Filter, language:params.get("lang")?.slice(0,24)||"",
-    stage:fixed(params.get("stage"),["all","recorded","pending","made","research","discovered"]) as "all" | "recorded" | Stage,
+    stage:fixed(stage==="research" || stage==="review"?"pending":stage,["all","recorded","pending","made","discovered"]) as "all" | "recorded" | Stage,
     page:Math.max(1, Math.floor(Number(params.get("page"))) || 1),
     view:fixed(params.get("group"),["terms",...dimensionKeys]) as "terms" | Dimension,
-    sort:fixed(params.get("sort"),["impressions","clicks","position","growth","heat","ctr","priority"]),
+    sort:fixed(params.get("sort"),["","impressions","clicks","position","growth","heat","ctr","priority"]),
     entry:params.get("entry")||"",
   };
 }
@@ -50,7 +51,10 @@ function matches(row: Term, text:string) {
   const has=(x:string) => x.toLocaleLowerCase().includes(text);
   return [row.text,row.language,row.topic,row.intent,row.category,row.country,countryLabel(row.country)].some(has)
     || [...row.pages.keys()].some(u=>has(u.split("?",1)[0]))
-    || Boolean(row.source && ([...row.source.planned,...row.source.delivered].some(u=>has(urlInfo(u).url)) || [...row.source.termIds].some(has)));
+    || Boolean(row.source && ([...row.source.planned,...row.source.delivered].some(u=>has(urlInfo(u).url)) || [...row.source.termIds].some(has)
+      || row.source.evidence.some(e=>e.intake?.secondary.some(has) || e.intake?.aliases?.some(has) ||
+        e.intake?.originalTaskId && has(e.intake.originalTaskId) ||
+        e.selection && (has(e.selection.topic) || e.selection.secondary.some(has)))));
 }
 export function groupRows(terms: Term[], field: Dimension) {
   const groups = new Map<string,Term[]>();
@@ -106,6 +110,17 @@ function sortValue(r:Term | Group, sort:string) {
 }
 const order = (sort:string) => (a:Term|Group,b:Term|Group) => sortValue(b,sort)-sortValue(a,sort) ||
   (b.stats?.impressions||0)-(a.stats?.impressions||0) || ("id" in a ? a.id : a.key).localeCompare("id" in b?b.id:b.key);
+function carried(t:Term) {
+  const day=t.plannedDate;
+  return !!day && !!t.source?.evidence.some(e=>e.date===day && (e.week || e.basis==="intake") &&
+    (e.carryReason || e.intake?.carriedFrom || e.intake?.carryReason ||
+      e.originalDate && e.originalDate<day || e.intake?.originalDate && e.intake.originalDate<day));
+}
+function pendingOrder(a:Term,b:Term) {
+  if (!!a.plannedDate!==!!b.plannedDate) return a.plannedDate?-1:1;
+  const date=(a.plannedDate || "").localeCompare(b.plannedDate || "");
+  return date || Number(carried(b))-Number(carried(a)) || a.id.localeCompare(b.id);
+}
 function tree(terms:Term[],path:Path) {
   const levels: { field: Dimension; rows: Pick<Group,"key"|"label"|"total"|"hot">[] }[] = [];
   let current = terms;
@@ -142,6 +157,13 @@ function urlInfo(url:string) {
   u.search="";if(hidden)u.hash="";
   return {url:u.href, hidden};
 }
+function intakeDetails(row:ContentIntake){
+  const {originalId,originalTaskId,originalDate,dueDate,carryReason,carriedFrom,secondary,missing,claimed}=row;
+  return {originalId,originalTaskId,originalDate,dueDate,carryReason,carriedFrom,secondary,missing,claimed,
+    sources:row.sources.map(({tag,label,ref,eventAt,eventKind,intakeAt})=>({
+      tag,label,ref:ref.split("?",1)[0],eventAt:eventKind==="reconciliation"?null:eventAt,intakeAt,
+    }))};
+}
 function detail(t: Term,active:boolean) {
   const source=t.source, bound=primaryUrls(source);
   const targetInfo=(url:string)=>({...urlInfo(url),planned:!!source?.pendingPages.has(baseUrl(url))});
@@ -155,7 +177,8 @@ function detail(t: Term,active:boolean) {
   return { ...visibleSeries(t), planRecord:t.planRecord, pages, boundPages:[...bound].map(targetInfo), related:[...related].map(targetInfo),
     research:t.research?.map(({pageUrl,relatedPages,...item})=>({...item,
       page:pageUrl?urlInfo(pageUrl):null,related:relatedPages.map(urlInfo)}))||[],
-    evidence:active?(source?.evidence||[]).map(p=>({...p,url:urlInfo(p.url).url})):[],
+    evidence:active?(source?.evidence||[]).map(({intake,...p})=>({...p,url:p.url?urlInfo(p.url).url:"",
+      intake:intake?intakeDetails(intake):undefined})):[],
     ranks:ranks.map(r=>({...r,url:r.url?urlInfo(r.url).url:""})),
     languages:[...source?.languages||[]], languagesFrom:[...source?.languagesFrom||[]],
     configured:[...source?.catalogLanguages||[]], topics:Array.from(source?.topicNames||[],([id,name])=>({id,name})),
@@ -181,8 +204,7 @@ function destinations(t: Term, rows: DirectoryRow[]) {
 // A suggestion is backed by an observed query in the same site, market,
 // topic and intent. Never copy its metrics into the candidate or assign a slot.
 function researchCandidates(data:Library, now:Date) {
-  const candidates=data.terms.filter(t=>t.stage!=="cancelled" &&
-    (t.source?.catalog && !t.source.evidence.length || progress(t)==="research"));
+  const candidates=data.terms.filter(t=>t.stage!=="cancelled" && t.source?.catalog && !t.source.evidence.length);
   const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"}).format(now);
   if (!data.end || data.end<shiftDay(today,-3) || data.end>=today || data.missing.length) return candidates;
   const strongest=new Map<string,NonNullable<Term["priority"]>>();
@@ -247,7 +269,16 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
   const choices=new Map([...data.planWeeks,currentWeek,planWeek].map(d=>[d,0]));
   const inScope=(r:Term)=>data.site!=="flatkey.ai" || f.scope==="all" || markets.includes(r.country)===(f.scope==="priority");
   const channel=active && data.site==="flatkey.ai" && params.get("channel");
-  const inChannel=(t:Term)=>!channel||t.marker?.channel===channel;
+  const origin=active && params.get("source");
+  const day=active && params.get("day");
+  const sourceTags=new Set<string>();
+  if(origin)sourceTags.add(origin);
+  const inChannel=(t:Term)=>!channel&&!origin&&!day || t.source?.evidence.some(e=>
+    (t.stage!=="pending" || e.week || e.basis==="intake") &&
+    (!channel || e.marker?.channel===channel || !e.marker && (e.selection?.channel===channel ||
+      channel==="refresh" && e.rewrite || e.intake?.sources.some(s=>s.tag===channel))) &&
+    (!origin || e.selection?.origin===origin || e.intake?.sources.some(s=>s.tag===origin)) &&
+    (!day || (e.scheduledDate||e.date)===day));
   const inSearch=(t:Term)=>f.exact && f.search ? t.text===f.search : !query || matches(t,query);
   const inPath=(t:Term)=>dimensionKeys.every(key=>!f.path[key] || f.path[key]===t[key]);
   const statesFor=(t:Term)=>{
@@ -260,25 +291,22 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
     (!f.language || f.language===(t.language||"?"))&&(f.status==="all" || flags(t)[f.status])&&
     (linkFilter==="all" || statesFor(t).has(linkFilter));
   const activeRows:Term[]=[];
-  // The week selector and the pending tab must apply the same projection.
-  // A published page may have a distinct, later rewrite or research order.
-  // Count the keyword once in All while retaining its original proof in Made.
-  const totals={all:0,pending:0,made:0,discovered:0,research:0};
+  // A pending rewrite supersedes the earlier delivery for this week only.
+  // Every tab, count and filter uses that same market/query projection.
   if(active)for(const term of data.terms) {
     if(!term.source?.evidence.length)continue;
-    const projected=activeTerm(term,planWeek);
-    const made=projected&&projected.stage!=="made"?activeTerm(term,""):projected;
-    const complete=made?.stage==="made"&&included(made);
-    const match=projected&&included(projected);
-    if(complete)totals.made++;
-    if((match&&projected.stage!=="research")||complete)totals.all++;
-    if(match&&projected.stage==="pending")totals.pending++;
-    if(match&&projected.stage==="research")totals.research++;
-    const row=made && (f.stage==="made" || f.stage==="all"&&complete&&(!match||projected.stage==="research"))?made:projected;
-    if(row)activeRows.push(row);
+    const projected=activeTerm(term,planWeek,currentWeek);
+    if(projected){
+      activeRows.push(projected);
+      for(const item of projected.source!.evidence){
+        if(item.selection)sourceTags.add(item.selection.origin);
+        for(const s of item.intake?.sources??[])sourceTags.add(s.tag);
+      }
+    }
     const planned=new Set(term.source.evidence.flatMap(p=>p.week?[p.week]:[]));
+    if(term.source.evidence.some(e=>e.intake && (e.basis==="intake" || e.week)))planned.add(currentWeek);
     for(const week of planned){
-      const other=week===planWeek?projected:activeTerm(term,week);
+      const other=week===planWeek?projected:activeTerm(term,week,currentWeek);
       if(other?.stage==="pending"&&included(other))choices.set(week,(choices.get(week)||0)+1);
     }
   }
@@ -298,12 +326,11 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
   const langCounts = new Map<string,number>();
   const searched = scoped.filter(r=>{
     if (!inSearch(r)) return false;
-    if(active && (f.stage==="research")!==(r.stage==="research"))return false;
     const lang=r.language||"?";
     langCounts.set(lang,(langCounts.get(lang)||0)+1);
     return !f.language || f.language===lang;
   });
-  const atStage=(t:Term)=>f.stage==="all" ? !active||t.stage!=="research" : f.stage==="recorded" ? t.recorded : t.stage===f.stage;
+  const atStage=(t:Term)=>f.stage==="all" || (f.stage==="recorded" ? t.recorded : t.stage===f.stage);
   // Count unique terms, not placements. A term may have more than one status.
   const terms=links?searched.filter(t=>{
     const states=statesFor(t);
@@ -311,7 +338,7 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
       for(const state of states)linkCounts[state]++;
     return states.has(linkFilter);
   }):searched;
-  const stageCounts:{all:number;pending:number;made:number;discovered:number;cancelled?:number;research?:number;deferred?:number}={all:0,pending:0,made:0,discovered:0};
+  const stageCounts:{all:number;pending:number;made:number;discovered:number;cancelled?:number;deferred?:number}={all:0,pending:0,made:0,discovered:0};
   const counts = Object.fromEntries(statusKeys.map(k=>[k,0])) as Record<Filter,number>;
   let selected=0;
   const filtered=terms.filter(t=>{
@@ -324,20 +351,16 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
     for (const key of statusKeys) if (fs[key]) counts[key]++;
     return match;
   });
-  if(active){
-    stageCounts.all=totals.all;
-    stageCounts.pending=totals.pending;
-    stageCounts.made=totals.made;
-    if(totals.research)stageCounts.research=totals.research;
-  }
   const hot = filtered.filter(hasHeat).sort((a,b)=>Number(b.signals.growth)-Number(a.signals.growth)
     || Number(b.signals.hot)-Number(a.signals.hot) || order("growth")(a,b));
   const preview=hot.length ? [hot[0], hot.find(t=>t.text!==hot[0].text) || hot[1]].filter(Boolean) : [];
-  const group=f.view==="terms"?null:groupRows(filtered,f.view).sort(order(f.sort));
+  const byMetric=order(f.sort || "impressions");
+  const group=f.view==="terms"?null:groupRows(filtered,f.view).sort(byMetric);
   const total=group?group.length:filtered.length, maxPage=Math.max(1,Math.ceil(total/size));
   const page=Math.min(f.page,maxPage), from=(page-1)*size;
   const chosen=f.entry?filtered.find(r=>r.id===f.entry):undefined;
-  const visible=group ? [] : filtered.sort(order(f.sort)).slice(from,from+size);
+  const byDate=active && f.stage==="pending" && !f.sort;
+  const visible=group ? [] : filtered.sort(byDate?pendingOrder:byMetric).slice(from,from+size);
   const entryDetail=(chosen:Term)=>({...detail(chosen,active || collection!=="assigned"),...statusFields(chosen),linkPages:links?destinations(chosen,matchesFor(chosen)):[],
       placements:matchesFor(chosen).map(row=>{
         const {id,name,status,reply,replyDate,replySummary}=row;
@@ -362,7 +385,7 @@ export function libraryPage(data: Library, params: URLSearchParams, now=new Date
     ...(data.historyDeferred?{historyDeferred:true}:{}),
     site:data.site,traffic:data.traffic,collection,end,start,dates,missing,observed,catalogAt,warnings,local,plan:scoped.filter(t=>t.recorded&&(!active||atStage(t))).length,
     universe:active?universe.filter(atStage).length:universe.length,scopeTotal:active?scoped.filter(atStage).length:scoped.length,selected,matched:filtered.length,counts,stage:f.stage,stageCounts,
-    currentWeek,planWeek,weeks,linkFilter,linkCounts,linksAvailable:!!links,
+    currentWeek,planWeek,weeks,sourceTags:[...sourceTags].sort(),linkFilter,linkCounts,linksAvailable:!!links,
     languages:[...langCounts.entries()].sort((a,b)=>b[1]-a[1]),
     tree:tree(terms.filter(atStage),f.path),hot:preview.map(visibleSeries),hotCount:hot.length,
     totals:sum(filtered.map(t=>t.stats)),measured:filtered.filter(t=>t.stats).length,comparable:filtered.filter(t=>t.weeks[2] && t.weeks[3]).length,

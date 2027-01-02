@@ -28,7 +28,12 @@
   min-height: 44px;
 }
 .header .navLink svg, .logout button svg { flex-shrink: 0; stroke-width: 1.7px; }
-.header .navLink[aria-current=page] { color: var(--text); background: var(--fk-tint); font-weight: 610; }
+.header .navLink[aria-current=page] {
+  color: var(--fk-interactive);
+  background: var(--fk-tint);
+  font-weight: 650;
+  box-shadow: inset 3px 0 var(--fk-interactive);
+}
 .navLink[aria-current=page] svg { stroke-width: 2; }
 .header .navLink:has([data-navigation-pending]) { color: var(--fk-interactive); background: var(--surface-strong); }
 .header :is(a,button):focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }

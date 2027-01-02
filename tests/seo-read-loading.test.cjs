@@ -14,6 +14,7 @@ const react = {
     const owner = harness, index = owner.cursor++;
     if (!owner.slots[index]) owner.slots[index] = { value: typeof initial === "function" ? initial() : initial };
     return [owner.slots[index].value, next => {
+      owner.updates++;
       const previous = owner.slots[index].value;
       owner.slots[index].value = typeof next === "function" ? next(previous) : next;
     }];
@@ -53,10 +54,10 @@ function mount(store) {
     addEventListener(type, callback) { if (type === "visibilitychange") listeners.add(callback); },
     removeEventListener(type, callback) { if (type === "visibilitychange") listeners.delete(callback); },
   };
-  const owner = { slots: [], effects: [], cursor: 0, invalidations: 0,
-    render(url) {
+  const owner = { slots: [], effects: [], cursor: 0, invalidations: 0, updates: 0,
+    render(url, options) {
       harness = owner; owner.cursor = 0;
-      const result = useSeoRead(url);
+      const result = useSeoRead(url, options);
       owner.effects.splice(0).forEach(effect => effect());
       return result;
     },
@@ -66,6 +67,76 @@ function mount(store) {
   return owner;
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test("warm mounts and visible tabs skip redundant state updates but adopt a peer's refreshed value", async t => {
+  let calls = 0;
+  const store = createClientReadCache(async () => Response.json({ version: ++calls }));
+  const key = "/api/seo/worklist";
+  await store.read(key);
+  const ui = mount(store);
+  t.after(ui.unmount);
+  assert.equal(ui.render(key).data.version, 1);
+  for (let index = 0; index < 10; index++) {
+    ui.visible();
+    await settle();
+  }
+  assert.equal(calls, 1);
+  assert.equal(ui.updates, 0);
+  await store.read(key, true);
+  ui.visible();
+  await settle();
+  assert.equal(ui.render(key).data.version, 2);
+  assert.equal(ui.updates, 1);
+});
+
+test("closing a panel and returning after expiry never flashes its old snapshot", async t => {
+  let time = 0, calls = 0;
+  const store = createClientReadCache(async () => Response.json({ version: ++calls }), () => time);
+  const key = "/api/seo/analytics?site=rackrate.org&start=2026-12-08&end=2026-12-14";
+  const ui = mount(store);
+  t.after(ui.unmount);
+  ui.render(key);
+  await settle();
+  assert.equal(ui.render(key).data.version, 1);
+  ui.render(null);
+  time = 60_000;
+  assert.equal(ui.render(key).data, null);
+  await settle();
+  assert.equal(ui.render(key).data.version, 2);
+});
+
+test("rapid page, country and site switches keep same-site paging only and ignore late errors", async t => {
+  const releases = new Map();
+  const store = createClientReadCache(url => new Promise(resolve => releases.set(url, resolve)));
+  const ui = mount(store);
+  t.after(ui.unmount);
+  const render = url => ui.render(url, { keepPreviousData: true });
+  const first = "/api/seo/optimized-pages?site=flatkey.ai&country=US&page=1";
+  const second = first.replace("page=1", "page=2");
+  const other = first.replace("flatkey.ai", "rackrate.org");
+  render(first);
+  releases.get(first)(Response.json({ site: "flatkey.ai" }));
+  await settle();
+  assert.equal(render(second).previousData.site, "flatkey.ai");
+  assert.equal(render(first.replace("US", "JP")).previousData, null);
+  assert.equal(render(other).previousData, null);
+  releases.get(other)(Response.json({ site: "rackrate.org" }));
+  releases.get(second)(Response.json({ message: "old failure" }, { status: 503 }));
+  releases.get(first.replace("US", "JP"))(Response.json({ site: "flatkey.ai" }));
+  await settle();
+  assert.equal(render(other).data.site, "rackrate.org");
+  assert.equal(render(other).error, null);
+  assert.equal(render(second).pending, true);
+  releases.get(second)(Response.json({ message: "retry this page" }, { status: 503 }));
+  await settle();
+  assert.equal(render(second).error, "retry this page");
+  render(second).retry();
+  assert.equal(render(second).pending, true);
+  releases.get(second)(Response.json({ site: "flatkey.ai", page: 2 }));
+  await settle();
+  assert.equal(render(second).data.page, 2);
+  assert.equal(render(second).pending, false);
+});
 
 test("fresh snapshots render synchronously on mount and URL changes without mixing ranges", async () => {
   let calls = 0;

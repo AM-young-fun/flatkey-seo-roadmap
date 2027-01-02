@@ -49,6 +49,8 @@ export function linkSummary(rows:DirectoryRow[]){
   return Array.from(counts,([label,count])=>({label,count})).sort((a,b)=>b.count-a.count);
 }
 export const stageOf=(r:DirectoryRow)=>r.done?"made":r.archived?"archived":r.verification?"check":r.preapproved?"preapproved":"pending";
+export const productionLabels={all:"全部",pending:"待处理",made:"已制作",archived:"候补与历史"};
+export type PlanRow=DirectoryRow & {productionStage?:"pending"|"made"};
 // Legacy schedule URLs carry the editorial order ID. Resolve only inside
 // the selected week's visible results, with exact row IDs taking priority.
 export function directoryRecord(rows:DirectoryRow[], id:string|null, work:boolean) {
@@ -125,11 +127,18 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   const approvals = new Set(matchingWeek ? data.schedule?.approvalIds : []);
   const availableToday = new Set(current && matchingWeek ? data.schedule?.todayIds : []);
   const research = new Set<string>();
+  const reviewedDrafts = new Set<string>();
+  const namedOrders = new Set<string>();
   const scheduled = work && data.schedule && data.schedule.start===data.planWeek && data.schedule.scheduledIds ? new Set(data.schedule.scheduledIds) : null;
   if (work && data.schedule) {
     labels.research = editorialLabels.research;
     for (const slot of data.schedule.slots) {
       const order = slot.order;
+      if (plan && order?.keyword?.trim() && !slot.gpuDeferred) {
+        const id=order.taskId || slot.taskId || order.id;
+        namedOrders.add(id);
+        if(order.state==="held" && order.draftHash)reviewedDrafts.add(id);
+      }
       if (order?.state!=="research" || slot.gpuDeferred)continue;
       const id=order.taskId || slot.taskId || order.id;
       if (!scheduled?.has(id) && !data.schedule.preapprovedIds?.includes(id))research.add(id);
@@ -149,7 +158,7 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
   }
   const levels=new Map<number,Map<string, Level>>();
   const counts=Object.fromEntries(Object.keys(labels).map(key=>[key,0]));
-  const rows:DirectoryRow[]=[];
+  const rows:PlanRow[]=[];
   const channelItems:DirectoryRow[]=[];
   let total=0;
   const channel=params.get("channel");
@@ -162,18 +171,26 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
       !row.done && !row.marker?.expired && !data.schedule?.cancelledIds?.includes(row.id);
     if(isResearch)labels.research=editorialLabels.research;
     const preapproved=work && row.preapproved===true && !row.done;
+    // Only project the keyword status here. The original evidence and action
+    // filters still determine which orders can be written or approved.
+    const namedWork=plan && !writing && !row.archived && !!row.keyword?.trim() &&
+      (namedOrders.has(row.id) || scheduled?.has(row.id) || isResearch || preapproved || row.done ||
+        row.taskChannel==="tool" || row.taskChannel==="models" || !scheduled);
+    const productionStage=namedWork ? row.done || reviewedDrafts.has(row.id) ? "made" : "pending" : undefined;
     const excluded=scheduled && !scheduled.has(row.id) && !row.done && !row.verification && !preapproved &&
-      !row.archived && !isResearch && row.taskChannel!=="tool" && row.taskChannel!=="models";
+      !row.archived && !isResearch && !namedWork && row.taskChannel!=="tool" && row.taskChannel!=="models";
     if (excluded || (work && (row.marker?.expired || data.schedule?.cancelledIds?.includes(row.id)) && !row.done && !row.archived)) continue;
     const detail=work?isResearch?"research":stageOf(row):linkStage(row);
-    const stage=!work&&row.flow?row.flow.bucket||"":detail;
+    const stage=productionStage ?? (!work&&row.flow?row.flow.bucket||"":detail);
     const legacy=!work&&!Object.hasOwn(flowTabs,active);
     const orderId = row.marker?.orderId ?? row.id;
     const blog = plan && !row.done && row.taskChannel !== "tool" && row.taskChannel !== "models";
     const approval = blog && row.verification === true && approvals.has(orderId);
     const due = blog && !row.verification && availableToday.has(orderId);
+    const inAll=!!productionStage || !isResearch&&!preapproved;
     const inStage = active==="approval" ? approval : active==="today" ? due :
-      active==="all" ? !isResearch&&!preapproved : active===(legacy?detail:stage);
+      active==="all" ? inAll : active===(legacy?detail:stage) ||
+      (plan && (active==="research" || active==="preapproved" || active==="check") && active===detail);
     const included=inChannel&&inStage;
     const match=!query||[row.name,row.action,row.id,row.url,row.publishedUrl,row.source,row.status,row.replySummary,row.replyDetails?.excerpt,row.replyDetails?.terms,row.articleType,row.statusReason,labels[stage],
       ...(work?[row.topic,row.intent]:[row.flow?.step,row.flow?.reason,row.flow?.price,row.flow?.next])].some(v=>v?.toLowerCase().includes(query));
@@ -213,11 +230,11 @@ export function directoryView(data:DirectoryData, params:URLSearchParams) {
     if(!inChannel)continue;
     if(approval)counts.approval++;
     if(due)counts.today++;
-    if(!isResearch&&!preapproved)counts.all++;
+    if(inAll)counts.all++;
     if(isResearch)counts.research??=0;
     if(stage)counts[stage]++;
-    if(detail!==stage&&!Object.hasOwn(flowTabs,detail))counts[detail]++;
-    if(included)rows.push(!work&&matched?{...row,business:matched.business,country:matched.country,
+    if(detail!==stage && (work?detail!=="pending":!Object.hasOwn(flowTabs,detail)))counts[detail]++;
+    if(included)rows.push(productionStage?{...row,productionStage}:!work&&matched?{...row,business:matched.business,country:matched.country,
       keyword:matched.keyword,...(matched.targetUrl?{matchedAssociation:matched}:{})}:row);
   }
   const tree=Array.from({length:depth},(_,i)=>{

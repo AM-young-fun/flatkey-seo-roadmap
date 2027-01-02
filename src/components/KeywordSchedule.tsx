@@ -12,11 +12,13 @@ import s from "./KeywordSchedule.module.css";
 type Plan=NonNullable<DirectoryData["keywordPlan"]>;
 type Row=Plan["rows"][number];
 const lanes={regular:l.regular,extra:l.planned_hotspot,refresh:l.refresh};
-const stages={proposed:"候选",research:editorialLabels.research,preapproved:l.preapproved,
-  scheduled:"已排期",drafting:"制作中",review:l.approval,held:l.held,delivered:"已交付",vacant:"空位"};
+const stages={pending:"待处理",made:"已制作",vacant:"空位"};
 const weekday=["周日","周一","周二","周三","周四","周五","周六"];
 const dayLabel=(date:string)=>date.slice(5).replace("-",".")+" "+weekday[new Date(date).getUTCDay()];
-const state=(row:Row)=>row.keyword.trim()?row.stage:"vacant";
+function state(row:Row):keyof typeof stages {
+  if(!row.keyword.trim())return "vacant";
+  return row.stage==="delivered" || row.reviewedDraft || row.existingContent?"made":"pending";
+}
 const filled=(rows:Row[])=>rows.filter(row=>state(row)!=="vacant").length;
 const initial={date:"",country:"",lane:"",stage:"",search:""};
 
@@ -39,8 +41,7 @@ export function KeywordSchedule({plan}:{plan:Plan}){
       <div className={s.heading}>
         <h2 id="keyword-schedule-title">关键词{l.plan}</h2>
         <span><strong>{total}</strong> / {rows.length}</span>
-        <span>候选 {rows.filter(row=>state(row)==="proposed").length}</span>
-        <span>空位 {rows.length-total}</span>
+        {Object.entries(stages).map(([key,label])=><span key={key}>{label} {rows.filter(row=>state(row)===key).length}</span>)}
         <small>{l.snapshot} · <time dateTime={plan.asOf}>{observationStamp(plan.asOf)}</time>（洛杉矶时间）</small>
         <button type="button" aria-expanded={expanded} aria-controls="keyword-positions"
           onClick={()=>setExpanded(value=>!value)}>{expanded?"收起":"展开"}<ChevronDown size={15} aria-hidden="true"/></button>
@@ -95,8 +96,7 @@ export function KeywordSchedule({plan}:{plan:Plan}){
       <h2>{l.progress}</h2>
       <Link prefetch={false} href={planHref(week,{writing:"new",when:"week"})}>可写新稿</Link>
       <Link prefetch={false} href={planHref(week,{writing:"refresh",when:"week"})}>可改写稿件</Link>
-      <Link prefetch={false} href={planHref(week,{stage:"preapproved"})+"#plan-progress"}>{l.preapproved}</Link>
-      <Link prefetch={false} href={planHref(week,{stage:"check"})+"#plan-progress"}>待复核</Link>
+      {rows.some(row=>row.stage==="held")&&<Link prefetch={false} href={planHref(week,{stage:"approval"})}>{l.approval}</Link>}
     </nav>
   </>;
 }

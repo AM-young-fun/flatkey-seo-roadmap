@@ -29,26 +29,43 @@ test("each week is projected on its own date with identical filters before count
      JSON.stringify({selected,week:w.start,filters}));
   }
  }
- for(const week of [start,next]){
-  const made=get(week,{stage:"made"});
-  assert.equal(made.matched,1);
-  assert.equal(made.rows[0].delivery,"published");
-  assert.equal(get(week).stageCounts.made,1);
- }
+ assert.equal(get(start,{stage:"made"}).rows[0].delivery,"published");
+ assert.equal(get(start).stageCounts.made,1);
+ assert.equal(get(next,{stage:"made"}).matched,0);
  assert.equal(get(next).matched,1);
- assert.equal(get(next,{stage:"pending"}).matched,0);
+ assert.equal(get(next,{stage:"pending"}).matched,1);
  assert.equal(get(next,{stage:"research"}).rows[0].plannedDate,next);
- assert.equal(get(next,{stage:"all"}).rows[0].stage,"made");
+ assert.equal(get(next,{stage:"all"}).rows[0].stage,"pending");
 });
-test("named research is separate from active work and keeps the original week, order and evidence",()=>{
+test("pending defaults to effective date, carried first, and honors explicit metric sorting",()=>{
+ const week={start:next,end:"2026-12-31",agendaVersion:1,items:[],planIds:[],slots:[
+   slot(1,"2026-12-30",{keyword:"later"}),slot(2,next,{keyword:"scheduled"}),
+   slot(3,next,{keyword:"carried",originalDate:"2026-12-23"}),
+   slot(4,"2026-12-28",{keyword:"middle"}),
+ ]};
+ const data=buildLibrary([],{targets:[],asOf:null},{tasks:[],publications:[],flatkeyWeeks:[week]});
+ const later=data.terms.find(t=>t.text==="later");
+ later.stats={clicks:5,impressions:12,position:2};
+ const read=(filters={})=>libraryPage(data,new URLSearchParams({mode:"active",planWeek:next,stage:"pending",...filters}),now).rows.map(r=>r.text);
+ const expected=["carried","scheduled","middle","later"];
+ assert.deepEqual(read(),expected);
+ assert.deepEqual(read({stage:"research"}),expected);
+ assert.equal(read({sort:"impressions"})[0],"later");
+ assert.equal(read({sort:"clicks"})[0],"later");
+ assert.equal(read({stage:"all"})[0],"later");
+ assert.deepEqual(read(),expected);
+});
+test("a named position is pending even with preflight gaps and keeps the old deep link, order and delivery evidence",()=>{
  const a=slot(3,next),get=make([],[a,slot(4,next,{keyword:"",pageUrl:""})],[history]);
- assert.equal(get(next,{stage:"pending"}).matched,0);
- assert.equal(get(next).stageCounts.research,1);
- assert.equal(get(next,{stage:"made"}).matched,1);
+ assert.deepEqual(get(next).stageCounts,{all:1,pending:1,made:0,discovered:0});
+ assert.deepEqual(get(next,{stage:"research"}),get(next,{stage:"pending"}));
+ assert.equal(get(next,{collection:"candidates"}).matched,0);
  const item=get(next,{stage:"research"}).rows[0];
  assert.equal(item.text,query);
- assert.equal(item.progress,"research");
- assert.deepEqual(get(next,{stage:"research",entry:item.id}).detail.planRecord,{week:next,id:a.order.id});
+ const detail=get(next,{stage:"research",entry:item.id}).detail;
+ assert.deepEqual(detail.planRecord,{week:next,id:a.order.id});
+ assert.deepEqual(detail.evidence.map(row=>row.basis),["publication","assignment"]);
+ assert.equal(detail.evidence[1].status,"research");
  assert.equal(get(start,{stage:"research"}).matched,0);
 });
 test("a deferred slot is never a publication, even if there is no other version or current task",()=>{
@@ -65,6 +82,154 @@ test("a deferred slot is never a publication, even if there is no other version 
  assert.equal(detail.evidence[0].deferred,true);
  assert.equal(get(start,{collection:"overdue"}).matched,0);
  assert.equal(make([],[a],[history])(next,{stage:"made"}).matched,1);
+});
+test("the selected week includes named positions without targets or eligible task bindings, never blank vacancies",()=>{
+ const missing=slot(11,next,{keyword:"target missing",pageUrl:undefined});
+ const linked=slot(12,next,{keyword:"linked unfinished",taskId:"task-a"});
+ const get=make([],[{...linked,taskId:"task-a",researchOnly:true},missing,slot(13,next,{keyword:" "}),{order:null}]);
+ const pending=get(next,{stage:"pending"});
+ assert.deepEqual(pending.stageCounts,{all:2,pending:2,made:0,discovered:0});
+ assert.equal(pending.weeks.find(x=>x.start===next).pending,2);
+ const detail=get(next,{entry:pending.rows.find(r=>r.text==="target missing").id}).detail;
+ assert.equal(detail.evidence[0].url,"");
+ assert.deepEqual(detail.boundPages,[]);
+ assert.equal(get(next,{q:"task-a"}).matched,1);
+});
+
+test("dated selections respect occupied slots and exact production receipts without granting an order",()=>{
+ const {weekTemplate}=require("../scripts/lib/flatkey-weekly.cjs");
+ const calendar={...weekTemplate(next),items:[],agendaVersion:1,planIds:[]};
+ const [regular,extra,refresh,other,occupied]=calendar.slots;
+ const original=slot(20,next,{lane:"regular",index:0,keyword:"original",pageUrl:"https://flatkey.ai/blog/original"});
+ regular.order=original.order;
+ occupied.taskId="existing";
+ const call=(position,keyword,target)=>({
+   date:position.date,country:position.country,lane:position.lane,index:position.index,
+   keyword,topic:"weekly",origin:"TopicMap",note:"source note",target,
+ });
+ const report={channel:"keyword-plan",releaseAllowed:false,site:"flatkey.ai",week:next,day:next,
+   observedAt:"2026-12-25T04:00:00Z",source:"b".repeat(64),calendarHash:"c".repeat(64),rows:[
+     call(regular,"replaced"),call(occupied,"occupied"),call(other,"conflicting target",original.order.pageUrl+"/"),
+     call(refresh,query,url),{...call(extra,"new selection"),keywordGroup:{language:"en",secondary:[
+       {query:"alternate term",source:"https://example.org/?private=hidden",sourceHash:"a".repeat(64)},
+     ]}},
+   ]};
+ const read=(rows,publications=[history])=>{
+   const data=buildLibrary([],{targets:[],asOf:null,keywordPlans:[{...report,rows}]},
+     {tasks:[],flatkeyWeeks:[calendar],publications});
+   return filters=>libraryPage(data,new URLSearchParams({scope:"all",mode:"active",planWeek:next,...filters}),now);
+ };
+ const get=read(report.rows);
+ assert.deepEqual(get().stageCounts,{all:3,pending:3,made:0,discovered:0});
+ assert.deepEqual(get().rows.map(r=>r.text).sort(),[query,"new selection","original"]);
+ assert.equal(get({channel:"refresh",stage:"pending"}).matched,1);
+ const selection=get({stage:"research",channel:"planned_hotspot",q:"alternate term",source:"TopicMap"}).rows[0];
+ assert.equal(selection.plannedDate,next);
+ const detail=get({entry:selection.id}).detail;
+ assert.equal(detail.planRecord,undefined);
+ assert.deepEqual(detail.taskIds,[]);
+ assert.deepEqual(detail.bindings,[]);
+ assert.deepEqual(detail.evidence[0].selection.secondary,["alternate term"]);
+ assert.equal(detail.evidence[0].selection.observedAt,report.observedAt);
+ assert.doesNotMatch(JSON.stringify(detail),/private=hidden/);
+ assert.equal(get({planWeek:start}).rows[0].stage,"made");
+ const newPage=read([call(extra,query,url)]);
+ assert.equal(newPage({stage:"made",source:"TopicMap"}).matched,1);
+ const newer=read([call(refresh,query,url)],[history,{...history,kind:"optimization",publishedAt:"2026-12-27T06:00:00Z"}]);
+ assert.equal(newer({stage:"made",channel:"refresh"}).matched,1);
+ const {proposedWeek,matchSelectedContent}=require("../src/lib/work-directory.ts");
+ const fixed=proposedWeek(calendar,report);
+ const scheduled=fixed.rows.find(row=>row.keyword===query);
+ const checkedAt=new Date("2027-01-01T06:00:00Z");
+ const match=publication=>matchSelectedContent(fixed,{publications:[publication],historicalImports:[]},checkedAt);
+ match(history);
+ assert.equal(scheduled.existingContent,undefined);
+ const update={...history,kind:"optimization",publishedAt:"2026-12-27T06:00:00Z"};
+ match({...update,country:"JP"});
+ match({...update,keyword:"different"});
+ match({...update,status:"published"});
+ assert.equal(scheduled.existingContent,undefined);
+ match(update);
+ assert.equal(scheduled.existingContent,true);
+ assert.equal(scheduled.stage,"proposed");
+ const otherTarget=read([call(extra,query,"https://flatkey.ai/blog/different")]);
+ assert.equal(otherTarget({stage:"pending",q:query}).matched,1);
+ const same=read([call(regular,"original",original.order.pageUrl)]);
+ const bound=same({source:"TopicMap"}).rows[0];
+ assert.equal(same({entry:bound.id}).detail.evidence.length,1);
+ assert.equal(same({entry:bound.id}).detail.planRecord.id,regular.order.id);
+ assert.equal(read([call(extra,"  ORIGINAL ")])({source:"TopicMap"}).matched,0);
+});
+
+test("canonical intake, calendar and delivery share one keyword with original sources, dates, filters and owner",()=>{
+ const {mergeContentPush}=require("../src/lib/content-work-intake.ts");
+ const scheduled=slot(14,"2027-01-04",{originalDate:"2026-12-31",carriedFrom:next});
+ const original=slot(14,"2026-12-31");
+ const makeRow=(id,options={})=>mergeContentPush(null,{site:"flatkey.ai",originalId:id,originalTaskId:null,
+   primary:id,secondary:[],country:"US",language:"en",url:null,originalDate:"2026-12-31",dueDate:"2027-01-04",carryReason:"moved",
+   source:{tag:"manual",ref:id+":v1",eventAt:null},status:"research",claimed:false,firstEventAt:null,missing:["target-unverified"],...options},
+   "2027-01-01T03:00:00Z");
+ const intake=makeRow(scheduled.order.id,{primary:query,url,originalTaskId:"historical",secondary:["alternate term"],missing:[]});
+ intake.sources.push({tag:"refresh",ref:"source-r2",eventAt:"2027-01-01T02:00:00Z",intakeAt:"2027-01-01T04:00:00Z"});
+ intake.evidenceAmendments=[{evidence:{private:"never-serialize"}}];
+ const inputs={targets:[],asOf:null,intake:[
+   intake,{...makeRow("alias"),canonicalId:intake.id},makeRow("blank",{primary:" "}),makeRow("other",{site:"rackrate.org"}),
+   makeRow("undated",{dueDate:null,originalDate:null,country:null,language:null}),
+   makeRow("claimed",{claimed:true,status:"review_pending"}),makeRow("overdue",{dueDate:"2026-12-31"}),
+   makeRow("future",{dueDate:"2027-01-08"}),
+   ...["published","verified","observing","cancelled"].map(status=>makeRow(status,{status})),
+ ]};
+ const workflow={tasks:[],publications:[history],flatkeyWeeks:[
+   {start:next,end:"2026-12-31",slots:[original],items:[]},
+   {start:"2027-01-01",end:"2027-01-07",slots:[scheduled],items:[]}
+ ]};
+ const before=JSON.stringify({inputs,workflow});
+ const data=buildLibrary([],inputs,workflow);
+ const get=(filters={})=>libraryPage(data,new URLSearchParams({mode:"active",scope:"all",...filters}),new Date("2027-01-02T03:00:00Z"));
+ assert.deepEqual(get().stageCounts,{all:4,pending:4,made:0,discovered:0});
+ assert.equal(get({channel:"refresh"}).matched,1);
+ assert.equal(get({source:"refresh",day:"2027-01-04"}).matched,1);
+ assert.equal(get({source:"refresh",day:"2026-12-31"}).matched,0);
+ assert.equal(get({day:history.publishedAt}).matched,0);
+ assert.equal(get({lang:"?"}).matched,1);
+ assert.equal(get({filter:"working"}).matched,1);
+ assert.equal(get({stage:"pending",planWeek:next,q:query}).matched,0);
+ assert.equal(get({stage:"made",planWeek:next,q:query}).matched,1);
+ assert.equal(get({stage:"pending",planWeek:"2027-01-08"}).matched,1);
+ for(const filters of [{},{source:"manual"},{source:"refresh"},{lang:"en"},{country:"US"},{day:"2027-01-04"},{q:"alternate term"}]){
+   const page=get(filters);
+   for(const {start,pending} of page.weeks)assert.equal(pending,get({...filters,stage:"pending",planWeek:start}).matched);
+   assert.equal(page.matched,page.stageCounts.made+page.stageCounts.pending);
+ }
+ const row=get({q:"alternate term"}).rows[0];
+ assert.equal(row.text,query);
+ const detail=get({entry:row.id,stage:"research"}).detail;
+ assert.equal(detail.evidence.length,2);
+ const linked=detail.evidence.find(e=>e.intake).intake;
+ assert.equal(linked.originalDate,"2026-12-31");
+ assert.equal(linked.dueDate,"2027-01-04");
+ assert.equal(linked.originalTaskId,"historical");
+ assert.equal(linked.carryReason,"moved");
+ assert.deepEqual(linked.sources.map(s=>s.ref),[scheduled.order.id+":v1","source-r2"]);
+ assert.doesNotMatch(JSON.stringify(detail),/never-serialize/);
+ assert.equal(JSON.stringify({inputs,workflow}),before);
+});
+test("a terminal intake prevents a stale schedule reopening an order, and its sources follow the real delivery",()=>{
+ const {mergeContentPush}=require("../src/lib/content-work-intake.ts");
+ const scheduled=slot(15,start);
+ const row=mergeContentPush(null,{site:"flatkey.ai",originalId:scheduled.order.id,originalTaskId:null,primary:query,
+   country:"US",language:"en",secondary:[],url,originalDate:start,dueDate:start,carryReason:null,
+   source:{tag:"regular",ref:"agenda-v1",eventAt:null},status:"verified",claimed:false,firstEventAt:null,missing:[]},
+   "2026-12-19T03:00:00Z");
+ const get=(publications=[])=>{
+   const data=buildLibrary([],{targets:[],asOf:null,intake:[row]},{tasks:[],publications,
+     flatkeyWeeks:[{start,end:"2026-12-24",slots:[scheduled],items:[]}]});
+   return libraryPage(data,new URLSearchParams({mode:"active",scope:"all",entry:data.terms[0].id}),now);
+ };
+ assert.equal(get().matched,0);
+ const page=get([{...history,taskId:row.originalId,publishedAt:"2026-12-19T02:00:00Z"}]);
+ assert.deepEqual(page.stageCounts,{all:1,pending:0,made:1,discovered:0});
+ assert.equal(page.detail.evidence[0].intake.sources[0].ref,"agenda-v1");
 });
 test("the overview's exact confirmed release suppresses stale research and never displaces a later order",()=>{
  const date="2026-12-21",a=slot(6,date);
@@ -162,13 +327,13 @@ test("a rewrite must match the correct version and Beijing day, and only its own
  assert.equal(make([a],[],[publication])(start,{stage:"pending"}).matched,0);
  for(const edit of [{taskId:"older"},{contentVersion:"sha256:"+"c".repeat(64)},{publishedAt:"2026-12-20T15:59:59Z"}]){
    const get=make([a],[],[{...publication,...edit}]);
-   assert.equal(get(start,{stage:"pending"}).matched,0);
+   assert.equal(get(start,{stage:"pending"}).matched,1);
    assert.equal(get(start,{stage:"research"}).matched,1);
-   assert.equal(get(start,{stage:"made"}).matched,1);
+   assert.equal(get(start,{stage:"made"}).matched,0);
    assert.equal(get(start).stageCounts.all,1);
  }
 });
-test("a weekly tool keeps its original reservation and requires its own query language before leaving research",()=>{
+test("a weekly tool stays pending with its original language evidence and reservation",()=>{
  const task={id:"seo-20261225-sample-tool",kind:"landing",siteDomain:"flatkey.ai",pageType:"tool",status:"ready",country:"US",
    language:"en",keyword:"  GPU costs? ",pageUrl:"https://flatkey.ai/compute/sample",dueAt:"2026-12-25T12:00:00+08:00",weekStart:"2026-12-21"};
  const binding={taskId:task.id,kind:"tool",country:"US",language:"en",week:next,date:next,original:next,reason:""};
@@ -185,8 +350,8 @@ test("a weekly tool keeps its original reservation and requires its own query la
  };
  for(const lang of [undefined,null,"","und","mul","zxx","zzz","unknown","pt-BR"]){
    const view=get(lang);
-   assert.equal(view({stage:"pending"}).matched,0);
-   assert.equal(view().weeks.find(x=>x.start===next).pending,0);
+   assert.equal(view({stage:"pending"}).matched,1);
+   assert.equal(view().weeks.find(x=>x.start===next).pending,1);
    const candidate=view({stage:"research"}).rows[0];
    assert.equal(candidate.text,task.keyword);
    assert.equal(candidate.plannedDate,next);
@@ -196,7 +361,7 @@ test("a weekly tool keeps its original reservation and requires its own query la
    assert.equal(detail.bindings[0].taskId,task.id);
    assert.equal(view({stage:"made"}).matched,0);
  }
- for(const change of [{country:"BR"},{language:"pt-BR"}])assert.equal(get("en",change)({stage:"pending"}).matched,0);
+ for(const change of [{country:"BR"},{language:"pt-BR"}])assert.equal(get("en",change)({stage:"pending"}).matched,1);
  for(const lang of ["en","en-US"])assert.equal(get(lang)({stage:"pending"}).matched,1);
  const old={...history,keyword:task.keyword,kind:"landing",pageUrl:task.pageUrl,taskId:task.id};
  const app=get(null,{}, {signals:[{country:task.country,query:task.keyword,queryLanguage:"en"}]});

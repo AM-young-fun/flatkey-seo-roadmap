@@ -18,6 +18,9 @@ import type { ApprovedCaptureRankedWord } from "../approved-weekly-keyword-captu
 import { loadGrowthDashboardWorkspace, loadGrowthDashboardHistory, loadDashboardPlans, readKeywordCatalogInputs, readCatalogStrategy } from "./growth-workspace";
 import { loadGrowthHotspotView } from "./growth-hotspots";
 import { loadWorkflowSnapshot, readKeywordWorkflowRows } from "./seo-workflow";
+import { signalSchema } from "../seo-signals";
+import { contentIntakeKind } from "./content-work-intake";
+import type { ContentIntake } from "../content-work-intake";
 import { loadPanel, keywordPanels } from "./platform-panels";
 import { timedRead } from "../read-profile";
 
@@ -189,6 +192,24 @@ async function readPreviewPlans(site:LibrarySite):Promise<Pick<Source,"plans"|"p
   }
   return {plans:rows,projection:extra};
 }
+async function readIntake(site: LibrarySite, rows?: ReturnType<typeof readKeywordWorkflowRows>) {
+  if (rows) {
+    return (await rows).filter(row=>row.kind===contentIntakeKind).map(row=>{
+      const intake=row.payload as unknown as ContentIntake;
+      if(row.siteDomain!==site || intake.site!==site || intake.id!==row.recordId)throw Error("content_intake_identity");
+      return intake;
+    });
+  }
+  const dir=process.env.SEO_WORKFLOW_PREVIEW_DIR||join(process.cwd(),".local","seo-workflow");
+  if(!isAbsolute(dir))throw Error("invalid_preview");
+  try {
+    const intake:ContentIntake[]=JSON.parse(await readFile(join(dir,"content-intake.json"),"utf8"));
+    return intake.filter(row=>row.site===site);
+  } catch(error) {
+    if((error as NodeJS.ErrnoException).code==="ENOENT")return [];
+    throw error;
+  }
+}
 async function readDays(local:boolean, warnings:string[]):Promise<KeywordDay[]> {
   const today=shift(dashboardRange(1).end,1);
   let rows: {date:string;payload:unknown}[];
@@ -254,6 +275,8 @@ async function readPageDays(site:Exclude<LibrarySite,"flatkey.ai">,local:boolean
 // for words that can have a binding, including historical deliveries.
 function assignedDays(days:KeywordDay[], source:Source, workflow?:Awaited<ReturnType<typeof loadWorkflowSnapshot>>) {
   const words=new Set(source.targets.map(t=>t.keyword));
+  for(const row of source.intake??[]) if(row.primary) words.add(row.primary);
+  for(const plan of source.keywordPlans??[])for(const row of plan.rows)words.add(row.keyword);
   for(const task of workflow?.tasks??[]) if(task.keyword) words.add(task.keyword);
   for(const publication of workflow?.publications??[]) if(publication.keyword) words.add(publication.keyword);
   for(const archive of workflow?.historicalImports??[])
@@ -267,10 +290,32 @@ function assignedDays(days:KeywordDay[], source:Source, workflow?:Awaited<Return
   }));
 }
 
+// The library's week menu and selected rows share one snapshot. Read only the
+// most recent saved revision per week, using the same key order as readSignal.
+async function readKeywordPlanReports() {
+  const kind="SEO_OVERVIEW_V1_KEYWORD-PLAN";
+  const rows=await prisma.$queryRaw<{id:string;periodStart:Date;payload:unknown}[]>`
+    SELECT DISTINCT ON (payload->>'week') id, "periodStart", payload
+    FROM "SeoReportVersion"
+    WHERE "siteDomain"=${"flatkey.ai"} AND kind=${kind}
+    ORDER BY payload->>'week', id DESC`;
+  const reports:NonNullable<Source["keywordPlans"]>=[];
+  for(const row of rows){
+    const parsed=signalSchema.safeParse(row.payload);
+    if(!parsed.success || parsed.data.channel!=="keyword-plan")continue;
+    const report=parsed.data;
+    const revision=Number(row.id.split(":").at(-1));
+    if(row.periodStart.toISOString().slice(0,10)!==report.day || !Number.isSafeInteger(revision) ||
+      revision<1 || row.id!==[kind,report.day,String(revision).padStart(10,"0")].join(":"))continue;
+    reports.push(report);
+  }
+  return {reports,incomplete:reports.length!==rows.length};
+}
+
 async function readInputs(local:boolean,site:LibrarySite,global:boolean) {
   const warnings:string[]=[];
   // Hotspots and the keyword list must use the same all-history snapshot.
-  const rows=local?undefined:readKeywordWorkflowRows();
+  const rows=local?undefined:readKeywordWorkflowRows(site);
   const history=timedRead("history",()=>loadWorkflowSnapshot({allHistory:true},local,rows));
   // Start the pointer chain before the catalog fans out on the single
   // serverless database connection.
@@ -282,13 +327,15 @@ async function readInputs(local:boolean,site:LibrarySite,global:boolean) {
   const activePlans=site==="flatkey.ai"||site==="rackrate.org"||site==="modelfit.cc"
     ? allPlans?.then(rows=>rows.filter(row=>row.status==="scheduled"||row.status==="reviewed"),()=>loadDashboardPlans())
     : undefined;
-  const [catalog,workflow,days,plans,knowledge]=await Promise.allSettled([
+  const [catalog,workflow,days,plans,knowledge,intake,selections]=await Promise.allSettled([
     timedRead("catalog",()=>readCatalog(site,local,warnings,history,activePlans)),history,
     timedRead("days",async()=>site==="flatkey.ai"
       ? {propertyDays:await readDays(local,warnings),pageDays:[]}
       : {propertyDays:[],pageDays:await readPageDays(site,local,warnings,global)}),
     allPlans?allPlans.then(rows=>({plans:rows.map(row=>row.payload as unknown as KeywordPlan)})):timedRead("plans",()=>readPreviewPlans(site)),
     knowledgeRead,
+    readIntake(site,rows),
+    !local && site==="flatkey.ai" ? timedRead("keyword-plan",readKeywordPlanReports) : null,
   ]);
   if (catalog.status==="rejected") warnings.push("目标词库未读到");
   if (workflow.status==="rejected") warnings.push("任务与交付记录未读到");
@@ -297,6 +344,10 @@ async function readInputs(local:boolean,site:LibrarySite,global:boolean) {
   if (catalog.status==="rejected" && workflow.status==="rejected" && days.status==="rejected") throw Error("unavailable");
   const source:Catalog=catalog.status==="fulfilled"?catalog.value:{targets:[],asOf:null};
   source.site=site;
+  if(selections.status==="fulfilled" && selections.value)source.keywordPlans=selections.value.reports;
+  if(selections.status==="rejected" || selections.value?.incomplete)warnings.push("关键词排期暂时无法读取");
+  if(intake.status==="fulfilled")source.intake=intake.value;
+  else warnings.push("任务与交付记录未读到");
   if(knowledge.status==="fulfilled")source.knowledge=knowledge.value;
   else warnings.push("任务与交付记录未读到");
   if(plans.status==="fulfilled" && plans.value.plans?.length)Object.assign(source,plans.value);
