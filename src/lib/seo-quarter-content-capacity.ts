@@ -1,4 +1,4 @@
-import { JP_FROM, editorialSlots } from "../../scripts/lib/flatkey-weekly.cjs";
+import { JP_FROM, editorialSlots } from "../../scripts/lib/flatkey-task-scope.cjs";
 import { isSeoKeywordWork, keywordScopePublications, planningKeyword, seoKeywordLanguageMessage } from "./seo-keyword-scope";
 import { seoToday, shiftDay } from "./seo-date-range";
 import { isRoutineKeywordTask, routineLanguageProblems } from "./seo-routine-languages";

@@ -71,6 +71,7 @@ export type Quote = {
   id: string; month: string; amountCents: number; extraCents: number; visits: number;
   rateBps: number; cacCents: number; evidence: string; state: keyof typeof costStages;
   decision?: string; receipt?: string;
+  priceProof?: string;
   // Legacy costs have no editor confirmation. Keep them for accounting only.
   editorial?: { email: string; noSelfSubmission: true; placement: "single_in_body" };
 };

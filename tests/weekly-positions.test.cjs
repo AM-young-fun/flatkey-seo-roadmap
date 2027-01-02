@@ -86,3 +86,32 @@ test("a valid draft in progress is not an unclaimed order or a completed deliver
  assert.equal(count().drafting,0);
  assert.equal(count().executable,0);
 });
+
+test("owned TopicMap selections are bound to original planned intent and cannot move between days",()=>{
+ const {dailyTopicMap}=require("../src/lib/daily-topicmap.ts");
+ const {week}=fixture("2027-01-01",64);
+ const slots=week.slots.filter(s=>s.lane==="regular");
+ const rows=slots.map((s,i)=>{
+   const o=s.order;
+   o.topicBinding={keywordId:"word-"+i,topicId:"topic-"+i};
+   o.queryLanguage=s.language;
+   o.intake={intent:"intent-"+i};
+   return {date:s.date,lane:s.lane,index:s.index,country:s.country,origin:i<5?"TopicMap":"competitor",keyword:o.keyword,
+     target:o.pageUrl,keywordGroup:{primary:o.keyword,intent:o.intake.intent,language:s.language,country:s.country}};
+ });
+ const report={week:week.start,channel:"keyword-plan",rows};
+ const read=()=>dailyTopicMap(week.start,week.slots,report);
+ assert.equal(read().target,8);
+ assert.deepEqual(read().days.map(d=>d.selected),[2,1,0,0]);
+ assert.equal(read().selected,3);
+ assert.equal(dailyTopicMap(week.start,week.slots).known,false);
+ assert.equal(dailyTopicMap(week.start,week.slots,{...report,week:"2027-01-08"}).known,false);
+ for(const [key,value] of [["origin","competitor"],["target","https://flatkey.ai/blog/other"],["keywordGroup",{...rows[4].keywordGroup,intent:"not the same"}]]){
+   const old=rows[4][key];rows[4][key]=value;
+   assert.equal(read().selected,2);
+   rows[4][key]=old;
+ }
+ rows.push({...rows[4]});
+ assert.equal(read().selected,2);
+ assert.equal(week.slots.some(s=>s.order?.state!=="research"&&s.order),false);
+});

@@ -1,0 +1,45 @@
+{
+  "verifiedAt": "2027-01-02T21:20:55.594486+08:00",
+  "workflows": [
+    {
+      "code": "G01",
+      "id": "flatkey/website-indexnow.yml",
+      "name": "Flatkey 网站 IndexNow",
+      "cycle": "S08",
+      "cadence": "周一 17:17",
+      "state": "paused"
+    },
+    {
+      "code": "G02",
+      "id": "modelfit/refresh-model-data.yml",
+      "name": "ModelFit 模型配置更新",
+      "cycle": "S06",
+      "cadence": "每日 11:43",
+      "state": "paused"
+    },
+    {
+      "code": "G03",
+      "id": "modelfit/seo-audit.yml",
+      "name": "ModelFit 生产 SEO 检查",
+      "cycle": "S08",
+      "cadence": "每日 13:23",
+      "state": "paused"
+    },
+    {
+      "code": "G04",
+      "id": "rackrate/refresh-data.yml",
+      "name": "RackRate 价格刷新",
+      "cycle": "S07",
+      "cadence": "每小时 30 分",
+      "state": "paused"
+    },
+    {
+      "code": "G05",
+      "id": "rackrate/seo-audit.yml",
+      "name": "RackRate 生产 SEO 检查",
+      "cycle": "S08",
+      "cadence": "每日 13:41",
+      "state": "paused"
+    }
+  ]
+}

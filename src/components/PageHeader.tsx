@@ -4,7 +4,7 @@ import Link from "@/components/AppLink";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { LoopBell } from "./LoopBell";
-import { CircleCheck, Menu, X, LayoutDashboard, Link2, LogOut, Library, Boxes, Archive, BookOpen, FolderSearch } from "lucide-react";
+import { CircleCheck, Menu, X, LayoutDashboard, Workflow, Link2, LogOut, Library, Boxes, Archive, BookOpen, FolderSearch } from "lucide-react";
 import { usePreviewMode } from "./PreviewMode";
 import { dashboardStore } from "@/lib/dashboard-client";
 import { clientReadCache } from "@/lib/client-read-cache";
@@ -13,6 +13,7 @@ import styles from "./PageHeader.module.css";
 const workspaceLinks = [
   ["overview", "/", "总览", LayoutDashboard],
   ["portfolio", "/portfolio", "项目地图", Boxes],
+  ["automations", "/automations", "自循环", Workflow],
   ["opportunities", "/library", "总词库", Library],
   ["backlinks", "/backlinks", "外链库", Link2],
   ["cold-library", "/cold-library", "冷启动库", FolderSearch],

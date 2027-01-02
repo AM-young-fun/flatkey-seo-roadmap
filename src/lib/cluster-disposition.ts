@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { weekTemplate } from "../../scripts/lib/flatkey-weekly.cjs";
+import { weekTemplate } from "../../scripts/lib/flatkey-task-scope.cjs";
 import { seoToday, shiftDay, workWeekDateRange } from "./seo-date-range";
 import type { WorkflowTask, WorkflowPlan } from "./seo-workflow";
 import { WorkflowError } from "./seo-workflow-state";

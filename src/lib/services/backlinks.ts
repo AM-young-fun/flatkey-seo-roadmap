@@ -4,7 +4,8 @@ import { outreachStats } from "../outreach-stats";
 import { backlinkPerformance, backlinkRanges, backlinkSessionKind, backlinkSiteKind } from "../backlink-performance";
 import { verifiedBacklinkRows } from "./backlink-evidence";
 import { parseSiteReview, siteReviewKind } from "./cold-site-receipts";
-import { readColdLibrary } from "./cold-library";
+import { lockColdLibrary, readColdLibrary } from "./cold-library";
+import { coldCheck } from "./backlink-cold";
 import { readColdValuation } from "./cold-valuation";
 import { coldInventoryKind, type Evidence } from "../backlink-performance";
 import { TRAFFIC_SUMMARY_KIND, trafficSummaryPeriodKind } from "../seo-traffic-summary";
@@ -209,19 +210,44 @@ async function savePreview(directory: string, input: z.infer<typeof mutation>) {
 }
 
 async function saveDatabase(input: z.infer<typeof mutation>, source: "workspace" | "collection" = "workspace") {
-  const next = await applyChange(await readSnapshot(null), input, source);
+  const previous = await readSnapshot(null);
+  const next = await applyChange(previous, input, source);
   if (next.version===input.version) return next;
-  return persist(next,input.version);
+  const prior = new Map(previous.book.items.map(item => [item.id, item]));
+  const protectedChanges = next.book.items.filter(item => {
+    const old = prior.get(item.id);
+    if (old === item) return false;
+    return old?.stage !== item.stage && ["pending", "approved"].includes(item.stage) ||
+      item.flow?.review?.choice === "approve" && old?.flow?.review?.proof !== item.flow.review.proof ||
+      item.expenses.some(cost => (cost.state === "reserved" || cost.state === "paid") &&
+        old?.expenses.find(q => q.id === cost.id)?.state !== cost.state);
+  });
+  if (!protectedChanges.length) return persist(next, input.version);
+  // Keep network preflight outside the lock. Recheck the actual shared records
+  // at commit, with the existing ledger CAS protecting the approved version.
+  return prisma.$transaction(async tx => {
+    await lockColdLibrary(tx);
+    const check = await coldCheck(tx);
+    for (const item of protectedChanges) {
+      const hold = check(item);
+      if (hold === "unavailable") throw new BacklinkError("来源、目标或回复凭证未通过核验，请修正后重试。", 503);
+      if (hold === "uncertain") throw new BacklinkError("先核对原记录，不重复发送", 409);
+      if (hold === "fee") throw new BacklinkError("存在报价或费用 · 核对原报价和费用凭证", 409);
+      if (hold && ["pending", "approved"].includes(item.stage))
+        throw new BacklinkError("同一投稿表单或编辑邮箱已有在途或已提交记录，请核对原单。", 409);
+    }
+    return persist(next, input.version, tx);
+  });
 }
-async function persist(next:Snapshot,previousVersion:number) {
+async function persist(next:Snapshot,previousVersion:number,db:Prisma.TransactionClient=prisma) {
   const data = { version: next.version, weekStart: workflowWeek(), payload: next.book as Prisma.InputJsonValue };
   // Concurrent first writes must also conflict rather than overwrite each other.
   const result = previousVersion === 0
-    ? await prisma.seoWorkflowRecord.createMany({
+    ? await db.seoWorkflowRecord.createMany({
       data: { key, kind, recordId: siteDomain, siteDomain, status: "active", ...data },
       skipDuplicates: true,
     })
-    : await prisma.seoWorkflowRecord.updateMany({ where: { key, version: previousVersion }, data });
+    : await db.seoWorkflowRecord.updateMany({ where: { key, version: previousVersion }, data });
   if (result.count !== 1) conflict();
   return next;
 }
@@ -321,12 +347,20 @@ export async function backlinkCollection(input?: unknown, view:string|null=null)
   }
   if(view==="flow"){
     const {version,book}=await readSnapshot(null);
-    if(input===undefined)return flowSnapshot(book,version);
+    if(input===undefined)return flowSnapshot(book,version,new Date(),await coldCheck());
     const op=flowInput.parse(input);
     if(op.version!==version)conflict();
     const scope=op.event.action==="reserve"?attachBook(await loadBacklinkTargets(false,new Date(),book.spanishCore),book):undefined;
-    const next=recordFlow(book,version,op,new Date(),scope);
-    await persist({book:next,version:version+1},version);
+    const save = async (db: Prisma.TransactionClient) => {
+      const check = await coldCheck(db);
+      const next = recordFlow(book, version, op, new Date(), scope, check);
+      await persist({ book: next, version: version + 1 }, version, db);
+    };
+    if (op.event.action === "reserve") await prisma.$transaction(async tx => {
+      await lockColdLibrary(tx);
+      await save(tx);
+    });
+    else await save(prisma);
     return {version:version+1,proof:op.event.proof};
   }
   if(view==="replies" && input===undefined) {

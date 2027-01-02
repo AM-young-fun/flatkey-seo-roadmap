@@ -1,11 +1,13 @@
 import { UiProvider } from "@/components/UiProvider";
 import { PreviewModeProvider } from "@/components/PreviewMode";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "antd/dist/reset.css";
 import "./globals.css";
 import "@/components/UiControls.css";
 import "@/components/InteractionControls.css";
 import "./workspace-foundation.css";
+
+export const viewport: Viewport = { colorScheme: "light", themeColor: "#ffffff" };
 
 export const metadata: Metadata = {
   title: "Flatkey SEO",

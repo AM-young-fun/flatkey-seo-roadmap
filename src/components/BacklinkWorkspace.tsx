@@ -8,7 +8,7 @@ import { isArticleQuote, categories, channels, markets, screeningOptions, submis
   type Backlink, type BacklinkResponse } from "@/lib/backlink-types";
 import { currentStatus, statusKeys, statusLabels, type Status } from "@/lib/backlink-status";
 import { activityWeeks, competitorHref, libraryMatch, publisherFollowUp, replyView } from "@/lib/backlink-library";
-import { countOpportunities, opportunityWeek } from "@/lib/backlink-receipts";
+import { countOpportunities, opportunityWeek, saveBacklinkOnce } from "@/lib/backlink-receipts";
 import { editorialLabels as copy } from "@/lib/editorial-labels";
 import { loopLabels } from "@/lib/loop-labels";
 import { seoToday, shiftDay } from "@/lib/seo-date-range";
@@ -202,25 +202,30 @@ export function BacklinkWorkspace({ taskId }: { taskId: string }) {
     if (!data || locked.current || loading) return;
     locked.current=true;setSaving(true);setError("");setNotice("");
     try {
-      if(change.action==="reviewPrice"){
-        const proof=item&&currentPrice(item,new Date())?.proof;
-        if(!proof||item?.id!==change.id)throw Error("报价已更新，请先核对。");
-        // An unknown POST is reconciled by an independent read, never a second POST.
-        const sent=await request({method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({version:data.version,change})}).catch(()=>null);
-        const checked=await request().catch(()=>null);
-        if(!checked){
-          setData(undefined);setSelected("");setError("审核结果待核，请重新读取台账。");return;
-        }
-        setData(checked);
-        const reviewed=checked.book.items.find(i=>i.id===change.id)?.flow?.review;
-        if(checked.version>data.version&&(!sent||checked.version>=sent.version)&&
-           reviewed?.proof===proof&&reviewed.choice===change.decision)setNotice("已核对金额审核记录。未发信或付款。");
-        else setError("未确认这次金额审核，请核对最新记录。");
+      const reviewPrice = change.action === "reviewPrice";
+      const proof = reviewPrice && item && currentPrice(item, new Date())?.proof;
+      if (reviewPrice && (!proof || item?.id !== change.id)) throw Error("报价已更新，请先核对。");
+      const {sent, checked:next, error} = await saveBacklinkOnce(() => request({
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({version:data.version,change}),
+      }), () => request(), reviewPrice);
+      if (!next) {
+        setData(undefined); setSelected(""); setFile(undefined);
+        setError("审核结果待核，请重新读取台账。");
         return;
       }
-      const next = await request({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({version:data.version,change})});
       setData(next);
+      if (reviewPrice) {
+        const reviewed=next.book.items.find(i=>i.id===change.id)?.flow?.review;
+        if(proof && next.version>data.version&&(!sent||next.version>=sent.version)&&
+           reviewed?.proof===proof&&reviewed.choice===change.decision)setNotice("已核对金额审核记录。未发信或付款。");
+        else setError(error instanceof Error && !(error instanceof TypeError) ? error.message : "未确认这次金额审核，请核对最新记录。");
+        return;
+      }
+      if (!sent) {
+        setError(error instanceof Error && !(error instanceof TypeError) && next.version === data.version
+          ? error.message : "审核结果待核实。已重新读取台账，请先核对记录。");
+        return;
+      }
       if (change.action==="import" || change.action==="create") {
         if (!initial) reset(change.review===true?"free-review":"all");
         setFile(undefined);setInitial(undefined);

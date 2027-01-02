@@ -98,7 +98,7 @@ export function GrowthKeywordNetwork({ data, scope, targets }: { data: GrowthWor
         onPointerCancel={() => { drag.current = null; suppressPointerClick.current = false; }}
         onClickCapture={event => { if (event.detail > 0 && suppressPointerClick.current) { event.preventDefault(); event.stopPropagation(); suppressPointerClick.current = false; } }}
         onWheel={event => { if (event.ctrlKey || event.metaKey) { event.preventDefault(); scale(event.deltaY < 0 ? 1.15 : 1 / 1.15); } }}>
-        {focused ? null : <circle cx="300" cy="300" r="285" fill="#191a1d" stroke="#34363d" />}
+        {focused ? null : <circle cx="300" cy="300" r="285" fill="#ffffff" stroke="#e1e7f2" />}
         <g transform={`translate(${x} ${y}) translate(300 300) scale(${zoom}) translate(-300 -300)`}>
           {clusters.map(cluster => <g key={cluster.id} className={focused ? undefined : styles.clusterTrigger}
             role={focused ? undefined : "button"} tabIndex={focused ? undefined : 0} aria-label={focused ? undefined : `放大话题 ${clusterName(cluster)}`}

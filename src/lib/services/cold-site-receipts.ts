@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { prisma } from "../prisma";
+import { lockColdLibrary } from "./cold-library";
 import { workflowHash } from "../seo-workflow-state";
 import { seoToday, shiftDay } from "../seo-date-range";
 import { coldSiteCard, coldSiteReviewSchema, coldTargets, type ColdSite, type ColdSiteReview } from "../cold-site-review";
@@ -60,11 +61,12 @@ export async function saveSiteReview(input: unknown, now = new Date()) {
     return { ...record, status: "verified", write: false };
   }
   if (!commit) return { ...next, status: "preview", write: false };
-  const result = await prisma.seoReportVersion.createMany({
-    data: [{ ...row, siteDomain: report.site, kind: siteReviewKind,
-      periodStart: new Date(shiftDay(report.cutoff, -55)), periodEnd: new Date(report.cutoff) }],
-    skipDuplicates: true,
-  });
+  const data = [{ ...row, siteDomain: report.site, kind: siteReviewKind,
+    periodStart: new Date(shiftDay(report.cutoff, -55)), periodEnd: new Date(report.cutoff) }];
+  const result = report.site === "flatkey.ai" ? await prisma.$transaction(async tx => {
+    await lockColdLibrary(tx);
+    return tx.seoReportVersion.createMany({ data, skipDuplicates: true });
+  }) : await prisma.seoReportVersion.createMany({ data, skipDuplicates: true });
   const verified = (await readSiteReviewReceipt(key, now)).record;
   if (verified?.digest !== next.digest) throw Error("revision_conflict");
   return { ...verified, status: "verified", write: result.count === 1 };

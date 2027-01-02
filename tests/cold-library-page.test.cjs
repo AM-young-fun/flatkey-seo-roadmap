@@ -257,11 +257,12 @@ test("a site pool puts actionable rows before receipts and counts each publisher
     automationProhibited: [], adultContentExcluded: [],
   };
   const row = (publisher, status, extra = {}) => ({
-    publisher: publisher + ".org", site, target, status, reasons: [], ...extra,
+    publisher: publisher + ".org", site, target, status, reasons: [], observedAt:"2026-12-30T03:00:00Z", ...extra,
   });
   const receipt = {reservation: "a".repeat(64), confirmedSubmission: true};
-  const cycle = {observedAt: "2026-12-30T03:00:00Z", rows: [
-    row("done", "submitted", receipt), row("hold", "hold"), row("free", "free-ready"),
+  const cycle = {day:"2026-12-30", observedAt: "2026-12-30T03:00:00Z", rows: [
+    row("done", "submitted", receipt), row("hold", "hold"),
+    row("free", "free-ready", {price:{currency:"USD",amount:0,duration:null}}),
     row("failed", "rejected", receipt), row("paid", "paid-review", {price:{currency:"USD",amount:9,duration:"7 days"}}),
   ]};
   const result = {data: {pool, record: {report: {...sample(), cycle}},
@@ -298,4 +299,97 @@ test("a site pool puts actionable rows before receipts and counts each publisher
     listing:"https://done.org/old", submissionStatus:"OK"};
   cycle.rows[0] = row("done", "submitted", receipt);
   assert.match(await view({result, site, filter:"review"}), /匹配 1 条.*done\.org/);
+});
+
+function queue(rows, extras = {}) {
+  const site = "flatkey.ai", target = "https://flatkey.ai/";
+  const observedAt = "2026-12-30T03:00:00Z";
+  const cycle = {day:"2026-12-30", observedAt, rows:rows.map(([publisher,status,changes]) => ({
+    key:publisher, site,target,publisher, observedAt,status,reasons:[], entry:"https://"+publisher+"/submit",
+    price:{amount:0,currency:"USD",duration:null}, ...changes,
+  }))};
+  const pool = {entries:cycle.rows.map(r=>({entry:r.entry,sites:[site,"rackrate.org"]})),
+    automationProhibited:[],adultContentExcluded:[]};
+  return {data:{record:{report:{...sample(),cycle}},pool,...extras}};
+}
+
+test("the free queue explains actual holds and separates search misses, paid review and missing receipts",async()=>{
+  const result = queue([
+    ["material.org","hold",{reasons:["material-version"]}],
+    ["manual.org","hold",{reasons:["account-required"]}],
+    ["limit.org","hold",{reasons:["site-daily-cap"]}],
+    ["unknown.org","uncertain",{reservation:"a".repeat(64)}],
+    ["confirm.org","confirmation-pending",{reservation:"b".repeat(64)}],
+    ["priced.org","paid-review",{price:{amount:19,currency:"EUR",duration:"30 days"}}],
+    ["done.org","submitted",{reservation:"c".repeat(64)}],
+  ]);
+  const html = await view({result,filter:"free"});
+  assert.match(html,/待核对表单 0.*素材不符要求 1.*需验证账号 1.*当日提交已达上限 1/);
+  assert.match(html,/结果待核 1.*待确认 1.*待审核报价 1.*等待站方审核 1.*先核对原记录，不重复发送/);
+  assert.match(html,/该金额仅为报价参考，不代表已确认合作或付款。.*匹配 0 条/);
+  assert.doesNotMatch(html,/全部合格项已处理|没有符合条件的目录。|<form/);
+  assert.match(await view({result,filter:"uncertain"}),/匹配 1 条.*unknown\.org/);
+  assert.match(await view({result,filter:"actionable"}),/匹配 1 条.*priced\.org.*EUR 19 30 days/);
+  assert.match(await view({result,filter:"free",search:"absent"}),/没有符合条件的目录。.*清除筛选/);
+  const peer=await view({result,filter:"free",site:"rackrate.org"});
+  assert.match(peer,/待核对表单 待核.*匹配 0 条.*凭证不全/);
+  assert.doesNotMatch(peer,/EUR 19|全部合格项已处理|当日提交已达上限/);
+});
+
+test("a shared contact blocks only that pair, leaves eligibility intact and never turns an upsell into a second submission",async()=>{
+  const site="flatkey.ai", target="https://flatkey.ai/";
+  const result=queue([
+    ["hold.org","free-ready"],["other.org","free-ready"],
+    ["done.org","paid-review",{price:{currency:"USD",amount:40,duration:"monthly"}}],
+  ],{holds:{"hold.org":"uncertain"},reviews:[{site,rows:[
+    {publisher:"done.org",target,status:"submitted",submissionStatus:"OK"},
+  ]}]});
+  const free=await view({result,filter:"free"});
+  assert.match(free,/合格目录数<\/dt><dd>3.*已提交<\/dt><dd>1.*可操作<\/dt><dd>1.*匹配 1 条.*other\.org/);
+  assert.doesNotMatch(free,/USD 40|hold\.org/);
+  assert.match(await view({result,filter:"hold"}),/匹配 1 条.*hold\.org.*外链建设 · 结果待核/);
+  const price=await view({result,filter:"price"});
+  assert.match(price,/匹配 1 条.*done\.org.*已提交.*待审核报价.*USD 40 monthly/);
+  assert.match(await view({result,filter:"submitted"}),/匹配 1 条.*done\.org/);
+  assert.doesNotMatch(price,/全部合格项已处理|<form|type="submit"/);
+});
+
+test("contradictory prices, stale evidence, material gates, history and restricted directories are never free leads", async()=>{
+  const result=queue([
+    ["positive.org","free-ready",{price:{currency:"USD",amount:99,duration:null}}],
+    ["missing.org","free-ready",{price:null}],
+    ["stale.org","free-ready",{observedAt:"2026-12-29T15:59:59Z"}],
+    ["material.org","free-ready",{reasons:["material-fields"]}],
+    ["locked.org","free-ready"],
+    ["history.org","free-ready"],
+  ],{reviews:[{site:"flatkey.ai",rows:[],history:[{publisher:"history.org",target:"https://flatkey.ai/models"}]}]});
+  result.data.pool.automationProhibited.push("locked.org");
+  const html=await view({result,filter:"free"});
+  assert.match(html,/待核对表单 0.*匹配 0 条/);
+  assert.doesNotMatch(html,/全部合格项已处理|href="https:\/\/history\.org/);
+  assert.match(await view({result,filter:"hold"}),/匹配 4 条/);
+  assert.match(await view({result,filter:"excluded"}),/匹配 1 条.*locked.org.*站方禁用自动化/);
+});
+
+test("a hidden SubmitDirs row remains a filter choice, not a completed pool",async()=>{
+  const result=queue([["fazier.com","free-ready"]]);
+  assert.match(await view({result,filter:"free"}),/匹配 0 条.*包含 SubmitDirs/);
+  assert.match(await view({result,filter:"free",submitDirs:"include"}),/匹配 1 条.*fazier\.com/);
+});
+
+test("a site's exclusion takes precedence over a ready flag and a listing alone does not establish submission",async()=>{
+  const result=queue([["excluded.org","free-ready"],["visible.org","live",{
+    reservation:"a".repeat(64),evidenceHash:"b".repeat(64),listing:"https://visible.org/listing",confirmedSubmission:false,
+  }]]);
+  result.data.record.report.sites[0].rows.push({host:"excluded.org",stage:"excluded",name:"Excluded",
+    reason:"product",submitted:false,holds:["ineligible"],listingUrl:null});
+  const html=await view({result});
+  assert.match(html,/合格目录数<\/dt><dd>1.*已提交<\/dt><dd>0.*已上线<\/dt><dd>1/);
+  assert.match(html,/提交覆盖率<\/dt><dd>0\.0% \(0\/1\).*实际上线率<\/dt><dd>100\.0% \(1\/1\)/);
+  assert.match(html,/待核对表单 0.*不符合本站条件 1/);
+  assert.doesNotMatch(html,/全部合格项已处理/);
+  const live=result.data.record.report.cycle.rows[1];
+  live.observedAt="2026-12-29T15:59:59Z";
+  assert.match(await view({result,filter:"live"}),/匹配 0 条/);
+  assert.match(await view({result,filter:"expired"}),/匹配 1 条.*visible.org.*待核实公开链接/);
 });

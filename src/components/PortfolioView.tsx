@@ -32,35 +32,64 @@ async function request(path:string,body?:unknown) {
   if(!result.ok) throw Error(label(data.code??"failed"));
   return data;
 }
+// Only the relationship view and its detail header use this parent. Keep the
+// original role, history and referral records on the authorized response.
+function relationshipParent(site:Summary,sites:Summary[]) {
+  if(site.role==="monitor" && (site.domain==="jev-llm.com" || site.domain==="mochichatbot.com")) {
+    return sites.find(s=>s.role==="main" && s.domain==="flatkey.ai")?.id??null;
+  }
+  return site.parent;
+}
+function relationshipRole(site:Summary,parent:string|null) {
+  return site.role==="monitor" ? (parent?labels.child:null) : label(site.role);
+}
 function MapView({data}:{data:Portfolio}) {
   const [query,setQuery]=useState("");
   const [status,setStatus]=useState("");
   const [language,setLanguage]=useState("");
   const [parent,setParent]=useState("");
   const [flow,setFlow]=useState(false);
-  const matches=(s:Summary)=>s.domain.includes(query.toLowerCase()) && (!status || s.status===status) &&
-    (!language || languages(s).includes(language)) && (!parent || s.parent===parent || s.id===parent);
-  const groups=data.sites.filter(s=>s.role==="main").map(main=>({main,children:data.sites.filter(s=>s.parent===main.id)}));
-  const visible=groups.filter(g=>matches(g.main)||g.children.some(matches));
-  const monitors=data.sites.filter(s=>s.role==="monitor" && matches(s));
-  const domain=(id:string)=>data.sites.find(s=>s.id===id)?.domain;
+  const term=query.trim().toLowerCase();
+  const matches=(s:Summary)=>(s.domain.toLowerCase().includes(term) || label(s.status).includes(term)) &&
+    (!status || s.status===status) && (!language || languages(s).includes(language));
+  const byId=new Map(data.sites.map(s=>[s.id,s]));
+  const mains=[...byId.values()].filter(s=>s.role==="main");
+  const parentOf=(s:Summary)=>relationshipParent(s,data.sites);
+  const children=new Map<string,Summary[]>();
+  const standalone:Summary[]=[];
+  for(const site of byId.values()) {
+    if(site.role==="main" || !matches(site)) continue;
+    const id=parentOf(site);
+    if(id) {
+      const siblings=children.get(id)??[];
+      siblings.push(site);
+      children.set(id,siblings);
+    } else if(!parent && site.role==="monitor") {
+      // A restricted account may see just a monitor. Never invent a parent link.
+      standalone.push(site);
+    }
+  }
+  const visible=mains.filter(main=>(!parent || main.id===parent) && (matches(main) || children.has(main.id)));
+  const domain=(id:string)=>byId.get(id)?.domain;
   const options=(items:(string|null)[])=>[...new Set(items)].filter(Boolean).map(v=><option key={v} value={v!}>{label(v!)}</option>);
   const node=(s:Summary)=><Link key={s.id} href={href(s.id)} className={css.node} data-role={s.role}>
     <span className={css.icon}>{s.role==="main" ? <Network size={20} aria-hidden/> : <Globe size={18} aria-hidden/>}</span>
     <span className={css.identity}>
       <strong>{s.domain}</strong>
-      <span>{s.role!=="monitor" && label(s.role)}{languages(s).length>0 &&
-        (s.role==="monitor"?"":" · ")+languages(s).join(" / ")}</span>
+      <span>{[relationshipRole(s,parentOf(s)),languages(s).join(" / ")].filter(Boolean).join(" · ")}</span>
     </span>
     <span className={css.state} data-state={s.status}>{label(s.status)}</span>
     <ArrowUpRight className={css.arrow} size={16} aria-hidden/>
   </Link>;
-  const flows=data.flow.filter(r=>data.sites.some(s=>s.id===r.from && matches(s)));
+  const flows=data.flow.filter(r=>{
+    const source=byId.get(r.from);
+    return source && matches(source) && (!parent || source.parent===parent || source.id===parent);
+  });
   return <>
     <div className={css.filters}>
       <label className={css.search}><Search size={17} aria-hidden/><input type="search" aria-label={labels.search} placeholder={labels.search} value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <select aria-label={labels.parent} value={parent} onChange={e=>setParent(e.target.value)}>
-        <option value="">{labels.parent} · {labels.all}</option>{groups.map(({main})=><option key={main.id} value={main.id}>{main.domain}</option>)}
+        <option value="">{labels.parent} · {labels.all}</option>{mains.map(main=><option key={main.id} value={main.id}>{main.domain}</option>)}
       </select>
       <select aria-label={labels.language} value={language} onChange={e=>setLanguage(e.target.value)}>
         <option value="">{labels.language} · {labels.all}</option>{options(data.sites.flatMap(languages))}
@@ -76,16 +105,14 @@ function MapView({data}:{data:Portfolio}) {
     {flow?<section className={css.panel}>{flows.length?flows.map((r,i)=><p key={i}>
       <Link href={href(r.from)}>{domain(r.from)}</Link> → <Link href={href(r.to)}>{domain(r.to)}</Link> · {r.at}</p>):labels.noData}</section>:
       <div className={css.groups}>
-        {visible.map(({main,children})=><section key={main.id} className={css.group} aria-label={main.domain}>
+        {visible.map(main=><section key={main.id} className={css.group} aria-label={main.domain}>
           <div className={css.parent}>{node(main)}</div>
-          {children.some(matches) && <ul className={css.children}>
-            {children.filter(matches).map(child=><li key={child.id}>{node(child)}</li>)}
+          {children.has(main.id) && <ul className={css.children}>
+            {children.get(main.id)?.map(child=><li key={child.id}>{node(child)}</li>)}
           </ul>}
         </section>)}
-        {monitors.length>0 && <section className={css.monitors}>
-          <h2>{labels.monitoring}</h2><div>{monitors.map(node)}</div>
-        </section>}
-        {!monitors.length && !visible.length && <p>{labels.empty}</p>}
+        {standalone.map(node)}
+        {!standalone.length && !visible.length && <p>{labels.empty}</p>}
       </div>}
   </>;
 }
@@ -238,6 +265,8 @@ function OrderQueue({site}:{site:Project}) {
 function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command)=>void;edit:(mode:string)=>void}) {
   const overviewAt=s.ahrefs?.channel==="ahrefs" ? s.ahrefs.overviewObservedAt : undefined;
   const parent=(id:string|null)=>data.sites.find(p=>p.id===id)?.domain;
+  const mapParent=relationshipParent(s,data.sites);
+  const role=relationshipRole(s,mapParent);
   const row=(key:string,v:unknown)=><div className={css.row} key={key}><span>{label(key)}</span><strong>{value(v)}</strong></div>;
   const action=(type:"pause"|"resume"|"rollback")=><button onClick={()=>submit({type,site:s.id})}>{label(type)}</button>;
   const panel=(title:string,content:React.ReactNode,count?:number)=>
@@ -247,8 +276,8 @@ function Detail({s,data,submit,edit}:{s:Project;data:Portfolio;submit:(c:Command
     </details>;
   return <>
     <div className={css.bar}>
-      <span>{label(s.role)}</span><span className={css.state} data-state={s.status}>{label(s.status)}</span>
-      {s.parent && <Link href={href(s.parent)}>{parent(s.parent)}</Link>}
+      {role && <span>{role}</span>}<span className={css.state} data-state={s.status}>{label(s.status)}</span>
+      {mapParent && <Link href={href(mapParent)}>{parent(mapParent)}</Link>}
       {!s.revision && <Link href={"/clusters?site="+s.domain}>{labels.existing} · {labels.details}</Link>}
       {data.manage && s.revision>0 && <>
         {s.state==="active"?action("pause"):(s.state!=="pending" || s.canActivate) && action("resume")}

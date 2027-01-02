@@ -338,3 +338,30 @@ test("quote estimate respects acquisition value, outstanding budget and addition
   assert.equal(adjusted.exceeds, false);
   assert.equal(estimateWith({ amountCents: 14001 }, 15000).exceeds, true);
 });
+
+test("a second publisher alias cannot commit the same target and billing month or reuse an unconfirmed price",()=>{
+  const first=offer(replied());
+  const alias={...first.items[0],id:"alias",sourceUrl:"https://news.publisher.example/article",
+    targetUrl:first.items[0].targetUrl+"?utm_source=other",expenses:[]};
+  const duplicate={...first,items:[alias,...first.items]};
+  rejected(()=>offer(duplicate));
+  const historical=structuredClone(duplicate);
+  historical.items[0].expenses=[{...first.items[0].expenses[0],id:"second"}];
+  rejected(()=>decide(historical,"reserved"));
+  assert.equal(decide(historical,"cancelled").items[0].expenses[0].state,"cancelled");
+  assert.equal(offer(duplicate,{month:"2027-01"}).items[0].expenses[0].state,"pending");
+  const priced=replied();
+  const event=priced.items[0].history[0];
+  const receipt={kind:"human",receivedAt:event.at,excerpt:"Fee USD 740",quote:"USD 740",proof:"a".repeat(64)};
+  event.receipt=receipt;
+  const pending=offer(priced);
+  assert.equal(pending.items[0].expenses[0].priceProof,receipt.proof);
+  assert.equal(decide(pending,"reserved").items[0].expenses[0].state,"reserved");
+  rejected(()=>decide(offer(priced,{amountCents:100}),"reserved"));
+  const changed=structuredClone(pending);
+  changed.items[0].history.unshift({...event,receipt:{...receipt,proof:"b".repeat(64)}});
+  rejected(()=>decide(changed,"reserved"));
+  const declined=apply(pending,{action:"reviewPrice",decision:"decline",quote:receipt.quote,receivedAt:event.at});
+  rejected(()=>decide(declined,"reserved"));
+  assert.equal(decide(declined,"cancelled").items[0].expenses[0].state,"cancelled");
+});

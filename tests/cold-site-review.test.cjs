@@ -362,7 +362,7 @@ test("site review confirmation is immutable and scoped to its exact site and cut
   const Module = require("node:module");
   const load = Module._load;
   const records = new Map();
-  const db = {seoReportVersion: {
+  const db = {$transaction: fn => fn(db), $executeRaw: async () => 1, seoReportVersion: {
     findFirst: async ({where}) => records.get(where.id) ?? null,
     createMany: async ({data:[row]}) => {
       if (records.has(row.id)) return {count:0};

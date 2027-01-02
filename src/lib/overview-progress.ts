@@ -1,3 +1,4 @@
+import {dailyTopicMap} from "./daily-topicmap";
 import { channel, current } from "../../scripts/lib/flatkey-signals.cjs";
 import { allowedToday, editorialReady, JP_FROM, type Slot } from "../../scripts/lib/flatkey-weekly.cjs";
 import type { ReviewSnapshot } from "./flatkey-editorial";
@@ -65,6 +66,7 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
     plannedTarget:week.slots.filter(s=>s.lane==="extra").length,
     refreshTarget:week.slots.filter(s=>s.lane==="refresh").length,
     regular:0,planned:0,refresh:0,rapid:0,topicMap:0,preapproved:0,
+    dailyTopicMap:week.start>="2027-01-01"?dailyTopicMap(week.start,fixed):undefined,
     executable:0,today:0,drafted:0,held:0,published:0,accepted:0,
   } : undefined;
   const seen = new Set<string>(), urls = new Set<string>();
@@ -144,7 +146,7 @@ export function weeklyAssignments(range:DateRange, snapshot:Snapshot|undefined, 
           if(base)base.today++;
         }
       }
-      if(type==="regular" && (order?.topicBinding || task?.topicId && task.keywordId))schedule.topicMap++;
+      if(!schedule.dailyTopicMap && type==="regular" && (order?.topicBinding || task?.topicId && task.keywordId))schedule.topicMap++;
       if(type==="regular")schedule.regular++;
       else if(type==="trending")schedule.planned++;
       else if(type==="refresh")schedule.refresh++;

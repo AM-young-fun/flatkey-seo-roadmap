@@ -162,6 +162,7 @@ export function advanceColdLibrary(previous:RecordType|null,input:z.infer<typeof
         const next=rows.get(row.key);
         return !next || next.reservation!==row.reservation || next.target!==row.target ||
           (row.confirmedSubmission===true && next.confirmedSubmission!==true) ||
+          (row.status==="submitted" && next.status!=="submitted" && next.confirmedSubmission!==true) ||
           (row.publicationDate!==undefined && next.publicationDate!==row.publicationDate) ||
           (row.listing!==null && next.listing!==row.listing);
       }))throw Error("source_conflict");

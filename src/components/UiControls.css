@@ -1,17 +1,20 @@
 :root {
-  --ui-control-height: 38px;
-  --ui-radius: 7px;
+  --ui-control-height: 40px;
+  --ui-radius: 9px;
+  --ui-popup-radius: 12px;
+  --ui-popup-shadow: 0 3px 8px rgb(25 20 56 / 5%), 0 12px 36px rgb(25 20 56 / 12%);
+  --ui-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%235b6982' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   --ui-font-size: 14px;
-  --ui-border: #383a40;
+  --ui-border: #cfd7e6;
   --ui-primary: var(--fk-interactive);
-  --ui-primary-hover: #dceaff;
-  --ui-primary-active: #a4c7fb;
-  --ui-focus-ring: 0 0 0 3px rgb(154 192 246 / 18%);
-  --ui-hover-border: #626871;
-  --ui-text: #e6e7eb;
+  --ui-primary-hover: #4534ab;
+  --ui-primary-active: #372997;
+  --ui-focus-ring: 0 0 0 3px rgb(81 66 199 / 18%);
+  --ui-hover-border: #877ade;
+  --ui-text: #243450;
   --ui-muted: var(--muted);
-  --ui-disabled-bg: #242529;
-  --ui-disabled-text: #878b96;
+  --ui-disabled-bg: #f0f3f8;
+  --ui-disabled-text: #758197;
 }
 
 /* Ant Design owns the Select frame and keyboard interaction in every state. */
@@ -22,14 +25,15 @@
   font-size: var(--ui-font-size);
 }
 .uiSelectPopup.ant-select-dropdown {
-  padding: 5px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius);
+  padding: 6px;
+  max-width: calc(100vw - 24px);
+  border: 1px solid var(--border);
+  border-radius: var(--ui-popup-radius);
   background: var(--surface);
-  box-shadow: 0 8px 24px rgba(34, 30, 61, .10);
+  box-shadow: var(--ui-popup-shadow);
 }
 .uiSelectPopup .ant-select-item {
-  border-radius: 4px;
+  border-radius: 7px;
 }
 .uiSelectPopup .ant-select-item-option-state {
   color: var(--ui-primary);
@@ -37,6 +41,75 @@
 .uiSelectPopup .ant-select-item-option-disabled {
   color: var(--ui-disabled-text);
   cursor: not-allowed;
+}
+
+.uiSelectPopup .ant-select-item-option-content {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.uiSelect.ant-select .ant-select-arrow { color: var(--muted); }
+.uiSelect.ant-select-open .ant-select-arrow { color: var(--ui-primary); }
+.uiSelect.ant-select-focused:not(.ant-select-disabled) { box-shadow: var(--ui-focus-ring); }
+
+/* Preserve the native value, form association and keyboard semantics. */
+main select:not([multiple]):not([size]) {
+  appearance: none;
+  min-height: var(--ui-control-height);
+  max-width: 100%;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--surface) var(--ui-chevron) no-repeat right 11px center / 16px;
+  color: var(--ui-text);
+  padding: 8px 36px 8px 12px;
+  font-size: var(--ui-font-size);
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+main select:not([multiple]):not([size]):hover:enabled { border-color: var(--ui-hover-border); }
+main select:not([multiple]):not([size]):focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 2px;
+  border-color: var(--ui-primary);
+}
+main select:not([multiple]):not([size]):disabled {
+  color: var(--ui-disabled-text);
+  background-color: var(--ui-disabled-bg);
+  cursor: not-allowed;
+  opacity: 1;
+}
+@media (forced-colors:active) {
+  main select:not([multiple]):not([size]) { appearance:auto; background-image:none; padding-right:10px; }
+}
+@media (min-width:761px) and (pointer:fine) and (forced-colors:none) {
+  @supports (appearance:base-select) and selector(::picker(select)) {
+    main select:not([multiple]):not([size]),
+    main select:not([multiple]):not([size])::picker(select) { appearance:base-select; }
+    main select:not([multiple]):not([size])::picker-icon { display:none; }
+    main select:not([multiple]):not([size])::picker(select) {
+      margin-block:5px;
+      max-height:min(340px,55vh);
+      min-width:anchor-size(width);
+      max-width:calc(100vw - 24px);
+      padding:6px;
+      background:var(--surface);
+      border:1px solid var(--border);
+      border-radius:var(--ui-popup-radius);
+      box-shadow:var(--ui-popup-shadow);
+      overscroll-behavior:contain;
+      color:var(--ui-text);
+    }
+    main select:not([multiple]):not([size]) option {
+      min-height:40px;
+      padding:9px 12px;
+      border-radius:7px;
+      white-space:normal;
+      overflow-wrap:anywhere;
+    }
+    main select:not([multiple]):not([size]) option:checked { color:var(--ui-primary); background:var(--fk-tint); font-weight:600; }
+    main select:not([multiple]):not([size]) option:is(:hover,:focus-visible):enabled { background:var(--surface-strong); outline:1px solid var(--fk-hairline); outline-offset:-1px; }
+    main select:not([multiple]):not([size]) option::checkmark { order:1; margin-left:auto; color:var(--ui-primary); }
+  }
 }
 
 /* Native fields use the same foundation; Ant Design's internal inputs are excluded. */
@@ -101,4 +174,8 @@
   .ui-button, .ui-button-primary, .ui-input { transition: none; }
 }
 
-@media (max-width:600px) { :root { --ui-control-height:40px; } }
+@media (max-width:760px) {
+  :root { --ui-control-height:44px; }
+  main select:not([multiple]):not([size]) { font-size:16px; }
+  .uiSelectPopup .ant-select-item { min-height:44px; }
+}

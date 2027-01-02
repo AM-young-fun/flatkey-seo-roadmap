@@ -1,4 +1,4 @@
-import { category, managed } from "../../scripts/lib/flatkey-weekly.cjs";
+import { category, managed } from "../../scripts/lib/flatkey-task-scope.cjs";
 import type { WorkflowTask, WorkflowPublication } from "./seo-workflow";
 
 // The original status and any verified delivery stay intact. Only its

@@ -5,7 +5,7 @@
   --fk-site-gutter: clamp(20px, 2.4vw, 40px);
   --fk-header-height: 68px;
   --fk-panel-radius: 14px;
-  --fk-elevation: 0 2px 4px rgb(0 0 0 / 12%);
+  --fk-elevation: 0 3px 14px rgb(31 50 88 / 5%);
 }
 html:has([data-seo-workspace]) { scroll-padding-top: calc(var(--fk-header-height) + 18px); }
 main:has(> [data-seo-workspace]) {
@@ -30,7 +30,7 @@ main:has(> [data-seo-workspace]) h1 {
 }
 main:has(> [data-seo-workspace]) h2 { color: var(--text); font-size: 17px; line-height: 1.5; font-weight: 600; }
 main:has(> [data-seo-workspace]) :where(th, td, strong, dd, time) { font-variant-numeric: tabular-nums; }
-main:has(> [data-seo-workspace]) :where(tbody tr:hover) { background: rgb(255 255 255 / 3%); }
+main:has(> [data-seo-workspace]) :where(tbody tr:hover) { background: var(--surface-strong); }
 main:has(> [data-seo-workspace]) :where(a, button, summary, select, [tabindex]):focus-visible {
   outline: 2px solid var(--fk-interactive);
   outline-offset: 3px;

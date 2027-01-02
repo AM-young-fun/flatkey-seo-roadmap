@@ -9,6 +9,7 @@ import {stoppedContact, reviewDate, type Backlink, type BacklinkBook} from "./ba
 import {isSeoWorkday} from "./seo-workday";
 import {seoToday, shiftDay} from "./seo-date-range";
 import {nextInboxCheck} from "./backlink-library";
+import type { ColdCheck } from "./services/backlink-cold";
 
 // The collector can record observed facts and a one-shot dispatch reservation.
 // It has no operation for admitting a publisher, approving a price, or spending.
@@ -90,7 +91,7 @@ function nextAction(i:Backlink,book:BacklinkBook,now:Date,bucket:ReturnType<type
   if(!reply)return null;
   return currentPrice(i,now)?.choice==="approve"?"reply":"inquiry";
 }
-export function flowSnapshot(book:BacklinkBook,version:number,now=new Date()) {
+export function flowSnapshot(book:BacklinkBook,version:number,now=new Date(),cold?:ColdCheck) {
   const families=new Map<string,number>(),intakes=new Map<string,number>();
   for(const i of book.items){
     const family=sourceFamily(i.sourceUrl),address=intakeKey(i);
@@ -102,8 +103,12 @@ export function flowSnapshot(book:BacklinkBook,version:number,now=new Date()) {
   const rows=book.items.map(i=>{
     const {bucket,failure}=backlinkFlow(i,book.landingChecks?.[i.targetUrl],now);
     const price=currentPrice(i,now), pending=i.flow?.pending;
-    const shared=(families.get(sourceFamily(i.sourceUrl))??0)>1||(intakes.get(intakeKey(i)??"")??0)>1;
-    const candidate=failure?null:nextAction(i,book,now,bucket,shared);
+    const overlap=cold?.(i);
+    // Do not turn a directory receipt into a return or suppress an incoming
+    // reply. Existing editorial conversations can continue after a free listing.
+    const shared=(families.get(sourceFamily(i.sourceUrl))??0)>1||(intakes.get(intakeKey(i)??"")??0)>1||
+      (!!overlap && overlap!=="unavailable" && (i.stage==="approved" || !!i.flow?.conversation && overlap!=="contact"));
+    const candidate=failure||overlap==="unavailable"?null:nextAction(i,book,now,bucket,shared);
     const freeRoute=candidate==="contact"&&i.channel==="free"&&i.profile?.method==="form"&&
       i.profile.screening?.availability==="free"&&i.profile.screening.access==="direct"&&
       i.profile.screening.destination==="deep"&&!!i.profile.requirements?.trim()&&
@@ -126,11 +131,11 @@ function eventLabel(e:Event):string {
   return {reserve:"联系结果待核",checked:"收件箱已核对",inbound:"已回复",historicalReply:"已回复",delivered:"已联系",
     failure:"跟进",placement:"已核验上线"}[e.action];
 }
-export function recordFlow(book:BacklinkBook,version:number,input:unknown,now:Date,scope?:BacklinkScopeData) {
+export function recordFlow(book:BacklinkBook,version:number,input:unknown,now:Date,scope?:BacklinkScopeData,cold?:ColdCheck) {
   const parsed=flowInput.safeParse(input);
   requireFact(parsed.success);
   const {event:e}=parsed.data;
-  const snapshot=flowSnapshot(book,version,now);
+  const snapshot=flowSnapshot(book,version,now,cold);
   requireFact(parsed.data.version===version&&snapshot.digest===parsed.data.digest);
   const row=snapshot.rows.find(r=>r.key===e.key);
   requireFact(row&&row.family===e.family&&row.binding===e.binding);

@@ -1,6 +1,6 @@
 "use client";
 import { observationDay, observationStamp } from "@/lib/reporting-clock";
-import { category, managed, qualification } from "../../scripts/lib/flatkey-weekly.cjs";
+import { category, managed, qualification } from "../../scripts/lib/flatkey-task-scope.cjs";
 import { currentPublication, pendingNewPage, samePage, userCancelled } from "@/lib/flatkey-target";
 import { editorialLabels as copy } from "@/lib/editorial-labels";
 import { WORKFLOW_LANGUAGE_LABELS } from "@/lib/seo-workflow";

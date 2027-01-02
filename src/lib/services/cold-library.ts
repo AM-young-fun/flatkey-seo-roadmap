@@ -14,10 +14,14 @@ export async function readColdLibrary(db:Prisma.TransactionClient=prisma) {
   return value;
 }
 
+export async function lockColdLibrary(tx: Prisma.TransactionClient) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('seo-cold-library-v1'))`;
+}
+
 export async function appendColdLibrary(input:unknown) {
   const data=coldInput.parse(input);
   return prisma.$transaction(async tx=>{
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('seo-cold-library-v1'))`;
+    await lockColdLibrary(tx);
     const old=await readColdLibrary(tx);
     const next=advanceColdLibrary(old,data);
     if(next===old)return old;
