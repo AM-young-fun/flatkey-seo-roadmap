@@ -8,7 +8,7 @@ const {parse}=require("next/dist/compiled/node-html-parser");
 const {WeeklyPositions}=require("../src/components/EditorialMarker.tsx");
 const {weekTemplate}=require("../scripts/lib/flatkey-weekly.cjs");
 const {weeklyAssignments,overviewProgress}=require("../src/lib/overview-progress.ts");
-const {workDirectory}=require("../src/lib/work-directory.ts");
+const {workDirectory,proposedWeek}=require("../src/lib/work-directory.ts");
 const {directoryView}=require("../src/lib/directory-view.ts");
 const cells=(counts,selected)=>Object.fromEntries(parse(renderToStaticMarkup(
   createElement(WeeklyPositions,{counts,selected}))).querySelectorAll("dl div")
@@ -30,6 +30,10 @@ test("original orders stay separate from keyword coverage, tools, rapid addition
    order:{...week.slots[0].order,id:lane,lane},kind:lane==="tool"?"tool":"new"});
  const overview=overviewProgress(week,snapshot,null,null,null,now).schedule;
  const directory=workDirectory(snapshot,new Map(),week.start,now,null);
+ const plan=proposedWeek(directory.schedule,{channel:"keyword-plan",week:week.start,
+   rows:week.slots.map((s,i)=>({...s,keyword:"candidate-"+i}))});
+ assert.equal(plan.rows.filter(r=>r.stage==="proposed").length,57);
+ assert.equal(plan.rows.filter(r=>r.stage==="research").length,7);
  assert.deepEqual(directory.schedule.breakdown.fixed,overview.fixed);
  assert.equal(directoryView(directory,new URLSearchParams({view:"plan",planWeek:week.start,stage:"today"})).total,0);
  assert.deepEqual(cells(overview,64),{"固定配额":"64","选词":"64","已登记":"7","未登记":"57",
@@ -57,10 +61,17 @@ test("late receipts update the same original positions exactly once, independent
  assert.equal(display["已交付"],"4");
  assert.equal(display["当天可领取"],"0");
  assert.deepEqual(initial,count());
+ const details=()=>proposedWeek(workDirectory(snapshot,new Map(),week.start,now,null).schedule,
+   {channel:"keyword-plan",week:week.start,rows:week.slots.map((s,i)=>({...s,keyword:"word-"+i}))}).rows;
+ assert.equal(details().filter(r=>r.stage==="proposed").length,67);
+ assert.equal(details().filter(r=>r.stage==="delivered").length,4);
+ assert.equal(details().filter(r=>r.stage==="research").length,9);
+ assert.equal(details().filter(r=>r.stage==="held").length,0);
  snapshot.publications[0].status="verified";
  assert.deepEqual(count().fixed,{...initial.fixed,accepted:4});
  snapshot.publications[0].country="XX";
  assert.equal(count().fixed.delivered,3);
+ assert.equal(details().filter(r=>r.stage==="held").length,1);
 });
 test("a valid draft in progress is not an unclaimed order or a completed delivery",()=>{
  const {week,snapshot}=fixture("2027-01-01",1);

@@ -48,7 +48,7 @@ export type KeywordPlanRow={
   date:string;country:string;lane:"regular"|"extra"|"refresh";index:number;keyword:string;
   target?:string;topic:string;origin:string;note:string;
   keywordGroup?: Extract<import("./seo-signals").Signal,{channel:"keyword-plan"}>["rows"][number]["keywordGroup"];
-  stage:"proposed"|"preapproved"|"drafting"|"held"|"vacant";
+  stage:"proposed"|"research"|"preapproved"|"scheduled"|"drafting"|"review"|"held"|"delivered"|"vacant";
 };
 export type DirectoryData = {
   keywordPlan?:{week:string;asOf:string;rows:KeywordPlanRow[]};
@@ -58,7 +58,7 @@ export type DirectoryData = {
   ledgerVersion?:number;
   schedule?:Pick<FlatkeyWeek,"start"|"end"|"dates"|"toolCap"|"summary"|"slots">&{
     tools:{id:string;date:string;keyword:string;research?:boolean}[];
-    scheduledIds?:string[]; cancelledIds?:string[];
+    scheduledIds?:string[]; cancelledIds?:string[]; deliveredOrderIds?:string[];
     preapprovedIds?:string[]; todayIds?:string[]; approvalIds?:string[];
     breakdown?:ReturnType<typeof weeklyAssignments>["schedule"];
   };
@@ -66,7 +66,7 @@ export type DirectoryData = {
 
 // Never infer an order, an approval or a published page from a keyword proposal.
 // Reconcile against today's real slots each time; the live ledger wins.
-export function proposedWeek(schedule:Pick<NonNullable<DirectoryData["schedule"]>,"start"|"slots"|"preapprovedIds">|undefined,report:import("./seo-signals").Signal | undefined):DirectoryData["keywordPlan"]{
+export function proposedWeek(schedule:Pick<NonNullable<DirectoryData["schedule"]>,"start"|"slots"|"preapprovedIds"|"deliveredOrderIds"|"scheduledIds">|undefined,report:import("./seo-signals").Signal | undefined):DirectoryData["keywordPlan"]{
   if(!schedule||report?.channel!=="keyword-plan"||report.week!==schedule.start)return;
   const slotKey=(s:{date:string;country:string;lane?:string;index?:number})=>[s.date,s.country,s.lane,s.index].join("|");
   const candidates=new Map(report.rows.map(row=>[slotKey(row),row]));
@@ -79,13 +79,18 @@ export function proposedWeek(schedule:Pick<NonNullable<DirectoryData["schedule"]
     const proposal=candidates.get(slotKey(slot));
     const binding=order?.keyword && proposal?.keyword===order.keyword && order.pageUrl===proposal.target;
     if(order?.keyword){
-      const stage=order.state==="held"?"held":order.state==="drafting"?"drafting":
-        schedule.preapprovedIds?.includes(order.id)?"preapproved":"proposed";
+      // A verified receipt can arrive after a held draft. Only the current
+      // weekly assignment projection can establish delivery for that order.
+      const stage=schedule.deliveredOrderIds?.includes(order.id)?"delivered":
+        order.state==="held"?"held":order.state==="drafting"?"drafting":order.state==="review"?"review":
+        schedule.preapprovedIds?.includes(order.id)?"preapproved":
+        schedule.scheduledIds?.includes(order.taskId||slot.taskId||order.id)?"scheduled":"research";
       rows.push({date,country,lane,index,keyword:order.keyword,stage,target:order.pageUrl,
-        keywordGroup:binding?proposal.keywordGroup:undefined,topic:binding?proposal.topic:order.title,origin:binding?proposal.origin:"原单",note:binding?proposal.note:order.reason??""});
+        keywordGroup:binding?proposal.keywordGroup:undefined,topic:binding?proposal.topic:order.title,origin:binding?proposal.origin:"原单",
+        note:stage==="delivered"?"":binding?proposal.note:order.reason??""});
     }else if(proposal&&!slot.taskId&&!reserved.has(country+"|"+proposal.keyword.trim().toLowerCase())&&
       !(proposal.target&&heldUrls.has(proposal.target))){
-      rows.push({...proposal,stage:"proposed"});
+      rows.push({...proposal,stage:order?"research":"proposed"});
     }else rows.push({date,country,lane,index,keyword:"",topic:"",origin:"",stage:"vacant",note:""});
   }
   return {week:report.week,asOf:report.observedAt,rows};
@@ -322,6 +327,7 @@ export function workDirectory(snapshot: ReviewSnapshot, topics: ReadonlyMap<stri
     ...(calendar?.schedule ? {
       breakdown:calendar.schedule, preapprovedIds:calendar.preapprovedIds,
       todayIds:calendar.todayIds, approvalIds:calendar.approvalIds,
+      deliveredOrderIds:selected.slots.flatMap(({order})=>order && calendar.assignments.get(order.id)?.done?[order.id]:[]),
     } : {}),
     scheduledIds: selected.agendaVersion ? selected.slots.flatMap(slot => {
       const id=slot.order?.taskId||slot.taskId||slot.order?.id;
