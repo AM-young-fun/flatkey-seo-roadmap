@@ -886,6 +886,12 @@ export function prepareAgenda(input:unknown,existing:Agenda[],graph:Graph,now=ne
     if(["review","hold"].includes(op.action)&&!validPage(o))reject();
     if(op.action==="claim"){
       if(o.lane!=="rapid"&&!ownsSlot(o))reject();
+      // Advance approval is planning evidence. The actual writer claim must
+      // bind today's preflight and a newly reconciled duplicate scope.
+      if(o.advanceQualification && (seoToday(new Date(op.checkedAt))!==today ||
+        Date.parse(op.checkedAt)<Date.parse(today+"T10:15:00+08:00") ||
+        op.evidenceHash===o.advanceQualification.evidenceHash || !op.intake ||
+        op.intake.duplicateCheckHash===o.intake?.duplicateCheckHash))reject();
       if(o.lane==="refresh" && o.intake && (op.intake?.originalCmsId!==o.intake.originalCmsId ||
         op.intake?.currentVersion!==o.intake.currentVersion || op.intake?.intent!==o.intake.intent)) reject();
       if(o.glossaryApproval){

@@ -153,6 +153,25 @@ test("a pricing carry requires its stored original draft and review before same-
  assert.throws(()=>prepare({order:{...op.order,model:"replacement-model"}}));
 });
 
+test("an advance-qualified refresh requires today's preflight and a fresh duplicate check at claim",()=>{
+ const {op,graph,prepare}=fixture({country:"BR",date:"2026-12-31",lane:"refresh"});
+ op.qualificationVersion=1;
+ const saved=prepare(),order=saved.orders[0],clock=new Date("2026-12-31T10:30:00+08:00");
+ const claim={action:"claim",start:saved.start,version:saved.version,requestId:"advance-claim",
+  id:order.id,sourceHash:order.sourceHash,runId:"day-writer",keyword:order.keyword,
+  queryLanguage:order.queryLanguage,pageUrl:order.pageUrl,evidenceHash:hash("day-preflight"),
+  checkedAt:clock.toISOString(),intake:{...order.intake,duplicateCheckHash:hash("day-duplicate-scope")},...flags};
+ const run=patch=>prepareAgenda({...claim,...patch},[saved],graph,clock);
+ assert.throws(()=>run({checkedAt:"2026-12-30T23:00:00+08:00"}));
+ assert.throws(()=>run({checkedAt:"2026-12-31T10:14:59+08:00"}));
+ assert.throws(()=>run({intake:order.intake}));
+ assert.throws(()=>run({evidenceHash:order.advanceQualification.evidenceHash}));
+ const accepted=run({});
+ assert.equal(accepted.orders[0].state,"drafting");
+ assert.equal(accepted.orders[0].runId,claim.runId);
+ assert.equal(accepted.orders[0].intake.duplicateCheckHash,claim.intake.duplicateCheckHash);
+});
+
 test("a new original fills only its native slot, using the actual work date and a matching preview", () => {
   const { old, graph, op, prepare } = fixture();
   const before = structuredClone(old);
