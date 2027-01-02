@@ -17,12 +17,23 @@ const linkEdits = [
   },
 ] as const;
 
-// Verified pre-ledger revisions keyed by the full original publication identity.
+// Verified historical revisions keyed by the full original publication identity.
 // Store the fingerprint only. Do not include private CMS IDs or source documents.
 const verifiedRevisions = new Map([
   // Japanese CUDA version guide, verified CMS revision of 2026-12-10.
   ["1d20fc97ff865dd723cf41256bd294d751d950165d7fbecaf8f8f57d20fbdbc1",
    "9c6d0fe98b20c686fa9cb07ae56b7b411efa5e24cd53894504f5c63db62a0158"],
+  // ES Claude Code pricing, exact approved January 1 release 11390194, item 8.
+  // Its before-image matches the original workflow publication; current CMS,
+  // public readback and the approved release agree on this after-image.
+  ["466d5a81e54f255e31ac8f82646bce032b30f1347ad6ce3257251b82e95af1d9",
+   "2d2fc07096ea30fcb16016de3ed17058ea4c20aaa9444af6fa05474fb62d6214"],
+  // Same approved release, items 9 and 10. Each full lineage includes its
+  // verified December 9 link correction before the January 1 before-image.
+  ["8ac20bff552335b3d2745b3affe8cad96d86b968d64a1ba01b563b95e085aefd",
+   "621c41580d5ed544860b9a386cf66d0accd58c97e09c18b3116b5a49b9d7dc7a"],
+  ["3f9577132fcfbd5d1915464db6f9dd804728e8563441b319af8905f716d6b44e",
+   "e3ff0dc75c85df7a5b725d03a4f48d20279537754249491f7a0188485dbfceea"],
 ]);
 
 export function publicationBodyVersion(record: WorkflowPublication) {
