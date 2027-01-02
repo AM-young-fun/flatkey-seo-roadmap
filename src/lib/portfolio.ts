@@ -3,6 +3,7 @@ import { z } from "zod";
 import { sitePolicies, exactPage } from "../../scripts/seo-loop/cluster-workflow.cjs";
 import { isSeoWorkday } from "../../scripts/lib/seo-workday.cjs";
 import {siteSourceReadiness} from "./seo-cluster-sites";
+import { ahrefsProjects } from "./seo-signals";
 import roster from "../../scripts/seo-loop/cold-directory-pool.json";
 
 // JSONB can reorder object keys. Hash the same material before and after the transaction.
@@ -151,6 +152,16 @@ export function grantFor(site:Site, grants:Grant[], now:Date) {
 }
 export const active = (site:Site,grants:Grant[],now:Date) =>
   site.state==="active" && site.revision>0 && grantFor(site,grants,now)!==null;
+
+export const flatkeyAhrefsProject = "9956940";
+const existingProjects = new Set<string>([flatkeyAhrefsProject, ...Object.values(ahrefsProjects)]);
+
+// Built-in projects keep their signals outside the new sites' observation history.
+export function resourceFor(grant: Grant, provider: keyof Grant["resources"]) {
+  const property = grant.resources[provider];
+  if (provider === "ahrefs" && property && existingProjects.has(property)) return undefined;
+  return property;
+}
 function profileOf(c:Event<"profile"|"register">,g:Grant) {
   ensure(g.markets.includes(c.market) && g.languages.includes(c.language),"scope",403);
   return {position:c.position,audience:c.audience,market:c.market,language:c.language};
@@ -159,7 +170,7 @@ const shifted = (d:string,n:number)=>new Date(Date.parse(d)+n*86400000).toISOStr
 const localDay = (d:Date,zone:string)=>new Intl.DateTimeFormat("en-CA",{timeZone:zone}).format(d);
 const la = "America/Los_Angeles";
 function checkObservation(s:Site,c:Event<"connection">,g:Grant,sites:Site[]) {
-  ensure(c.scope===s.homepage && g.resources[c.provider]===c.property &&
+  ensure(c.scope===s.homepage && resourceFor(g,c.provider)===c.property &&
     g.markets.includes(c.market) && c.start<=c.end && c.end<localDay(new Date(c.observedAt),la),"scope",403);
   ensure(!sites.some(other=>other.id!==s.id && !other.revision && c.provider!=="ahrefs" &&
     (c.provider==="ga4"?siteSourceReadiness(other.domain,null).sourcePropertyId:siteSourceReadiness(other.domain,null).gscProperty)===c.property),"conflict",409);
@@ -193,7 +204,7 @@ function checkObservation(s:Site,c:Event<"connection">,g:Grant,sites:Site[]) {
   if(c.quality==="complete") ensure(c.coverage>0 && (c.provider==="gsc"?c.clicks!=null && c.impressions!=null:
     c.provider==="ga4"?c.sessions!=null && !!c.firstCompleteDay:c.rank!=null && c.referringDomains!=null));
   ensure(!s.observations.some(o=>o.provider===c.provider && o.start===c.start && o.end===c.end &&
-    o.filter===c.filter && o.market===c.market && o.observedAt>=c.observedAt),"conflict",409);
+    o.filter===c.filter && o.market===c.market && Date.parse(o.observedAt)>=Date.parse(c.observedAt)),"conflict",409);
   s.observations.push(c);
 }
 function checkTerms(primary:Event<"order">,source:z.infer<typeof orderSource> | NonNullable<Order["intake"]>) {

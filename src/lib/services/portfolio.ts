@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../prisma";
-import { apply, command, domainOf, ensure, grantFor, hash, legacy, pool, PortfolioError, siteId,
+import { apply, command, domainOf, ensure, flatkeyAhrefsProject, grantFor, hash, legacy, pool, PortfolioError, resourceFor, siteId,
   type Grant, type Site } from "../portfolio";
 import { jobs, work, type Job } from "../portfolio-jobs";
 import { sitePolicies } from "../../../scripts/seo-loop/cluster-workflow.cjs";
@@ -42,13 +42,15 @@ async function read(db:Pick<Store,"seoWorkflowRecord">) {
   }
   return sites;
 }
+function parentReady(site:Site,access:Access,sites:Site[],now:Date) {
+  if(!site.parent) return true;
+  const parent=sites.find(p=>p.id===site.parent && p.role==="main");
+  return !!parent && allowed(access,parent.domain) && parent.state==="active" &&
+    (!parent.revision || !!grantFor(parent,access.grants,now));
+}
 function canReadQueue(site:Site,access:Access,sites:Site[],now:Date) {
-  if(site.role==="monitor" || !allowed(access,site.domain) || site.state!=="active") return false;
-  if(site.parent) {
-    const parent=sites.find(p=>p.id===site.parent && p.role==="main");
-    if(!parent || !allowed(access,parent.domain) || parent.state!=="active") return false;
-    if(parent.revision && !grantFor(parent,access.grants,now)) return false;
-  }
+  if(site.role==="monitor" || !allowed(access,site.domain) || site.state!=="active" ||
+    !parentReady(site,access,sites,now)) return false;
   return site.revision ? !!grantFor(site,access.grants,now)?.permissions.includes("plan") : !access.ingest;
 }
 
@@ -68,8 +70,9 @@ export async function canReadProjectIntake(request:Request,domain:string,db:Pick
   return !!site && canReadQueue(site,access,sites,now);
 }
 function observationsFor(site:Site,grant:Grant|null) {
-  return site.observations.filter(o=>grant?.permissions.includes("observe") && grant.resources[o.provider]===o.property &&
-    (o.provider!=="ga4" || grant.ga4?.stream===o.stream && grant.ga4?.account===o.account && grant.ga4?.timeZone===o.timeZone));
+  return site.observations.filter(o=>grant?.permissions.includes("observe") && resourceFor(grant,o.provider)===o.property &&
+    (o.provider!=="ga4" || grant.ga4 && grant.ga4.stream===o.stream && grant.ga4.account===o.account &&
+      grant.ga4.timeZone===o.timeZone && grant.ga4.crossDomain===o.crossDomain));
 }
 // Original editorial scopes come from the site registry. A monitoring-only
 // site has no production market, even when its reports include that country.
@@ -80,17 +83,17 @@ function editorialScope(site:Site) {
   if(["rackrate.org","modelfit.cc","rougecue.org"].includes(site.domain)) return [{market:"US",language:"en"}];
   return [];
 }
-function summary(site:Site,access:Access,now:Date) {
+function summary(site:Site,access:Access,now:Date,sites:Site[]) {
   const grant=grantFor(site,access.grants,now);
   const settings=site.revision?null:siteSourceReadiness(site.domain,null);
   const observations=observationsFor(site,grant);
   const latest=Object.fromEntries(["gsc","ga4","ahrefs"].map(provider=>{
     const rows=observations.filter(o=>o.provider===provider).sort((a,b)=>Date.parse(b.observedAt)-Date.parse(a.observedAt));
-    const property=grant?.permissions.includes("observe")?grant.resources[provider as keyof Grant["resources"]]:
+    const property=grant?.permissions.includes("observe")?resourceFor(grant,provider as keyof Grant["resources"]):
       provider==="gsc"?settings?.gscProperty:provider==="ga4"?settings?.sourcePropertyId:null;
     return [provider,rows[0]??(property?{property,quality:"partial"}:null)];
   }));
-  const ready=!!grant && site.state==="active";
+  const ready=!!grant && site.state==="active" && parentReady(site,access,sites,now);
   const permissions=grant?.permissions??[];
   const editorial=editorialScope(site);
   return {id:site.id,domain:site.domain,role:site.role,parent:site.parent,revision:site.revision,state:site.state,
@@ -99,9 +102,19 @@ function summary(site:Site,access:Access,now:Date) {
       ready && Object.values(latest).every(o=>o?.quality==="complete")?"ready":"partial",
     connections:latest,owner:site.owner,permissions,ready};
 }
+function canActivate(site:Site,access:Access,sites:Site[],now:Date) {
+  if(site.state!=="pending" || !access.manage || !allowed(access,site.domain)) return false;
+  try {
+    apply(sites,{type:"resume",site:site.id},access.grants,now);
+    return true;
+  } catch(error) {
+    if(error instanceof PortfolioError) return false;
+    throw error;
+  }
+}
 async function detail(site:Site,access:Access,now:Date,sites:Site[],db:Store,bucket?:ProjectQueue) {
   const grant=grantFor(site,access.grants,now);
-  const status=summary(site,access,now);
+  const status=summary(site,access,now,sites);
   const visible=(parent:string|null)=>parent===null || sites.some(p=>p.id===parent && allowed(access,p.domain));
   const research=grant?.permissions.includes("research");
   const observe=grant?.permissions.includes("observe");
@@ -138,8 +151,9 @@ async function detail(site:Site,access:Access,now:Date,sites:Site[],db:Store,buc
   } : null;
   const report=latest?.report;
   const ahrefs=report?.channel==="site-ahrefs" ? report :
-    report?.channel==="ahrefs" ? {...report,projectId:"9956940"} : null;
+    report?.channel==="ahrefs" ? {...report,projectId:flatkeyAhrefsProject} : null;
   return {...status,homepage,app,repository:repoName?"https://github.com/"+repoName:repository,
+    canActivate:canActivate(site,access,sites,now),
     position:profile?.position??original?.targetPages[0].intent,profile,relations:relations.filter(r=>visible(r.parent)),
     technical:grant?{commit:grant.commit,routes:grant.routes,sitemap:grant.sitemap,preview:grant.preview,
       deployment:grant.deployment,ownership:grant.ownership,repositoryProof:grant.repositoryProof}:null,
@@ -161,7 +175,7 @@ export async function list(access:Access,id?:string,now=new Date(),db:Store=pris
   const visible=allowedSites.filter(s=>!s.parent || allowedSites.some(p=>p.id===s.parent));
   const selected=id?visible.find(s=>s.id===id):null;
   if(id || bucket) ensure(selected,"scope",403);
-  return {manage:access.manage,sites:visible.map(s=>summary(s,access,now)),
+  return {manage:access.manage,sites:visible.map(s=>summary(s,access,now,visible)),
     selected:selected?await detail(selected,access,now,visible,db,bucket):null,
     flow:visible.flatMap(site=>grantFor(site,access.grants,now)?.permissions.includes("observe")?
       site.referrals.filter(r=>visible.some(p=>p.id===r.parent)).map(r=>({from:site.id,to:r.parent,at:r.observedAt})):[])};
@@ -179,11 +193,11 @@ export async function receipt(access:Access,id:string,digest:string,now=new Date
   ensure(grantFor(site,access.grants,now) || access.manage,"scope",403);
   return {status:"verified",site:id,digest,revision:event.version,currentRevision:site.revision};
 }
-export async function projectRun(access:Access,job:Job,day:string,slot:string,opening:string,now=new Date()) {
+export async function projectRun(access:Access,job:Job,day:string,slot:string,opening:string,now=new Date(),db:Pick<Store,"seoWorkflowRecord">=prisma) {
   ensure(access.ingest && Object.hasOwn(jobs,job),"scope",403);
-  const sites=await read(prisma);
+  const sites=await read(db);
   return sites.filter(s=>s.revision && s.grant && allowed(access,s.domain) && (!s.parent || sites.some(p=>p.id===s.parent && allowed(access,p.domain))))
-    .map(s=>work(s,access.grants,now,job,day,slot,opening));
+    .map(s=>work(s,parentReady(s,access,sites,now)?access.grants:[],now,job,day,slot,opening));
 }
 function preview(sites:Site[],data:Input,access:Access,now:Date) {
   const {commands}=data;
@@ -213,9 +227,10 @@ export async function record(access:Access,data:Input,db=prisma,now=new Date()) 
   ensure(management?access.manage:access.ingest,"scope",403);
   const confirmation=data.expectedDigest;
   if(!confirmation) {
-    const result=preview(await read(db),data,access,now);
+    const sites=await read(db);
+    const result=preview(sites,data,access,now);
     return {status:result.existing?"existing":"preview",site:result.site.id,revision:result.revision,digest:result.digest,
-      project:summary(result.site,access,now),application:result.site.app,homepage:result.site.homepage};
+      project:summary(result.site,access,now,sites),application:result.site.app,homepage:result.site.homepage};
   }
   const result=await db.$transaction(async tx=>{
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${kind}))`;
