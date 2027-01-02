@@ -69,3 +69,12 @@ export function librarySite(value: string | null): LibrarySite | null {
   if (value === null) return "flatkey.ai";
   return Object.hasOwn(librarySites, value) ? value as LibrarySite : null;
 }
+
+// Only the unfiltered Flatkey list can render before the backlink ledger.
+// A week-specific first page gets a distinct cache key on both sides.
+export function libraryFirstPage(params:URLSearchParams) {
+  const week=params.get("planWeek");
+  return params.get("mode")==="active" && params.get("scope")==="all" && params.get("stage")==="all" &&
+    [...params.keys()].every(k=>["mode","scope","stage","planWeek","profile"].includes(k) && params.getAll(k).length===1) &&
+    (week===null || /^\d{4}-\d\d-\d\d$/.test(week) && new Date(week).getUTCDay()===5 && new Date(week).toISOString().slice(0,10)===week);
+}

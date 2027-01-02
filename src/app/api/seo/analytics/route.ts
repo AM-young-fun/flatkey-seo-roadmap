@@ -216,17 +216,19 @@ async function readClusterTraffic(request: Request, search: URLSearchParams, ran
   const previous = previousRange(range);
   try {
     const scan = { start: previous.start, end: range.end };
-    const source = analyticsLocalPreview(request)
-      ? (await Promise.all(CLUSTER_SITES.map(site => readAnalyticsEvidence(scan, "all", site.domain, ["ga4-site"])))).flat()
-      : (await prisma.seoAnalyticsDay.findMany({ where: { date: { gte: scan.start, lte: scan.end },
-        kind: { in: CLUSTER_SITES.map(site => clusterTrafficKind(site.domain)) } },
-        select: { kind: true, date: true, payload: true } })).flatMap(row => {
-        const parsed = analyticsObservationSchema.safeParse(row.payload);
-        if (!parsed.success || parsed.data.kind !== "ga4-site" || parsed.data.date !== row.date) return [];
-        const site = clusterDomainForProperty(parsed.data.property);
-        return site && row.kind === clusterTrafficKind(site) ? [parsed.data] : [];
-      });
-    const reports = analyticsLocalPreview(request) ? [] : await readTrafficReports(scan.start,scan.end).catch(()=>[]);
+    const local = analyticsLocalPreview(request);
+    const [source, reports] = await Promise.all([
+      local ? Promise.all(CLUSTER_SITES.map(site => readAnalyticsEvidence(scan, "all", site.domain, ["ga4-site"]))).then(rows => rows.flat())
+        : prisma.seoAnalyticsDay.findMany({ where: { date: { gte: scan.start, lte: scan.end },
+          kind: { in: CLUSTER_SITES.map(site => clusterTrafficKind(site.domain)) } },
+          select: { kind: true, date: true, payload: true } }).then(rows => rows.flatMap(row => {
+          const parsed = analyticsObservationSchema.safeParse(row.payload);
+          if (!parsed.success || parsed.data.kind !== "ga4-site" || parsed.data.date !== row.date) return [];
+          const site = clusterDomainForProperty(parsed.data.property);
+          return site && row.kind === clusterTrafficKind(site) ? [parsed.data] : [];
+        })),
+      local ? [] : readTrafficReports(scan.start, scan.end).catch(() => []),
+    ]);
     return Response.json(clusterTraffic(range, previous, source, reports), { headers });
   } catch {
     return Response.json({ message: "暂时无法读取集群站点流量。" }, { status: 503, headers });
@@ -246,11 +248,12 @@ async function readTrafficOverview(request: Request, search: URLSearchParams, ra
     const archived = !requested && !local ? await readOverviewAcquisition(latest) : null;
     const selected = requested ?? (archived && archived.week.end < latest ? archived.week : null);
     const scan = selected ?? { start: shiftDay(latest, -34), end: latest };
-    const [rows, localAnalytics] = await Promise.all([
+    const [rows, localAnalytics, periodComparison] = await Promise.all([
       prisma.seoAnalyticsDay.findMany({ where: { date: { gte: scan.start, lte: scan.end },
         kind: { in: local ? [TRAFFIC_SUMMARY_KIND] : [TRAFFIC_SUMMARY_KIND, ...kinds] } },
         select: { kind: true, date: true, payload: true } }),
       local ? readAnalyticsEvidence(scan, "all", undefined, kinds) : [],
+      selected ? readTrafficPeriodComparison(selected).catch(() => null) : null,
     ]);
     const summaries = rows.flatMap(row => {
       if (row.kind !== TRAFFIC_SUMMARY_KIND) return [];
@@ -263,7 +266,9 @@ async function readTrafficOverview(request: Request, search: URLSearchParams, ra
       return result.success && result.data.date === row.date && result.data.kind === row.kind ? [result.data] : [];
     });
     const overview = trafficOverview(scan, selected, summaries, [...sources, ...localAnalytics]);
-    const comparison = await readTrafficPeriodComparison(overview).catch(() => null);
+    // An automatic window depends on source completeness. Explicit dates and
+    // an archived cutoff already have the exact comparison keys before I/O.
+    const comparison = selected ? periodComparison : await readTrafficPeriodComparison(overview).catch(() => null);
     return Response.json({ ...overview, automatic: !requested, comparison,
       ...(archived && { acquisitionCutoff: archived.week.end, latestClosedEnd: latest,
         requestedAcquisition: archived.requested }) }, { headers });

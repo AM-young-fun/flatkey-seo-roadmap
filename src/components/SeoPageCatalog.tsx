@@ -44,7 +44,7 @@ const siteOptions = [{ value: "flatkey.ai", label: "Flatkey" }, ...CLUSTER_SITES
 
 function readState<T extends SeoAnalytics>(result: ReturnType<typeof useSeoRead<T>>) {
   const data = result.data?.scope === "session-organic-search" ? result.data : null;
-  return { data, byUrl: new Map(data?.pages.map(page => [page.url, page])), error: result.error ?? (result.data && !data ? "数据口径不匹配，请重试" : null) };
+  return { data, error: result.error ?? (result.data && !data ? "数据口径不匹配，请重试" : null) };
 }
 
 type ChartMetric = Metric | "impressions" | "ctr";
@@ -74,7 +74,9 @@ export function PageChart({ points, metric, label, launchDay }: {
   return <><div ref={element} className={styles.chart} role="img" aria-label={label ?? `当前页面每日${chartLabels[metric]}趋势`} />{failed ? <p>图表暂时无法加载。</p> : null}</>;
 }
 
-export function PageCatalog({ category, categoryLabel, range, comparison, categoryControl }: { category: string; categoryLabel: string; range: DateRange; comparison: DateRange | null; categoryControl?: ReactNode }) {
+export function PageCatalog({ category, categoryLabel, range, rangeReady = true, comparison, categoryControl }: {
+  category: string; categoryLabel: string; range: DateRange; rangeReady?: boolean; comparison: DateRange | null; categoryControl?: ReactNode;
+}) {
   const [country] = useSeoCountry();
   const [site, setSite] = useState("flatkey.ai");
   // Both endpoints contain every site. Keep their reads independent of the
@@ -101,6 +103,8 @@ export function PageCatalog({ category, categoryLabel, range, comparison, catego
   const [search, setSearch] = useState(""), [page, setPage] = useState(1);
   const [sort, setSort] = useState<Metric>("sessions"), [ascending, setAscending] = useState(false);
   const [selected, setSelected] = useState<string | null>(null), [metric, setMetric] = useState<Metric>("sessions");
+  const [trendOpen, setTrendOpen] = useState(false);
+  const [comparisonOpen, setComparisonOpen] = useState(false);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { setPage(1); }, [category]);
   useEffect(() => {
@@ -130,6 +134,8 @@ export function PageCatalog({ category, categoryLabel, range, comparison, catego
     previousSelection.current = selected;
     if (selected) detailHeading.current?.focus();
     else if (previous) {
+      setTrendOpen(false);
+      setComparisonOpen(false);
       const trigger = Array.from(listTable.current?.querySelectorAll<HTMLButtonElement>("[data-page-url]") ?? [])
         .find(button => button.dataset.pageUrl === previous);
       (trigger ?? listHeading.current)?.focus();
@@ -139,24 +145,30 @@ export function PageCatalog({ category, categoryLabel, range, comparison, catego
     setPage(next);
     listHeading.current?.focus();
   };
-  const performance = useSeoRead<CatalogPerformance>(analyticsUrl(range, [], country, site) + "&pages=all&landingDaily=1");
+  // The URL may open a different site, a specific page, or a custom range.
+  // Only the list needs every landing path, even when entering via a deep link.
+  const performance = useSeoRead<CatalogPerformance>(rangeReady && !selected
+    ? analyticsUrl(range, [], country, site) + "&pages=all&landingDaily=1" : null);
   const current = readState(performance);
-  const details = useSeoRead<Detail>(selected ? analyticsUrl(range, [selected], country, site) + "&pageDaily=1" : null);
-  const comparePerformance = useSeoRead<SeoAnalytics>(selected && comparison ? analyticsUrl(comparison, [selected], country, site) : null);
+  const byUrl = useMemo(() => new Map(current.data?.pages.map(page => [page.url, page])), [current.data]);
+  const details = useSeoRead<Detail>(rangeReady && selected ? analyticsUrl(range, [selected], country, site) + "&pageDaily=1" : null);
+  const comparePerformance = useSeoRead<SeoAnalytics>(rangeReady && selected && comparison && comparisonOpen
+    ? analyticsUrl(comparison, [selected], country, site) : null);
   const prior = readState(comparePerformance);
   const { data: detail, error: detailError } = readState(details);
-  const loading = worklist.loading || catalog.loading || performance.loading;
+  const loading = !rangeReady || worklist.loading || catalog.loading || performance.loading;
   const listReady = !loading && !error && !current.error;
   const listFailure = error && <div className="loadError" role="alert"><span>{error}</span>
     <FeedbackButton onClick={retryLists} pending={worklist.retrying || catalog.retrying} pendingLabel="正在读取…">重试清单</FeedbackButton>
   </div>;
-  const rows = useMemo(() => mergeCatalogRows(targets, inventory?.pages ?? [], performance.data?.pages ?? [], site), [targets, inventory, performance.data, site]);
-  const categoryRows = useMemo(() => rows.filter(row => {
+  const pageMetrics = detail?.pages ?? performance.data?.pages;
+  const rows = useMemo(() => mergeCatalogRows(targets, inventory?.pages ?? [], pageMetrics ?? [], site), [targets, inventory, pageMetrics, site]);
+  const categoryRows = useMemo(() => selected ? [] : rows.filter(row => {
     if (category === "all") return true;
     if (category === "new") return row.inventory?.baseline === false;
     if (category === "model_list" || category === "model_detail") return matchesDailySeoPageGroupUrl(category, row.url);
     return classifyPage(row.url) === category;
-  }), [category, rows]);
+  }), [category, rows, selected]);
   const categoryTrend = useMemo(() => {
     const paths = new Set(categoryRows.map(row => new URL(row.url)).filter(url => !url.search).map(url => url.origin + url.pathname));
     return (performance.data?.landingDaily ?? []).map(({ date, paths: daily, registrationsComplete }) => {
@@ -169,19 +181,19 @@ export function PageCatalog({ category, categoryLabel, range, comparison, catego
   const sessionDays = categoryTrend.flatMap(day => day.sessions === null ? [] : [day.sessions]);
   const registrationDays = categoryTrend.flatMap(day => day.registrations === null ? [] : [day.registrations]);
   const pageClicks = categoryRows.flatMap(row => {
-    const clicks = current.byUrl.get(row.url)?.gsc?.clicks;
+    const clicks = byUrl.get(row.url)?.gsc?.clicks;
     return clicks == null ? [] : [clicks];
   });
   const totals = { sessions: sumKnown(sessionDays), registrations: sumKnown(registrationDays), clicks: sumKnown(pageClicks) };
   const incomplete = { sessions: sessionDays.length < daysIn(range), registrations: registrationDays.length < daysIn(range), clicks: current.data?.gsc.status !== "ready" };
   const recordedDays = sessionDays.length;
   const needle = search.trim().toLowerCase();
-  const visible = categoryRows.filter(row => (row.url + " " + row.keywords.join(" ")).toLowerCase().includes(needle))
+  const visible = useMemo(() => categoryRows.filter(row => (row.url + " " + row.keywords.join(" ")).toLowerCase().includes(needle))
     .sort((a, b) => {
-      const first = valueOf(current.byUrl.get(a.url), sort), second = valueOf(current.byUrl.get(b.url), sort);
+      const first = valueOf(byUrl.get(a.url), sort), second = valueOf(byUrl.get(b.url), sort);
       if (first == null && second != null) return 1; if (second == null && first != null) return -1;
       return first != null && second != null && first !== second ? (ascending ? first - second : second - first) : a.url.localeCompare(b.url);
-    });
+    }), [categoryRows, needle, byUrl, sort, ascending]);
   const pageCount = Math.max(1, Math.ceil(visible.length / 25)), currentPage = Math.min(page, pageCount);
   const pageRows = visible.slice((currentPage - 1) * 25, currentPage * 25);
   const selectedRow = rows.find(row => row.url === selected);
@@ -206,16 +218,16 @@ export function PageCatalog({ category, categoryLabel, range, comparison, catego
       </div> : !detail ? <p className={styles.note} role="status">正在读取页面指标…</p> : null}
       {listFailure}
       <div className={styles.metrics} aria-label="所选区间页面指标" role="group">{metrics.map(key => <div key={key}><span>{metricLabels[key]}</span><strong>{numberText(valueOf(selectedMetrics, key))}</strong>{partial(selectedMetrics, key) ? <small>部分数据</small> : null}</div>)}</div>
-      <details className={styles.disclosure}><summary>流量趋势与 Google 搜索词</summary>
+      <details className={styles.disclosure} open={trendOpen} onToggle={event => setTrendOpen(event.currentTarget.open)}><summary>流量趋势与 Google 搜索词</summary>
       <div className={styles.chartHeading}><h3>每日趋势</h3><div className={styles.tabs}>{(Object.keys(metricLabels) as Metric[]).map(key => <button key={key} aria-pressed={metric === key} onClick={() => setMetric(key)}>{key === "sessions" ? "访问" : key === "registrations" ? "注册" : "搜索点击"}</button>)}</div></div>
-      {detail && <><PageChart points={detail.pageDaily} metric={metric} />
+      {trendOpen && detail && <><PageChart points={detail.pageDaily} metric={metric} />
       {!detail.pageDaily.some(point => point[metric] !== null) ? <p className={styles.note}>所选区间暂无该页面的{metricLabels[metric]}记录。</p> : null}</>}
-      <SeoPageQueries key={`${site}:${country}:${selected}:${range.start}:${range.end}`} range={range} url={selected} country={country} site={site} />
+      {trendOpen && <SeoPageQueries key={`${site}:${country}:${selected}:${range.start}:${range.end}`} range={range} url={selected} country={country} site={site} />}
       </details>
       <details className={styles.disclosure}><summary>搜索表现与关联词</summary><dl className={styles.metadata}><div><dt>搜索曝光</dt><dd>{numberText(selectedMetrics?.gsc?.impressions)}</dd></div><div><dt>点击率</dt><dd>{selectedMetrics?.gsc?.ctr == null ? "—" : (selectedMetrics.gsc.ctr * 100).toFixed(2) + "%"}</dd></div><div><dt>平均排名</dt><dd>{selectedMetrics?.gsc?.position?.toFixed(1) ?? "—"}</dd></div></dl><p>关联目标词：{selectedRow?.keywords.length ? selectedRow.keywords.join(" · ") : worklist.error ? "清单读取失败" : !worklist.data ? "正在读取…" : "尚未关联"}</p>{site === "flatkey.ai"
         ? <Link href={"/opportunities?" + new URLSearchParams({ targetUrl: selected, ...range })}>查看关键词声量与优化预估 →</Link>
         : <Link href={"/opportunities?" + new URLSearchParams({ site, q: selected })}>查看本站关联关键词 →</Link>}</details>
-      <details className={styles.disclosure}><summary>每日明细{comparison ? "与对比区间" : ""}</summary>
+      <details className={styles.disclosure} open={comparisonOpen} onToggle={event => setComparisonOpen(event.currentTarget.open)}><summary>每日明细{comparison ? "与对比区间" : ""}</summary>
         {detail ? <div className={styles.scroll}><table className={styles.daily}><thead><tr><th>日期</th><th>访问</th><th>注册</th><th>搜索点击</th></tr></thead><tbody>{detail.pageDaily.map(day => <tr key={day.date}><td>{day.date}</td><td>{numberText(day.sessions)}</td><td>{numberText(day.registrations)}</td><td>{numberText(day.clicks)}</td></tr>)}</tbody></table></div> : null}
         {comparison ? <><p>对比区间：{comparison.start} — {comparison.end}</p>{prior.error ? <p role="alert">{prior.error} <FeedbackButton onClick={comparePerformance.retry} pending={comparePerformance.pending} pendingLabel="正在读取…">重试</FeedbackButton></p> : <p>访问 {numberText(prior.data?.pages[0]?.ga4?.sessions)} · 注册 {numberText(prior.data?.pages[0]?.ga4?.registrations)} · 搜索点击 {numberText(prior.data?.pages[0]?.gsc?.clicks)}</p>}{prior.data ? <><SeoAnalyticsStatus name="GA4 对比期" source={prior.data.ga4} /><SeoAnalyticsStatus name="GSC 对比期" source={prior.data.gsc} /></> : null}</> : null}
       </details>
@@ -236,7 +248,7 @@ export function PageCatalog({ category, categoryLabel, range, comparison, catego
         : <p className={styles.empty}>没有匹配的页面，请调整分类或搜索词。</p>)}
       {visible.length > 0 && <>
         <table ref={listTable} className={styles.table}><thead><tr><th scope="col">页面</th>{(Object.keys(metricLabels) as Metric[]).map(key => <th scope="col" key={key} aria-sort={sort === key ? ascending ? "ascending" : "descending" : "none"}><button onClick={() => { if (sort === key) setAscending(!ascending); else { setSort(key); setAscending(false); } setPage(1); }}>{metricLabels[key]}{sort === key ? ascending ? " ↑" : " ↓" : ""}</button></th>)}</tr></thead><tbody>{pageRows.map(row => {
-          const metrics = current.byUrl.get(row.url);
+          const metrics = byUrl.get(row.url);
           return <tr key={row.url}><th scope="row"><button className={styles.pageLink} data-page-url={row.url} onClick={() => select(row.url)}>{pageName(row.url)}</button>{new URL(row.url).hostname !== "flatkey.ai" ? <small>{new URL(row.url).hostname}</small> : null}</th>{(Object.keys(metricLabels) as Metric[]).map(key => <td key={key} data-label={metricLabels[key]}>{numberText(valueOf(metrics, key))}{partial(metrics, key) ? <small>部分数据</small> : null}</td>)}</tr>;
         })}</tbody></table>
         <div className={styles.footer}><UiSelect className={styles.mobileSort} aria-label="页面排序" value={`${sort}:${ascending ? "asc" : "desc"}`} onChange={value => { const [key, order] = value.split(":"); setSort(key as Metric); setAscending(order === "asc"); setPage(1); }} options={(Object.keys(metricLabels) as Metric[]).flatMap(key => [{ value: key + ":desc", label: metricLabels[key] + " ↓" }, { value: key + ":asc", label: metricLabels[key] + " ↑" }])} /><div><button disabled={currentPage <= 1} onClick={() => changePage(currentPage - 1)}>上一页</button><span>第 {currentPage} / {pageCount} 页</span><button disabled={currentPage >= pageCount} onClick={() => changePage(currentPage + 1)}>下一页</button></div></div>

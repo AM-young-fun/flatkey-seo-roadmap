@@ -67,7 +67,7 @@
 .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(18px, 2vw, 28px); }
 .layout > section {
   min-width: 0;
-  scroll-margin-top: 50px;
+  scroll-margin-top: 52px;
   padding: var(--inset);
   background: var(--surface);
   border: 1px solid var(--line);
@@ -285,8 +285,8 @@
 .writing a { color:var(--ink); text-decoration:none; padding:6px 0; min-height:44px; display:inline-flex; align-items:center; gap:4px; }
 .writing a:hover { color:var(--accent); text-decoration:underline; }
 .writing strong { font-size:16px; color:var(--ink); }
-.writing > a:first-child { color:var(--yellow); }
-.writing > a:first-child strong { color:inherit; }
+.writing a.pendingLink { margin-left:auto; color:var(--accent); font-weight:600; }
+.writing a:not(.pendingLink):hover strong { color:inherit; }
 .writing > span { font-size:13px; }
 .checks details { margin-left:auto; }
 .root details > summary { cursor:pointer; }
@@ -481,26 +481,38 @@
 .sections {
   position: sticky;
   top: var(--fk-header-height);
-  z-index: 3;
-  background: var(--bg);
+  z-index: 5;
   display: flex;
   align-items: center;
-  gap: clamp(16px, 2.2vw, 36px);
+  flex-wrap: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+  gap: clamp(4px,1.1vw,18px);
+  padding: 5px 0;
   margin-bottom: 16px;
-  flex-wrap: wrap;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
 }
+.sections::-webkit-scrollbar { display:none; }
 .sections a {
   display: inline-flex;
   align-items: center;
-  min-height: 40px;
+  flex-shrink: 0;
+  padding: 0 clamp(9px,1vw,16px);
+  min-height: 42px;
   gap: 7px;
+  border-radius: 8px;
   text-decoration: none;
+  white-space: nowrap;
   font-size: 14px;
   font-weight: 550;
   color: var(--muted);
 }
-.sections a:is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline; }
-.sections svg { color: var(--accent); }
+.sections a:focus-visible { outline-offset: -3px; }
+.sections svg { stroke-width: 1.9; }
+.sections a[aria-current] svg { stroke-width: 2.25; }
 .layout :is(button, a, summary, input):focus-visible { scroll-margin-top: 58px; }
 .morePages { margin-top: 14px; border-top: 1px solid var(--border); }
 .morePages > summary { padding-top: 14px; color: var(--fk-interactive); }
@@ -545,8 +557,8 @@
 }
 @media(max-width:580px) {
   .sections svg { display: none; }
-  .sections a { font-size: clamp(11px, 3.3vw, 13px); }
-  .sections { column-gap: 4px; }
+  .sections a { font-size: clamp(12px, 3.3vw, 13px); padding-inline: clamp(3px, calc(7vw - 19.4px), 7px); }
+  .sections { column-gap: 2px; }
   .marketRanks .heading { gap: 3px; }
   .layout .metrics dd { overflow-wrap: anywhere; }
 }

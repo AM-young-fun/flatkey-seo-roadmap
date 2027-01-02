@@ -91,6 +91,34 @@ test("pending filters keep the search field mounted and hide the previous clicka
   assert.doesNotMatch(html,/previous keyword|<tbody|<dialog/);
 });
 
+test("the production library has only three tabs and opens a legacy research link in the pending list",async t=>{
+  const {buildLibrary}=require("../src/lib/keyword-library.ts");
+  const {libraryPage}=require("../src/lib/keyword-library-view.ts");
+  const {mergeContentPush}=require("../src/lib/content-work-intake.ts");
+  const week="2027-01-01",day="2027-01-05",keyword="transcribir entrevistas";
+  const row=mergeContentPush(null,{site:"flatkey.ai",originalId:"ed-es",originalTaskId:"original-es",primary:keyword,
+    country:"ES",language:"es",secondary:["transcripción de entrevistas"],url:null,status:"review_pending",claimed:false,
+    originalDate:"2026-12-31",dueDate:day,carryReason:"moved",source:{tag:"regular",ref:"ed-es:v1",eventAt:null},
+    firstEventAt:null,missing:["target-unverified"]},"2027-01-01T02:00:00Z");
+  const data=buildLibrary([],{targets:[],asOf:null,intake:[row]});
+  t.after(()=>{liveSearch=undefined;libraryResult=undefined;});
+  libraryResult=p=>libraryPage(data,p,new Date("2027-01-02T03:00:00Z"));
+  liveSearch=new URLSearchParams({planWeek:week});
+  const page=await render({});
+  assert.equal(libraryRequest.get("core"),"1");
+  const tabs=page.match(/<div role="group" aria-label="制作状态"[^>]*>.*?<\/div>/)?.[0];
+  assert.equal(tabs.match(/<button/g).length,3);
+  assert.match(tabs,/全部<span>1<\/span>.*待处理<span>1<\/span>.*已制作<span>0<\/span>/);
+  assert.doesNotMatch(page,/内容任务|待审核|待调研|草稿待审|复核中/);
+  liveSearch=new URLSearchParams({planWeek:week,stage:"research",entry:data.terms[0].id,source:"regular",day});
+  const detail=await render({});
+  assert.equal(libraryRequest.get("stage"),"pending");
+  assert.match(detail,/aria-pressed="true"[^>]*>待处理/);
+  for(const part of [keyword,"transcripción de entrevistas",day,"2026-12-31","ed-es:v1","目标页待核","moved","/work/original-es?planWeek="+week])
+    assert.ok(detail.includes(part),part);
+  assert.doesNotMatch(detail,/内容任务|待审核|待调研|草稿待审|复核中/);
+});
+
 test("browser back restores the live library filters and record even with stale server props", async t=>{
   const {buildLibrary}=require("../src/lib/keyword-library.ts");
   const {libraryPage}=require("../src/lib/keyword-library-view.ts");

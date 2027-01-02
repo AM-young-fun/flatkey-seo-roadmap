@@ -25,7 +25,7 @@ import { loadReservedOriginalAdmissions } from "./reserved-original-keyword";
 import { canClaimMoeBlogContinuation, moeBlogPlanId, moeBlogResearchId, moeBlogRunId, moeBlogRunStage, moeBlogTaskId } from "@/lib/moe-blog-continuation";
 import { workflowRunEvidenceAppendSchema } from "@/lib/seo-workflow";
 import { prepareRunEvidenceAppend } from "@/lib/workflow-run-evidence";
-import { retainTaskIntake } from "./content-work-intake";
+import { contentIntakeKind, retainTaskIntake } from "./content-work-intake";
 
 import { clusterKind, claimId, type Disposition } from "../cluster-disposition";
 import { editorialLabels } from "../editorial-labels";
@@ -56,11 +56,14 @@ async function readLocal(directory: string): Promise<LocalState> {
 }
 function requireDatabase() { if (!process.env.DATABASE_URL) throw new WorkflowError("storage_unavailable", "执行台账尚未接通数据库，未写入任何生产记录", 503); }
 
-export function readKeywordWorkflowRows() {
-  // The catalog and its schedule use exactly the same plan versions.
+export function readKeywordWorkflowRows(site: string) {
+  // Keep intake, calendar and task versions on one database snapshot.
   return timedRead("database", () => prisma.seoWorkflowRecord.findMany({
-    where: { kind: { in: ["task", "publication", "plan", "historical_import", agendaKind] } },
-    select: { kind: true, payload: true, recordId: true, status: true },
+    where: { OR: [
+      { kind: { in: ["task", "publication", "plan", "historical_import", agendaKind] } },
+      { kind: contentIntakeKind, siteDomain: site },
+    ] },
+    select: { kind: true, payload: true, recordId: true, status: true, siteDomain: true },
     orderBy: { updatedAt: "desc" },
   }));
 }
@@ -83,7 +86,7 @@ export async function loadWorkflowSnapshot(options: WorkflowSnapshotOptions = {}
       where: { kind: { in: readKinds } }, select: { kind: true, payload: true }, orderBy: { updatedAt: "desc" },
     }))));
   options={...options,agendas:editorial(rows),clusterWaitlist:waiting(rows)};
-  const records = rows.filter(r=>r.kind!==agendaKind && r.kind!==clusterKind).map(row => ({ kind: row.kind as WorkflowKind, record: row.payload as unknown as WorkflowRecord }));
+  const records = rows.filter(r=>r.kind!==agendaKind && r.kind!==clusterKind && r.kind!==contentIntakeKind).map(row => ({ kind: row.kind as WorkflowKind, record: row.payload as unknown as WorkflowRecord }));
   if (options.operational) {
     const candidates = records.flatMap(row => {
       if (row.kind !== "task" || row.record.status !== "ready") return [];

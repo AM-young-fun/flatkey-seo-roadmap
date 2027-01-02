@@ -15,9 +15,10 @@ import styles from "./SeoBusinessAnalytics.module.css";
 import { SeoAnchor } from "@/components/SeoAnchor";
 
 
-export function SeoBusinessAnalytics({ range, onCohortRangeSelect }: { range: DateRange; onCohortRangeSelect: (range: DateRange) => void }) {
+export function SeoBusinessAnalytics({ range, rangeReady = true, onCohortRangeSelect }: { range: DateRange; rangeReady?: boolean; onCohortRangeSelect: (range: DateRange) => void }) {
   const [country] = useSeoCountry(), [scope, setScope] = useState<BusinessAnalytics["scope"]>("session-organic-search");
-  const { data, error, retry, pending } = useSeoRead<{ record: BusinessAnalytics | null; cohortPeriods?: CohortPeriodLink[]; status: string; message?: string }>("/api/seo/business?" + new URLSearchParams({ ...range, country, scope }));
+  const { data, error, retry, pending } = useSeoRead<{ record: BusinessAnalytics | null; cohortPeriods?: CohortPeriodLink[]; status: string; message?: string }>(
+    rangeReady ? "/api/seo/business?" + new URLSearchParams({ ...range, country, scope }) : null);
   const record = data?.record;
   return <section className={styles.panel} aria-labelledby="business-analytics-title">
     <div className={styles.header}><h2 id="business-analytics-title">用户行为与转化</h2><div>

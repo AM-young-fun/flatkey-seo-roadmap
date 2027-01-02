@@ -37,12 +37,10 @@ function ComparisonRow({ label, previous, current, strong = false, coverage }: {
 }
 
 
-function ComparisonTable({ title, dates }: {
-  title: string; dates: ReturnType<typeof acquisitionComparisonRanges>["week"];
+function ComparisonTable({ title, dates, present }: {
+  title: string; dates: ReturnType<typeof acquisitionComparisonRanges>["week"]; present: ReturnType<typeof useExactPeriod>;
 }) {
   const prior = useExactPeriod(dates.previous);
-  const present = useExactPeriod(dates.current);
-
 
   const previousRegistrations = prior.data?.sites.find(row => row.site === "flatkey.ai")?.organicRegistrations ?? null;
   const currentRegistrations = present.data?.sites.find(row => row.site === "flatkey.ai")?.organicRegistrations ?? null;
@@ -156,7 +154,7 @@ export function SeoTrafficPeriods({ overview, cutoff }: { overview: TrafficOverv
     {periods.map(({ key, title, note }) => <div key={key} id={`${tabsId}-${key}-panel`} role="tabpanel"
       aria-labelledby={`${tabsId}-${key}`} hidden={key !== selected}>
       {key === selected && <div className={styles.periodLayout}>
-        <ComparisonTable title={title} dates={dates} />
+        <ComparisonTable title={title} dates={dates} present={exact} />
         <div className={styles.periodCharts}>
           <ModuleShares range={dates.current} overview={overview} />
           <section className={styles.trend} aria-label="全站点 SEO 成果" aria-busy={exact.pending || undefined}>

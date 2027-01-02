@@ -105,10 +105,16 @@ export function rangeDays(range: DateRange) {
   return Array.from({length}, (_, index) => shiftDay(range.start, index));
 }
 
+function allowedPageUrl(url: URL) {
+  return url.protocol === "https:" && !url.username && !url.password && !url.port
+    && ownedDomains.some(site => belongsToSite(url.hostname, site));
+}
+
 function pageKey(input: string) {
   try {
     const url = new URL(input);
-    if (url.protocol !== "https:" || url.username || url.password || url.port || !ownedDomains.some(site => belongsToSite(url.hostname, site))) return null;
+    if (!allowedPageUrl(url)) return null;
+    if (!url.search) return url.origin + url.pathname;
     for (const key of [...url.searchParams.keys()]) {
       if (/^utm_/i.test(key) || /^(gclid|dclid|fbclid|msclkid|gbraid|wbraid)$/i.test(key)) url.searchParams.delete(key);
     }
@@ -124,7 +130,11 @@ export function safeAnalyticsUrl(value: string): boolean {
 function landingKey(path: string, hostname?: string | null) {
   // Landing page in GA4 is a path, not an event URL or a referrer.
   if (!hostname || !path.startsWith("/") || path.startsWith("//")) return null;
-  try { return pageKey(new URL(path, `https://${hostname}`).href)?.split("?")[0] ?? null; }
+  try {
+    // GA4 attributes the landing path once, regardless of query variants.
+    const url = new URL(path, `https://${hostname}`);
+    return allowedPageUrl(url) ? url.origin + url.pathname : null;
+  }
   catch { return null; }
 }
 

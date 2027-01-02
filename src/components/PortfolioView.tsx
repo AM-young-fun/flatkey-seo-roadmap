@@ -72,7 +72,7 @@ function MapView({data}:{data:Portfolio}) {
   const visible=mains.filter(main=>(!parent || main.id===parent) && (matches(main) || children.has(main.id)));
   const domain=(id:string)=>byId.get(id)?.domain;
   const options=(items:(string|null)[])=>[...new Set(items)].filter(Boolean).map(v=><option key={v} value={v!}>{label(v!)}</option>);
-  const node=(s:Summary)=><Link key={s.id} href={href(s.id)} className={css.node} data-role={s.role}>
+  const node=(s:Summary)=><Link key={s.id} prefetch={false} href={href(s.id)} className={css.node} data-role={s.role}>
     <span className={css.icon}>{s.role==="main" ? <Network size={20} aria-hidden/> : <Globe size={18} aria-hidden/>}</span>
     <span className={css.identity}>
       <strong>{s.domain}</strong>

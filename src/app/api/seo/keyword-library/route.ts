@@ -5,7 +5,7 @@ import {keywordLibraryBacklinks} from "@/lib/services/backlinks";
 import {backlinkDirectory} from "@/lib/work-directory";
 import {loadPanel} from "../../../../lib/services/platform-panels";
 import {withExactResearch} from "../../../../lib/keyword-library";
-import {librarySite,restrictLibraryScope} from "../../../../lib/keyword-library-sites";
+import {libraryFirstPage,librarySite,restrictLibraryScope} from "../../../../lib/keyword-library-sites";
 import {libraryPage} from "@/lib/keyword-library-view";
 import {profileRead,timedRead} from "../../../../lib/read-profile";
 import {unstable_cache} from "next/cache";
@@ -24,12 +24,7 @@ async function sourceRevision() {
   return [row.revision,seoToday(now),dashboardRange(1,now).end].join(":");
 }
 
-function defaultPage(params:URLSearchParams) {
-  return params.get("mode")==="active" && params.get("scope")==="all" && params.get("stage")==="all" &&
-    [...params.keys()].every(k=>["mode","scope","stage","profile"].includes(k));
-}
-
-async function firstPage(read:(revision?:string)=>Promise<Response>, core:boolean) {
+async function firstPage(read:(revision?:string)=>Promise<Response>, core:boolean, week:string|null) {
   let produced:Response|undefined;
   try {
     const revision=await timedRead("revision",sourceRevision);
@@ -40,7 +35,7 @@ async function firstPage(read:(revision?:string)=>Promise<Response>, core:boolea
       if((!core && !body.linksAvailable) || body.missing.length || body.warnings.some(w=>w!=="近期 GSC 数据待更新" && w!=="历史排名记录未读齐") ||
         !body.rows.length || await sourceRevision()!==version)throw Error("uncacheable_keyword_page");
       return {body,started};
-    },["keyword-library-first-page-v1",core?"core":"full",process.env.VERCEL_GIT_COMMIT_SHA??"local"],{revalidate:60});
+    },["keyword-library-first-page-v2",week??"current",core?"core":"full",process.env.VERCEL_GIT_COMMIT_SHA??"local"],{revalidate:60});
     const value=await lookup(revision);
     // Next can return a stale entry during background revalidation. Keep the
     // original one-minute limit even across function instances and deployments.
@@ -73,7 +68,7 @@ export async function GET(request: Request) {
       if(params.get("core")!=="1" || params.getAll("core").length!==1 || site!=="flatkey.ai")
         throw new WorkflowError("invalid_record","站点参数无效",400);
       params.delete("core");
-      if(!defaultPage(params))throw new WorkflowError("invalid_record","站点参数无效",400);
+      if(!libraryFirstPage(params))throw new WorkflowError("invalid_record","站点参数无效",400);
     }
     if(params.has("historyCheck")){
       if(site!=="flatkey.ai" || localPreview || params.get("historyCheck")!=="1" || [...params.keys()].length!==1)
@@ -103,8 +98,8 @@ export async function GET(request: Request) {
         return Response.json(result,{headers:workflowHeaders});
       });
     };
-    const result=await profileRead(()=>!localPreview && process.env.DATABASE_URL && !process.env.SEO_PLATFORM_SNAPSHOT_DIR && defaultPage(params)
-      ? firstPage(read,core) : read());
+    const result=await profileRead(()=>!localPreview && process.env.DATABASE_URL && !process.env.SEO_PLATFORM_SNAPSHOT_DIR && libraryFirstPage(params)
+      ? firstPage(read,core,params.get("planWeek")) : read());
     const response=result.value;
     response.headers.set("Server-Timing", [...result.phases.map(({phase,durationMs})=>`${phase};dur=${durationMs}`),`total;dur=${result.durationMs}`].join(", "));
     if(params.get("profile")==="1"){

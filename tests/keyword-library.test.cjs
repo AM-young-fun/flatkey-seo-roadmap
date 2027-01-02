@@ -181,7 +181,12 @@ test("the first screen can render while the ledger is pending, without inventing
  assert.deepEqual(page.linkCounts,{});
  assert.equal(page.rows[0].links,null);
  assert.ok(!Object.hasOwn(page.rows[0],"otherLinks"));
- for(const bad of ["&links=none","&page=2","&details=page","&country=US","&site=modelfit.cc","&core=1"])
+ const selected=await (await get("&core=1&planWeek=2027-01-01")).json();
+ assert.equal(selected.planWeek,"2027-01-01");
+ assert.equal(selected.linksPending,true);
+ assert.equal(reads,0);
+ for(const bad of ["&links=none","&page=2","&details=page","&country=US","&site=modelfit.cc","&core=1",
+    "&source=manual","&planWeek=2027-01-02","&planWeek=2027-01-01&planWeek=2027-01-08"])
    assert.equal((await get("&core=1"+bad)).status,400);
  const full=await (await get("")).json();
  assert.equal(reads,1);
@@ -483,18 +488,37 @@ test("an expired ranking capture cannot delay the assigned list or change its fi
 
 for (const first of ["assigned","full"]) test(`assigned and observed pages share a snapshot with ${first} first`,async()=>{
  const archive=days(),task=job("original",{dueAt:"2026-12-25T03:00:00Z"});
+ const {mergeContentPush}=require("../src/lib/content-work-intake.ts");
+ const {contentIntakeKind}=require("../src/lib/services/content-work-intake.ts");
+ const intake=mergeContentPush(null,{site:"flatkey.ai",originalId:"manual-a",originalTaskId:null,
+   primary:"intake only",country:"US",language:"en",secondary:[],url:null,originalDate:"2026-12-25",dueDate:"2026-12-25",
+   source:{tag:"manual",ref:"manual-a",eventAt:null},status:"research",claimed:false,firstEventAt:null,missing:["target-unverified"]},date);
  const work={tasks:[task],publications:[published("delivered")]};
  const plans=[schedule("2026-12-25",[task.id])];
+ const signal={site:"flatkey.ai",channel:"keyword-plan",releaseAllowed:false,day:"2026-12-24",week:"2026-12-25",
+   observedAt:"2026-12-24T03:00:00Z",source:"a".repeat(64),calendarHash:"b".repeat(64),
+   rows:[{country:"US",date:"2026-12-25",lane:"regular",index:0,keyword:"Plan Only!",topic:"weekly",origin:"TopicMap",note:"selected"}]};
  for(const day of archive){
    day.byProperty.rows.push(["usa","original",1,3,5],["usa","delivered",0,2,7],["usa","search only",20,50,2]);
    day.byPage.rows.push(["usa",task.pageUrl,"original",1,3,5]);
-   day.byProperty.pageSizes=[3];
+   day.byProperty.rows.push(["usa","intake only",1,2,4]);
+   day.byProperty.rows.push(["usa","Plan Only!",2,4,3]);
+   day.byProperty.pageSizes=[5];
    day.byPage.pageSizes=[1];
  }
- const calls={days:0,traffic:0,workflow:0};
+ const calls={days:0,traffic:0,workflow:0,plan:0};
  const {loadKeywordLibrary}=withMocks("src/lib/services/keyword-library.ts",{
    "server-only":{},"../prisma":{prisma:{
-     $queryRaw:async()=>{calls.days++;return archive.map(day=>({date:day.date,payload:JSON.stringify(day)}));},
+     $queryRaw:async(sql,...args)=>{
+       if(sql.join("").includes("SeoReportVersion")){
+         calls.plan++;
+         assert.match(sql.join(""),/DISTINCT ON \(payload->>'week'\).*ORDER BY payload->>'week', id DESC/s);
+         assert.deepEqual(args,["flatkey.ai","SEO_OVERVIEW_V1_KEYWORD-PLAN"]);
+         return [{id:"SEO_OVERVIEW_V1_KEYWORD-PLAN:2026-12-24:0000000003",periodStart:new Date(signal.day),payload:signal}];
+       }
+       calls.days++;
+       return archive.map(day=>({date:day.date,payload:JSON.stringify(day)}));
+     },
      seoWorkflowRecord:{findMany:async()=>plans.map(payload=>({payload}))},
      seoAnalyticsDay:{findMany:async()=>{calls.traffic++;return [];}}
    }},
@@ -504,20 +528,33 @@ for (const first of ["assigned","full"]) test(`assigned and observed pages share
    "./growth-hotspots":{loadGrowthHotspotView:async()=>({items:[]})},
    "./platform-panels":{loadPanel:async()=>null},
    "./seo-workflow":{loadWorkflowSnapshot:async()=>{calls.workflow++;return work;},
-     readKeywordWorkflowRows:async()=>plans.map(payload=>({kind:"plan",payload}))}
+     readKeywordWorkflowRows:async site=>{
+       assert.equal(site,intake.site);
+       return [...plans.map(payload=>({kind:"plan",payload})),
+         {kind:contentIntakeKind,recordId:intake.id,siteDomain:site,payload:intake}];
+     }}
  });
  const assignedRead=()=>loadKeywordLibrary(false,"flatkey.ai",false,true);
  const fullRead=()=>loadKeywordLibrary(false);
  if(first==="full")await fullRead();
  const [assigned,full]=await Promise.all([assignedRead(),fullRead()]);
- assert.deepEqual(calls,{days:1,traffic:0,workflow:1});
- assert.equal(assigned.terms.length,2);
- assert.equal(full.terms.length,3);
+ assert.deepEqual(calls,{days:1,traffic:0,workflow:1,plan:1});
+ assert.equal(assigned.terms.length,4);
+ assert.equal(full.terms.length,5);
  assert.equal(assigned.traffic,undefined);
  const filters="planWeek=2026-12-25";
  const original=active(full,filters).rows.find(t=>t.text==="original");
  assert.equal(original.stats.clicks,28);
- for(const key of ["","&stage=made","&sort=position","&sort=clicks","&group=topic","&q=original","&entry="+original.id])
+ const pending=active(assigned,filters+"&stage=pending&source=manual");
+ assert.deepEqual(pending.rows.map(row=>row.text),["intake only"]);
+ assert.equal(pending.rows[0].stats.clicks,28);
+ const selected=active(assigned,filters+"&stage=pending&source=TopicMap&day=2026-12-25&channel=regular");
+ assert.deepEqual(selected.rows.map(row=>row.text),["Plan Only!"]);
+ assert.equal(selected.rows[0].stats.clicks,56);
+ assert.equal(selected.weeks.find(w=>w.start===signal.week).pending,1);
+ assert.equal(active(assigned,"planWeek=2027-01-01&source=TopicMap").matched,0);
+ assert.equal(assigned.warnings.includes("关键词排期暂时无法读取"),false);
+ for(const key of ["","&stage=made","&stage=pending&source=manual","&stage=pending&source=TopicMap","&sort=position","&sort=clicks","&group=topic","&q=original","&entry="+original.id])
    assert.deepEqual(active(assigned,filters+key),active(full,filters+key));
  assert.equal(active(full,"collection=observed&q=search+only").rows[0].stats.clicks,560);
  assert.equal(await assignedRead(),assigned);
@@ -615,6 +652,7 @@ test("active library uses admitted assignments, never status, candidate plans, g
  const jobs=[job("scheduled"),job("human",{source:"human"}),job("withdrawn",{loopWork:{withdrawn:true}}),
    job("deleted",{deletedAt:date}),job("missing",{keyword:" "}),job("unmapped",{pageUrl:null}),
    job("no-plan"),job("technical",{kind:"technical"}),job("optimization",{kind:"optimization"}),
+   job("rewrite",{kind:"optimization",workClass:"content_refresh",status:"blocked"}),
    job("cross-site",{siteDomain:"other.ai"}),job("other-channel",{channel:"github"}),
    job("fr-blog",{country:"FR",language:"fr"}),job("jp-page",{country:"JP",language:"ja",kind:"landing",pageType:"landing",pageUrl:"https://flatkey.ai/ja/tools/test"}),
    job("pt-blog",{country:"BR",language:"pt-BR",pageUrl:"https://flatkey.ai/pt/blog/custo"}),
@@ -626,10 +664,12 @@ test("active library uses admitted assignments, never status, candidate plans, g
  const data=buildLibrary(d,{...source,targets:[{...target,rankUrl,pageState:"published",publishedUrls:[rankUrl],
    taskIds:["scheduled"],plannedUrls:[rankUrl]}, {...target,keyword:"no evidence"}],plans},{tasks:jobs});
  const page=active(data);
- assert.deepEqual(page.rows.map(t=>t.text).sort(),["human","jp-page","pt-blog","scheduled"]);
- assert.deepEqual(page.stageCounts,{all:4,pending:4,made:0,discovered:0});
- assert.equal(page.hotCount,0);assert.equal(page.universe,4);assert.equal(page.scopeTotal,4);
- assert.equal(page.tree[0].rows.reduce((n,g)=>n+g.total,0),4);
+ assert.deepEqual(page.rows.map(t=>t.text).sort(),["human","jp-page","pt-blog","rewrite","scheduled","unmapped"]);
+ assert.deepEqual(page.stageCounts,{all:6,pending:6,made:0,discovered:0});
+ assert.equal(page.hotCount,0);assert.equal(page.universe,6);assert.equal(page.scopeTotal,6);
+ assert.equal(page.tree[0].rows.reduce((n,g)=>n+g.total,0),6);
+ assert.deepEqual(active(data,"stage=pending&channel=refresh").rows.map(t=>t.text),["rewrite"]);
+ assert.deepEqual(active(data,"entry="+page.rows.find(t=>t.text==="unmapped").id).detail.boundPages,[]);
  assert.equal(active(data,"planWeek=2026-12-25").matched,0);
  assert.equal(active(data,"q=only+search&exact=1").matched,0);
  assert.equal(view(data,"mode=research&q=only+search&exact=1").rows[0].stats.clicks,12);
@@ -858,7 +898,7 @@ test("overdue original plans, research candidates, current progress, delivered a
  assert.equal(active(data,"collection=overdue").rows[0].text,"old");
  assert.equal(active(data,"collection=overdue").rows[0].plannedWeek,"2026-12-11");
  assert.equal(active(data,"collection=history&q=observation").matched,1);
- assert.equal(active(data,"stage=pending&filter=review").rows[0].text,"now");
+ assert.deepEqual(active(data,"stage=pending&filter=review").rows.map(r=>r.text).sort(),["now","stalled"]);
  assert.equal(active(data,"stage=pending&filter=blocked").rows[0].text,"stalled");
  assert.equal(active(data,"stage=made").rows[0].text,"done");
  assert.equal(active(data,"planWeek=2026-12-25&stage=pending").rows[0].text,"next");

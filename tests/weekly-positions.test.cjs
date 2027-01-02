@@ -6,10 +6,13 @@ const {createElement}=require("react");
 const {renderToStaticMarkup}=require("react-dom/server");
 const {parse}=require("next/dist/compiled/node-html-parser");
 const {WeeklyPositions}=require("../src/components/EditorialMarker.tsx");
+const {KeywordSchedule}=require("../src/components/KeywordSchedule.tsx");
 const {weekTemplate}=require("../scripts/lib/flatkey-weekly.cjs");
 const {weeklyAssignments,overviewProgress}=require("../src/lib/overview-progress.ts");
 const {workDirectory,proposedWeek}=require("../src/lib/work-directory.ts");
 const {directoryView}=require("../src/lib/directory-view.ts");
+const {buildLibrary}=require("../src/lib/keyword-library.ts");
+const {libraryPage}=require("../src/lib/keyword-library-view.ts");
 const cells=(counts,selected)=>Object.fromEntries(parse(renderToStaticMarkup(
   createElement(WeeklyPositions,{counts,selected}))).querySelectorAll("dl div")
   .map(el=>[el.querySelector("dt").text,el.querySelector("dd").text]));
@@ -30,10 +33,23 @@ test("original orders stay separate from keyword coverage, tools, rapid addition
    order:{...week.slots[0].order,id:lane,lane},kind:lane==="tool"?"tool":"new"});
  const overview=overviewProgress(week,snapshot,null,null,null,now).schedule;
  const directory=workDirectory(snapshot,new Map(),week.start,now,null);
- const plan=proposedWeek(directory.schedule,{channel:"keyword-plan",week:week.start,
-   rows:week.slots.map((s,i)=>({...s,keyword:"candidate-"+i}))});
+ const signal={channel:"keyword-plan",week:week.start,site:"flatkey.ai",releaseAllowed:false,observedAt:now.toISOString(),
+   rows:week.slots.slice(0,64).map(({country,lane,index,date},i)=>({country,lane,index,date,keyword:"candidate-"+i,
+     topic:"topic",origin:"TopicMap",note:"selected",...(lane==="refresh"?{target:"https://flatkey.ai/blog/refresh-"+i}:{})}))};
+ const plan=proposedWeek(directory.schedule,signal);
  assert.equal(plan.rows.filter(r=>r.stage==="proposed").length,57);
  assert.equal(plan.rows.filter(r=>r.stage==="research").length,7);
+ const schedule=parse(renderToStaticMarkup(createElement(KeywordSchedule,{plan:{...plan,asOf:now.toISOString()}})));
+ assert.equal(schedule.querySelectorAll('[data-stage="pending"]').length,64);
+ assert.equal(schedule.querySelectorAll('[data-stage="proposed"]').length,0);
+ const library=buildLibrary([],{targets:[],asOf:null,keywordPlans:[signal]},snapshot);
+ const page=libraryPage(library,new URLSearchParams({mode:"active",planWeek:week.start,stage:"pending"}),now);
+ assert.deepEqual(page.stageCounts,{all:64,pending:64,made:0,discovered:0});
+ assert.equal(page.weeks.find(w=>w.start===week.start).pending,64);
+ assert.deepEqual(page.rows.map(r=>r.plannedDate),[...Array(16).fill(day),...Array(9).fill("2027-01-05")]);
+ const pending=directoryView(directory,new URLSearchParams({view:"plan",planWeek:week.start,stage:"pending"}));
+ assert.equal(pending.rows.filter(row=>row.id.startsWith("order-")).length,6);
+ assert.ok(pending.rows.every(row=>row.keyword.trim() && row.productionStage==="pending"));
  assert.deepEqual(directory.schedule.breakdown.fixed,overview.fixed);
  assert.equal(directoryView(directory,new URLSearchParams({view:"plan",planWeek:week.start,stage:"today"})).total,0);
  assert.deepEqual(cells(overview,64),{"固定配额":"64","选词":"64","已登记":"7","未登记":"57",

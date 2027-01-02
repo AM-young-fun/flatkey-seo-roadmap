@@ -1,6 +1,6 @@
 "use client";
 
-import { SeoAnchor } from "./SeoAnchor";
+import { SectionNav } from "./SectionNav";
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { ArrowDown } from "lucide-react";
@@ -17,6 +17,10 @@ import { OverviewExecutionProgress } from "./OverviewExecutionProgress";
 import workspace from "./SeoWorkspace.module.css";
 import styles from "./SeoOverview.module.css";
 
+const shortcuts = [
+  ["native-sessions", "四站初步指标"], ["flatkey-traffic-registration", "流量趋势"],
+  ["core-keywords", "核心词"], ["topic-network", "话题关系"],
+].map(([id,label]) => ({id, label, icon: <ArrowDown size={14} aria-hidden="true"/>}));
 const keywordSummaryUrl = "/api/seo/growth?view=overview-summary";
 const GrowthTopicNetwork = dynamic(() => import("./GrowthTopicWorkspace").then(module => module.GrowthTopicNetwork), {
   ssr: false,
@@ -49,12 +53,7 @@ export function SeoOverview() {
     <div className={styles.content}>
       <div className={styles.heading}>
         <h1>流量与 SEO 总览</h1>
-        <nav className={styles.shortcuts} aria-label="总览快速定位">
-          <SeoAnchor href="#native-sessions">四站初步指标<ArrowDown size={14} aria-hidden="true" /></SeoAnchor>
-          <SeoAnchor href="#flatkey-traffic-registration">流量趋势<ArrowDown size={14} aria-hidden="true" /></SeoAnchor>
-          <SeoAnchor href="#core-keywords">核心词<ArrowDown size={14} aria-hidden="true" /></SeoAnchor>
-          <SeoAnchor href="#topic-network">话题关系<ArrowDown size={14} aria-hidden="true" /></SeoAnchor>
-        </nav>
+        <SectionNav className={styles.shortcuts} label="总览快速定位" items={shortcuts}/>
       </div>
       <NativeSessions />
       <div className={styles.summary}>

@@ -13,6 +13,7 @@ let _lastTrafficUrl;
 let overviewTrafficPeriod = "week";
 let applyListRange;
 let nextWeekClick;
+let catalogRequests;
 Module._load = function(name, parent, ...rest) {
   if (parent?.filename.endsWith("/services/seo-closeout-overview.ts")) {
     if (name === "server-only" || name === "../prisma" || name === "./growth-workspace" || name === "./keyword-page-ranking") return {};
@@ -40,6 +41,7 @@ Module._load = function(name, parent, ...rest) {
   if (name === "./useFeedbackRouter") return { useFeedbackRouter:()=>({}) };
   if (name === "./RankingTrend") return { RankingTrend:({ chartsOnly, overview }) => overview && chartsOnly ? React.createElement("h2", null, "上榜关键词数趋势") : null };
   if (name === "./useSeoAnalytics") return { useSeoRead:(url,_options) => {
+    if (url && /\/(SeoPageCatalog|SeoBusinessAnalytics)\.tsx$/.test(parent?.filename)) catalogRequests?.push(url);
     if (parent?.filename.endsWith("/TrafficRegistrationSummary.tsx") ) _lastTrafficUrl=url;
     return { data:fixtures.get(url) ?? null, error:null, loading:false, retry() {}, ...(url?.includes("workList=1") ? listRead : overviewReads.get(url)) };
   }, useOverviewRead:url => ({ data:null, error:null, loading:false, retry() {}, ...overviewReads.get(url) }), numberText:String, shanghaiStamp:String, analyticsUrl:(range,urls,country) => `/api/seo/analytics?start=${range.start}&end=${range.end}${country!=="all"?`&country=${country}`:""}` };
@@ -678,6 +680,23 @@ test("overview disables a local retry while its request is running", () => {
     assert.match(html, /流量读取超时<\/span><button[^>]*disabled=""[^>]*aria-busy="true"[^>]*>正在读取…/);
     assert.match(html, /核心关键词明细/);
   } finally { overviewReads.delete(url); }
+});
+
+test("the catalog starts the shared lists immediately but waits for URL dates before requesting analytics", t => {
+  const { SeoWorkspace } = require("../src/components/SeoWorkspace.tsx");
+  t.after(() => { catalogRequests = undefined; rangeReady = true; });
+  catalogRequests = [];
+  rangeReady = false;
+  render(React.createElement(SeoWorkspace));
+  assert.deepEqual(catalogRequests, ["/api/seo/worklist", "/api/seo/pages"]);
+  rangeReady = true;
+  catalogRequests = [];
+  render(React.createElement(SeoWorkspace));
+  const dated = catalogRequests.filter(url => url.includes("start="));
+  assert.equal(dated.length, 2);
+  assert.ok(dated.some(url => url.endsWith("&pages=all&landingDaily=1")));
+  assert.ok(dated.some(url => url.startsWith("/api/seo/business?")));
+  assert.ok(dated.every(url => url.includes(new URLSearchParams(activeRange).toString())));
 });
 
 test("page catalog distinguishes failed reads, partial results and an empty list", () => {

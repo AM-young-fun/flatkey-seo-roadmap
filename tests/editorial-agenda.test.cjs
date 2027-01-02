@@ -384,7 +384,8 @@ function checkScheduledProjection(graph,agenda,order,clock,kind,channel){
  const view=query=>directoryView(work,new URLSearchParams("view=plan&"+query)).rows.map(row=>row.id);
  assert.deepEqual(view("writing="+kind+"&when=week"),[]);
  assert.deepEqual(view("stage=preapproved&channel="+channel),[order.id]);
- assert.deepEqual(view("stage=pending"),[]);
+ assert.deepEqual(view("stage=pending"),[order.id]);
+ assert.deepEqual(view("stage=all"),[order.id]);
  assert.deepEqual(view("writing="+kind),[]);
  assert(!view("stage=research").includes(order.id));
  assert.equal(order.state,"research");
