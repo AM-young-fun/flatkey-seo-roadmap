@@ -515,6 +515,38 @@ test("a matching page or original body alone cannot advance the Japanese CUDA pu
   assert.equal(record.automaticWrite.contentVersion,"sha256:"+before);
 });
 
+test("a matching ES price page and before-image cannot advance an unrelated publication",()=>{
+  const {publicationBodyVersion}=require("../src/lib/editorial-publication-version.ts");
+  const before="3c097e8f4db1aac503f535f0628ed7f99e92212fcb567cea335d8a6171ccf6dc";
+  const record={siteDomain:"flatkey.ai",id:"unrelated",taskId:"unrelated",version:1,
+    status:"verified",country:"ES",language:"es",publishedAt:"2026-11-30T04:03:23Z",
+    pageUrl:"https://flatkey.ai/es/blog/precio-claude-code-suscripcion-o-api",
+    automaticWrite:{sourceId:"unrelated",contentVersion:"sha256:"+before}};
+  assert.equal(publicationBodyVersion(record),before);
+  assert.equal(publicationBodyVersion({...record,status:"published"}),before);
+});
+
+test("the approved January 1 ES revision resolves only the exact immutable publication",
+  {skip:!process.env.SEO_ES_PRICE_PUBLICATION_EVIDENCE},()=>{
+    const {publicationBodyVersion}=require("../src/lib/editorial-publication-version.ts");
+    const archive=JSON.parse(require("node:fs").readFileSync(process.env.SEO_ES_PRICE_PUBLICATION_EVIDENCE,"utf8"));
+    const record=archive.publications.find(p=>p.pageUrl===
+      "https://flatkey.ai/es/blog/precio-claude-code-suscripcion-o-api");
+    const before=record.automaticWrite.contentVersion.replace(/^sha256:/,"");
+    const original=structuredClone(record);
+    assert.equal(publicationBodyVersion(record),
+      "2d2fc07096ea30fcb16016de3ed17058ea4c20aaa9444af6fa05474fb62d6214");
+    for(const key of ["id","taskId","version","siteDomain","status","country","language","pageUrl","publishedAt"]){
+      assert.equal(publicationBodyVersion({...record,[key]:"changed"}),before);
+    }
+    assert.equal(publicationBodyVersion({...record,
+      automaticWrite:{...record.automaticWrite,sourceId:"changed"}}),before);
+    const unknown="a".repeat(64);
+    assert.equal(publicationBodyVersion({...record,
+      automaticWrite:{...record.automaticWrite,contentVersion:"sha256:"+unknown}}),unknown);
+    assert.deepEqual(record,original);
+  });
+
 test("an exact verified Japanese CUDA archive resolves only its own revision",
   {skip:!process.env.SEO_CUDA_PUBLICATION_EVIDENCE},()=>{
     const {publicationBodyVersion}=require("../src/lib/editorial-publication-version.ts");
