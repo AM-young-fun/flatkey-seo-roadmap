@@ -20,9 +20,20 @@ export type ContentIntake = Omit<ContentPush,"source"> & {
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const date = (value: string | null) => value===null || /^\d{4}-\d\d-\d\d$/.test(value) && Number.isFinite(Date.parse(value));
 const check = (value: unknown) => { if(!value) throw Error("content_intake_conflict"); };
+const normalize=(term:string)=>term.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu," ");
+export function withdrawnCandidateQueries(row:ContentIntake) {
+  return new Set(row.evidenceAmendments?.flatMap(a=>a.evidence.withdrawCandidates?.map(item=>normalize(item.query))??[])??[]);
+}
+export function pendingSecondaryCandidates(row:ContentIntake) {
+  const withdrawn=withdrawnCandidateQueries(row),formal=new Set(row.secondary.map(normalize)),found=new Map<string,{amendmentId:string;query:string}>();
+  for(const amendment of row.evidenceAmendments??[])for(const item of amendment.evidence.secondary) {
+    const key=normalize(item.query);
+    if(!item.review && !withdrawn.has(key) && !formal.has(key) && !found.has(key))found.set(key,{amendmentId:amendment.id,query:item.query});
+  }
+  return [...found.values()];
+}
 export function currentSecondaryEvidence(row:ContentIntake,contentVersion:string|null) {
   const reviewed=row.evidenceAmendments?.flatMap(a=>a.evidence.secondary.filter(item=>item.review))??[];
-  const normalize=(term:string)=>term.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu," ");
   return row.secondary.every(term=>!reviewed.some(item=>normalize(item.query)===normalize(term)) ||
     reviewed.some(item=>normalize(item.query)===normalize(term) && item.coverage.contentVersion===contentVersion));
 }
@@ -38,6 +49,7 @@ export function mergeContentPush(previous: ContentIntake | null, push: ContentPu
   check(!push.url || new URL(push.url).protocol==="https:");
   check(new Set(push.secondary).size===push.secondary.length && !push.secondary.includes(push.primary??""));
   const id=intakeId(push.site,push.originalId);
+  if(previous)check(!push.secondary.some(term=>withdrawnCandidateQueries(previous).has(normalize(term))));
   if(previous) {
     check(previous.id===id && previous.site===push.site && previous.originalId===push.originalId);
     check(!previous.originalTaskId || !push.originalTaskId || previous.originalTaskId===push.originalTaskId);
@@ -62,8 +74,12 @@ export function mergeContentPush(previous: ContentIntake | null, push: ContentPu
   if(previous?.evidenceAmendments) {
     if(previous.evidenceAmendments.some(a=>a.evidence.language) && (push.language??previous.language))
       missing=missing.filter(gap=>gap!=="query-language-unverified");
-    if(!secondary.length && previous.evidenceAmendments.some(a=>a.evidence.secondary.length) &&
-      !missing.includes("secondary-review-unverified"))missing=[...missing,"secondary-review-unverified"];
+    if(!secondary.length && previous.evidenceAmendments.some(a=>a.evidence.secondary.length)) {
+      const pending=pendingSecondaryCandidates(previous).length;
+      if(!pending && withdrawnCandidateQueries(previous).size)missing=missing.filter(gap=>gap!=="secondary-review-unverified");
+      const gap=pending?"secondary-review-unverified":"secondary-unverified";
+      if(!missing.includes(gap))missing=[...missing,gap];
+    }
   }
   return {...fields,id,originalTaskId:push.originalTaskId??previous?.originalTaskId??null,
     primary:push.primary??previous?.primary??null,country:push.country??previous?.country??null,

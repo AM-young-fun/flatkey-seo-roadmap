@@ -157,3 +157,49 @@ test('late evidence on a verified locked task cannot reopen the completed origin
   assert.equal(original.payload.version,4);assert.equal(original.payload.contentVersion,task.contentVersion);
   assert(!require('../src/lib/content-work-intake.ts').intakeBuckets(saved,'2027-01-02').overdue);
 });
+
+async function seededCandidate(){
+  setup();const original=structuredClone(rows.get('task:'+task.id)),p=await call(command());await call({...command('confirm'),expectedDigest:p.digest});
+  const row=structuredClone(rows.get(key).payload);
+  const evidence={author:'fixture analyst',secondary:[],withdrawCandidates:[{amendmentId:p.amendmentId,query:'fixture vulkan runtime',
+    reason:'User retained the original draft and removed this unmatched candidate.',
+    decision:{ref:'fixture:user-removal',sha256:sha(6),observedAt:at}}]};
+  return {original,row,input:{...command('preview',evidence),expectedIntakeVersion:3}};
+}
+
+test('candidate removal preserves the existing draft, language proof and immutable candidate receipt',async()=>{
+  const {original,row,input}=await seededCandidate(),preview=await call(input);
+  assert.deepEqual(preview.pendingSecondary,[]);assert.equal(preview.language,'en');assert.deepEqual(preview.secondary,[]);assert.equal(writes,1);
+  const result=await call({...input,action:'confirm',expectedDigest:preview.digest});assert(result.write&&!result.claimAllowed&&!result.releaseAllowed);
+  const saved=rows.get(key).payload;assert.deepEqual(saved.evidenceAmendments[0],row.evidenceAmendments[0]);assert.equal(saved.evidenceAmendments.length,2);
+  for(const field of ['id','originalId','originalTaskId','primary','country','url','originalDate','dueDate','firstEventAt','status','claimed','language','secondary'])assert.deepEqual(saved[field],row[field]);
+  assert(!saved.missing.includes('secondary-review-unverified'));assert(saved.missing.includes('secondary-unverified'));
+  assert.deepEqual(rows.get('task:'+task.id),original);assert.equal(events.length,2);
+  const again=await call({...input,action:'confirm',expectedDigest:preview.digest});assert(again.reused&&!again.write);assert.equal(writes,2);assert.equal(events.length,2);
+  // Replaying the old append does not reactivate a removed candidate.
+  const old=await call(command());assert(old.reused&&!old.write);assert.deepEqual(old.pendingSecondary,[]);
+  await retainTaskIntake(tx,structuredClone(task),new Date('2027-01-03T09:00:00Z'));
+  assert.deepEqual(require('../src/lib/content-work-intake.ts').pendingSecondaryCandidates(rows.get(key).payload),[]);
+  assert(!rows.get(key).payload.missing.includes('secondary-review-unverified'));assert(rows.get(key).payload.missing.includes('secondary-unverified'));
+});
+
+test('removal rejects wrong originals, primary or accepted terms, stale previews and future decisions',async()=>{
+  const {row,input}=await seededCandidate(),before=structuredClone(rows);
+  const changes=[p=>p.evidence.withdrawCandidates[0].amendmentId='intake-evidence-'+sha(7),
+    p=>p.evidence.withdrawCandidates[0].query=task.keyword,p=>p.evidence.withdrawCandidates[0].query='different candidate',
+    p=>p.evidence.withdrawCandidates[0].decision.observedAt='2099-01-01T00:00:00Z',
+    p=>p.evidence.language=evidence().language,p=>p.evidence.withdrawCandidates.push({...p.evidence.withdrawCandidates[0]}),
+    p=>p.site='rackrate.org',p=>p.expectedIntakeVersion=2];
+  for(const change of changes){const bad=structuredClone(input);change(bad);await assert.rejects(call(bad));assert.deepEqual(rows,before);}
+  rows.get(key).payload.secondary=['fixture vulkan runtime'];await assert.rejects(call(input));rows.get(key).payload=structuredClone(row);
+  const preview=await call(input);assert.equal((await post({...input,action:'confirm',expectedDigest:sha(9)})).status,409);
+  failEvent=true;await assert.rejects(call({...input,action:'confirm',expectedDigest:preview.digest}));assert.deepEqual(rows.get(key).payload,row);assert.equal(events.length,1);failEvent=false;
+  await call({...input,action:'confirm',expectedDigest:preview.digest});
+  const reintroduced=evidence();reintroduced.secondary[0].assessment+=' Another request.';
+  await assert.rejects(call({...command('preview',reintroduced),expectedIntakeVersion:4}));assert.equal(events.length,2);
+});
+
+test('the optional removal field does not change older evidence payloads or their replay identity',()=>{
+  const {intakeEvidenceSchema}=require('../src/lib/content-intake-evidence.ts');
+  const original=evidence();assert.deepEqual(intakeEvidenceSchema.parse(original),original);assert(!Object.hasOwn(intakeEvidenceSchema.parse(original),'withdrawCandidates'));
+});

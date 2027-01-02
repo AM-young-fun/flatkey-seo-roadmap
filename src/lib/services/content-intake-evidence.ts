@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { WorkflowError } from "../seo-workflow-state";
 import { workflowTaskSchema, type WorkflowTask } from "../seo-workflow";
-import { intakeId, type ContentIntake } from "../content-work-intake";
+import { intakeId, pendingSecondaryCandidates, type ContentIntake } from "../content-work-intake";
 import { contentIntakeKind } from "./content-work-intake";
 import { planIntakeEvidence, type IntakeEvidenceCommand } from "../content-intake-evidence";
 
@@ -24,6 +24,7 @@ export async function amendContentIntakeEvidence(tx:Prisma.TransactionClient,inp
   const response={status:input.action==="preview"?"preview":"verified",digest:planned.digest,amendmentId:planned.id,
     reused:planned.reused,site:input.site,originalId:input.originalId,taskVersion:version,
     intakeVersion:stored.version,language:planned.row.language,secondary:planned.row.secondary,
+    pendingSecondary:pendingSecondaryCandidates(planned.row).map(item=>item.query),
     missing:planned.row.missing,write:false,claimAllowed:false,releaseAllowed:false};
   if(input.action==="preview" || planned.reused)return response;
   if(input.expectedDigest!==planned.digest)return fail();
